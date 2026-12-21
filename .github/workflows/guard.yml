@@ -1,0 +1,148 @@
+name: trusted guard
+on:
+  pull_request_target:
+    branches: [main, integration]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions: {}
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    outputs:
+      target: ${{ steps.check.outputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      # 发布 PR（目标 main、头 integration）：先取 main 的当前头并检出它，判定代码（release-check、schema 核验脚本）与目标取自 main 的同一个提交，不用事件快照 base.sha 里的旧代码；
+      # release-check 再取一次 main 的头算候选合并并要求它就是检出的这个提交，把它写进输出 target，publish 把它绑进 guard 状态描述。guard-evidence.json 里 base 是事件快照，target 是实际判定的目标。
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          test "$SAME_REPO" = true
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ && "$PR_BASE" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head:refs/guard/head"
+          test "$(git rev-parse refs/guard/head)" = "$PR_HEAD"
+          test "$(git rev-parse HEAD)" = "$PR_BASE"
+          TARGET="$PR_BASE"
+          if [[ "$BASE_BRANCH" == main && "$HEAD_BRANCH" == integration ]]; then
+            git fetch --no-tags origin refs/heads/integration:refs/guard/integration
+            test "$(git rev-parse refs/guard/integration)" = "$PR_HEAD"
+            git fetch --no-tags origin refs/heads/main:refs/guard/main
+            git checkout --quiet --detach refs/guard/main
+            TARGET="$(git rev-parse HEAD)"
+            node .github/scripts/release-preview.mjs release-check "$PR_HEAD"
+            node .github/scripts/preview-evidence.mjs schema "$PR_HEAD"
+          else
+            node .github/scripts/guard.mjs "$PR_BASE" "$PR_HEAD" "$BASE_BRANCH" "$HEAD_BRANCH"
+          fi
+          jq -n --arg head "$PR_HEAD" --arg base "$PR_BASE" --arg target "$TARGET" --arg pr "$PR_NUMBER"             '{head:$head, base:$base, target:$target, pullRequest:$pr}' > guard-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guard-${{ github.event.pull_request.head.sha }}
+          path: guard-evidence.json
+          if-no-files-found: error
+  publish:
+    if: ${{ always() && !cancelled() }}
+    needs: decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      statuses: write
+      checks: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      DECISION: ${{ needs.decide.result }}
+      TARGET_SHA: ${{ needs.decide.outputs.target }}
+    steps:
+      - run: |
+          [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
+          result=failure
+          if [[ "$DECISION" == success ]]; then result=success; fi
+          status_extra=()
+          check_extra=()
+          if [[ "$TARGET_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+            status_extra=(-f description="release target=$TARGET_SHA")
+            check_extra=(-f "output[title]=guard" -f "output[summary]=release target=$TARGET_SHA")
+          fi
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$result" -f context=guard -f target_url="$url" "${status_extra[@]}"
+          gh api "repos/$GITHUB_REPOSITORY/check-runs" -f name=guard -f head_sha="$HEAD_SHA" -f status=completed -f conclusion="$result" -f details_url="$url" "${check_extra[@]}"
+          test "$result" = success
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    # 发布 PR 的预演要读头上的 integration-schema 状态与它指向的运行（hasTrustedSchemaStatus），所以与 decide 一样要 actions、statuses 只读；写权限只在 preview-publish。
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    outputs:
+      state: ${{ steps.preview.outputs.state }}
+      summary: ${{ steps.preview.outputs.summary }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head:refs/guard/head"
+          test "$(git rev-parse refs/guard/head)" = "$PR_HEAD"
+          git fetch --no-tags origin "refs/heads/$BASE_BRANCH"
+          node .github/scripts/release-preview.mjs pr "$PR_HEAD" "$BASE_BRANCH" "$HEAD_BRANCH" "$PR_NUMBER" || true
+  preview-publish:
+    if: ${{ always() && !cancelled() }}
+    needs: preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    continue-on-error: true
+    permissions:
+      statuses: write
+      checks: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PREVIEW_STATE: ${{ needs.preview.outputs.state }}
+      PREVIEW_SUMMARY: ${{ needs.preview.outputs.summary }}
+    steps:
+      - run: |
+          [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
+          result=failure
+          description="preview unavailable"
+          if [[ "$PREVIEW_STATE" == success || "$PREVIEW_STATE" == failure ]]; then
+            result="$PREVIEW_STATE"
+            description=$(printf '%s' "$PREVIEW_SUMMARY" | tr -cd 'A-Za-z0-9:/#._=+ -' | cut -c1-140)
+          fi
+          [[ -n "$description" ]] || description="preview unavailable"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$result" -f context=release-preview -f description="$description" -f target_url="$url"
+          gh api "repos/$GITHUB_REPOSITORY/check-runs" -f name=release-preview -f head_sha="$HEAD_SHA" -f status=completed -f conclusion="$result" -f details_url="$url" -f "output[title]=release-preview" -f "output[summary]=$description"

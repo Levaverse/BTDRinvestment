@@ -1,0 +1,496 @@
+{
+  "$schema": "./intake-checklist.schema.json",
+  "schema_version": 2,
+  "items": [
+    {
+      "id": "email-service",
+      "name": "邮件服务（例）",
+      "where_to_get": "注册、绑定域名、加 DNS",
+      "budget_alert": "月度额度；超额是否停发",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": ["EMAIL_SANDBOX_API_KEY"],
+        "server_env_file": ["EMAIL_SANDBOX_API_KEY"],
+        "vercel_preview": ["EMAIL_SANDBOX_API_KEY"],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "dns_resolve",
+        "domain": "mail.example.com",
+        "record_type": "TXT",
+        "expect_value": "<服务商给出的验证记录>"
+      },
+      "verify_step": "D1",
+      "status": "not_started",
+      "notes": "沙箱 key 按附录 B.7 放进 Preview：沙箱不真实发信；回调地址的登记见 email-webhook（第 2 批）；Vercel Preview 的沙箱 key 只给 manual-test 分支（附录 B.7）",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "E3", "by": "maintainer", "need": "real"}, {"step": "F2", "by": "maintainer", "need": "real"}],
+      "contract_smoke": {
+        "when": "F2",
+        "how": "在 F2 窗口真实发一封到测试邮箱，核对发信接口的返回、退信和送达回执字段与适配器一致",
+        "evidence": null
+      }
+    },
+    {
+      "id": "github-ruleset",
+      "name": "GitHub 规则集",
+      "where_to_get": "私有仓库核对 Pro，按 B.6 开规则",
+      "budget_alert": "查私有仓库 Actions 分钟数",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "server_env_file", "vercel_preview", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/rulesets",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "规则集列表可读，integration 规则集存在"
+      },
+      "verify_step": "E3",
+      "status": "not_started",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "F1", "by": "ci", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "main-lock",
+      "name": "main-lock 规则集",
+      "where_to_get": "网页限制 main 更新、禁止删除和强推，只允许你绕过",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "server_env_file", "vercel_preview", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/rulesets",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "main-lock 规则集存在且 enforcement 为 active"
+      },
+      "verify_step": "D3",
+      "status": "not_started",
+      "notes": "D2 后、D3 邀请前确认 Active；E3 按档位验越过名单（E3 动作 4）【待验证】",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "D3", "by": "runner", "need": "mock"}, {"step": "F1", "by": "runner", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "vercel-project",
+      "name": "Vercel 项目",
+      "where_to_get": "浏览器导入仓库，手选 Next.js，正式分支暂设未创建的 production【待验证】，D2 用 production-lock 锁住该分支名",
+      "budget_alert": "核对 Hobby 默认 1 个并发构建及商用限制，按实测调 CI 时限",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": ["APP_ENV"],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "server_env_file", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在 Vercel 控制台的部署记录里找 D1 推空提交触发的那一条；空仓库部署失败也算有记录",
+        "expect": "存在对应提交的部署记录"
+      },
+      "verify_step": "D1",
+      "status": "not_started",
+      "notes": "G2 切回 main 属人工操作，不在本清单验证",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "E1", "by": "foundation", "need": "mock"}, {"step": "F1", "by": "ci", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "vercel-automation-bypass",
+      "name": "Vercel 自动化放行",
+      "where_to_get": "生成 Protection Bypass for Automation 密钥",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": ["VERCEL_AUTOMATION_BYPASS_SECRET"],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "server_env_file", "vercel_preview", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "http_status",
+        "base": "preview_url",
+        "url_path": "/",
+        "method": "GET",
+        "expect_status": 200,
+        "with_automation_bypass": true
+      },
+      "verify_step": "E2",
+      "status": "not_started",
+      "notes": "D1 配置；风险见附录 B.7",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "E2", "by": "ci", "need": "mock"}, {"step": "F1", "by": "ci", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "ci-variables",
+      "name": "GitHub Actions 变量（测试预览）",
+      "where_to_get": "仓库 Settings → Secrets and variables → Actions → Variables 添加；值来自 D1 把仓库导入 Vercel 时产生的首个部署记录（失败也算）和 Vercel 项目设置，按附录 B.5 填",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": ["TEST_VERCEL_DEPLOYMENT_ENV", "TEST_VERCEL_PROJECT_ID", "TEST_VERCEL_ACTOR_ID", "TEST_VERCEL_PROJECT_SLUG", "TEST_VERCEL_PREVIEW_SUFFIX"],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "server_env_file", "vercel_preview", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/actions/variables",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "变量名里有五个 TEST_VERCEL_ 开头的"
+      },
+      "verify_step": "D1",
+      "status": "not_started",
+      "notes": "漏了它，每个 PR 的 e2e 会一直暂未出结果；还没有部署记录时先做完 vercel-project 一项",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "E2", "by": "ci", "need": "mock"}, {"step": "F1", "by": "ci", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "migration-variables",
+      "name": "GitHub Actions 变量（迁移核对）",
+      "where_to_get": "同上页面添加；REVIEWED_MIGRATION_SHA 在测试地基首次迁移前填你独立核对过的提交号（附录 B.5）",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": ["MAINTAINER_GITHUB_LOGIN", "MACHINE_GITHUB_LOGIN", "EXPECTED_DATABASE_HOST", "EXPECTED_DATABASE_NAME", "REVIEWED_MIGRATION_SHA"],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "server_env_file", "vercel_preview", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在 Actions 变量页核对 MAINTAINER_GITHUB_LOGIN、EXPECTED_DATABASE_HOST、EXPECTED_DATABASE_NAME、REVIEWED_MIGRATION_SHA 四个都已填写：EXPECTED_DATABASE_HOST 是测试库的直连主机（不含 -pooler），EXPECTED_DATABASE_NAME 是库名，REVIEWED_MIGRATION_SHA 是 40 位提交号；MACHINE_GITHUB_LOGIN 按备注填或不设",
+        "expect": "四个都在且取值形如说明，MACHINE_GITHUB_LOGIN 与备注一致"
+      },
+      "verify_step": "E2",
+      "status": "not_started",
+      "notes": "DATABASE_CA_CERT_BASE64 只在数据库用自定义证书时设，Neon 不用设；生产的主机和库名用 EXPECTED_PRODUCTION_DATABASE_HOST、EXPECTED_PRODUCTION_DATABASE_NAME，G2 时配（见 production-launch）；MACHINE_GITHUB_LOGIN 填机器账号的登录名（本地版只在高保障档给 AI 开了单独账号时填），independent-review.yml 只接受它与维护者触发；RELEASE_CHAIN_MODE 可不设，设为 full 才强制发布链全量核验",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "E2", "by": "ci", "need": "mock"}, {"step": "F1", "by": "ci", "need": "mock"}],
+      "contract_smoke": null,
+      "covers": ["vars.RELEASE_CHAIN_MODE", "vars.DATABASE_CA_CERT_BASE64"]
+    },
+    {
+      "id": "login",
+      "name": "登录（需要登录时；默认 Neon Auth）",
+      "where_to_get": "先按附录 B.2 登录一段核实并记日期和缺口，再在 Neon 测试项目里启用 Neon Auth、建合成测试用户",
+      "budget_alert": "核对 Neon Auth 的额度与价格",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["github_repo_secrets", "github_repo_variables", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "E2 在联调分支的预览上用合成测试用户登录一次再退出（附录 B.7）",
+        "expect": "登录成功，页面显示该测试用户"
+      },
+      "verify_step": "E2",
+      "status": "not_started",
+      "notes": "启用后按 Neon 官方文档的变量名逐个补进落点：只在服务端用的不进浏览器可见的变量；自动验收走 mock 登录；不需要登录的项目删掉这一项",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "E2", "by": "foundation", "need": "real"}, {"step": "F2", "by": "maintainer", "need": "real"}],
+      "contract_smoke": {"when": "E3", "how": "在联调分支预览上用合成测试用户登录再退出：页面显示该用户，退出后受保护页面回到登录入口，未登录访问受保护接口被拒", "evidence": null}
+    },
+    {
+      "id": "database",
+      "name": "数据库（Neon 测试项目）",
+      "where_to_get": "新建 Neon 测试项目；按附录 B.5 的 SQL 建 business_test 和 test_migrator、test_web、test_worker；取 test_web、test_worker 的池化连接串给应用",
+      "budget_alert": "核对 Neon 套餐的计算时长、存储、闲置挂起和超限行为（以官方套餐页为准），写进 docs/capacity-budget.md",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": ["DATABASE_URL", "WORKER_DATABASE_URL"],
+        "server_env_file": ["DATABASE_URL", "WORKER_DATABASE_URL"],
+        "vercel_preview": ["DATABASE_URL", "WORKER_DATABASE_URL"],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "tcp_connect",
+        "host": "<数据库主机>",
+        "port": 5432
+      },
+      "verify_step": "D1",
+      "status": "not_started",
+      "notes": "自动检查走 Mock；DATABASE_URL 是 test_web 的池化连接串，WORKER_DATABASE_URL 是 test_worker 的，项目没有后台任务就删掉后者；都只在服务端代码使用；开启预览 schema 槽位后（附录 B.6），这两个共享测试库凭据在 Vercel 只配给 integration 分支（分支级变量），PR 预览不设，PR 预览用 PREVIEW_SLOT_DATABASE_URL",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "E1", "by": "foundation", "need": "mock"}, {"step": "F1", "by": "ci", "need": "mock"}],
+      "contract_smoke": {"when": "D1", "how": "用 DATABASE_URL 执行 select current_user, current_database(), 1：current_user 是 test_web、库名等于 EXPECTED_DATABASE_NAME、查询返回 1", "evidence": null}
+    },
+    {
+      "id": "email-webhook",
+      "name": "邮件服务回调（第 2 批）",
+      "where_to_get": "E 结束、有了联调分支（附录 B.7）的稳定预览域名后，在服务商后台登记回调地址并取签名密钥",
+      "budget_alert": null,
+      "callback_url": "/api/webhooks/email",
+      "placements": {
+        "local_env_local": ["EMAIL_WEBHOOK_SIGNING_SECRET"],
+        "server_env_file": ["EMAIL_WEBHOOK_SIGNING_SECRET"],
+        "vercel_preview": ["EMAIL_WEBHOOK_SIGNING_SECRET"],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["github_repo_secrets", "github_repo_variables", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在服务商后台发一次测试事件，到联调分支预览的 /debug 按编号找到这条记录",
+        "expect": "验签通过并记下事件"
+      },
+      "verify_step": "E3",
+      "status": "not_started",
+      "evidence": null,
+      "batch": 2,
+      "consumers": [{"step": "E3", "by": "maintainer", "need": "real"}, {"step": "F2", "by": "maintainer", "need": "real"}],
+      "contract_smoke": {
+        "when": "E3",
+        "how": "向联调分支预览的验签路径真实投递一次，核对签名校验、重投去重和事件字段与适配器一致",
+        "evidence": null
+      }
+    },
+    {
+      "id": "db-admin-environment",
+      "name": "db-admin Environment",
+      "where_to_get": "GitHub Environment，只允许 main 使用",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": ["TEST_MIGRATOR_DATABASE_URL"]
+      },
+      "forbidden_placements": ["local_env_local", "server_env_file", "vercel_preview", "github_repo_secrets", "git_repository"],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/environments/db-admin",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "Environment 存在且部署分支限定为 main"
+      },
+      "verify_step": "D1",
+      "status": "not_started",
+      "notes": "E2 另验迁移和体检；模板不需要 NEON_API_KEY，项目自己要用时只放这里；PREVIEW_MIGRATOR_DATABASE_URL 与仓库变量 PREVIEW_SCHEMA_MODE 只在开启预览 schema 槽位时才设（可选，附录 B.6），不开就不设",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "E2", "by": "ci", "need": "mock"}, {"step": "F1", "by": "ci", "need": "mock"}],
+      "contract_smoke": null,
+      "covers": ["environment:db-admin", "vars.PREVIEW_SCHEMA_MODE", "secrets.PREVIEW_MIGRATOR_DATABASE_URL@db-admin"]
+    },
+    {
+      "id": "server-d1",
+      "name": "云服务器（D1 范围）",
+      "where_to_get": "A1 开机；检查两种用户能 ssh 和环境文件",
+      "budget_alert": "月租、续费、磁盘；清理已推送且结束的旧 worktree",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "server_env_file", "vercel_preview", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "file_perm",
+        "path": "~/secrets/<项目名>.env.local",
+        "expect_mode": "600"
+      },
+      "verify_step": "D1",
+      "status": "not_started",
+      "notes": "环境文件路径为 ~/secrets/<项目名>.env.local，变量由各项目分别登记；D1 同时检查两种用户能 ssh",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "D3", "by": "runner", "need": "mock"}, {"step": "F1", "by": "runner", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "machine-account",
+      "name": "机器账号（A1、D3 范围）",
+      "where_to_get": "main-lock 生效后邀请机器账号，给 Write；令牌用 gh auth login --with-token 登录",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": ["MACHINE_ACCOUNT_TOKEN"],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "vercel_preview", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "credential_scopes": ["repo"],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/collaborators/<machine-account>/permission",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "权限为 write，没有绕过权"
+      },
+      "verify_step": "E3",
+      "status": "not_started",
+      "notes": "A1 验登录属人工步骤（枚举外）；令牌不得带 workflow 权限",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "D3", "by": "runner", "need": "mock"}, {"step": "F1", "by": "runner", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "server-a1-d3",
+      "name": "云服务器（A1、D3 范围）",
+      "where_to_get": "登录 AI 命令行，克隆 ~/projects/<项目名>",
+      "budget_alert": "模型费用限额",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": ["AGENT_CLI_LOGIN"],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "vercel_preview", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "以 agent 用户登录服务器，在项目副本里用 AI 命令行无界面跑一个读文档并提交的小任务",
+        "expect": "任务正常结束且提交可见"
+      },
+      "verify_step": "D3",
+      "status": "not_started",
+      "notes": "AGENT_CLI_LOGIN 是登录凭据的逻辑名，不是真实环境变量",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "D3", "by": "runner", "need": "mock"}, {"step": "F1", "by": "runner", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "cezar-cockpit",
+      "name": "Cezar 驾驶舱（A1、D3 范围）",
+      "where_to_get": "安装固定版、登记、限制访问",
+      "budget_alert": "模型平台月度上限或告警",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": ["CEZAR_SERVICE_PASSPHRASE"],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "vercel_preview", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "分别在手机和电脑浏览器打开驾驶舱并用服务口令登录一次",
+        "expect": "两台设备都能登录并看到任务列表"
+      },
+      "verify_step": "D3",
+      "status": "not_started",
+      "notes": "A1 范围的登录检查属人工步骤；另一份口令存在你的密码管理器",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "D3", "by": "runner", "need": "mock"}, {"step": "F1", "by": "runner", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "notify-channel",
+      "name": "通知渠道（A1 范围）",
+      "where_to_get": "用 @BotFather 建 bot、取自己的 chat_id；Slack、Discord 备选",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": ["NOTIFY_BOT_TOKEN", "NOTIFY_CHAT_ID"],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "vercel_preview", "github_repo_secrets", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在服务器上触发一条测试通知，在你自己的手机上查看是否收到",
+        "expect": "手机收到测试消息"
+      },
+      "verify_step": "D3",
+      "status": "not_started",
+      "notes": "A1 发测试消息；D3 前必须已通过",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "F1", "by": "maintainer", "need": "real"}],
+      "contract_smoke": null
+    }
+  ],
+  "manual_only": [
+    {
+      "id": "production-launch",
+      "name": "生产上线：正式站地址、私密样本路径、生产迁移 Environment",
+      "where_to_get": "上线前由你配置：仓库 Actions 变量 PRODUCTION_ORIGIN、PRODUCTION_PRIVATE_PROBE_PATH（附录 B.5），以及只允许 main 的 prod-db-admin Environment（放生产迁移连接信息）；prod-db-admin 里放生产迁移角色直连串 SCHEMA_DATABASE_URL，仓库变量 EXPECTED_PRODUCTION_DATABASE_HOST、EXPECTED_PRODUCTION_DATABASE_NAME 填生产库（必须是另一个 Neon 项目）",
+      "budget_alert": null,
+      "unattended_use": false,
+      "forbidden_placements": ["local_env_local", "server_env_file", "vercel_preview", "github_repo_secrets", "github_repo_variables", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "上线前在 Actions 运行 Production read-only smoke，看到首页、调试页和私密样本三项都通过",
+        "expect": "三项都通过"
+      },
+      "status": "not_started",
+      "evidence": null,
+      "covers": ["vars.PRODUCTION_ORIGIN", "vars.PRODUCTION_PRIVATE_PROBE_PATH", "environment:prod-db-admin", "secrets.SCHEMA_DATABASE_URL", "secrets.TEST_MIGRATOR_DATABASE_URL@prod-db-admin", "vars.EXPECTED_PRODUCTION_DATABASE_HOST", "vars.EXPECTED_PRODUCTION_DATABASE_NAME"],
+      "notes": "e2e 读 PRODUCTION_ORIGIN 只用来排除正式站，没设也能跑；标准档能否由机器账号在额度内自动做生产迁移，看授权文件预授权一节的 prodMigrationMaxFiles（D1 起草、你核对登记）；生产库按附录 B.5 同时建备份 schema business_prod_backup"
+    }
+  ]
+}

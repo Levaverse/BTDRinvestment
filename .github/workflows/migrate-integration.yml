@@ -1,0 +1,185 @@
+name: trusted integration schema
+on:
+  workflow_run:
+    workflows: [integration merged]
+    types: [completed]
+    branches: [integration, main]
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  pull-requests: read
+  statuses: read
+concurrency:
+  group: schema-test
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      signal_verified: ${{ steps.chain.outputs.signal_verified }}
+      signal_sha: ${{ steps.chain.outputs.signal_sha }}
+      reason: ${{ steps.chain.outputs.reason }}
+      skip: ${{ steps.chain.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - id: chain
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAINTAINER_GITHUB_LOGIN: ${{ vars.MAINTAINER_GITHUB_LOGIN }}
+          MACHINE_GITHUB_LOGIN: ${{ vars.MACHINE_GITHUB_LOGIN }}
+          RELEASE_CHAIN_MODE: ${{ vars.RELEASE_CHAIN_MODE }}
+        run: node .github/scripts/trusted-release.mjs integration
+      # 信号来自另一条分支（例如标准档下推送到 main）时只写 skip，不产生清单，后面的作业都跳过。
+      - if: steps.chain.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-integration-input
+          path: verified-releases.json
+          if-no-files-found: error
+  rehearse:
+    needs: verify
+    if: needs.verify.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.15
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.115.0
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-integration-input
+      - env:
+          SUPABASE_TELEMETRY_DISABLED: '1'
+          LOCAL_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+        run: |
+          psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/local-roles.sql
+          node .github/scripts/migrate-schema.mjs local verified-releases.json expected.ts '' expected
+          psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/local-permissions.sql
+          supabase gen types typescript --db-url "$LOCAL_DATABASE_URL" --schema business_test > generated-local.ts
+          node .github/scripts/normalize-cli-types.mjs generated-local.ts business_test expected/cli.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trusted-rehearsal-types
+          path: expected/
+          if-no-files-found: error
+  migrate:
+    needs: [verify, rehearse]
+    if: github.ref == 'refs/heads/main' && needs.verify.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: db-admin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.115.0
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-integration-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: trusted-rehearsal-types
+          path: expected
+      - env:
+          SUPABASE_TELEMETRY_DISABLED: '1'
+          SCHEMA_DATABASE_URL: ${{ secrets.TEST_MIGRATOR_DATABASE_URL }}
+          EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
+          EXPECTED_DATABASE_NAME: ${{ vars.EXPECTED_DATABASE_NAME }}
+          DATABASE_CA_CERT_BASE64: ${{ vars.DATABASE_CA_CERT_BASE64 }}
+        run: |
+          if [[ -n "$DATABASE_CA_CERT_BASE64" ]]; then
+            umask 077
+            certificate="$RUNNER_TEMP/database-ca.pem"
+            printf '%s' "$DATABASE_CA_CERT_BASE64" | base64 --decode > "$certificate"
+            export NODE_EXTRA_CA_CERTS="$certificate" PGSSLROOTCERT="$certificate"
+          fi
+          node .github/scripts/migrate-schema.mjs test verified-releases.json database.types.ts dir:expected verified-types
+          supabase gen types typescript --db-url "$SCHEMA_DATABASE_URL" --schema business_test > generated-remote.ts
+          node .github/scripts/normalize-cli-types.mjs generated-remote.ts business_test verified-cli.ts
+          cmp expected/cli.ts verified-cli.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: integration-schema-evidence
+          path: |
+            verified-types/
+            database.types.ts.manifest.json
+            verified-cli.ts
+          if-no-files-found: error
+  advisors:
+    needs: migrate
+    uses: ./.github/workflows/db-advisors.yml
+    secrets: inherit
+  publish:
+    if: ${{ always() && !cancelled() && needs.verify.outputs.signal_verified == 'true' && needs.verify.outputs.skip != 'true' }}
+    needs: [verify, migrate, advisors]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - if: needs.verify.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-integration-input
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          OUTCOME: ${{ needs.migrate.result == 'success' && needs.advisors.result == 'success' }}
+          SIGNAL_SHA: ${{ needs.verify.outputs.signal_sha }}
+          REASON: ${{ needs.verify.outputs.reason }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [[ "$SIGNAL_SHA" =~ ^[a-f0-9]{40}$ ]]
+          if [[ "$VERIFY_RESULT" != success ]]; then
+            if [[ "$VERIFY_RESULT" == failure ]]; then
+              description="${REASON:-release chain verification failed}"
+              gh api "repos/$GITHUB_REPOSITORY/statuses/$SIGNAL_SHA" -f state=failure -f context=integration-schema -f target_url="$url" -f description="${description:0:140}"
+            fi
+            exit 1
+          fi
+          state=failure
+          if [[ "$OUTCOME" == true ]]; then state=success; fi
+          jq -er '.[] | select(.trusted != true) | .sha' verified-releases.json > shas.txt
+          while IFS= read -r sha; do
+            [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+            if [[ "$state" == failure && "$sha" != "$SIGNAL_SHA" ]]; then continue; fi
+            if gh api "repos/$GITHUB_REPOSITORY/commits/$sha/statuses" | jq -e 'first(.[] | select(.context == "integration-schema")) | .state == "success" and .creator.login == "github-actions[bot]"' >/dev/null; then continue; fi
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f state="$state" -f context=integration-schema -f target_url="$url"
+          done < shas.txt
+          test "$state" = success

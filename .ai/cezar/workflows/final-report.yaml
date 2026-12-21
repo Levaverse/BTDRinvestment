@@ -1,0 +1,113 @@
+version: 2
+name: final-report
+description: "Read one batch summary, publish the final report and merge it once the required checks pass."
+nodes:
+  - id: "start"
+    type: "start"
+  - id: "scope"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh scope report"
+  - id: "facts"
+    type: "check"
+    command: "bash .ai/bin/report-facts.sh install"
+  - id: "report"
+    type: "agent"
+    runner: "codex"
+    prompt: |
+      {{task}}
+
+      docs/run-report.md already contains the skeleton and a script-generated block between <!-- run-report:facts:start v1 --> and <!-- run-report:facts:end -->. Keep that block byte-for-byte. Follow .ai/prompts/final-report.md and replace only the "（AI 待写）" lines. Read the batch summary named in the task. Do not modify any other file or use GitHub write commands.
+  - id: "facts_kept"
+    type: "check"
+    command: "bash .ai/bin/report-facts.sh check"
+  - id: "facts_only"
+    type: "check"
+    command: "bash .ai/bin/report-facts.sh reset"
+  - id: "commit"
+    type: "git.commit"
+    message: "docs: deliver unattended run report"
+  - id: "validate"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh validate report"
+  - id: "disarm"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh draft report"
+  - id: "push"
+    type: "git.push"
+  - id: "pr"
+    type: "github.draft-pr"
+    title: "Draft unattended run report"
+  - id: "handoff"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh body report '{{nodes.pr.number}}' handoff"
+  - id: "checks"
+    type: "check"
+    command: "bash .ai/bin/wait-checks.sh '{{nodes.pr.number}}' 40"
+  - id: "merge"
+    type: "check"
+    command: "bash -c 'git fetch -q origin main || exit 1; f=$(mktemp \"$(git rev-parse --git-common-dir)/m6a-trusted-run-XXXXXX\") || exit 1; git show origin/main:.ai/bin/trusted-run.sh > \"$f\" && bash \"$f\" merge-pr.sh \"$1\"; rc=$?; rm -f -- \"$f\"; exit $rc' _ '{{nodes.pr.number}}'"
+  - id: "merge_wait"
+    type: "if"
+    condition: {"kind":"output","ref":"merge.exitCode","op":"equals","value":5}
+  - id: "merge_retry"
+    type: "loop"
+    max: 20
+  - id: "merge_pause"
+    type: "check"
+    command: "sleep 60"
+  - id: "notify"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh notify report handoff"
+  - id: "log"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh log report"
+  - id: "alert"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh notify report blocked"
+  - id: "ok"
+    type: "end"
+    status: "success"
+  - id: "blocked"
+    type: "end"
+    status: "failed"
+edges:
+  - { from: start, to: scope }
+  - { from: scope.pass, to: facts }
+  - { from: scope.fail, to: blocked }
+  - { from: facts.pass, to: report }
+  - { from: facts.fail, to: log }
+  - { from: report.done, to: facts_kept }
+  - { from: report.failed, to: facts_only }
+  - { from: facts_kept.pass, to: commit }
+  - { from: facts_kept.fail, to: facts_only }
+  - { from: facts_only.pass, to: commit }
+  - { from: facts_only.fail, to: log }
+  - { from: commit.done, to: validate }
+  - { from: commit.nothing, to: validate }
+  - { from: commit.failed, to: log }
+  - { from: validate.pass, to: disarm }
+  - { from: validate.fail, to: log }
+  - { from: disarm.pass, to: push }
+  - { from: disarm.fail, to: log }
+  - { from: push.done, to: pr }
+  - { from: push.failed, to: log }
+  - { from: pr.created, to: handoff }
+  - { from: pr.failed, to: log }
+  - { from: handoff.pass, to: checks }
+  - { from: checks.pass, to: merge }
+  - { from: checks.fail, to: notify }
+  - { from: merge.pass, to: ok }
+  - { from: merge.fail, to: merge_wait }
+  - { from: merge_wait.true, to: merge_retry }
+  - { from: merge_wait.false, to: notify }
+  - { from: merge_retry.repeat, to: merge_pause }
+  - { from: merge_retry.exhausted, to: notify }
+  - { from: merge_pause.pass, to: merge }
+  - { from: merge_pause.fail, to: merge }
+  - { from: handoff.fail, to: log }
+  - { from: notify.pass, to: ok }
+  - { from: notify.fail, to: blocked }
+  - { from: log.pass, to: alert }
+  - { from: log.fail, to: alert }
+  - { from: alert.pass, to: blocked }
+  - { from: alert.fail, to: blocked }

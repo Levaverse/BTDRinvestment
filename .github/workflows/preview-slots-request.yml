@@ -1,0 +1,36 @@
+name: preview slots request
+# 预览 schema 槽位的请求（M5 3.2）：只把"哪个 PR、什么动作、头 SHA 是什么"写成产物，不分类、不读 PR 的任何文件、没有任何密钥。
+# 开关 PREVIEW_SCHEMA_MODE=slots 没设时作业不运行。下游 preview-slots-apply.yml 把请求当提示，用 API 重新核实一切。
+on:
+  pull_request_target:
+    branches: [integration]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
+permissions:
+  contents: read
+jobs:
+  request:
+    if: vars.PREVIEW_SCHEMA_MODE == 'slots'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,8}$ && "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ACTION" =~ ^(opened|synchronize|reopened|ready_for_review|closed)$ ]]
+          if [[ ! "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]]; then BEFORE_SHA=""; fi
+          mkdir slot-request
+          jq -n --argjson pr "$PR_NUMBER" --arg action "$ACTION" --arg headSha "$HEAD_SHA" --arg beforeSha "$BEFORE_SHA" \
+            '{pr:$pr, action:$action, headSha:$headSha, beforeSha:$beforeSha}' > slot-request/slot-request.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slot-request
+          path: slot-request/slot-request.json
+          if-no-files-found: error

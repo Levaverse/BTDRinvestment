@@ -1,0 +1,87 @@
+name: independent review
+run-name: independent review ${{ inputs.nonce }}
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+      nonce:
+        description: Random id chosen by review-run.mjs to find this run
+        required: true
+        type: string
+      receipt:
+        description: Base64url review receipt (JSON)
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: independent-review-${{ inputs.pr }}
+  cancel-in-progress: false
+jobs:
+  record:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - id: record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_INPUT: ${{ inputs.pr }}
+          NONCE: ${{ inputs.nonce }}
+          RECEIPT_B64: ${{ inputs.receipt }}
+          ACTOR: ${{ github.actor }}
+          MAINTAINER_GITHUB_LOGIN: ${{ vars.MAINTAINER_GITHUB_LOGIN }}
+          MACHINE_GITHUB_LOGIN: ${{ vars.MACHINE_GITHUB_LOGIN }}
+        run: node .github/scripts/review-record.mjs record
+      - if: steps.record.outputs.review_artifact == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-${{ steps.record.outputs.head }}
+          path: review.json
+          if-no-files-found: error
+          retention-days: 90
+      - if: steps.record.outputs.receipt_artifact == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: receipt-${{ steps.record.outputs.head }}
+          path: receipt.json
+          if-no-files-found: error
+          retention-days: 90
+      - if: steps.record.outputs.head != '' && steps.record.outputs.head != 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.record.outputs.head }}
+          STATE: ${{ steps.record.outputs.state }}
+          DESCRIPTION: ${{ steps.record.outputs.description }}
+        run: |
+          [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$STATE" =~ ^(success|failure)$ ]]
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ "$DESCRIPTION" =~ ^arbitration\ [1-9][0-9]*$ ]]; then
+            # Arbitration record: one independent-review-arbitration status per dismissed finding; the independent-review
+            # status of this commit is left alone. Each line was built by review-record.mjs; its shape is re-checked here.
+            [[ "$STATE" == success ]]
+            while IFS= read -r line; do
+              [[ "$line" =~ ^dismiss\ k=[0-9a-f]{12}\ pr=[1-9][0-9]{0,6}\ r[1-9][0-9]?\ f=(anthropic|openai|google|other)\ d=[0-9a-f]{16}$ ]]
+              gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state=success -f context=independent-review-arbitration -f target_url="$url" -f description="$line"
+            done < arbitration.txt
+          else
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" -f state="$STATE" -f context=independent-review -f target_url="$url" -f description="$DESCRIPTION"
+            gh api "repos/$GITHUB_REPOSITORY/check-runs" -f name=independent-review -f head_sha="$HEAD_SHA" -f status=completed -f conclusion="$STATE" -f details_url="$url"
+          fi
+      - env:
+          STATE: ${{ steps.record.outputs.state }}
+        run: test "$STATE" = success

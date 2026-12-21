@@ -1,0 +1,204 @@
+// delivery.sh 的 validate / mode / body 在离线临时仓库里的用例（M4A 2.29）：
+// 失败落盘的顺序是"提交 → 校验"，所以 validate 必须认 HEAD 里已记录且工作树一致的说明文件，不能只看索引。
+// 用 bash 运行真实脚本（Windows 上是 Git Bash）；缺 bash、git、node、jq、timeout 时 B-10 两例 skip，其余需要 bash、git、node。
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
+import { after, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
+
+const script = fileURLToPath(new URL("../../../.ai/bin/delivery.sh", import.meta.url)).replace(/\\/g, "/");
+const GIT = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"];
+const NOTE = "docs/stage0-report.md";
+
+function probe(commands) {
+  const result = spawnSync("bash", ["-c", commands.map((name) => "command -v " + name + " >/dev/null || { echo missing " + name + "; exit 1; }").join("; ") + "; echo ok"], { encoding: "utf8" });
+  if (result.error) return "找不到 bash（" + result.error.code + "）";
+  return result.status === 0 && result.stdout.trim() === "ok" ? false : "bash 缺少需要的命令（" + (result.stdout || result.stderr).trim() + "）";
+}
+const baseReason = probe(["git", "node"]);
+const toolsReason = baseReason || probe(["jq", "timeout"]);
+if (baseReason) console.log("# 跳过 delivery-blocker-cases：" + baseReason);
+else if (toolsReason) console.log("# 跳过 B-10：" + toolsReason + "（需要 jq 与 timeout）");
+
+const dirs = [];
+after(() => dirs.forEach(removeFixtureDir));
+let counter = 0;
+
+const FAKE_GH = `#!/usr/bin/env bash
+case "$1 $2" in
+  "pr view")
+    printf '{"baseRefName":"%s","headRefName":"%s","state":"OPEN","isCrossRepository":false,"isDraft":true,"autoMergeRequest":null}\\n' "$FAKE_BASE" "$FAKE_HEAD"
+    ;;
+  "pr edit")
+    printf '%s\\n' "$@" >> "$GH_CALLS"
+    ;;
+  *) echo "fake gh: unsupported call: $*" >&2; exit 1 ;;
+esac
+`;
+
+// origin.git（裸库）、work（工作副本）：main 与 integration 都有 README.md 和 docs/tier.md（标准档，delivery-base.mjs 只从 origin/main 读档位）。
+function repo() {
+  const dir = makeFixtureDir("m4a-delivery-" + process.pid + "-" + counter++);
+  dirs.push(dir);
+  const work = join(dir, "work");
+  const bin = join(dir, "bin");
+  const calls = join(dir, "gh-calls.txt");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "gh"), FAKE_GH);
+  chmodSync(join(bin, "gh"), 0o755);
+  writeFileSync(calls, "");
+  const git = (...args) => execFileSync("git", [...GIT, "-C", work, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", join(dir, "origin.git")]);
+  execFileSync("git", ["clone", "-q", join(dir, "origin.git"), work], { stdio: "ignore" });
+  git("checkout", "-q", "-B", "main");
+  const w = {
+    dir, work, git,
+    write(path, text) {
+      mkdirSync(join(work, path, ".."), { recursive: true });
+      writeFileSync(join(work, path), text);
+    },
+    commit(message) {
+      git("add", "-A");
+      git("commit", "-q", "-m", message);
+    },
+    calls: () => readFileSync(calls, "utf8").split("\n").filter(Boolean),
+    run(args, env = {}) {
+      const base = { ...process.env };
+      const pathKey = Object.keys(base).find((key) => key.toLowerCase() === "path") ?? "PATH";
+      base[pathKey] = bin.replace(/\\/g, "/") + delimiter + (base[pathKey] ?? "");
+      const result = spawnSync("bash", [script, ...args], { cwd: work, env: { ...base, GH_CALLS: calls.replace(/\\/g, "/"), GIT_TERMINAL_PROMPT: "0", ...env }, encoding: "utf8", timeout: 120000 });
+      return { code: result.status, out: result.stdout, err: result.stderr };
+    },
+  };
+  w.write("README.md", "readme\n");
+  w.write("docs/tier.md", "tier: standard\n");
+  w.commit("init");
+  git("push", "-q", "origin", "main");
+  git("push", "-q", "origin", "main:integration");
+  git("fetch", "-q", "origin");
+  return w;
+}
+
+const foundation = { CEZ_BRANCH: "stage-0", CEZ_BASE: "main" };
+const module = { CEZ_BRANCH: "module/shop", CEZ_BASE: "origin/integration" };
+const NOT_RECORDED = "The delivery note has not been recorded.";
+
+function stage0(w) {
+  w.git("switch", "-q", "-c", "stage-0");
+  return w;
+}
+
+describe("delivery.sh validate：失败落盘先提交再校验（HEAD 里的说明文件）", { skip: baseReason }, () => {
+  test("B-1 地基先校验：说明与改动都没提交 → 退出 1，说明没有记录", () => {
+    const w = stage0(repo());
+    w.write("src/x.ts", "export const x = 1;\n");
+    w.write(NOTE, "blocked: reason\n");
+    const got = w.run(["validate", "foundation", "blocker"], foundation);
+    assert.equal(got.code, 1, got.err);
+    assert.match(got.err, /The delivery note has not been recorded\./);
+  });
+
+  test("B-2 地基先提交：提交之后 → 退出 0", () => {
+    const w = stage0(repo());
+    w.write("src/x.ts", "export const x = 1;\n");
+    w.write(NOTE, "blocked: reason\n");
+    assert.equal(w.run(["validate", "foundation", "blocker"], foundation).code, 1);
+    w.commit("docs: record the delivery blocker");
+    const got = w.run(["validate", "foundation", "blocker"], foundation);
+    assert.equal(got.code, 0, got.err);
+  });
+
+  test("B-4 板块：提交前 1 且同一报错；提交后 0", () => {
+    const w = repo();
+    w.git("switch", "-q", "-c", "module/shop", "origin/integration");
+    w.write("docs/decisions/shop.md", "needs-human: pick one\n");
+    const before = w.run(["validate", "module", "blocker"], module);
+    assert.equal(before.code, 1, before.err);
+    assert.match(before.err, /The delivery note has not been recorded\./);
+    w.commit("docs: record the delivery blocker");
+    const after = w.run(["validate", "module", "blocker"], module);
+    assert.equal(after.code, 0, after.err);
+  });
+
+  test("B-5 空说明：已提交但内容为空 → 1，说明为空或无效", () => {
+    const w = stage0(repo());
+    w.write(NOTE, "");
+    w.write("src/x.ts", "export const x = 1;\n");
+    w.commit("docs: record the delivery blocker");
+    const got = w.run(["validate", "foundation", "blocker"], foundation);
+    assert.equal(got.code, 1, got.err);
+    assert.match(got.err, /The delivery note is empty or invalid\./);
+  });
+
+  test("B-6 没有改动：说明已在 main 上且非空，stage-0 只有空提交 → 1，没有交付改动", () => {
+    const w = repo();
+    w.write(NOTE, "already on main\n");
+    w.commit("docs: note on main");
+    w.git("push", "-q", "origin", "main");
+    w.git("fetch", "-q", "origin");
+    w.git("switch", "-q", "-c", "stage-0");
+    w.git("commit", "-q", "--allow-empty", "-m", "empty");
+    const got = w.run(["validate", "foundation", "blocker"], foundation);
+    assert.equal(got.code, 1, got.err);
+    assert.match(got.err, /No delivery changes are present\./);
+  });
+
+  test("B-7 只暂存：改动已提交，说明只 git add 不提交 → 1，说明没有记录（旧写法会放行）", () => {
+    const w = stage0(repo());
+    w.write("src/x.ts", "export const x = 1;\n");
+    w.commit("feat: x");
+    w.write(NOTE, "blocked: reason\n");
+    w.git("add", NOTE);
+    const got = w.run(["validate", "foundation", "blocker"], foundation);
+    assert.equal(got.code, 1, got.err);
+    assert.match(got.err, /The delivery note has not been recorded\./);
+  });
+
+  test("B-8 工作树改过：说明已提交，之后在工作树改一行不提交 → 1，同一报错", () => {
+    const w = stage0(repo());
+    w.write("src/x.ts", "export const x = 1;\n");
+    w.write(NOTE, "blocked: reason\nsecond line\n");
+    w.commit("docs: record the delivery blocker");
+    assert.equal(w.run(["validate", "foundation", "blocker"], foundation).code, 0);
+    w.write(NOTE, "blocked: reason\nsecond line changed\n");
+    const got = w.run(["validate", "foundation", "blocker"], foundation);
+    assert.equal(got.code, 1, got.err);
+    assert.match(got.err, /The delivery note has not been recorded\./);
+  });
+
+  test("B-9 两种模式：mode 带值、不带值（读上次写下的）、板块 needs-human、不认识的值", () => {
+    const w = stage0(repo());
+    const a = w.run(["mode", "foundation", "blocked"], foundation);
+    assert.equal(a.code, 0, a.err);
+    assert.equal(a.out.trim(), "blocked");
+    const b = w.run(["mode", "foundation"], foundation);
+    assert.equal(b.code, 0, b.err);
+    assert.equal(b.out.trim(), "blocked");
+    const c = repo();
+    c.git("switch", "-q", "-c", "module/shop", "origin/integration");
+    const human = c.run(["mode", "module", "needs-human"], module);
+    assert.equal(human.code, 0, human.err);
+    assert.equal(human.out.trim(), "needs-human");
+    const weird = w.run(["mode", "foundation", "weird"], foundation);
+    assert.equal(weird.code, 1);
+    assert.match(weird.err, /Invalid delivery mode\./);
+  });
+
+  test("B-10a 标题：未通过 → body 把 PR 标题改成 [未通过] foundation", { skip: toolsReason }, () => {
+    const w = stage0(repo());
+    const got = w.run(["body", "foundation", "5", "blocked"], { ...foundation, FAKE_BASE: "main", FAKE_HEAD: "stage-0" });
+    assert.equal(got.code, 0, got.err);
+    assert.ok(w.calls().includes("[未通过] foundation"), w.calls().join("\n"));
+  });
+
+  test("B-10b 标题：需要你决定 → body 把 PR 标题改成 [需要你决定] shop", { skip: toolsReason }, () => {
+    const w = repo();
+    w.git("switch", "-q", "-c", "module/shop", "origin/integration");
+    const got = w.run(["body", "module", "5", "needs-human"], { ...module, FAKE_BASE: "integration", FAKE_HEAD: "module/shop" });
+    assert.equal(got.code, 0, got.err);
+    assert.ok(w.calls().includes("[需要你决定] shop"), w.calls().join("\n"));
+  });
+});

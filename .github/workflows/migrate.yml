@@ -1,0 +1,166 @@
+name: exclusive manual schema migration
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [bootstrap-test, production]
+        required: true
+      ref:
+        description: Full reviewed SHA
+        type: string
+        required: true
+      pull_request:
+        description: Reviewed PR number
+        type: string
+        required: true
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  statuses: read
+concurrency:
+  group: schema-${{ inputs.mode == 'production' && 'production' || 'test' }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          MAINTAINER_GITHUB_LOGIN: ${{ vars.MAINTAINER_GITHUB_LOGIN }}
+          MACHINE_GITHUB_LOGIN: ${{ vars.MACHINE_GITHUB_LOGIN }}
+          REVIEWED_SHA: ${{ vars.REVIEWED_MIGRATION_SHA }}
+          PR_NUMBER: ${{ inputs.pull_request }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          git fetch origin "refs/pull/$PR_NUMBER/head:refs/verified/manual"
+          node .github/scripts/trusted-release.mjs manual
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-manual-input
+          path: |
+            verified-releases.json
+            verified-context.json
+          if-no-files-found: error
+  migrate:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.mode == 'production' && 'prod-db-admin' || 'db-admin' }}
+    services:
+      postgres:
+        image: postgres:16.15
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.115.0
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-manual-input
+      - env:
+          PR_NUMBER: ${{ inputs.pull_request }}
+          SHA: ${{ inputs.ref }}
+          MODE: ${{ inputs.mode }}
+          SUPABASE_TELEMETRY_DISABLED: '1'
+          LOCAL_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          git fetch origin "refs/pull/$PR_NUMBER/head:refs/verified/manual"
+          # 两层结构：被迁移的就是 PR 头。极简档：被迁移的是直接合并产生的提交（verify 作业已按它核验过），它必须在 main 上。
+          if [[ "$(git rev-parse refs/verified/manual)" != "$SHA" ]]; then git merge-base --is-ancestor "$SHA" origin/main; fi
+          psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/local-roles.sql
+          node .github/scripts/migrate-schema.mjs local verified-releases.json expected.ts committed
+          psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/local-permissions.sql
+          supabase gen types typescript --db-url "$LOCAL_DATABASE_URL" --schema business_test > generated-local.ts
+          node .github/scripts/normalize-cli-types.mjs generated-local.ts business_test expected-cli.ts
+      - env:
+          MODE: ${{ inputs.mode }}
+          MAINTAINER_GITHUB_LOGIN: ${{ vars.MAINTAINER_GITHUB_LOGIN }}
+          MACHINE_GITHUB_LOGIN: ${{ vars.MACHINE_GITHUB_LOGIN }}
+          SUPABASE_TELEMETRY_DISABLED: '1'
+          SCHEMA_DATABASE_URL: ${{ secrets.SCHEMA_DATABASE_URL }}
+          TEST_MIGRATOR_DATABASE_URL: ${{ secrets.TEST_MIGRATOR_DATABASE_URL }}
+          EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
+          EXPECTED_DATABASE_NAME: ${{ vars.EXPECTED_DATABASE_NAME }}
+          EXPECTED_PRODUCTION_DATABASE_HOST: ${{ vars.EXPECTED_PRODUCTION_DATABASE_HOST }}
+          EXPECTED_PRODUCTION_DATABASE_NAME: ${{ vars.EXPECTED_PRODUCTION_DATABASE_NAME }}
+          DATABASE_CA_CERT_BASE64: ${{ vars.DATABASE_CA_CERT_BASE64 }}
+          # 只读令牌，只给生产步骤里"取 main 与复核"这两条命令用（私有仓库取 main 需要凭据；检出时 persist-credentials: false，没有落盘的凭据），复核之后立即 unset。
+          GIT_READ_TOKEN: ${{ inputs.mode == 'production' && github.token || '' }}
+        run: |
+          target=test
+          schema=business_test
+          if [[ "$MODE" == production ]]; then
+            target=production
+            schema=business_prod
+            # 进入生产写入前的最后一次授权复核：迁移内容仍是 verify 作业核验过的那份（verified-releases.json），但谁能启动、档位、预授权文件数
+            # 从现在的 origin/main 重新取（排队或重跑的旧运行不沿用触发时的策略），并用 main 当前提交里的代码算（可信副本，不用触发提交里的那份）。
+            # 复核还要求：此刻的档位必须就是 verify 作业核验这份迁移清单时的档位（verified-context.json）；调过档就拒绝，重新触发，让同一个迁移目标按新档位重新核验。
+            header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GIT_READ_TOKEN" | base64 -w0)"
+            echo "::add-mask::$header"
+            git -c "http.${GITHUB_SERVER_URL}/.extraheader=$header" fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            # 固定这次抓取的提交：按全名精确读 refs/remotes/origin/main（show-ref --verify）、核对是提交，解包只用提交号。不写简写 origin/main：
+            # 简写会先匹配同名的标签和本地分支，顶替掉刚抓到的 main（可信副本里的代码在这一步拿着生产权限运行）。
+            main_ref="$(git show-ref --verify refs/remotes/origin/main)"
+            main_sha="${main_ref%% *}"
+            [[ "$main_ref" == "$main_sha refs/remotes/origin/main" && "$main_sha" =~ ^[0-9a-f]{40}$ && "$(git cat-file -t "$main_sha")" == commit ]]
+            trusted="$RUNNER_TEMP/trusted-main"
+            rm -rf "$trusted"
+            mkdir -p "$trusted"
+            git archive "$main_sha" .github/scripts .ai/bin/batch-state.mjs | tar -x -C "$trusted"
+            limit=$(GH_TOKEN="$GIT_READ_TOKEN" node "$trusted/.github/scripts/trusted-release.mjs" production-recheck verified-context.json)
+            unset GIT_READ_TOKEN header
+            actor=$(jq -er '.actor' <<<"$limit")
+            cap=$(jq -r '.cap // empty' <<<"$limit")
+            # 机器账号的预授权文件数由迁移器在生产库事务里按账本核对；没有这两个变量，迁移器拒绝生产运行。
+            export PRODUCTION_ACTOR="$actor" PRODUCTION_FILE_CAP="$cap"
+          else
+            export SCHEMA_DATABASE_URL="$TEST_MIGRATOR_DATABASE_URL"
+          fi
+          if [[ -n "$DATABASE_CA_CERT_BASE64" ]]; then
+            umask 077
+            certificate="$RUNNER_TEMP/database-ca.pem"
+            printf '%s' "$DATABASE_CA_CERT_BASE64" | base64 --decode > "$certificate"
+            export NODE_EXTRA_CA_CERTS="$certificate" PGSSLROOTCERT="$certificate"
+          fi
+          node .github/scripts/migrate-schema.mjs "$target" verified-releases.json database.types.ts expected.ts
+          supabase gen types typescript --db-url "$SCHEMA_DATABASE_URL" --schema "$schema" > generated-remote.ts
+          node .github/scripts/normalize-cli-types.mjs generated-remote.ts "$schema" verified-cli.ts
+          cmp expected-cli.ts verified-cli.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manual-schema-${{ inputs.ref }}
+          path: |
+            database.types.ts
+            database.types.ts.manifest.json
+            verified-cli.ts
+          if-no-files-found: error
+  advisors:
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'bootstrap-test'
+    needs: migrate
+    uses: ./.github/workflows/db-advisors.yml
+    secrets: inherit

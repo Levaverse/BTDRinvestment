@@ -1,0 +1,317 @@
+{
+  "config": {
+    "projects": [
+      {
+        "name": "desktop"
+      },
+      {
+        "name": "mobile"
+      }
+    ]
+  },
+  "suites": [
+    {
+      "title": "foundation.spec.ts",
+      "file": "foundation.spec.ts",
+      "specs": [],
+      "suites": [
+        {
+          "title": "foundation",
+          "specs": [
+            {
+              "title": "foundation:fixture-auth 夹具授权",
+              "ok": true,
+              "tests": [
+                {
+                  "projectName": "desktop",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                },
+                {
+                  "projectName": "mobile",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "foundation:cleanup 清理",
+              "ok": true,
+              "tests": [
+                {
+                  "projectName": "desktop",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                },
+                {
+                  "projectName": "mobile",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "foundation:delete-grant 删除授权",
+              "ok": true,
+              "tests": [
+                {
+                  "projectName": "desktop",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                },
+                {
+                  "projectName": "mobile",
+                  "expectedStatus": "passed",
+                  "status": "unexpected",
+                  "results": [
+                    {
+                      "status": "failed",
+                      "duration": 10,
+                      "error": {
+                        "message": "Error: expect(received).toBe(expected)\n  at x"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "foundation:table-rw 表读写",
+              "ok": true,
+              "tests": [
+                {
+                  "projectName": "desktop",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                },
+                {
+                  "projectName": "mobile",
+                  "expectedStatus": "passed",
+                  "status": "skipped",
+                  "results": [
+                    {
+                      "status": "skipped",
+                      "duration": 10
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "payments.spec.ts",
+      "file": "payments.spec.ts",
+      "specs": [],
+      "suites": [
+        {
+          "title": "payments",
+          "specs": [
+            {
+              "title": "payments:reject 重复回调被拒",
+              "ok": true,
+              "tests": [
+                {
+                  "projectName": "desktop",
+                  "expectedStatus": "passed",
+                  "status": "flaky",
+                  "results": [
+                    {
+                      "status": "failed",
+                      "duration": 10,
+                      "error": {
+                        "message": "Error: first try failed"
+                      }
+                    },
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                },
+                {
+                  "projectName": "mobile",
+                  "expectedStatus": "passed",
+                  "status": "flaky",
+                  "results": [
+                    {
+                      "status": "failed",
+                      "duration": 10,
+                      "error": {
+                        "message": "Error: first try failed"
+                      }
+                    },
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "payments:dup 重复条目",
+              "ok": true,
+              "tests": [
+                {
+                  "projectName": "desktop",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                },
+                {
+                  "projectName": "desktop",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                },
+                {
+                  "projectName": "mobile",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "checkout.spec.ts",
+      "file": "checkout.spec.ts",
+      "specs": [],
+      "suites": [
+        {
+          "title": "checkout",
+          "specs": [
+            {
+              "title": "checkout:cn-address 大陆地址",
+              "ok": true,
+              "tests": [
+                {
+                  "projectName": "desktop",
+                  "expectedStatus": "passed",
+                  "status": "unexpected",
+                  "results": [
+                    {
+                      "status": "timedOut",
+                      "duration": 10,
+                      "error": {
+                        "message": "Test timeout of 30000ms exceeded."
+                      }
+                    }
+                  ]
+                },
+                {
+                  "projectName": "mobile",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "admin.spec.ts",
+      "file": "admin.spec.ts",
+      "specs": [],
+      "suites": [
+        {
+          "title": "admin",
+          "specs": [
+            {
+              "title": "admin:list-orders 订单列表",
+              "ok": true,
+              "tests": [
+                {
+                  "projectName": "desktop",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                },
+                {
+                  "projectName": "mobile",
+                  "expectedStatus": "passed",
+                  "status": "expected",
+                  "results": [
+                    {
+                      "status": "passed",
+                      "duration": 10
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

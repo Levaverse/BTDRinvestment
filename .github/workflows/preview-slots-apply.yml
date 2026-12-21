@@ -1,0 +1,48 @@
+name: preview slots apply
+# 预览 schema 槽位的落地（M5 3.2）：上游是 preview slots request（build 或 release）或 trusted preview status（某个 e2e 运行结束，drain）。
+# 在 main 上、用 db-admin 环境里的 PREVIEW_MIGRATOR_DATABASE_URL 连库：先在连库之前核验上游与 PR（不符就只在作业摘要写原因并正常结束），
+# 再按 plan 更新登记表、在槽位里重放可信基线与本 PR 的迁移，并在头 SHA 上发 preview-schema 状态（e2e 的 deploy 作业等它）。
+# 不设 concurrency 组：同一个组最多保留一个排队的运行，多余的会被取消，请求就丢了；登记表级的咨询锁与条件更新负责串行化。
+# 开关 PREVIEW_SCHEMA_MODE=slots 没设时作业不运行。
+on:
+  workflow_run:
+    workflows: [preview slots request, trusted preview status]
+    types: [completed]
+permissions: {}
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/main' && vars.PREVIEW_SCHEMA_MODE == 'slots'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: db-admin
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: .github/scripts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_SCHEMA_MODE: ${{ vars.PREVIEW_SCHEMA_MODE }}
+          PREVIEW_MIGRATOR_DATABASE_URL: ${{ secrets.PREVIEW_MIGRATOR_DATABASE_URL }}
+          EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
+          EXPECTED_DATABASE_NAME: ${{ vars.EXPECTED_DATABASE_NAME }}
+          DATABASE_CA_CERT_BASE64: ${{ vars.DATABASE_CA_CERT_BASE64 }}
+        run: |
+          if [[ -n "$DATABASE_CA_CERT_BASE64" ]]; then
+            umask 077
+            certificate="$RUNNER_TEMP/database-ca.pem"
+            printf '%s' "$DATABASE_CA_CERT_BASE64" | base64 --decode > "$certificate"
+            export NODE_EXTRA_CA_CERTS="$certificate" PGSSLROOTCERT="$certificate"
+          fi
+          node .github/scripts/preview-slots-entry.mjs apply

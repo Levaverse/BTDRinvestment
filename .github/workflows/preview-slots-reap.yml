@@ -1,0 +1,50 @@
+name: preview slots reap
+# 预览 schema 槽位的定时回收（M5 3.2）：每两小时（也可手动触发）drain 一次——释放运行已结束的旧头与已关闭 PR 的槽位，把等待的头分配到空出来的槽位。
+# 每次运行都在登记表的回执表（reaps）写一行，并写作业摘要；本次确实释放了槽位、空闲数跨过告警线、或这是手动触发时，才在 main 头上发 preview-slots-reap 状态
+# （描述含 event=schedule 或 event=workflow_dispatch、释放数、空闲数、最老租约分钟）。同一提交上同名状态有数量上限，main 长期不动时每两小时发一条会触顶，所以平时不发。
+# 开关 PREVIEW_SCHEMA_MODE=slots 没设时作业不运行。
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: preview-slots-reap
+  cancel-in-progress: false
+jobs:
+  reap:
+    if: github.ref == 'refs/heads/main' && vars.PREVIEW_SCHEMA_MODE == 'slots'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: db-admin
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - run: corepack pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: .github/scripts
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_SCHEMA_MODE: ${{ vars.PREVIEW_SCHEMA_MODE }}
+          PREVIEW_MIGRATOR_DATABASE_URL: ${{ secrets.PREVIEW_MIGRATOR_DATABASE_URL }}
+          EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
+          EXPECTED_DATABASE_NAME: ${{ vars.EXPECTED_DATABASE_NAME }}
+          DATABASE_CA_CERT_BASE64: ${{ vars.DATABASE_CA_CERT_BASE64 }}
+        run: |
+          if [[ -n "$DATABASE_CA_CERT_BASE64" ]]; then
+            umask 077
+            certificate="$RUNNER_TEMP/database-ca.pem"
+            printf '%s' "$DATABASE_CA_CERT_BASE64" | base64 --decode > "$certificate"
+            export NODE_EXTRA_CA_CERTS="$certificate" PGSSLROOTCERT="$certificate"
+          fi
+          node .github/scripts/preview-slots-entry.mjs reap

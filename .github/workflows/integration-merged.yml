@@ -1,0 +1,13 @@
+name: integration merged
+on:
+  push:
+    # integration：两层结构的集成链；main：极简档一层结构的链（板块直接合进 main，测试库的增量迁移与 integration-schema 状态仍由这条信号驱动）。
+    # 哪条分支是这个项目的链由 trusted-release.mjs 按 main 上的档位决定，另一条的信号它只写 skip。
+    branches: [integration, main]
+permissions: {}
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "$GITHUB_REF" = refs/heads/integration || test "$GITHUB_REF" = refs/heads/main

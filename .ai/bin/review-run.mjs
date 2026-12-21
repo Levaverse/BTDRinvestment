@@ -1,0 +1,1413 @@
+// 审查执行器（M6B 2.7b）：备材料、只读调用另一家命令行、解析回执、提交给 main 上的 independent-review 工作流并核对签发结果。
+// 用法：
+//   node .ai/bin/review-run.mjs review <PR> [--author <family>] [--author-session <id>] [--detached] [--cli auto|claude|codex] [--wait-minutes <n>]
+//   node .ai/bin/review-run.mjs review --local-commit [--author <family>] [--wait-minutes <n>]
+//   node .ai/bin/review-run.mjs submit-local <PR> [--wait-minutes <n>]
+//   node .ai/bin/review-run.mjs prepare-manual <PR> [--author <family>]
+//   node .ai/bin/review-run.mjs submit-manual --manifest <file> --result <file> --reviewer-family <family> [--wait-minutes <n>]
+//   node .ai/bin/review-run.mjs exempt <PR>
+//   node .ai/bin/review-run.mjs repro (<PR> | --local-commit) [--wait-minutes <n>]
+//   node .ai/bin/review-run.mjs arbitrate (<PR> | --local-commit) [--author <family>] [--cli auto|claude|codex] [--wait-minutes <n>]
+// 退出码（全卷唯一一张表；云端图、本地目标文件、提示词都照它写）：
+//   0 approve 且状态已签发（submit-local、exempt 为签发成功；不需要审查的类别、已签发过的批准也是 0）
+//   5 后台作业还在运行（原样再运行同一条命令）
+//   10 changes；11 human；12 更严清单在两个不同的被审提交上都给过 changes，这一轮仍是 changes
+//   20 审查做不了（没有合规的审查者、两次调用都失败、两次格式都不对、作者家族不明或对不上、工作区与 PR 不符、回执超长、本地预校验不过）
+//   21 回执提交或签发失败（触发失败、等不到运行、运行被取消、签发结果与回执不符）
+//   2 用法错误
+//   repro：0 至少一条必修项复现了（进修复、计失败次数）；10 没有一条复现（交 arbitrate、不计次数）。arbitrate：0 至少一条维持（进修复、不计次数）；10 全部驳回（同一提交重审）；11 这个任务已仲裁两次。
+// 不检出、不执行 PR 的代码：开工先 git fetch origin，把 origin/main 固定成一个提交号，提示词、档位、执行器都按这个提交号读（不读会前进的 origin/main）；
+// 运行中的脚本及它全部的本地依赖（按 main 上的文本逐层数出来的 import 闭包，不只入口和 review-record.mjs）与 main 上的逐字不同时，改跑 main 固定提交上的可信副本
+// （导出在 <git 公共目录>/review-trusted/<提交号>/，由 trusted-export.mjs 写临时目录、改名放到位、复用前逐项核对内容；防失误，不防恶意）。
+// 要从任务工作树之外启动可信入口的调用方（automerge.sh）用 git show 取出 trusted-export.mjs 在工作树之外运行它，再从导出的副本里运行 review-record.mjs。
+// 只导入 ./trusted-export.mjs 与 ../../.github/scripts/ 下的 review-record.mjs、tier.mjs、change-classes.mjs（可信副本走查）与 node: 模块；外部调用全部经 io，gh、git、审查命令行都用参数数组，不经 shell。
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { ensureTrustedCopy as exportTrustedCopy } from "./trusted-export.mjs";
+import { strictReviewTriggers } from "../../.github/scripts/change-classes.mjs";
+import {
+  CLI_FAMILY, FAMILIES, arbitrationEntries, arbitrationRecorded, blobReaderGit, defaultIo as recordDefaultIo, findingKey, kindOf, listChanges, openMustKeys, originalReceipt, parseReviewerOutput,
+  readLatestStatus, readReviewRecord, requiredChecklist, reviewRequired, sameFamilyAllowed, statusOf, validateArbitration, validateExempt, validateReceipt,
+} from "../../.github/scripts/review-record.mjs";
+import { deliveryBranchFor, readTier } from "../../.github/scripts/tier.mjs";
+
+// ───────── 常量 ─────────
+
+// 本机信号核对用的环境变量名【待验证】：项目三按两款命令行实际设置的名字改。
+export const SESSION_FAMILY_ENV = Object.freeze({ CLAUDECODE: "anthropic", CODEX_SANDBOX: "openai" });
+export const CLI_OF_FAMILY = Object.freeze({ anthropic: "claude", openai: "codex" });
+// 参数写法以所装版本的 --help 为准【待验证】；每个参数都必须匹配 ARG_SAFE（Windows 的 .cmd 包装要拼进一条命令行）。
+export const CLI_ARGS = Object.freeze({
+  claude: Object.freeze(["-p", "--allowedTools", "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git log:*),Bash(git status:*)", "--disallowedTools", "Edit,Write"]),
+  codex: Object.freeze(["exec", "--sandbox", "read-only", "-"]),
+});
+export const ARG_SAFE = /^[A-Za-z0-9 ,:*()_.-]+$/;
+const SHA40 = /^[0-9a-f]{40}$/;
+const PR_NUMBER = /^[1-9][0-9]{0,6}$/;
+const SESSION = /^[A-Za-z0-9._:-]{1,80}$/;
+const MAX_PAYLOAD = 64000;
+const MAX_FINDINGS = 40;
+const POLL_MS = 10000;
+const DISPATCH_FRESH_MS = 30 * 60 * 1000;
+const RUN_WAIT_MS = 15 * 60 * 1000;
+const JOB_COMMANDS = Object.freeze(["review", "submit-local", "submit-manual", "repro", "arbitrate"]);
+const VALUE_FLAGS = Object.freeze(["--author", "--author-session", "--cli", "--wait-minutes", "--manifest", "--result", "--reviewer-family"]);
+const BOOL_FLAGS = Object.freeze(["--detached", "--local-commit"]);
+const COMMANDS = Object.freeze(["review", "submit-local", "prepare-manual", "submit-manual", "exempt", "repro", "arbitrate"]);
+
+// 提前退出：code 是退出码，reason 是一个词，message 是一句人话。
+class Stop extends Error {
+  constructor(code, reason, message = "") {
+    super(reason + (message ? ": " + message : ""));
+    this.code = code;
+    this.reason = reason;
+    this.detail = message;
+  }
+}
+
+// ───────── 外部调用 ─────────
+
+export function defaultIo(env = process.env) {
+  const base = recordDefaultIo({ env });
+  const scriptPath = fileURLToPath(import.meta.url);
+  return {
+    ...base,
+    platform: process.platform,
+    isTTY: { stdin: Boolean(process.stdin.isTTY), stdout: Boolean(process.stdout.isTTY) },
+    scriptPath,
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+    randomHex: (length) => randomBytes(Math.ceil(length / 2)).toString("hex").slice(0, length),
+    spawn(command, args, { cwd, env: childEnv, input, timeoutMs, windowsVerbatimArguments, inherit } = {}) {
+      const result = spawnSync(command, args, {
+        cwd: cwd ?? base.root, env: childEnv ?? env, input, encoding: "utf8", timeout: timeoutMs, maxBuffer: 256 * 1024 ** 2, windowsVerbatimArguments,
+        stdio: inherit ? ["inherit", "inherit", "inherit"] : ["pipe", "pipe", "pipe"],
+      });
+      return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "", signal: result.signal ?? null, error: result.error ? String(result.error.message) : null };
+    },
+    spawnDetached(command, args, { cwd, env: childEnv, logFile }) {
+      const fd = openSync(logFile, "a");
+      const child = spawn(command, args, { cwd, env: childEnv ?? env, detached: true, stdio: ["ignore", fd, fd], windowsHide: true });
+      child.unref();
+      return child.pid;
+    },
+    isAlive(pid) {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        return error.code === "EPERM";
+      }
+    },
+    // 正在运行的脚本及其导入文件的原文（相对仓库根的路径，如 .ai/bin/review-run.mjs）。
+    readSelf: (relative) => readFileSync(resolve(dirname(scriptPath), "..", "..", relative), "utf8"),
+    async ask(question) {
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try {
+        return (await rl.question(question)).trim();
+      } finally {
+        rl.close();
+      }
+    },
+  };
+}
+
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+const tryGit = (io, args, options) => {
+  try {
+    return io.git(args, options);
+  } catch {
+    return null;
+  }
+};
+const say = (io, line) => io.print(line);
+const nowIso = (io) => io.now().toISOString().replace(/\.\d+Z$/, "Z");
+const readJson = (path) => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+};
+const writeJson = (path, value) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(value, null, 2) + "\n");
+};
+const reviewRoot = (io) => join(io.root, "local", "review");
+const taskDir = (io, task) => join(reviewRoot(io), task);
+
+// 作业键与目录用的任务名：module/<id> → <id>；fix/<id>-<n> → <id>-fix-<n>；stage-0 → stage-0；其余把 / 换成 -。
+export function taskOf(headRef) {
+  const text = String(headRef ?? "");
+  const fix = /^fix\/(.+)-([1-9][0-9]*)$/.exec(text);
+  const name = text.startsWith("module/") ? text.slice("module/".length) : fix ? `${fix[1]}-fix-${fix[2]}` : text.replace(/\//g, "-");
+  const clean = name.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "x");
+  return clean === "" ? "task" : clean.slice(0, 80);
+}
+
+function roundNumbers(io, task) {
+  try {
+    return readdirSync(taskDir(io, task)).map((name) => /^r([1-9][0-9]*)$/.exec(name)?.[1]).filter(Boolean).map(Number).sort((a, b) => a - b);
+  } catch {
+    return [];
+  }
+}
+const roundDir = (io, task, round) => join(taskDir(io, task), "r" + round);
+
+// 本任务之前的轮次：有 receipt.json 且它的 headSha 是 head 的祖先（含相等）。重做后旧尝试的轮次自动不算。
+export function priorRounds(io, task, head) {
+  const list = [];
+  for (const round of roundNumbers(io, task)) {
+    const dir = roundDir(io, task, round);
+    const receipt = readJson(join(dir, "receipt.json"));
+    if (!receipt || !SHA40.test(String(receipt.headSha))) continue;
+    const related = receipt.headSha === head || tryGit(io, ["merge-base", "--is-ancestor", receipt.headSha, head]) !== null;
+    if (related) list.push({ round, dir, receipt });
+  }
+  return list;
+}
+
+// ───────── 参数 ─────────
+
+export function parseArgs(argv) {
+  const [cmd, ...rest] = argv;
+  if (cmd === "__job") {
+    if (rest.length !== 1) throw new Stop(2, "usage", "__job <作业文件>");
+    return { cmd, jobFile: rest[0], flags: {} };
+  }
+  if (!COMMANDS.includes(cmd)) throw new Stop(2, "usage", "未知子命令");
+  const flags = {};
+  const positional = [];
+  for (let i = 0; i < rest.length; i += 1) {
+    const arg = rest[i];
+    if (BOOL_FLAGS.includes(arg)) flags[arg.slice(2)] = true;
+    else if (VALUE_FLAGS.includes(arg)) {
+      const value = rest[i + 1];
+      if (value === undefined || value.startsWith("--")) throw new Stop(2, "usage", arg + " 缺少值");
+      flags[arg.slice(2)] = value;
+      i += 1;
+    } else if (arg.startsWith("--")) throw new Stop(2, "usage", "未知参数 " + arg);
+    else positional.push(arg);
+  }
+  if (flags.author !== undefined && !FAMILIES.includes(flags.author)) throw new Stop(2, "usage", "--author 只能是 " + FAMILIES.join("、"));
+  if (flags["reviewer-family"] !== undefined && !FAMILIES.includes(flags["reviewer-family"])) throw new Stop(2, "usage", "--reviewer-family 只能是 " + FAMILIES.join("、"));
+  if (flags.cli !== undefined && !["auto", "claude", "codex"].includes(flags.cli)) throw new Stop(2, "usage", "--cli 只能是 auto、claude、codex");
+  if (flags["author-session"] !== undefined && !SESSION.test(flags["author-session"])) throw new Stop(2, "usage", "--author-session 含不允许的字符");
+  let waitMinutes;
+  if (flags["wait-minutes"] !== undefined) {
+    if (!/^[0-9]{1,3}$/.test(flags["wait-minutes"])) throw new Stop(2, "usage", "--wait-minutes 要是 0 到 999 的整数");
+    waitMinutes = Number(flags["wait-minutes"]);
+  }
+  let pr = null;
+  if (positional.length > 1) throw new Stop(2, "usage", "多余的参数");
+  if (positional.length === 1) {
+    if (!PR_NUMBER.test(positional[0])) throw new Stop(2, "usage", "PR 编号要是正整数");
+    pr = Number(positional[0]);
+  }
+  const local = flags["local-commit"] === true;
+  const needsPr = ["review", "repro", "arbitrate"].includes(cmd) ? !local : ["submit-local", "prepare-manual", "exempt"].includes(cmd);
+  if (cmd === "submit-manual") {
+    if (pr !== null || !flags.manifest || !flags.result || !flags["reviewer-family"]) throw new Stop(2, "usage", "submit-manual 要 --manifest、--result、--reviewer-family");
+  } else if (needsPr && pr === null) throw new Stop(2, "usage", cmd + " 要一个 PR 编号");
+  else if (!needsPr && pr !== null) throw new Stop(2, "usage", "--local-commit 不带 PR 编号");
+  if (local && !["review", "repro", "arbitrate"].includes(cmd)) throw new Stop(2, "usage", "--local-commit 只用于 review、repro、arbitrate");
+  if (flags.detached && cmd !== "review") throw new Stop(2, "usage", "--detached 只用于 review");
+  if (waitMinutes !== undefined && !JOB_COMMANDS.includes(cmd)) throw new Stop(2, "usage", cmd + " 不带 --wait-minutes");
+  return { cmd, pr, local, flags, waitMinutes };
+}
+
+// ───────── 可信来源：提示词与脚本都取自固定的 main 提交 ─────────
+
+// run() 在 git fetch 之后把 origin/main 固定成一个提交号放在这里；之后所有读 main 的地方都用它，不再读会前进的 origin/main。
+const pinnedMain = new WeakMap();
+const mainRev = (io) => pinnedMain.get(io) ?? "origin/main";
+
+// 可信副本放在 <git 公共目录>/review-trusted/<提交号>/（任务工作树之外，所有工作树共用；内容由 trusted-export.mjs 核对）。
+export function trustedBase(io) {
+  return join(resolve(io.root, io.git(["rev-parse", "--git-common-dir"]).trim()), "review-trusted");
+}
+export function ensureTrustedCopy(io, mainSha) {
+  return exportTrustedCopy({ git: (args) => io.git(args), base: trustedBase(io), mainSha, randomHex: (length) => io.randomHex(length) });
+}
+
+// 文本里的本地 import（相对路径）：import … from "./x"、export … from "./x"、import "./x"、import("./x")。
+export function localImports(text) {
+  const found = new Set();
+  for (const pattern of [/\b(?:import|export)\s[^"'`;]*?\bfrom\s*["']([^"']+)["']/g, /\bimport\s*["']([^"']+)["']/g, /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g]) {
+    for (const match of text.matchAll(pattern)) if (match[1].startsWith("./") || match[1].startsWith("../")) found.add(match[1]);
+  }
+  return [...found];
+}
+
+// 从入口文件出发，按 main 上的文本逐层数出全部本地依赖（仓库内相对路径，含入口自己）；main 上缺文件抛 Stop(20, trusted-missing)。
+export function dependencyClosure(readMain, entries) {
+  const seen = new Set();
+  const queue = [...entries];
+  while (queue.length > 0) {
+    const file = queue.shift();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const text = readMain(file);
+    if (text === null) throw new Stop(20, "trusted-missing", file + " 不在固定的 main 提交上，无法确认审查脚本可信");
+    for (const specifier of localImports(text)) queue.push(posix.normalize(posix.join(posix.dirname(file), specifier)));
+  }
+  return [...seen].sort();
+}
+
+const GATE_ENTRIES = Object.freeze([".ai/bin/review-run.mjs"]);
+
+// 返回 null 表示继续在当前进程里运行；否则是可信副本的退出码。
+async function trustGate(io, argv, mainSha) {
+  if (io.env.REVIEW_RUN_TRUSTED === mainSha || io.env.TRUSTED_MAIN_SHA === mainSha) return null;
+  // 自检覆盖正在运行的入口及它的全部本地依赖（review-record.mjs、change-classes.mjs、tier.mjs、trusted-export.mjs 等）：任何一个与 main 上的不同都改跑可信副本。
+  const files = dependencyClosure((file) => tryGit(io, ["show", `${mainSha}:${file}`]), GATE_ENTRIES);
+  let same = true;
+  for (const file of files) {
+    let mine = null;
+    try {
+      mine = io.readSelf(file);
+    } catch {
+      mine = null;
+    }
+    if (mine !== tryGit(io, ["show", `${mainSha}:${file}`])) same = false;
+  }
+  if (same) return null;
+  const directory = ensureTrustedCopy(io, mainSha);
+  const result = io.spawn(process.execPath, [join(directory, ".ai", "bin", "review-run.mjs"), ...argv], {
+    cwd: io.root, env: { ...io.env, REVIEW_RUN_TRUSTED: mainSha, TRUSTED_MAIN_SHA: mainSha }, inherit: true,
+  });
+  return result.status ?? 20;
+}
+
+function readPrompt(io, name) {
+  const text = tryGit(io, ["show", `${mainRev(io)}:.ai/prompts/${name}`]);
+  if (text === null) throw new Stop(20, "prompt-missing", `origin/main 上没有 .ai/prompts/${name}`);
+  return text;
+}
+
+// ───────── 取 PR、档位、类别 ─────────
+
+function tierIoOf(io) {
+  return { git: (...args) => io.git(args).trim(), show: (spec) => io.git(["show", spec]) };
+}
+function tierOrNull(io) {
+  try {
+    return readTier(mainRev(io), tierIoOf(io));
+  } catch {
+    return null;
+  }
+}
+function executorOrNull(io) {
+  const text = tryGit(io, ["show", `${mainRev(io)}:.ai/executor`]);
+  const value = text === null ? null : text.replace(/\r?\n$/, "");
+  return value === "cloud" || value === "local" ? value : null;
+}
+
+function ghPr(io, number) {
+  const result = io.gh(["pr", "view", String(number), "--json", "number,headRefOid,baseRefName,headRefName,state,isCrossRepository,body"]);
+  if (result.status !== 0) throw new Stop(20, "pr-unreadable", `gh pr view ${number} 失败`);
+  const pr = JSON.parse(result.stdout);
+  if (pr.state !== "OPEN") throw new Stop(20, "pr-not-open", `PR #${number} 不是打开的`);
+  if (pr.isCrossRepository !== false) throw new Stop(20, "cross-repo", `PR #${number} 不是同仓库的`);
+  if (!SHA40.test(String(pr.headRefOid))) throw new Stop(20, "pr-unreadable", "PR 头提交号不合规");
+  return pr;
+}
+
+// 本地提交的改动列表：git diff --name-status（不检测改名，改名按 D 加 A）。
+function localChanges(io, diffBase) {
+  const out = io.git(["diff", "--no-renames", "--name-status", "-z", diffBase, "HEAD"]);
+  const parts = out.split("\0").filter(Boolean);
+  const list = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) list.push({ path: parts[i + 1], status: parts[i][0] === "A" ? "A" : parts[i][0] === "D" ? "D" : "M" });
+  return list;
+}
+
+// 取一个审查目标（PR 或地基的本地提交）的全部上下文。
+function gatherTarget(io, { pr: number, local, detached }) {
+  const tier = tierOrNull(io);
+  const executor = executorOrNull(io);
+  const deliveryBranch = deliveryBranchFor(tier);
+  if (local) {
+    const branch = tryGit(io, ["rev-parse", "--abbrev-ref", "HEAD"])?.trim();
+    const head = tryGit(io, ["rev-parse", "HEAD"])?.trim();
+    if (branch !== "stage-0" || !SHA40.test(String(head))) throw new Stop(20, "worktree-mismatch", "当前分支不是 stage-0");
+    if (io.git(["status", "--porcelain"]).trim() !== "") throw new Stop(20, "worktree-mismatch", "工作区不干净");
+    const baseSha = mainRev(io);
+    const diffBase = io.git(["merge-base", mainRev(io), "HEAD"]).trim();
+    const changes = localChanges(io, diffBase);
+    const strictCtx = { headBranch: "stage-0", readBlob: blobReaderGit({ git: (args) => io.git(args), baseRev: mainRev(io), headRev: head }) };
+    const kind = "foundation";
+    return {
+      mode: "local", pr: null, headSha: head, baseRef: "main", baseSha, diffBase, headRef: "stage-0", kind, tier, executor, deliveryBranch, changes, strictCtx, body: "",
+      checklist: requiredChecklist({ kind, headRef: "stage-0", changes, strictCtx }), task: "stage-0", cwd: io.root, cleanup() {},
+    };
+  }
+  const pr = ghPr(io, number);
+  const changes = listChanges(io, number);
+  const head = pr.headRefOid;
+  if (tryGit(io, ["cat-file", "-e", head + "^{commit}"]) === null) tryGit(io, ["fetch", "origin", `pull/${number}/head`]);
+  const baseRef = pr.baseRefName;
+  const strictCtx = { headBranch: pr.headRefName, readBlob: blobReaderGit({ git: (args) => io.git(args), baseRev: `origin/${baseRef}`, headRev: head }) };
+  const kind = kindOf({ baseRef, headRef: pr.headRefName, deliveryBranch });
+  const target = {
+    mode: "pr", pr: number, headSha: head, baseRef, headRef: pr.headRefName, kind, tier, executor, deliveryBranch, changes, strictCtx, body: pr.body ?? "", task: taskOf(pr.headRefName),
+    cwd: io.root, detachedDir: null, cleanup() {},
+  };
+  target.required = reviewRequired({ kind, tier, headRef: pr.headRefName, changes, strictCtx });
+  if (target.required) {
+    target.baseSha = io.git(["rev-parse", `origin/${baseRef}`]).trim();
+    target.diffBase = io.git(["merge-base", `origin/${baseRef}`, head]).trim();
+    target.checklist = requiredChecklist({ kind, headRef: pr.headRefName, changes, strictCtx });
+  }
+  target.detached = Boolean(detached);
+  return target;
+}
+
+// 工作树：不带 --detached 时要求 HEAD 等于 PR 头、工作区干净、cezar-ci-head 若存在也等于 HEAD；带 --detached 时建一个分离工作树，审完删除。
+function prepareWorktree(io, target) {
+  if (target.mode !== "pr") return;
+  if (!target.detached) {
+    const head = tryGit(io, ["rev-parse", "HEAD"])?.trim();
+    if (head !== target.headSha) throw new Stop(20, "worktree-mismatch", "HEAD 不是 PR 当前提交");
+    if ((tryGit(io, ["status", "--porcelain"]) ?? "x").trim() !== "") throw new Stop(20, "worktree-mismatch", "工作区不干净");
+    const marker = tryGit(io, ["rev-parse", "--git-path", "cezar-ci-head"])?.trim();
+    if (marker) {
+      const path = resolve(io.root, marker);
+      if (existsSync(path) && readFileSync(path, "utf8").trim() !== head) throw new Stop(20, "worktree-mismatch", "cezar-ci-head 与 HEAD 不一致");
+    }
+    return;
+  }
+  const directory = join(reviewRoot(io), "wt-" + target.pr);
+  if (existsSync(directory)) tryGit(io, ["worktree", "remove", "--force", directory]);
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(dirname(directory), { recursive: true });
+  try {
+    io.git(["worktree", "add", "--detach", directory, target.headSha]);
+  } catch {
+    throw new Stop(20, "worktree-mismatch", "建不出被审提交的分离工作树");
+  }
+  target.cwd = directory;
+  target.cleanup = () => {
+    tryGit(io, ["worktree", "remove", "--force", directory]);
+    rmSync(directory, { recursive: true, force: true });
+  };
+}
+
+// ───────── 作者家族 ─────────
+
+const GRAPH_FILES = Object.freeze(["module-delivery.yaml", "foundation-delivery.yaml"]);
+
+function graphFamily(io, local) {
+  for (const name of local ? [GRAPH_FILES[1], GRAPH_FILES[0]] : GRAPH_FILES) {
+    const text = tryGit(io, ["show", `${mainRev(io)}:.ai/cezar/workflows/${name}`]);
+    if (text === null) continue;
+    const lines = text.split(/\r?\n/);
+    const at = lines.findIndex((line) => /^\s*-\s*id:\s*"?implement"?\s*$/.test(line) || /^\s*-\s*\{\s*id:\s*"?implement"?[,\s]/.test(line));
+    if (at < 0) continue;
+    for (const line of lines.slice(at, at + 8)) {
+      const runner = /runner:\s*"?(\w+)"?/.exec(line)?.[1];
+      if (runner && Object.hasOwn(CLI_FAMILY, runner)) return CLI_FAMILY[runner];
+    }
+  }
+  return null;
+}
+
+// 依次取参数、PR 描述第一行标记、云端图的 implement runner；参数与标记冲突就拒绝；作者会话自审时再核对本机信号。返回 { family, source }。
+export function resolveAuthor(io, { flagAuthor, body, local, detached }) {
+  const marker = local ? null : /^<!-- author-family: (anthropic|openai|google|other) -->/.exec(String(body ?? "").split(/\r?\n/, 1)[0])?.[1] ?? null;
+  if (flagAuthor && marker && flagAuthor !== marker) throw new Stop(20, "author-mismatch", `--author ${flagAuthor} 与 PR 描述里的标记 ${marker} 不同`);
+  let family = flagAuthor ?? marker;
+  let source = flagAuthor ? "argument" : marker ? "pr-body" : null;
+  if (!family) {
+    family = graphFamily(io, local);
+    source = family ? "graph" : null;
+  }
+  if (!family) throw new Stop(20, "author-unknown", "作者家族不明：加 --author，或在 PR 描述第一行写 <!-- author-family: <家族> -->");
+  if (!detached) {
+    const signals = Object.keys(SESSION_FAMILY_ENV).filter((name) => io.env[name]);
+    if (signals.length === 1 && SESSION_FAMILY_ENV[signals[0]] !== family) throw new Stop(20, "author-mismatch", `本机环境显示这是 ${SESSION_FAMILY_ENV[signals[0]]} 的会话，但作者家族是 ${family}`);
+  }
+  return { family, source };
+}
+
+// ───────── 材料 ─────────
+
+function runCopyScript(io, directory, script, args, { cwd, timeoutMs = 120000, runner = process.execPath, runnerArgs = [] } = {}) {
+  if (!existsSync(join(directory, script))) return { text: "未取到：可信副本里没有 " + script };
+  const result = io.spawn(runner, [...runnerArgs, join(directory, script), ...args], { cwd: cwd ?? io.root, timeoutMs });
+  if (result.error || result.signal) return { text: "未取到：" + (result.error ?? "超时") };
+  return { status: result.status, text: (result.stdout + result.stderr).trim() };
+}
+
+function section(index, title, body) {
+  return `## ${index}. ${title}\n\n${body.trim() === "" ? "（空）" : body.trim()}\n`;
+}
+
+const E2E_DIRS = Object.freeze(["e2e/acceptance/", "e2e/support/", "e2e/fixtures/"]);
+
+function buildMaterials(io, target, dir) {
+  const parts = ["# 审查材料\n"];
+  parts.push(section(1, "PR 描述", target.body.slice(0, 20000)));
+  // 第 2 节：检查状态
+  let checks = "未取到：gh pr checks 失败";
+  if (target.mode === "pr") {
+    const result = io.gh(["pr", "checks", String(target.pr), "--json", "name,state,link"]);
+    try {
+      const rows = JSON.parse(result.stdout);
+      checks = "| 检查 | 状态 | 链接 |\n|---|---|---|\n" + rows.map((row) => `| ${row.name} | ${row.state} | ${row.link ?? ""} |`).join("\n");
+    } catch {
+      checks = "未取到：gh pr checks 没有可读的输出";
+    }
+    const marker = tryGit(io, ["rev-parse", "--git-path", "cezar-ci-head"])?.trim();
+    const recorded = marker && existsSync(resolve(io.root, marker)) ? readFileSync(resolve(io.root, marker), "utf8").trim() : null;
+    if (recorded === target.headSha) checks += "\n\n`wait-checks.sh` 已在这个提交上核对 `verify`、`guard`、`e2e`、`Vercel`。";
+  } else {
+    const log = join(io.root, "local", "review", "stage-0", "verify.log");
+    checks = target.executor === "cloud" ? "`verify` 节点已在这个工作树上通过。" : existsSync(log) ? "本地 `pnpm verify` 的输出在 local/review/stage-0/verify.log（末尾 40 行）：\n\n```\n" + readFileSync(log, "utf8").trimEnd().split("\n").slice(-40).join("\n") + "\n```" : "未取到：local/review/stage-0/verify.log 不存在";
+  }
+  parts.push(section(2, "检查状态", checks));
+  // 第 3 节：改动
+  const stat = tryGit(io, ["diff", "--stat", target.diffBase, target.mode === "local" ? "HEAD" : target.headSha]) ?? "未取到：git diff --stat 失败";
+  const lines = target.changes === null ? "改动列表达到接口上限（3000 个），只有上面的 `git diff --stat`。" : target.changes.map((change) => `${change.status} ${change.path}`).join("\n");
+  parts.push(section(3, "改动", "```\n" + stat.trimEnd() + "\n```\n\n" + lines));
+  // 第 4 节：预演（类别不是 module、foundation）
+  let copy = null;
+  const mainSha = pinnedMain.get(io) ?? io.git(["rev-parse", "origin/main"]).trim();
+  const copyDir = () => (copy ??= io.env.TRUSTED_DIR ? io.env.TRUSTED_DIR : ensureTrustedCopy(io, mainSha));
+  if (target.kind !== "module" && target.kind !== "foundation") {
+    const preview = runCopyScript(io, copyDir(), ".github/scripts/release-preview.mjs", ["--pr", String(target.pr)], { cwd: io.root });
+    parts.push(section(4, "预演（release-preview，可信副本）", preview.text));
+  }
+  // 第 5 节：e2e 报告
+  let e2e = "未取到：不是 PR 审查，没有预览站的报告。清单第 9 条按“无法核对”处理，不因此给 must。";
+  if (target.mode === "pr") {
+    const listed = io.gh(["run", "list", "--commit", target.headSha, "--workflow", "e2e.yml", "--event", "deployment_status", "--json", "databaseId,conclusion", "--limit", "5"]);
+    let first = null;
+    try {
+      first = JSON.parse(listed.stdout)[0] ?? null;
+    } catch {
+      first = null;
+    }
+    if (first) {
+      const target5 = join(dir, "e2e");
+      mkdirSync(target5, { recursive: true });
+      const got = io.gh(["run", "download", String(first.databaseId), "--name", "playwright-" + target.headSha, "--dir", target5]);
+      e2e = got.status === 0 ? `运行 ${first.databaseId}（结论 ${first.conclusion}）的报告已下载到 ${target5}` : `未取到：下载运行 ${first.databaseId} 的报告失败。清单第 9 条按“无法核对”处理，不因此给 must。`;
+    } else {
+      e2e = "未取到：这个提交没有 e2e 运行。清单第 9 条按“无法核对”处理，不因此给 must。";
+    }
+  }
+  parts.push(section(5, "e2e 报告", e2e));
+  // 第 6 节：附加（要运行脚本的一律用可信副本里的，不运行被审提交里的版本）
+  const extra = [];
+  const closing = [];
+  for (const change of target.changes ?? []) {
+    if (!/^docs\/decisions\/.+\.md$/.test(change.path) || change.status === "D") continue;
+    const diff = tryGit(io, ["diff", "-U0", target.diffBase, target.headSha, "--", change.path]) ?? "";
+    for (const line of diff.split("\n")) if (line.startsWith("+- 债务关闭 D-")) closing.push(line.slice(1));
+  }
+  extra.push("### 声称关闭的遗留\n" + (closing.length > 0 ? closing.join("\n") : "（无）"));
+  if (target.kind === "release") {
+    const open = runCopyScript(io, copyDir(), ".ai/bin/debt.mjs", ["list", "--open"], { cwd: io.root });
+    extra.push("### 未关闭的审查遗留（debt.mjs list --open）\n" + open.text);
+  }
+  if (target.kind === "d1") {
+    const gate = runCopyScript(io, copyDir(), ".ai/bin/validate_intake.py", ["--d1-gate", "docs/intake-checklist.json"], { cwd: target.cwd, runner: "python", runnerArgs: ["-I", "-B"] });
+    extra.push("### D1 校验器（--d1-gate）\n" + gate.text);
+  }
+  const triggers = target.changes === null ? [] : strictReviewTriggers(target.changes, target.strictCtx);
+  if (triggers.some((path) => E2E_DIRS.some((prefix) => String(path).startsWith(prefix)))) {
+    const proof = runCopyScript(io, copyDir(), ".ai/bin/required-tests.mjs", ["diff", target.diffBase, target.headSha, "--trusted-ref", mainSha], { cwd: io.root, timeoutMs: 60000 });
+    const known = proof.status === 0 || proof.status === 10 || proof.status === 20;
+    extra.push("### 锁定测试的机械证据（required-tests.mjs diff）\n" + (known ? `退出码 ${proof.status}\n\n${proof.text}` : `${proof.text.startsWith("未取到") ? proof.text : "未取到：退出码 " + proof.status}\n\nS3 按附录 B.4 逐项人工核对，不用 PR 自带的输出代替。`));
+  }
+  parts.push(section(6, "附加", extra.join("\n\n")));
+  return parts.join("\n");
+}
+
+// ───────── 提示词 ─────────
+
+const PROMPT_BODY = Object.freeze({ module: "module-review.md", foundation: "foundation-review.md" });
+
+function buildPrompt(io, target, { dir, dismissedSection = "" }) {
+  const bodyName = PROMPT_BODY[target.kind] ?? "maintainer-review.md";
+  const parts = [readPrompt(io, bodyName).trimEnd()];
+  if (target.checklist === "strict") parts.push(readPrompt(io, "strict-review.md").trimEnd());
+  const subject = target.mode === "pr" ? `PR #${target.pr}，目标 \`${target.baseRef}\`` : "地基的本地提交（分支 stage-0，目标 `main`）";
+  parts.push([
+    `只审这个提交号：\`${target.headSha}\`（${subject}），只看它相对 \`${target.diffBase}\` 的改动。`,
+    "只审查，不改文件，不提交，不推送，不用 GitHub 写命令；不联网，需要的 GitHub 信息已放进材料。",
+    `材料在 \`${join(dir, "materials.md")}\`；各检查在这个提交上的状态见材料第 2 节。`,
+  ].join("\n"));
+  if (dismissedSection) parts.push(dismissedSection.trimEnd());
+  parts.push(readPrompt(io, "review-output.md").trimEnd());
+  return parts.join("\n\n") + "\n";
+}
+
+// ───────── 选审查命令行并调用 ─────────
+
+// Windows 上 .cmd、.bat 要经 cmd.exe；返回 { command, args, windowsVerbatimArguments }。
+function buildCommand(io, cli, args) {
+  if (io.platform !== "win32") return { command: cli, args, windowsVerbatimArguments: false };
+  const found = io.spawn("where.exe", [cli], { timeoutMs: 20000 });
+  const first = String(found.stdout ?? "").split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+  if (found.status !== 0 || !first) return { command: cli, args, windowsVerbatimArguments: false };
+  if (/\.(cmd|bat)$/i.test(first)) return { command: "cmd.exe", args: ["/d", "/s", "/c", `"${first}" ${args.map((arg) => `"${arg}"`).join(" ")}`], windowsVerbatimArguments: true };
+  return { command: first, args, windowsVerbatimArguments: false };
+}
+
+function cliAvailable(io, cli) {
+  const call = buildCommand(io, cli, ["--version"]);
+  const result = io.spawn(call.command, call.args, { timeoutMs: 20000, windowsVerbatimArguments: call.windowsVerbatimArguments });
+  return result.status === 0;
+}
+
+// 候选：先是可用的另一家，再是（同家族允许时的）作者那一款。
+// avoidFamily（仲裁用：原审查者的家族）：候选里有别的选择时排到后面；排除作者家族的规则不变。会话总是新的，原审查者的会话不会被复用。
+function chooseCandidates(io, target, authorFamily, forced, avoidFamily = null) {
+  const others = (CLI_ORDER[authorFamily] ?? ["claude", "codex"]).filter((cli) => forced === "auto" || forced === cli)
+    .sort((a, b) => Number(CLI_FAMILY[a] === avoidFamily) - Number(CLI_FAMILY[b] === avoidFamily));
+  const list = others.filter((cli) => cliAvailable(io, cli));
+  const own = CLI_OF_FAMILY[authorFamily];
+  if (own && (forced === "auto" || forced === own) && !list.includes(own) && sameFamilyAllowed({ kind: target.kind, required: target.checklist, tier: target.tier, executor: target.executor }) && cliAvailable(io, own)) list.push(own);
+  if (list.length === 0) throw new Stop(20, "no-independent-reviewer", "没有合规的审查者：另一家的命令行不可用，同家族审查也不在允许范围内");
+  return list;
+}
+const CLI_ORDER = Object.freeze({ openai: ["claude"], anthropic: ["codex"], google: ["claude", "codex"], other: ["claude", "codex"] });
+
+// 调一款命令行，格式不对或调用失败时同一款再调一次；返回 { cli, parsed, text } 或 { cli, failed: "cli-failed" | "format" }。
+function invokeReviewer(io, cli, prompt, cwd, resultPath, parser = parseReviewerOutput) {
+  const timeoutMs = Math.max(1, Number(io.env.REVIEW_TIMEOUT_MINUTES ?? 30) || 30) * 60000;
+  const call = buildCommand(io, cli, [...CLI_ARGS[cli]]);
+  let failed = "cli-failed";
+  let hint = "";
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const text = hint ? prompt + "\n" + hint + "\n" : prompt;
+    const result = io.spawn(call.command, call.args, { cwd, input: text, timeoutMs, windowsVerbatimArguments: call.windowsVerbatimArguments });
+    if (result.status !== 0 || result.signal || result.error) {
+      failed = "cli-failed";
+      hint = "";
+      continue;
+    }
+    writeFileSync(resultPath, result.stdout);
+    const parsed = parser(result.stdout);
+    if (parsed.errors.length === 0) return { cli, parsed, text: result.stdout };
+    failed = "format";
+    hint = `上一次的回复没有按格式收尾（${parsed.errors.join("、")}），只按最后的格式收尾。`;
+  }
+  return { cli, failed };
+}
+
+// ───────── 回执 ─────────
+
+const FINDING_FIELDS = Object.freeze(["id", "kind", "severity", "risk", "path", "summary", "repro", "gate"]);
+
+// 审查者给的意见只留八个已知字段，处置按种类定：must 为 open，suggest 为 deferred。
+function normalizeFindings(list) {
+  return list.map((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+    const out = {};
+    for (const key of FINDING_FIELDS) if (Object.hasOwn(item, key)) out[key] = item[key];
+    out.disposition = out.kind === "must" ? "open" : "deferred";
+    return out;
+  });
+}
+
+// 本任务之前的轮次里处置为 deferred、本轮没有重新提出（path 与 summary 都相同算重提）的建议项一并带入，id 改为 R<原轮次>-<原 id>。
+export function carriedSuggestions(prior, fresh) {
+  const seen = new Set(fresh.filter((item) => item && typeof item === "object").map((item) => item.path + "\0" + item.summary));
+  const out = [];
+  for (const { round, receipt } of prior) {
+    for (const item of receipt.findings ?? []) {
+      if (item?.disposition !== "deferred" || item.kind !== "suggest") continue;
+      const key = item.path + "\0" + item.summary;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ ...item, id: /^R[1-9][0-9]*-/.test(item.id) ? item.id : `R${round}-${item.id}` });
+    }
+  }
+  return out;
+}
+
+const payloadSize = (receipt, pr) => JSON.stringify({ pr: String(pr ?? 0), nonce: "0".repeat(16), receipt: Buffer.from(JSON.stringify(receipt), "utf8").toString("base64url") }).length;
+
+// 超长时先丢带入的建议项（最旧的先丢），再丢本轮的建议项（P3 先丢），每丢一项 truncated 加一；must 一项不丢。仍超长返回 null。
+export function fitReceipt(receipt, pr) {
+  const next = { ...receipt, findings: [...receipt.findings] };
+  const droppable = () => {
+    const carried = next.findings.findIndex((item) => item?.kind === "suggest" && /^R[1-9][0-9]*-/.test(String(item.id)));
+    if (carried >= 0) return carried;
+    for (const severity of ["P3", "P2", "P1"]) {
+      const at = next.findings.findIndex((item) => item?.kind === "suggest" && item.severity === severity);
+      if (at >= 0) return at;
+    }
+    return -1;
+  };
+  while (next.findings.length > MAX_FINDINGS || payloadSize(next, pr) > MAX_PAYLOAD) {
+    const at = droppable();
+    if (at < 0) return null;
+    next.findings.splice(at, 1);
+    next.truncated += 1;
+  }
+  return next;
+}
+
+function validationContext(target) {
+  if (target.mode === "local") {
+    return { mode: "local", local: { head: target.headSha, branch: "stage-0", mainSha: target.baseSha }, changes: target.changes, strictCtx: target.strictCtx, tier: target.tier, executor: target.executor };
+  }
+  return {
+    mode: "pr", inputPr: target.pr, pr: { number: target.pr, headSha: target.headSha, baseRef: target.baseRef, headRef: target.headRef, sameRepo: true, state: "open" },
+    changes: target.changes, strictCtx: target.strictCtx, tier: target.tier, executor: target.executor, deliveryBranch: target.deliveryBranch,
+    actor: "precheck", maintainer: "precheck", machine: "precheck",
+  };
+}
+
+function sessionOf(io, flags, task) {
+  const candidates = [flags["author-session"], io.env.CEZ_RUN_ID, "local-" + task];
+  return candidates.find((value) => typeof value === "string" && SESSION.test(value)) ?? "local-task";
+}
+
+// ───────── 提交给签发工作流并核对 ─────────
+
+// arbitration 为真时提交的是仲裁记录：运行结论应是 success；它不写 independent-review 状态，所以不核对头提交上的最新状态（逐条裁决的状态由调用方核对）。
+async function dispatchAndVerify(io, { receipt, pr, dir, tag = "", exempt = false, arbitration = false }) {
+  const file = join(dir, `dispatch${tag}.json`);
+  let record = readJson(file);
+  const fresh = record && typeof record.dispatchedAt === "string" && io.now().getTime() - Date.parse(record.dispatchedAt) < DISPATCH_FRESH_MS && typeof record.nonce === "string";
+  if (!fresh) {
+    const nonce = io.randomHex(16);
+    const payload = { pr: String(pr), nonce, receipt: Buffer.from(JSON.stringify(receipt), "utf8").toString("base64url") };
+    const result = io.gh(["workflow", "run", "independent-review.yml", "--ref", "main", "--json"], { input: JSON.stringify(payload) });
+    if (result.status !== 0) throw new Stop(21, "dispatch-failed", "触发 independent-review 失败：" + String(result.stderr).trim().slice(0, 200));
+    record = { nonce, dispatchedAt: nowIso(io) };
+    writeJson(file, record);
+  }
+  const since = Date.parse(record.dispatchedAt) - 60000;
+  const started = io.now().getTime();
+  let found = null;
+  for (;;) {
+    const listed = io.gh(["run", "list", "--workflow", "independent-review.yml", "--event", "workflow_dispatch", "--branch", "main", "--json", "databaseId,displayTitle,status,conclusion,createdAt", "--limit", "100"]);
+    let rows = [];
+    try {
+      rows = JSON.parse(listed.stdout);
+    } catch {
+      rows = [];
+    }
+    found = rows.find((row) => Date.parse(row.createdAt) >= since && row.displayTitle === "independent review " + record.nonce && row.status === "completed") ?? null;
+    if (found || io.now().getTime() - started > RUN_WAIT_MS) break;
+    await io.sleep(POLL_MS);
+  }
+  if (!found) throw new Stop(21, "run-not-found", "15 分钟内没有等到 independent-review 的运行结束");
+  const link = `运行 ${found.databaseId}`;
+  if (found.conclusion === "cancelled") throw new Stop(21, "run-cancelled", link + " 被取消");
+  const status = exempt || arbitration ? { state: "success" } : statusOf(receipt);
+  const expected = status.state === "success" ? "success" : "failure";
+  if (found.conclusion !== expected) throw new Stop(21, "run-mismatch", `${link} 的结论是 ${found.conclusion}，回执应得 ${expected}`);
+  if (arbitration) return found.databaseId;
+  const latest = readLatestStatus(receipt.headSha, io);
+  const targetId = /\/actions\/runs\/([1-9][0-9]*)$/.exec(String(latest?.target_url ?? ""))?.[1];
+  if (!latest || Number(targetId) !== found.databaseId) throw new Stop(21, "superseded", `头提交上最新的 independent-review 状态不是 ${link} 给的（可能被后一轮覆盖）`);
+  if (latest.state !== status.state || (exempt && latest.description !== "exempt " + receipt.kind)) throw new Stop(21, "status-mismatch", `${link} 给出的状态与回执不符`);
+  if (!exempt && receipt.verdict === "approve") {
+    const signed = readReviewRecord({ pr, sha: receipt.headSha, artifact: "review" }, io);
+    if (!signed.ok || signed.data?.verdict !== "approve") throw new Stop(21, "artifact-mismatch", `${link} 没有产出可读的 review-<头> 产物`);
+  }
+  return found.databaseId;
+}
+
+// ───────── review ─────────
+
+function exitCodeOf(verdict, escalate) {
+  return verdict === "approve" ? 0 : verdict === "human" ? 11 : escalate ? 12 : 10;
+}
+
+function writeLatest(io, task, lines) {
+  mkdirSync(taskDir(io, task), { recursive: true });
+  writeFileSync(join(taskDir(io, task), "latest.md"), lines.join("\n") + "\n");
+}
+
+function newRound(io, task) {
+  const round = (roundNumbers(io, task).at(-1) ?? 0) + 1;
+  const dir = roundDir(io, task, round);
+  mkdirSync(dir, { recursive: true });
+  return { round, dir };
+}
+
+// 已有结论：receipt 产物签发过 approve，且按当前档位与改动重跑 validateReceipt 仍合规。
+function alreadySigned(io, target) {
+  try {
+    const record = readReviewRecord({ pr: target.pr, sha: target.headSha, artifact: "receipt" }, io);
+    if (!record.ok || record.data === null || record.data.verdict !== "approve") return false;
+    return validateReceipt(originalReceipt(record.data), { ...validationContext(target) }).ok;
+  } catch {
+    return false;
+  }
+}
+
+// 材料、提示词与清单（review 与 prepare-manual 共用），返回 { round, dir, prompt }。
+function prepareRound(io, target, author, extra = {}) {
+  const { round, dir } = newRound(io, target.task);
+  writeFileSync(join(dir, "materials.md"), buildMaterials(io, target, dir));
+  const prompt = buildPrompt(io, target, { dir, dismissedSection: extra.dismissedSection ?? "" });
+  writeFileSync(join(dir, "prompt.md"), prompt);
+  writeJson(join(dir, "manifest.json"), {
+    repo: io.env.GITHUB_REPOSITORY ?? null, pr: target.pr, headSha: target.headSha, baseRef: target.baseRef, baseSha: target.baseSha, diffBase: target.diffBase, kind: target.kind,
+    checklist: target.checklist, round, authorFamily: author.family, authorSource: author.source, task: target.task, promptSha256: sha256(prompt), createdAt: nowIso(io),
+  });
+  return { round, dir, prompt };
+}
+
+function buildReceipt(io, target, { round, author, reviewer, parsed, prior, flags, dismissed = [] }) {
+  const fresh = normalizeFindings(parsed.findings);
+  const carried = carriedSuggestions(prior, fresh);
+  const receipt = {
+    schema: 1, pr: target.pr, headSha: target.headSha, baseRef: target.baseRef, baseSha: target.baseSha, diffBase: target.diffBase, kind: target.kind,
+    authorFamily: author.family, authorSource: author.source, authorSession: sessionOf(io, flags, target.task),
+    reviewerFamily: reviewer.family, reviewerSession: reviewer.session, reviewerTool: reviewer.tool,
+    checklist: target.checklist, round, verdict: parsed.verdict, findings: [...fresh, ...carriedDismissed(dismissed, fresh), ...carried], closesDebt: parsed.closes, truncated: 0, createdAt: nowIso(io),
+  };
+  return receipt;
+}
+
+function escalates(prior, receipt) {
+  if (receipt.verdict !== "changes" || receipt.checklist !== "strict") return false;
+  const heads = new Set(prior.filter(({ receipt: item }) => item.verdict === "changes").map(({ receipt: item }) => item.headSha));
+  return heads.size >= 2;
+}
+
+// 打印每条意见的一行摘要供人读。
+function summaryLines(receipt, extra = []) {
+  const musts = receipt.findings.filter((item) => item.kind === "must");
+  return [
+    `# 审查结果（任务第 ${receipt.round} 轮）`, `被审提交：${receipt.headSha}`, `清单：${receipt.checklist}；结论：${receipt.verdict}；审查者：${receipt.reviewerTool}（${receipt.reviewerFamily}）`,
+    ...musts.map((item) => `- [${item.disposition}] ${item.id} ${item.severity} ${item.path}：${item.summary}（repro：${item.repro}）`), ...extra,
+  ];
+}
+
+// 升级判定、提交与核对、写 latest.md、按结论退出（review 与续跑共用）。
+async function finishReview(io, target, { receipt, dir, prior }) {
+  const escalate = escalates(prior, receipt);
+  if (target.mode === "pr") {
+    const runId = await dispatchAndVerify(io, { receipt, pr: target.pr, dir });
+    writeJson(join(dir, "signed.json"), { runId, at: nowIso(io) });
+  }
+  writeLatest(io, target.task, summaryLines(receipt, escalate ? ["更严清单在两个不同的被审提交上都给过 changes：升级（退出 12）。"] : []));
+  say(io, "VERDICT: " + receipt.verdict);
+  return exitCodeOf(receipt.verdict, escalate);
+}
+
+// 上一次在提交或等签发的途中中断（有这个提交的回执和 dispatch.json、没有 signed.json）：接着提交与核对，不重新审查。
+function resumableRound(io, target, prior) {
+  const last = prior.at(-1);
+  if (!last || last.receipt.headSha !== target.headSha || last.receipt.pr !== target.pr) return null;
+  if (!existsSync(join(last.dir, "dispatch.json")) || existsSync(join(last.dir, "signed.json"))) return null;
+  return last;
+}
+
+async function reviewCommand(io, parsed) {
+  const { pr, local, flags } = parsed;
+  const target = gatherTarget(io, { pr, local, detached: flags.detached });
+  try {
+    if (target.mode === "pr" && !target.required) {
+      say(io, "review not-required " + (target.kind ?? "unknown"));
+      return 0;
+    }
+    prepareWorktree(io, target);
+    if (target.mode === "pr" && alreadySigned(io, target)) {
+      say(io, "review ok (already signed)");
+      return 0;
+    }
+    const prior = priorRounds(io, target.task, target.headSha);
+    const again = target.mode === "pr" ? resumableRound(io, target, prior) : null;
+    if (again) return await finishReview(io, target, { receipt: again.receipt, dir: again.dir, prior: prior.filter((item) => item.round !== again.round) });
+    const author = resolveAuthor(io, { flagAuthor: flags.author, body: target.body, local: target.mode === "local", detached: flags.detached });
+    const dismissed = dismissedEntries(io, target.task, target.headSha, { pr: target.mode === "pr" ? target.pr : null });
+    const prepared = prepareRound(io, target, author, { dismissedSection: dismissedSection(dismissed) });
+    const candidates = chooseCandidates(io, target, author.family, flags.cli ?? "auto");
+    let receipt = null;
+    let failure = "cli-failed";
+    for (const cli of candidates) {
+      const attempt = invokeReviewer(io, cli, prepared.prompt, target.cwd, join(prepared.dir, "result.md"));
+      if (attempt.failed) {
+        failure = attempt.failed;
+        continue;
+      }
+      const reviewer = { family: CLI_FAMILY[cli], tool: cli + "-cli", session: `${cli}-${io.randomHex(12)}` };
+      const fitted = fitReceipt(buildReceipt(io, target, { round: prepared.round, author, reviewer, parsed: attempt.parsed, prior, flags, dismissed }), target.pr);
+      if (!fitted) throw new Stop(20, "too-large", "回执超过 64000 字，丢掉所有建议项后仍然放不下");
+      const verdict = validateReceipt(fitted, validationContext(target));
+      if (!verdict.ok) throw new Stop(20, "invalid", verdict.errors.join("、"));
+      receipt = fitted;
+      break;
+    }
+    if (!receipt) throw new Stop(20, failure, failure === "format" ? "审查者两次都没有按格式收尾" : "审查命令行调用失败");
+    writeJson(join(prepared.dir, "receipt.json"), receipt);
+    return await finishReview(io, target, { receipt, dir: prepared.dir, prior });
+  } finally {
+    target.cleanup();
+  }
+}
+
+// ───────── submit-local / prepare-manual / submit-manual / exempt ─────────
+
+async function submitLocalCommand(io, parsed) {
+  const pr = ghPr(io, parsed.pr);
+  const dirTask = taskDir(io, "stage-0");
+  let chosen = null;
+  for (const round of roundNumbers(io, "stage-0").reverse()) {
+    const receipt = readJson(join(roundDir(io, "stage-0", round), "receipt.json"));
+    if (receipt?.verdict === "approve") {
+      chosen = { round, receipt };
+      break;
+    }
+  }
+  if (!chosen) throw new Stop(20, "no-approval", "local/review/stage-0/ 里没有结论为 approve 的回执");
+  if (pr.headRefName !== "stage-0" || pr.baseRefName !== "main" || pr.headRefOid !== chosen.receipt.headSha) throw new Stop(20, "stale-head", "PR 头不是回执审过的 stage-0 提交（或目标不是 main）");
+  const receipt = { ...chosen.receipt, pr: parsed.pr };
+  const target = gatherTarget(io, { pr: parsed.pr, local: false, detached: false });
+  if (!target.required) throw new Stop(20, "invalid", "kind");
+  const verdict = validateReceipt(receipt, validationContext(target));
+  if (!verdict.ok) throw new Stop(20, "invalid", verdict.errors.join("、"));
+  const dir = roundDir(io, "stage-0", chosen.round);
+  writeJson(join(dir, "receipt-pr.json"), receipt);
+  await dispatchAndVerify(io, { receipt, pr: parsed.pr, dir, tag: "-pr" });
+  void dirTask;
+  say(io, "VERDICT: " + receipt.verdict);
+  return 0;
+}
+
+async function prepareManualCommand(io, parsed) {
+  const { flags } = parsed;
+  const target = gatherTarget(io, { pr: parsed.pr, local: false, detached: false });
+  if (!target.required) {
+    say(io, "review not-required " + (target.kind ?? "unknown"));
+    return 0;
+  }
+  const author = resolveAuthor(io, { flagAuthor: flags.author, body: target.body, local: false, detached: true });
+  const prepared = prepareRound(io, target, author);
+  say(io, "提示词：" + join(prepared.dir, "prompt.md"));
+  say(io, `提交命令（审查完把回复存成文件后由你自己运行）：node .ai/bin/review-run.mjs submit-manual --manifest ${join(prepared.dir, "manifest.json")} --result <你保存回复的文件> --reviewer-family <审查者的家族>`);
+  return 0;
+}
+
+async function submitManualCommand(io, parsed) {
+  const { flags } = parsed;
+  const manifest = readJson(resolve(io.root, flags.manifest));
+  if (!manifest || !Number.isSafeInteger(manifest.pr) || !SHA40.test(String(manifest.headSha))) throw new Stop(20, "manifest", "清单读不出来或字段不合规");
+  const manifestDir = dirname(resolve(io.root, flags.manifest));
+  const promptFile = join(manifestDir, "prompt.md");
+  if (!existsSync(promptFile) || sha256(readFileSync(promptFile, "utf8")) !== manifest.promptSha256) throw new Stop(20, "manifest", "清单旁的 prompt.md 与清单记的摘要不符");
+  const target = gatherTarget(io, { pr: manifest.pr, local: false, detached: false });
+  if (target.headSha !== manifest.headSha || target.baseRef !== manifest.baseRef) throw new Stop(20, "stale-head", "PR 当前头或目标与清单不同，请重新 prepare-manual");
+  if (!target.required) throw new Stop(20, "invalid", "kind");
+  if (manifest.kind !== "module" || manifest.checklist === "strict") {
+    if (!io.isTTY.stdin || !io.isTTY.stdout) throw new Stop(2, "usage", "这一类 PR 的手动回执要在终端里运行，并输入被审提交号的前 7 位");
+    const typed = await io.ask(`输入被审提交号的前 7 位（${manifest.headSha.slice(0, 7)}）确认你审的就是它：`);
+    if (typed !== manifest.headSha.slice(0, 7)) throw new Stop(2, "usage", "输入的提交号前 7 位不符");
+  }
+  const resultText = readFileSync(resolve(io.root, flags.result), "utf8");
+  const answer = parseReviewerOutput(resultText);
+  if (answer.errors.length > 0) throw new Stop(20, "format", "回复没有按格式收尾：" + answer.errors.join("、"));
+  const prior = priorRounds(io, target.task, target.headSha);
+  const reviewer = { family: flags["reviewer-family"], tool: "manual", session: `manual-${io.randomHex(12)}` };
+  const author = { family: manifest.authorFamily, source: manifest.authorSource };
+  const built = buildReceipt(io, { ...target, baseSha: manifest.baseSha, diffBase: manifest.diffBase, checklist: manifest.checklist }, { round: manifest.round, author, reviewer, parsed: answer, prior, flags });
+  const receipt = fitReceipt(built, target.pr);
+  if (!receipt) throw new Stop(20, "too-large", "回执超长");
+  // 手动回执只接受维护者账号提交：本地预校验按"提交者就是你自己"跳过 V4，真正的核对在工作流里。
+  const verdict = validateReceipt(receipt, validationContext({ ...target, checklist: manifest.checklist }));
+  if (!verdict.ok) throw new Stop(20, "invalid", verdict.errors.join("、"));
+  writeJson(join(manifestDir, "receipt.json"), receipt);
+  const escalate = escalates(prior, receipt);
+  await dispatchAndVerify(io, { receipt, pr: target.pr, dir: manifestDir });
+  writeLatest(io, target.task, summaryLines(receipt));
+  say(io, "VERDICT: " + receipt.verdict);
+  return exitCodeOf(receipt.verdict, escalate);
+}
+
+async function exemptCommand(io, parsed) {
+  const pr = ghPr(io, parsed.pr);
+  const tier = tierOrNull(io);
+  const deliveryBranch = deliveryBranchFor(tier);
+  const kind = kindOf({ baseRef: pr.baseRefName, headRef: pr.headRefName, deliveryBranch });
+  if (kind !== "report" && kind !== "approval") throw new Stop(2, "usage", "exempt 只用于 report、approval 两类");
+  const receipt = { schema: 1, pr: parsed.pr, headSha: pr.headRefOid, baseRef: pr.baseRefName, kind, verdict: "exempt", createdAt: nowIso(io) };
+  const changes = listChanges(io, parsed.pr);
+  const verdict = validateExempt(receipt, {
+    mode: "pr", inputPr: parsed.pr, pr: { number: parsed.pr, headSha: pr.headRefOid, baseRef: pr.baseRefName, headRef: pr.headRefName, sameRepo: true, state: "open" },
+    changes, tier, deliveryBranch, actor: "precheck", maintainer: "precheck", machine: "precheck",
+  });
+  if (!verdict.ok) throw new Stop(20, "invalid", verdict.errors.join("、"));
+  const { dir } = newRound(io, taskOf(pr.headRefName));
+  writeJson(join(dir, "receipt-exempt.json"), receipt);
+  await dispatchAndVerify(io, { receipt, pr: parsed.pr, dir, tag: "-exempt", exempt: true });
+  say(io, "review exempt " + kind);
+  return 0;
+}
+
+// ───────── 复现与仲裁（M6B 2.20） ─────────
+
+const REPRO_LIMIT = 5;
+const REPRO_TIMEOUT_MS = 10 * 60 * 1000;
+// 含这些字符的 repro 一律不运行：shell 元字符、反斜线、换行；% 与 ^ 在 Windows 的 cmd.exe 里也会被展开，一并拒绝。
+const SHELL_CHARS = /[;|&$`<>(){}\\%^\r\n]/;
+const REPRO_ENV_KEEP = Object.freeze(["PATH", "HOME", "USERPROFILE", "SystemRoot", "COREPACK_HOME", "PNPM_HOME"]);
+const NO_MATCH = /No test files found|No test found in suite|no tests to run|No tests found/i;
+const FAILED_MARK = /\bFAIL\s|Test Files\s.*\bfailed\b|# fail [1-9]|error TS\d+|\b[1-9][0-9]* problems?\b/;
+
+// 按空白切分，双引号里的空格不切；引号没配对返回 null。
+function tokenize(text) {
+  const out = [];
+  let current = "";
+  let quoted = false;
+  let started = false;
+  for (const char of text) {
+    if (char === '"') {
+      quoted = !quoted;
+      started = true;
+    } else if (!quoted && /\s/.test(char)) {
+      if (started) out.push(current);
+      current = "";
+      started = false;
+    } else {
+      current += char;
+      started = true;
+    }
+  }
+  if (quoted) return null;
+  if (started) out.push(current);
+  return out;
+}
+
+// 审查者给的 repro 只认八种形状（M6B-RD-5）：返回 { ok: true, command, args } 或 { ok: false, reason: "shell" | "not-allowed" }。
+// tracked 是被审提交里已跟踪的文件路径集合；路径必须在里面、不以 - 开头、不含 ..；-t 后面的用例名不以 - 开头。
+export function reproShape(text, tracked) {
+  if (typeof text !== "string" || text.trim() === "") return { ok: false, reason: "not-allowed" };
+  if (SHELL_CHARS.test(text)) return { ok: false, reason: "shell" };
+  const tokens = tokenize(text.trim());
+  if (tokens === null || tokens.length === 0) return { ok: false, reason: "not-allowed" };
+  if (tokens[0] === "corepack") tokens.shift();
+  const fileOk = (path) => typeof path === "string" && tracked.has(path) && !path.startsWith("-") && !path.split("/").includes("..");
+  const nameOk = (rest) => rest.length === 0 || (rest.length === 2 && rest[0] === "-t" && rest[1] !== "" && !rest[1].startsWith("-"));
+  const pnpm = (args) => ({ ok: true, command: "corepack", args: ["pnpm", ...args] });
+  const [a, b, c, d, ...tail] = tokens;
+  if (a === "pnpm" && b === "vitest" && c === "run" && fileOk(d) && nameOk(tail)) return pnpm(["vitest", "run", d, ...tail]);
+  if (a === "pnpm" && b === "exec" && c === "vitest" && d === "run" && fileOk(tail[0]) && nameOk(tail.slice(1))) return pnpm(["exec", "vitest", "run", tail[0], ...tail.slice(1)]);
+  if (a === "pnpm" && b === "test" && c === "--" && fileOk(d) && nameOk(tail)) return pnpm(["test", "--", d, ...tail]);
+  if (a === "pnpm" && b === "test" && fileOk(c) && tokens.length === 3) return pnpm(["test", c]);
+  if (a === "pnpm" && b === "typecheck" && tokens.length === 2) return pnpm(["typecheck"]);
+  if (a === "pnpm" && b === "lint" && tokens.length === 2) return pnpm(["lint"]);
+  if (a === "pnpm" && b === "exec" && c === "tsc" && d === "--noEmit" && tail.length === 0) return pnpm(["exec", "tsc", "--noEmit"]);
+  if (a === "node" && b === "--test" && fileOk(c) && tokens.length === 3) return { ok: true, command: "node", args: ["--test", c] };
+  return { ok: false, reason: "not-allowed" };
+}
+
+// 一次运行的结果：退出码 0 → not-reproduced；超时、起不来 → unverified；非 0 时看输出：没有匹配的测试 → no-match；有失败标记 → reproduced；其余 → env。
+export function judgeRun({ status, signal, error, output }) {
+  if (error || signal) return { result: "unverified", reason: signal ? "timeout" : "spawn" };
+  if (status === 0) return { result: "not-reproduced", reason: "" };
+  if (NO_MATCH.test(output)) return { result: "unverified", reason: "no-match" };
+  if (FAILED_MARK.test(output)) return { result: "reproduced", reason: "" };
+  return { result: "unverified", reason: "env" };
+}
+
+const cleanTail = (text) => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").split(/\r?\n/).slice(-40).join("\n").slice(-6000);
+
+// 本任务最新一轮（有 receipt.json 的最大轮次）；没有返回 null。
+function latestRound(io, task) {
+  for (const round of roundNumbers(io, task).reverse()) {
+    const dir = roundDir(io, task, round);
+    const receipt = readJson(join(dir, "receipt.json"));
+    if (receipt) return { round, dir, receipt };
+  }
+  return null;
+}
+
+function reproTarget(io, parsed) {
+  if (parsed.local) {
+    const head = tryGit(io, ["rev-parse", "HEAD"])?.trim();
+    if (!SHA40.test(String(head))) throw new Stop(2, "usage", "读不到 HEAD");
+    return { task: "stage-0", head };
+  }
+  const pr = ghPr(io, parsed.pr);
+  return { task: taskOf(pr.headRefName), head: pr.headRefOid };
+}
+
+function appendLatest(io, task, lines) {
+  const file = join(taskDir(io, task), "latest.md");
+  let existing = "";
+  try {
+    existing = readFileSync(file, "utf8").trimEnd() + "\n\n";
+  } catch {
+    existing = "";
+  }
+  mkdirSync(taskDir(io, task), { recursive: true });
+  writeFileSync(file, existing + lines.join("\n") + "\n");
+}
+
+// repro：在被审提交的独立工作树里逐条运行必修项的 repro。退出码 0 = 至少一条复现了（进修复、计失败次数）；10 = 没有一条复现（交仲裁、不计次数）；2 = 没有可用的回执或提交已变；20 = 建不出工作树。
+async function reproCommand(io, parsed) {
+  const { task, head } = reproTarget(io, parsed);
+  const latest = latestRound(io, task);
+  if (!latest) throw new Stop(2, "usage", "local/review/" + task + "/ 里没有回执");
+  if (latest.receipt.headSha !== head) throw new Stop(2, "usage", "被审提交已经变了，先重新审查");
+  if (latest.receipt.verdict !== "changes") throw new Stop(2, "usage", "最新一轮的结论不是 changes，没有可复现的必修项");
+  const musts = (latest.receipt.findings ?? []).filter((item) => item?.kind === "must" && item.disposition === "open");
+  const tracked = new Set(io.git(["ls-tree", "-r", "--name-only", "-z", head]).split("\0").filter(Boolean));
+  const results = musts.map((item, index) => {
+    const base = { id: item.id, key: findingKey(item), repro: item.repro, result: "unverified", reason: "", exitCode: null, tail: "" };
+    if (index >= REPRO_LIMIT) return { ...base, reason: "limit", shape: null };
+    const shape = reproShape(item.repro, tracked);
+    return shape.ok ? { ...base, shape } : { ...base, reason: shape.reason, shape: null };
+  });
+  const runnable = results.filter((item) => item.shape);
+  if (runnable.length > 0) {
+    const directory = join(latest.dir, "repro-wt");
+    const temp = join(latest.dir, "repro-tmp");
+    if (existsSync(directory)) tryGit(io, ["worktree", "remove", "--force", directory]);
+    rmSync(directory, { recursive: true, force: true });
+    rmSync(temp, { recursive: true, force: true });
+    mkdirSync(temp, { recursive: true });
+    try {
+      io.git(["worktree", "add", "--detach", directory, head]);
+    } catch {
+      throw new Stop(20, "worktree-mismatch", "建不出被审提交的独立工作树");
+    }
+    try {
+      // 子进程环境只留白名单，不带任何令牌、GH_*、GITHUB_*、数据库连接串。
+      const env = {};
+      for (const name of REPRO_ENV_KEEP) if (io.env[name] !== undefined) env[name] = io.env[name];
+      Object.assign(env, { CI: "1", TMPDIR: temp, TEMP: temp, TMP: temp });
+      const run = (command, args) => {
+        const call = buildCommand(io, command, args);
+        const done = io.spawn(call.command, call.args, { cwd: directory, env, timeoutMs: REPRO_TIMEOUT_MS, windowsVerbatimArguments: call.windowsVerbatimArguments });
+        return { status: done.status, signal: done.signal, error: done.error, output: String(done.stdout ?? "") + String(done.stderr ?? "") };
+      };
+      const install = run("corepack", ["pnpm", "install", "--frozen-lockfile", "--offline"]);
+      if (install.error || install.signal || install.status !== 0) {
+        for (const item of runnable) Object.assign(item, { result: "unverified", reason: "install", tail: cleanTail(install.output) });
+      } else {
+        for (const item of runnable) {
+          const done = run(item.shape.command, item.shape.args);
+          Object.assign(item, judgeRun(done), { exitCode: done.status, tail: cleanTail(done.output) });
+        }
+      }
+    } finally {
+      tryGit(io, ["worktree", "remove", "--force", directory]);
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+  const final = results.map(({ shape, ...rest }) => {
+    void shape;
+    return rest;
+  });
+  writeJson(join(latest.dir, "repro.json"), { headSha: head, round: latest.round, results: final });
+  const reproduced = final.filter((item) => item.result === "reproduced").length;
+  appendLatest(io, task, [
+    `## 复现核对（第 ${latest.round} 轮）`, ...final.map((item) => `- ${item.id}：${item.result}${item.reason ? "（" + item.reason + "）" : ""}`),
+    reproduced > 0 ? "至少一条复现了：进入修复，计一次失败。" : "没有一条复现：交 arbitrate 仲裁，不计失败次数。",
+  ]);
+  say(io, `repro: ${reproduced} reproduced, ${final.length - reproduced} not`);
+  return reproduced > 0 ? 0 : 10;
+}
+
+// 仲裁者的回复：最后一个独占一行的 ARBITRATION 与其后第一个 END-ARBITRATION 之间是 JSON 数组，之后只允许一行 RULING: done；每条意见恰有一项。
+export function parseArbitration(text, ids) {
+  const failed = (errors) => ({ rulings: [], errors });
+  if (typeof text !== "string") return failed(["no-block"]);
+  const lines = text.split(/\r?\n/);
+  let start = -1;
+  for (let i = lines.length - 1; i >= 0 && start < 0; i -= 1) if (lines[i].trim() === "ARBITRATION") start = i;
+  if (start < 0) return failed(["no-block"]);
+  const end = lines.findIndex((line, index) => index > start && line.trim() === "END-ARBITRATION");
+  if (end < 0) return failed(["no-block"]);
+  const after = lines.slice(end + 1).filter((line) => line.trim() !== "");
+  if (after.length !== 1 || after[0].trim() !== "RULING: done") return failed(["bad-ending"]);
+  let list;
+  try {
+    list = JSON.parse(lines.slice(start + 1, end).join("\n"));
+  } catch {
+    return failed(["bad-json"]);
+  }
+  if (!Array.isArray(list)) return failed(["not-array"]);
+  const seen = new Set();
+  for (const item of list) {
+    if (item === null || typeof item !== "object" || Array.isArray(item) || typeof item.id !== "string" || !ids.includes(item.id) || seen.has(item.id) ||
+        !["uphold", "dismiss"].includes(item.ruling) || typeof item.reason !== "string") return failed(["bad-item"]);
+    seen.add(item.id);
+  }
+  if (seen.size !== ids.length) return failed(["missing-item"]);
+  return { rulings: list.map((item) => ({ id: item.id, ruling: item.ruling, reason: item.reason.slice(0, 300) })), errors: [] };
+}
+
+// arbitrate：对没有复现的意见另起一次独立只读调用仲裁。退出码 0 = 至少一条维持（进修复、不计失败次数）；10 = 全部驳回（同一提交重审）；11 = 这个任务已仲裁过两次；
+// 20 = 调不通或格式不对；21 = 驳回要提交给签发工作流留证据（PR 模式），提交或核对失败。
+// 选人：另一次新开的只读调用（会话号全新，不会是作者的会话，也不会是原审查者的会话）；家族上排除作者（V8 允许同家族的情形除外），原审查者的家族排在最后（只有它可用时才用，会话仍是新的）。
+// 驳回（dismiss）在 PR 模式里不是写一份本地文件就算数：执行器把裁决组成仲裁记录（绑定仓库、PR、头提交、原回执摘要、意见键、仲裁者家族与会话）交给
+// main 上的签发工作流核对并发 independent-review-arbitration 状态，状态都在才把驳回写进 dismissed.json（带 digest）；没有 PR 的地基本地提交没处签发，
+// 条目标 scope: local，只用于提示词里的"已仲裁"一节，不会进回执。
+async function arbitrateCommand(io, parsed) {
+  const { task, head } = reproTarget(io, parsed);
+  const latest = latestRound(io, task);
+  const repro = latest ? readJson(join(latest.dir, "repro.json")) : null;
+  if (!latest || !repro) throw new Stop(2, "usage", "没有这一轮的 repro.json，先运行 repro");
+  if (repro.headSha !== head || latest.receipt.headSha !== head) throw new Stop(2, "usage", "被审提交已经变了，先重新审查");
+  const disputed = repro.results.filter((item) => item.result !== "reproduced");
+  if (disputed.length === 0) throw new Stop(2, "usage", "每一条都复现了，不需要仲裁");
+  const prior = priorRounds(io, task, head);
+  if (prior.filter((item) => existsSync(join(item.dir, "arbitration.json"))).length >= 2) {
+    say(io, "arbitrate: 这个任务已经仲裁过两次");
+    return 11;
+  }
+  const target = gatherTarget(io, { pr: parsed.pr, local: parsed.local, detached: true });
+  try {
+    prepareWorktree(io, target);
+    target.checklist ??= latest.receipt.checklist;
+    const candidates = chooseCandidates(io, target, parsed.flags.author ?? latest.receipt.authorFamily, parsed.flags.cli ?? "auto", latest.receipt.reviewerFamily);
+    const byId = new Map(latest.receipt.findings.map((item) => [item.id, item]));
+    const bodies = disputed.map((item) => ({ ...(byId.get(item.id) ?? { id: item.id }), result: item.result, reason: item.reason, tail: item.tail }));
+    const subject = target.mode === "pr" ? `PR #${target.pr}，目标 \`${target.baseRef}\`` : "地基的本地提交（分支 stage-0，目标 `main`）";
+    const prompt = [
+      readPrompt(io, "review-arbitrate.md").trimEnd(),
+      "## 待仲裁的意见\n\n```json\n" + JSON.stringify(bodies, null, 2) + "\n```",
+      [`只审这个提交号：\`${head}\`（${subject}），只看它相对 \`${latest.receipt.diffBase}\` 的改动。`, "只审查，不改文件，不提交，不推送，不用 GitHub 写命令；不联网，需要的 GitHub 信息已放进材料。"].join("\n"),
+    ].join("\n\n") + "\n";
+    const ids = disputed.map((item) => item.id);
+    let outcome = null;
+    let failure = "cli-failed";
+    for (const cli of candidates) {
+      const attempt = invokeReviewer(io, cli, prompt, target.cwd, join(latest.dir, "arbitration-result.md"), (text) => parseArbitration(text, ids));
+      if (attempt.failed) {
+        failure = attempt.failed;
+        continue;
+      }
+      outcome = { cli, rulings: attempt.parsed.rulings };
+      break;
+    }
+    if (!outcome) throw new Stop(20, failure, failure === "format" ? "仲裁者两次都没有按格式收尾" : "仲裁命令行调用失败");
+    const family = CLI_FAMILY[outcome.cli];
+    const session = `${outcome.cli}-${io.randomHex(12)}`;
+    const rulings = outcome.rulings.map((item) => ({ ...item, key: disputed.find((entry) => entry.id === item.id).key }));
+    writeJson(join(latest.dir, "arbitration.json"), { headSha: head, round: latest.round, family, session, rulings });
+    const dropped = rulings.filter((entry) => entry.ruling === "dismiss");
+    const signed = new Map();
+    if (dropped.length > 0 && target.mode === "pr") {
+      const original = latest.receipt;
+      const record = {
+        schema: 1, pr: target.pr, headSha: head, baseRef: target.baseRef, kind: target.kind, verdict: "arbitration", round: original.round, authorFamily: original.authorFamily,
+        reviewerFamily: original.reviewerFamily, reviewerSession: original.reviewerSession, mustKeys: openMustKeys(original), family, session,
+        rulings: rulings.map(({ key, ruling }) => ({ key, ruling })).sort((a, b) => (a.key < b.key ? -1 : 1)), createdAt: nowIso(io),
+      };
+      const pre = validateArbitration(record, { ...validationContext(target), originDescriptions: undefined });
+      if (!pre.ok) throw new Stop(20, "invalid", "仲裁记录 " + pre.errors.join("、"));
+      await dispatchAndVerify(io, { receipt: record, pr: target.pr, dir: latest.dir, tag: "-arb", arbitration: true });
+      for (const item of arbitrationEntries(record)) {
+        const recorded = (() => {
+          try {
+            return arbitrationRecorded(io, { pr: target.pr, headSha: head, key: item.key, round: original.round, family, digest: item.digest });
+          } catch {
+            return false;
+          }
+        })();
+        if (!recorded) throw new Stop(21, "arbitration-not-recorded", `签发工作流没有为意见 ${item.key} 留下裁决状态`);
+        signed.set(item.key, item.digest);
+      }
+    }
+    const dismissedFile = join(taskDir(io, task), "dismissed.json");
+    const dismissed = readJson(dismissedFile) ?? [];
+    for (const item of dropped) {
+      const source = byId.get(item.id) ?? {};
+      dismissed.push({
+        key: item.key, id: item.id, kind: source.kind, severity: source.severity, risk: source.risk, path: source.path, summary: source.summary, repro: source.repro, gate: source.gate,
+        reason: item.reason, round: latest.round, headSha: head, family, session, scope: target.mode === "pr" ? "pr" : "local", ...(signed.has(item.key) ? { digest: signed.get(item.key) } : {}),
+      });
+    }
+    if (dropped.length > 0) writeJson(dismissedFile, dismissed);
+    const upheld = rulings.filter((item) => item.ruling === "uphold").length;
+    appendLatest(io, task, [
+      `## 仲裁（第 ${latest.round} 轮，${outcome.cli}）`, ...rulings.map((item) => `- ${item.id}：${item.ruling}（${item.reason}）`),
+      upheld > 0 ? "至少一条维持：进入修复，不计失败次数。" : "全部驳回：同一提交重审，驳回的意见写进下一轮提示词的“已仲裁”一节。",
+    ]);
+    say(io, `arbitrate: ${upheld} upheld, ${rulings.length - upheld} dismissed`);
+    return upheld > 0 ? 0 : 10;
+  } finally {
+    target.cleanup();
+  }
+}
+
+// review 的两处补充：dismissed.json 里经得起核对的条目。
+// 每条都要：文字与键对得上（findingKey 重算）、headSha 是当前被审提交的祖先（含相等）；PR 模式再要 scope 为 pr、带 digest，且签发工作流在 headSha 上确有这条裁决的状态
+// （读不到当没有）；本地模式（没有 PR）要 scope 为 local，并与那一轮本地的 receipt.json（确有这条必修意见）、arbitration.json（确有这条 dismiss）互相对得上。
+// 伪造的、改过文字的、别的 PR 的条目一律不进"已仲裁"一节，也不进回执。
+export function dismissedEntries(io, task, head, { pr = null } = {}) {
+  const entries = readJson(join(taskDir(io, task), "dismissed.json"));
+  if (!Array.isArray(entries)) return [];
+  return entries.filter((entry) => {
+    if (entry === null || typeof entry !== "object" || !SHA40.test(String(entry.headSha)) || !(entry.headSha === head || tryGit(io, ["merge-base", "--is-ancestor", entry.headSha, head]) !== null)) return false;
+    if (typeof entry.path !== "string" || typeof entry.summary !== "string" || entry.key !== findingKey(entry) || !Number.isSafeInteger(entry.round) || !FAMILIES.includes(entry.family)) return false;
+    if (pr !== null) {
+      if (entry.scope !== "pr" || !/^[0-9a-f]{16}$/.test(String(entry.digest))) return false;
+      try {
+        return arbitrationRecorded(io, { pr, headSha: entry.headSha, key: entry.key, round: entry.round, family: entry.family, digest: entry.digest });
+      } catch {
+        return false;
+      }
+    }
+    if (entry.scope !== "local") return false;
+    const dir = roundDir(io, task, entry.round);
+    const original = readJson(join(dir, "receipt.json"));
+    const ruling = readJson(join(dir, "arbitration.json"));
+    return original?.headSha === entry.headSha && ruling?.headSha === entry.headSha && ruling.rulings?.some((item) => item?.key === entry.key && item.ruling === "dismiss") === true &&
+      (original.findings ?? []).some((item) => item?.kind === "must" && item.path === entry.path && item.summary === entry.summary);
+  });
+}
+
+// 提示词里的"已仲裁"一节；没有条目返回空串。
+function dismissedSection(entries) {
+  if (entries.length === 0) return "";
+  return "## 已仲裁（不要原样再提）\n\n以下意见已被独立仲裁驳回，不要原样再提，除非给出新的、能失败的 repro：\n" +
+    entries.map((entry) => `- ${entry.id} ${entry.path}：${entry.summary}（驳回理由：${entry.reason}）`).join("\n") + "\n";
+}
+
+// 本轮审查者没有重新提出（key 相同算重提）的已仲裁意见，追加进 findings：处置 dismissed，带仲裁的轮次、家族、头提交与摘要（V12 核对，签发端再按状态核对）。
+// 重新提出且给了新 repro 的，照常按 open 处理。只带 scope 为 pr 的条目（本地模式没有处签发，回执里不出现 dismissed）。
+function carriedDismissed(entries, fresh) {
+  const raised = new Set(fresh.filter((item) => item && typeof item === "object").map((item) => findingKey(item)));
+  return entries.filter((entry) => entry.scope === "pr" && !raised.has(entry.key)).map((entry) => ({
+    id: `R${entry.round}-${entry.id}`, kind: entry.kind, severity: entry.severity, risk: entry.risk, path: entry.path, summary: entry.summary, repro: entry.repro, gate: entry.gate,
+    disposition: "dismissed", arbitration: { round: entry.round, family: entry.family, headSha: entry.headSha, digest: entry.digest },
+  }));
+}
+
+// ───────── 后台作业 ─────────
+
+function jobDir(io, task) {
+  return join(taskDir(io, task), "jobs");
+}
+
+function jobFiles(io, task) {
+  try {
+    return readdirSync(jobDir(io, task)).filter((name) => name.endsWith(".json")).map((name) => ({ name, key: name.slice(0, -5) }));
+  } catch {
+    return [];
+  }
+}
+
+// 作业键 = <子命令>-<任务>-<被审提交前 12 位>-r<序号>；序号在同一任务的全部作业里递增，已消费的作业不复用。
+function jobTarget(io, parsed) {
+  if (parsed.cmd === "submit-manual") {
+    const manifest = readJson(resolve(io.root, parsed.flags.manifest));
+    if (!manifest) throw new Stop(20, "manifest", "清单读不出来");
+    return { task: manifest.task ?? "manual", head: manifest.headSha };
+  }
+  if (parsed.local) {
+    return { task: "stage-0", head: io.git(["rev-parse", "HEAD"]).trim() };
+  }
+  const pr = ghPr(io, parsed.pr);
+  return { task: taskOf(pr.headRefName), head: pr.headRefOid };
+}
+
+async function viaJob(io, argv, parsed) {
+  const { task, head } = jobTarget(io, parsed);
+  const prefix = `${parsed.cmd}-${task}-${head.slice(0, 12)}-r`;
+  const files = jobFiles(io, task);
+  const seqOf = (key) => Number(/-r([0-9]+)$/.exec(key)?.[1] ?? 0);
+  const mine = files.filter(({ key }) => key.startsWith(prefix)).sort((a, b) => seqOf(a.key) - seqOf(b.key));
+  const stripped = argv.filter((_, i, all) => all[i] !== "--wait-minutes" && all[i - 1] !== "--wait-minutes");
+  const start = (seq, restarts) => {
+    const key = prefix + seq;
+    const file = join(jobDir(io, task), key + ".json");
+    mkdirSync(jobDir(io, task), { recursive: true });
+    const record = { pid: null, startedAt: nowIso(io), argv: stripped, state: "running", exitCode: null, finishedAt: null, restarts, consumed: false };
+    writeJson(file, record);
+    const pid = io.spawnDetached(process.execPath, [io.scriptPath, "__job", file], { cwd: io.root, env: io.env, logFile: file.replace(/\.json$/, ".log") });
+    writeJson(file, { ...(readJson(file) ?? record), pid });
+    return file;
+  };
+  let file;
+  const latest = mine.at(-1);
+  if (latest && readJson(join(jobDir(io, task), latest.name))?.consumed !== true) file = join(jobDir(io, task), latest.name);
+  else file = start(Math.max(0, ...files.map(({ key }) => seqOf(key))) + 1, 0);
+  const deadline = io.now().getTime() + parsed.waitMinutes * 60000;
+  for (;;) {
+    const job = readJson(file);
+    if (!job) throw new Stop(20, "job-died", "作业文件读不出来");
+    if (job.state === "done" && job.consumed !== true) {
+      try {
+        const log = readFileSync(file.replace(/\.json$/, ".log"), "utf8").trimEnd().split("\n").slice(-20).join("\n");
+        if (log) say(io, log);
+      } catch {
+        // 没有日志也照常返回退出码
+      }
+      writeJson(file, { ...job, consumed: true });
+      return job.exitCode ?? 20;
+    }
+    if (job.state === "running" && !io.isAlive(job.pid)) {
+      if ((job.restarts ?? 0) >= 1) throw new Stop(20, "job-died", "后台作业的进程已经不在，重启过一次仍然没有结果");
+      writeJson(file, { ...job, pid: null, restarts: (job.restarts ?? 0) + 1 });
+      const pid = io.spawnDetached(process.execPath, [io.scriptPath, "__job", file], { cwd: io.root, env: io.env, logFile: file.replace(/\.json$/, ".log") });
+      writeJson(file, { ...(readJson(file) ?? job), pid });
+    }
+    if (io.now().getTime() >= deadline) break;
+    await io.sleep(POLL_MS);
+  }
+  say(io, "审查还在后台运行，原样再运行这条命令。");
+  return 5;
+}
+
+async function jobProcess(io, jobFile) {
+  const file = resolve(io.root, jobFile);
+  const job = readJson(file);
+  if (!job || !Array.isArray(job.argv)) return 2;
+  let code;
+  try {
+    code = await run(job.argv, io, { inJob: true });
+  } catch (error) {
+    say(io, "review-run: internal " + String(error?.message ?? error));
+    code = 20;
+  }
+  writeJson(file, { ...(readJson(file) ?? job), state: "done", exitCode: code, finishedAt: nowIso(io) });
+  return code;
+}
+
+// ───────── 入口 ─────────
+
+const handlers = {
+  review: reviewCommand, "submit-local": submitLocalCommand, "prepare-manual": prepareManualCommand, "submit-manual": submitManualCommand, exempt: exemptCommand,
+  repro: reproCommand, arbitrate: arbitrateCommand,
+};
+export async function run(argv, io = defaultIo(), internal = {}) {
+  try {
+    const parsed = parseArgs(argv);
+    if (parsed.cmd === "__job") return await jobProcess(io, parsed.jobFile);
+    if (tryGit(io, ["check-ignore", "-q", "local/"]) === null) throw new Stop(20, "local-not-ignored", "local/ 没有被 Git 忽略，审查产物会被提交");
+    if (tryGit(io, ["fetch", "origin", "--prune"]) === null) throw new Stop(20, "fetch-failed", "git fetch origin --prune 失败");
+    // 刷新之后立刻把 origin/main 固定成一个提交号：这一次运行读到的提示词、档位、执行器、副本都出自同一个提交。
+    const mainSha = tryGit(io, ["rev-parse", "origin/main"])?.trim() ?? "";
+    if (!SHA40.test(mainSha)) throw new Stop(20, "trusted-missing", "读不到 origin/main");
+    pinnedMain.set(io, mainSha);
+    if (!internal.inJob) {
+      const trusted = await trustGate(io, argv, mainSha);
+      if (trusted !== null) return trusted;
+    }
+    if (parsed.waitMinutes !== undefined && !internal.inJob) return await viaJob(io, argv, parsed);
+    const handler = handlers[parsed.cmd];
+    return await handler(io, parsed);
+  } catch (error) {
+    if (error instanceof Stop) {
+      say(io, `review-run: ${error.reason}${error.detail ? " " + error.detail : ""}`);
+      return error.code;
+    }
+    say(io, "review-run: internal " + String(error?.message ?? error));
+    if (io.env.REVIEW_RUN_DEBUG) say(io, String(error?.stack ?? ""));
+    return 20;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = await run(process.argv.slice(2));
+}
