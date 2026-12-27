@@ -1,0 +1,2018 @@
+{
+  "$schema": "./intake-checklist.schema.json",
+  "schema_version": 2,
+  "items": [
+    {
+      "id": "binance-access",
+      "name": "币安子账户与服务器能否使用（D1 第一件事）",
+      "where_to_get": "在币安建一个子账户，用它打开美股，找到 BTDR 并看到买入按钮，签美股免责声明；再在生产服务器上运行一次公开接口的连通检查",
+      "budget_alert": "子账户只放约 1000 USDC，D1 先不转钱",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "子账户的 BTDR 页面能看到买入按钮、免责声明已签；服务器访问 api.binance.com 的 ping 接口返回 200",
+        "expect": "三件事都成立"
+      },
+      "verify_step": "D1",
+      "status": "configured",
+      "notes": "2026-12-22 服务器部分通过（BN-18）：从生产服务器访问 ping 和 time 接口都返回 200。2026-12-23 发起人在子账户里确认：有美股入口、能搜到 BTDR、买入按钮可以点（只看没下单）。免责声明（BN-04）发起人决定 D1 不签，推迟到试单前；契约冒烟的 when 因此从 D1 改为 F2，发起人 2026-12-23 确认；到时子账户签不了，改用主账户属于计划变更，要先登记变更单。返回 451 就换服务器地区，不用代理；子账户买不了就只交付监测部分，trading 不派发。CLI 做不到：要在币安 App 或网页登录操作。这一项不产生任何密钥",
+      "evidence": {
+        "conclusion": "pending",
+        "checked_at": "2026-12-24T02:20:00Z",
+        "summary": "服务器 ping 200；子账户有美股入口、BTDR 买入按钮可点；免责声明未签，推迟到试单前"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "trading",
+          "need": "real"
+        },
+        {
+          "step": "F2",
+          "by": "maintainer",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "F2",
+        "how": "核对 BN-04（子账户能否签免责声明）和 BN-18（服务器访问公开接口返回 200 还是 451）。BN-19 在 F2 核对，见 contract-f2。其余 BN 行由 plan V-2 和试单核对，不在本清单",
+        "sample": "docs/provider-variants.md 的 币安美股 一节",
+        "evidence": {
+          "conclusion": "pending",
+          "checked_at": "2026-12-24T02:20:00Z",
+          "summary": "BN-18 通过：2026-12-22 生产服务器 ping、time 返回 200。BN-04 未做：发起人决定推迟到试单前"
+        }
+      }
+    },
+    {
+      "id": "alpaca-market-data",
+      "name": "Alpaca 行情（日线核对、下单参考价）",
+      "where_to_get": "在 Alpaca 官网注册，只用行情，不入金；生成一对 API 密钥",
+      "budget_alert": "免费档，不绑卡",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [
+          "ALPACA_KEY",
+          "ALPACA_SECRET"
+        ],
+        "server_env_file": [],
+        "vercel_preview": [
+          "ALPACA_KEY",
+          "ALPACA_SECRET"
+        ],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "server_env_file",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "query_balance",
+        "what": "用密钥读一次 BTDR 的最近日线",
+        "read_only": true,
+        "expect": "reachable"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "2026-12-23 用 Paper Only 账户（不入金、不绑卡），密钥只填本机。和 provider-variants 不同：AL-05 实际是 HTTP 403、只有 message、没有 code；最新报价 sip 同样 403，参考价只能用 IEX；错误密钥 401 正文是 HTML。日历时间有 13:00 和 1700 两种写法。sip 与 iex 收盘近 5 天差 0 到 0.64%。待办 plan V-7：连续 3 个交易日取样，最迟 E2 前写进 field-notes。Vercel Preview 的两个变量只给 manual-test，验过隔离再放；免费档，没有外部上限",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T04:03:37Z",
+        "summary": "HTTP 200，BTDR 日线 21 根，最后一根 2026-12-23，收盘 3.09（feed=sip，adjustment=all）"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "prices",
+          "need": "real"
+        },
+        {
+          "step": "F2",
+          "by": "trading",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "核对 AL-01 到 AL-07：取 BTDR 日线、一次 IEX 报价和含半日市的日历；看多代码返回的形状、复权口径、报价时间；故意用错误密钥看拒绝的样子",
+        "sample": "docs/provider-variants.md 的 Alpaca 一节",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-24T04:03:37Z",
+          "summary": "AL-01 到 07 已测：多代码按代码分组，sip 历史可取；近 15 分钟 sip 报 403 且无 code；错误密钥 401 正文是 HTML；日历含两天半日市"
+        }
+      }
+    },
+    {
+      "id": "privy-test-app",
+      "name": "Privy 测试应用（登录、签名专用钱包）",
+      "where_to_get": "在 Privy 控制台建一个测试应用：开邮箱验证码登录（发起人决定钱包登录也保留）；登录时自动建签名专用钱包（在网页代码里设 all-users）；多重验证开通行密钥和验证器；不开代付、不配代签；建发起人自己的测试账号。防机器人、允许域名在测试应用上发起人决定先不设",
+      "budget_alert": "免费档每月 499 个活跃用户以内；到 400 个发邮件提醒；不开代付，不绑卡",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [
+          "NEXT_PUBLIC_PRIVY_APP_ID",
+          "PRIVY_VERIFICATION_KEY",
+          "OWNER_PRIVY_USER_ID",
+          "PRIVY_APP_SECRET"
+        ],
+        "server_env_file": [],
+        "vercel_preview": [
+          "NEXT_PUBLIC_PRIVY_APP_ID",
+          "PRIVY_VERIFICATION_KEY",
+          "OWNER_PRIVY_USER_ID"
+        ],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "server_env_file",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "query_balance",
+        "what": "用测试应用的核验公钥核验一次测试账号的登录令牌，再用应用密钥查一次这个账号",
+        "read_only": true,
+        "expect": "reachable"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "对应 V-9a（D1 本机探针）和 V-9b（E3）。2026-12-23 发起人决定测试应用只按冒烟需要配置，PV-09、PV-13 不核对；生产应用照计划另定。PRIVY_APP_SECRET 只在本机给探针用。Vercel Preview 的三个变量只给 manual-test 分支，先验过隔离再放真值。CLI 做不到：Privy 没有命令行；建应用的组织接口要先开通组织密钥功能，改设置的旧接口只公开了邮箱、短信两个开关，通行密钥等只能在控制台开（2026-12-23 查）。所以在控制台建和改，配好后用 SDK 读的公开配置接口读回核对。跑不通见 plan Q7",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T06:20:00Z",
+        "summary": "令牌核验通过：ES256，签发方 privy.io，应用编号对，1 小时过期；应用密钥查到账号和 1 个签名专用钱包"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E1",
+          "by": "foundation",
+          "need": "mock"
+        },
+        {
+          "step": "E3",
+          "by": "maintainer",
+          "need": "real"
+        },
+        {
+          "step": "F2",
+          "by": "follow",
+          "need": "real"
+        },
+        {
+          "step": "F2",
+          "by": "console",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "核对 PV-01、PV-02、PV-03、PV-08、PV-12、PV-14：用测试应用核验一次真实登录令牌的签发方、应用编号和过期时间；用应用密钥查测试账号，看签名专用钱包和多重验证方式；用签名钱包签一条 EIP-712 赎回消息，用标准库恢复出它的地址；故意用过期令牌看拒绝；核对代签关闭。PV-09 和 PV-13 发起人 2026-12-23 决定测试应用不核对。PV-10 和 PV-11（HttpOnly Cookie 要先配自定义域名，D1 做不了）在 E3，见 contract-e3",
+        "sample": "docs/provider-variants.md 的 Privy 一节",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-24T06:20:00Z",
+          "summary": "过期、篡改、错应用编号的令牌都被拒；未开多重验证挡住，开通行密钥后放行；签名 65 字节，恢复地址等于登记地址；没有代签"
+        }
+      }
+    },
+    {
+      "id": "chain-rpc",
+      "name": "公链只读服务商（每条链一家）",
+      "where_to_get": "为准备开放的每条链（先 Base、Arbitrum）选一家公链只读服务商（Alchemy 免费档），建只读的接口地址。测试网和发起人另一个项目共用一个 Alchemy 测试网应用（发起人 2026-12-24 定）",
+      "budget_alert": "免费档；按请求计费的不开；请求量按 plan 1.4 只在有待处理项时核对",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [
+          "CHAIN_RPC_URLS"
+        ],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "query_balance",
+        "what": "用这家服务商对每条链各查一次链编号和最新的最终确认区块",
+        "read_only": true,
+        "expect": "reachable"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "CR-002、CR-003 新增；CR-004 改为每条链一家并用 Alchemy 转账接口，CR-005 缩短认领窗口（都已批准，未提交）。CHAIN_RPC_URLS 在本机只放测试网地址，只给 D1 探针用；生产 runner 的主网地址见人工项 production-runner。2026-12-24 实测：免费档 eth_getLogs 一次只许 10 个块，查不了时间窗；alchemy_getAssetTransfers 一次查完并按 pageKey 翻页，回执可核对。CLI 做不到：要在服务商网页注册",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T11:42:48Z",
+        "summary": "两条测试网链编号对（84532、421614），最终确认块都取得到；Base 落后最新约 9010 块，Arbitrum 约 4193 块"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E1",
+          "by": "foundation",
+          "need": "mock"
+        },
+        {
+          "step": "E3",
+          "by": "maintainer",
+          "need": "real"
+        },
+        {
+          "step": "F2",
+          "by": "follow",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "核对 CH-01、CH-02、CH-05：链编号和最终确认区块取得到；按收款地址和时间窗查原生 USDC 转账，看分页和范围限制（CR-004 起用 Alchemy 转账接口，再核对回执）；对照 Circle 公布的原生 USDC 地址；故意用错链编号看拒绝。CH-04 发起人 2026-12-24 决定不做（只用一家）。CH-03、CH-06 在 E3，见 contract-e3",
+        "sample": "docs/provider-variants.md 的 公链只读接口 一节",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-24T11:50:00Z",
+          "summary": "转账接口一次查完 48 小时窗，翻页不重叠，回执金额对；免费档 getLogs 限 10 块；错链被拒；两个测试网 USDC 与 Circle 一致"
+        }
+      }
+    },
+    {
+      "id": "github-repo",
+      "name": "GitHub 公开仓库",
+      "where_to_get": "建一个空的公开仓库；公开仓库不需要 GitHub Pro。开 auto-merge、squash、merge commit，不开自动删除头分支",
+      "budget_alert": "公开仓库的 Actions 分钟不限",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "仓库可读，private 为 false，delete_branch_on_merge 为 false"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "首次推送前先做完人工项 first-publish（2026-12-24 已完成）。2026-12-24 发起人当场同意后用 gh 建了空的公开仓库 BTDRinvestment，再用接口改合并选项并读回（第一次改时网络断开一次，重试成功）。没有推送，本地没连远端，D2 再连",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T12:25:00Z",
+        "summary": "HTTP 200，公开（private false），开了自动合并、压缩合并和普通合并，合并后自动删分支是关的，空仓库 0 个分支"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "D3",
+          "by": "runner",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "vercel-project",
+      "name": "Vercel 项目",
+      "where_to_get": "浏览器导入仓库，手选 Next.js，正式分支暂设为还没创建的 production",
+      "budget_alert": "用现有月付会员。设花费提醒；提醒只通知，要在 Vercel 里另开超额暂停才会停",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在 Vercel 控制台的部署记录里找 D1 推空提交触发的那一条；空仓库部署失败也算有记录",
+        "expect": "存在对应提交的部署记录"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "2026-12-24 用 vercel api 建项目并读回。正式分支必须是仓库里已有的分支（设不存在的 production 返回 400），所以把同一个空提交推到 production 再设，并保留它，D2 用 production-lock 锁住；正式分支不存在时 Vercel 把默认分支的推送当正式部署。按需并发构建开着。花费提醒：没有接口，发起人决定不设，E1 前再问。G2 切回 main 属人工操作",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T12:40:00Z",
+        "summary": "有 git 推送触发的部署记录（空提交，临时分支），状态 ERROR，空仓库失败算数；正式分支读回 production；Next.js 预设"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E1",
+          "by": "foundation",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "ci-variables",
+      "name": "GitHub 变量（测试预览）",
+      "where_to_get": "仓库 Settings，Secrets and variables，Actions，Variables 里添加；值来自首个部署记录和 Vercel 项目设置",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [
+          "TEST_VERCEL_DEPLOYMENT_ENV",
+          "TEST_VERCEL_PROJECT_ID",
+          "TEST_VERCEL_ACTOR_ID",
+          "TEST_VERCEL_PROJECT_SLUG",
+          "TEST_VERCEL_PREVIEW_SUFFIX"
+        ],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/actions/variables",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "变量名里有五个 TEST_VERCEL_ 开头的"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "先做完 vercel-project。漏了它，每个 PR 的预览检查会一直没有结果。2026-12-24 用 gh 设好并读回：项目编号和名称来自 Vercel 项目；后缀来自首个部署的网址；发出者编号是 vercel[bot]（35613825，来自提交状态）。首个部署失败得早，GitHub 上没有部署记录，环境名先填 Preview，E2 第一次成功的预览部署时核对",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T12:42:30Z",
+        "summary": "HTTP 200，仓库变量 5 个，都以 TEST_VERCEL_ 开头，值读回和 Vercel 项目一致"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E2",
+          "by": "ci",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "database-test",
+      "name": "Neon 测试项目",
+      "where_to_get": "新建一个免费组织，不放进现有的按量付费组织；建测试项目；按手册附录 B.5 的 SQL 建 schema 和三个角色；取两个池化连接串",
+      "budget_alert": "免费档每项目每月 100 CU-小时，用完停机到下月；50 和 80 各提醒一次",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [
+          "DATABASE_URL",
+          "WORKER_DATABASE_URL"
+        ],
+        "server_env_file": [
+          "DATABASE_URL",
+          "WORKER_DATABASE_URL"
+        ],
+        "vercel_preview": [
+          "DATABASE_URL",
+          "WORKER_DATABASE_URL"
+        ],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "tcp_connect",
+        "host": "<数据库主机>",
+        "port": 5432
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "备份办法：删数据前用 neonctl 建带日期的备份分支（不带计算、不输出连接串），分支列表读回，要看内容再加计算；12-27 试建、读回、删除都通过。2026-12-24 用 neonctl 在免费组织建项目（PG 18），脚本按 B.5 建角色，密码随机生成，不经对话；test_migrator 密码没存，db-admin 时重设。Vercel Preview 已放（sensitive），服务器环境文件已放（server-d1）",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T14:26:02Z",
+        "summary": "5432 端口能连；两个连接串分别登进 test_web、test_worker，库名 neondb，默认 schema 是 business_test"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E1",
+          "by": "foundation",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "用两个连接串各查一次当前角色和库名：分别是 test_web、test_worker，库名与变量一致。核对 NE-03：免费组织能否和付费组织并存，超额行为写进容量表。NE-01、NE-02 在 E3 核对，见 contract-e3",
+        "sample": "docs/provider-variants.md 的 Neon 一节",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-24T14:26:02Z",
+          "summary": "两个角色只能用 business_test，建表被拒（42501），碰不到备份 schema，无特权；免费组织能和付费组织并存，已写进容量表"
+        }
+      }
+    },
+    {
+      "id": "db-admin-environment",
+      "name": "db-admin Environment",
+      "where_to_get": "GitHub Environment，只允许 main 使用，不设必需审批人；放测试库迁移角色的直连串",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": [
+          "TEST_MIGRATOR_DATABASE_URL"
+        ]
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/environments/db-admin",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "Environment 存在且部署分支限定为 main"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "E2 另验迁移和体检。2026-12-24 用 gh 接口建环境并读回。脚本重设 test_migrator 密码，先用直连串登进去核对（是 test_migrator，business_test 属于它，能建表和用备份 schema），再经标准输入写进密钥，不经对话，本机不留",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T14:28:51Z",
+        "summary": "HTTP 200，环境 db-admin 存在，部署分支只许 main，没有审批人；迁移角色的直连串已放进环境密钥"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E2",
+          "by": "ci",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null,
+      "covers": [
+        "environment:db-admin"
+      ]
+    },
+    {
+      "id": "server-d1",
+      "name": "云服务器（开发执行器）",
+      "where_to_get": "现有 Contabo 服务器上已有执行器，先查现状：agent 用户能 ssh，环境文件在位",
+      "budget_alert": "已经在付，不加钱；看磁盘余量",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "file_perm",
+        "path": "~/secrets/<项目名>.env.local",
+        "expect_mode": "600"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "服务器上有别的项目，只加本项目的文件，不改动它们。2026-12-24 只读查过：secrets 目录 700，别的项目文件没动；文件名按 pool.sh 取仓库副本目录名。非交互登录时没有 pnpm、cezar、claude、codex 命令，D3 的 server-agent-login、cezar-cockpit 再看",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T14:30:54Z",
+        "summary": "agent 能 ssh；新建本项目环境文件，权限 600，属主 agent，只含两个数据库连接串；从服务器连数据库 5432 通"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "D3",
+          "by": "runner",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "runner",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "server-isolation",
+      "name": "执行器与交易程序的隔离",
+      "where_to_get": "在服务器上查 agent 用户有没有管理员权限、在不在 docker 组",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "运行 id agent 和 sudo -l -U agent，看有没有 sudo 和 docker 组",
+        "expect": "没有 sudo，不在 docker 组"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "对应 plan V-4。2026-12-24 发起人当场同意后，用本机已配的管理员登录只读运行 id agent 和 sudo -l -U agent，没改任何权限",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T14:43:49Z",
+        "summary": "agent 只在自己的组；管理员只读查 sudo 规则：agent 不能 sudo；服务器没有 docker 组，也没有 docker 套接字"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "trading",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "只读查看用户组和 sudo 规则，两项都没有才算通过；有的话按 plan 1.6 处理，不自行改动其他项目的权限",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-24T14:43:49Z",
+          "summary": "用户组和 sudo 规则两项都没有：agent 不在 sudo 组，sudoers 里没有它的规则，不在 docker 组"
+        }
+      }
+    },
+    {
+      "id": "sec-edgar",
+      "name": "SEC EDGAR（披露）",
+      "where_to_get": "不用注册。给一个项目专用邮箱，写进请求头表明身份",
+      "budget_alert": "免费，每秒不超过 10 次，我们限 2 次",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [
+          "SEC_CONTACT_EMAIL"
+        ],
+        "server_env_file": [],
+        "vercel_preview": [
+          "SEC_CONTACT_EMAIL"
+        ],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "server_env_file",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "query_balance",
+        "what": "读一次 BTDR 的公开提交清单",
+        "read_only": true,
+        "expect": "reachable"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "同时做 plan V-6：抽几份 6-K、融资和增发文件，确认关键数字能用两种方法读出来。Vercel Preview 的 SEC_CONTACT_EMAIL 只给 manual-test 分支，先验过隔离再放真值。2026-12-26 实测：读附件要排除 R 加数字的报表展示页，不然一份带报表的 6-K 要多拿一百多个文件；联系邮箱只放本机",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-26T13:35:43Z",
+        "summary": "声明身份后读 BTDR 公开提交清单 HTTP 200，JSON，16 列 295 条"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "disclosures",
+          "need": "real"
+        },
+        {
+          "step": "E3",
+          "by": "maintainer",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "核对 SEC-01、SEC-02、SEC-03、SEC-05、SEC-07：声明身份后能读清单、目录和全部附件；被拦时不解析；受理时间的时区。SEC-04、SEC-06、SEC-08 在 F2，见 contract-f2",
+        "sample": "docs/provider-variants.md 的 SEC EDGAR 一节",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-26T13:35:43Z",
+          "summary": "列长度一致；受理时间的 Z 是真 UTC（文件头是美东）；目录 149 项里 130 个是报表展示页，真文档 3 个都读到；未声明时返回 400 网页"
+        }
+      }
+    },
+    {
+      "id": "tiingo",
+      "name": "Tiingo（日线主源）",
+      "where_to_get": "在 Tiingo 官网注册，复制 API 令牌",
+      "budget_alert": "免费档",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [
+          "TIINGO_TOKEN"
+        ],
+        "server_env_file": [],
+        "vercel_preview": [
+          "TIINGO_TOKEN"
+        ],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "server_env_file",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "query_balance",
+        "what": "用令牌读一次 BTDR 的最近日线",
+        "read_only": true,
+        "expect": "reachable"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "Vercel Preview 的 TIINGO_TOKEN 只给 manual-test 分支，先验过隔离再放真值。2026-12-26 实测：休市日（圣诞节）也有一行，收盘沿用前一天、成交量为 0，只看收盘价大于 0 挡不住，要按交易日历或成交量过滤；令牌只放本机。TI-03 要在交易日收盘后采样，契约冒烟的 when 因此从 D1 改为 E3，发起人 2026-12-27 确认（计划已按 20:30 后取收盘定稿，TI-03 只作确认）；本机计划任务照常采样，数据到了就补记，不符就在 E1 前登记变更单",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-26T14:51:31Z",
+        "summary": "请求头带令牌读 BTDR 日线 HTTP 200，数组 25 行，最近 5 天复权收盘和 Alpaca 一致"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "prices",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "E3",
+        "how": "核对 TI-01 到 TI-05：只用请求头带令牌；看日线的外层形状、日期格式、停牌日和错误的样子；收盘后两个时点各取一次，看有没有更正",
+        "sample": "docs/provider-variants.md 的 Tiingo 一节",
+        "evidence": {
+          "conclusion": "pending",
+          "checked_at": "2026-12-26T14:51:31Z",
+          "summary": "TI-01、02、04、05 已测：错令牌 403，代码不存在 404，无数据返回空数组；休市日 12-25 也返回一行，成交量 0；TI-03 等交易日收盘后取两次"
+        }
+      }
+    },
+    {
+      "id": "claude-api",
+      "name": "Claude API（读条款，第一判断）",
+      "where_to_get": "在 Claude 控制台开 API 账户，建一把测试密钥",
+      "budget_alert": "控制台每月上限 20 美元；程序自己限每月 10 美元",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [
+          "ANTHROPIC_API_KEY"
+        ],
+        "server_env_file": [],
+        "vercel_preview": [
+          "ANTHROPIC_API_KEY"
+        ],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "server_env_file",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "query_balance",
+        "what": "列出可用模型，确认密钥有效",
+        "read_only": true,
+        "expect": "reachable"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "不放服务器环境文件，免得执行器误用它计费。生产另建一把。Vercel Preview 的 ANTHROPIC_API_KEY 只给 manual-test 分支，先验过隔离再放真值。2026-12-26 发起人在现有控制台组织下建了工作区 btdrinvestment-test、设了月上限、建了测试密钥。实测：常见错误没有 details，按状态码和 error.type 分；带内嵌 XBRL 的 6-K 要先去掉隐藏的 ix:header 再取正文",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-26T15:22:27Z",
+        "summary": "工作区密钥列出 15 个模型，含 claude-opus-5-6"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "facts",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "核对 CL-01 到 CL-04、CL-06、CL-08：用一段公开披露提取一次，看停止原因、格式、空值和引用；故意发一个错误请求看错误形状。CL-05 在 E3、CL-07 在 F2，见 contract-e3、contract-f2",
+        "sample": "docs/provider-variants.md 的 Claude API 一节",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-26T15:23:10Z",
+          "summary": "正常结束 end_turn，格式自查通过，四个字段的引用逐字找到，原文没有的两个填 null；引用加格式 400；错误形状 type、error、request_id；30 天保留已满足"
+        }
+      }
+    },
+    {
+      "id": "openai-api",
+      "name": "OpenAI（经 Codex 命令行，ChatGPT 登录）",
+      "where_to_get": "发起人 2026-12-26 决定不建 API 密钥：用 Codex 命令行（codex exec）以发起人的 ChatGPT 账号登录，型号 gpt-6.3-astra。生产 runner 在自己的系统用户下单独登录一次；D1 用开发服务器上已登录的 Codex 做冒烟（CR-006）",
+      "budget_alert": "ChatGPT 订阅固定月费，不按 token 计费，没有按量硬上限；受订阅用量窗口限制，和开发执行器共用同一个账号的额度",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "server_env_file",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "query_balance",
+        "what": "用 codex exec 指定 gpt-6.3-astra 跑一次小提取，确认登录有效、型号可用",
+        "read_only": true,
+        "expect": "reachable"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "发起人 2026-12-26 决定用 Codex 命令行，不用 API（CR-006）。风险：额度和开发执行器共用，用光时读条款失败按不满足；订阅的使用条款和用量规则可能限制自动化调用；服务器端留存按账号设置，建议关闭用于改进模型；Codex 版本要锁定。哪里都不放 OPENAI_API_KEY",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-26T15:33:06Z",
+        "summary": "服务器上 Codex 用 ChatGPT 登录，指定 gpt-6.3-astra 跑一次提取，退出码 0，17 秒"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "facts",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "按 CR-006 在 Codex 下核对：指定型号生效、假型号被拒；退出码和 turn.completed、turn.failed 事件当状态；按 output-schema 输出、由代码核对引用；用量在 turn.completed.usage；ephemeral 不在本机留会话，服务器端留存按 ChatGPT 账号设置；没有按量花费，硬上限不适用。拒答、截断的样子待验，OA-07 在 F2",
+        "sample": "docs/provider-variants.md 的 OpenAI，经 Codex 命令行 一节（CR-006）",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-26T15:34:08Z",
+          "summary": "和 Claude 同一段原文、同一格式：四个值和引用逐字对上，原文没有的填 null，两家一致；用量在完成事件里；假型号退出码 1 并报不支持"
+        }
+      }
+    },
+    {
+      "id": "project-gmail",
+      "name": "项目专用 Gmail（发信、收信）",
+      "where_to_get": "新注册一个 Gmail，打开两步验证，生成应用专用密码；用它订阅公司的投资者邮件",
+      "budget_alert": "免费，每天最多 500 封，我们最多 20 封",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "用应用专用密码登录一次发信和收信服务，再给自己发一封测试邮件",
+        "expect": "收到测试邮件"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "密码只存你的密码管理器，装生产 runner 时才填，不放本机、开发服务器或预览。CLI 做不到：注册要手机验证。CR-002 去掉 Telegram：邮件连续 3 次明确失败就停发心跳。2026-12-26 发起人用了一个单独的 Gmail。冒烟在服务器上跑：发起人同意，密码经 SSH 标准输入只进内存，跑完删掉临时目录。订阅确认信的发件域名是 alert.gcs-web.com",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-26T14:23:07Z",
+        "summary": "应用专用密码登录发信 465 和收信 993 都成功，给自己发的测试邮件在收件箱里找到了"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "notify",
+          "need": "real"
+        },
+        {
+          "step": "F2",
+          "by": "disclosures",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "核对 GM-01、GM-02、GM-04、GM-05、GM-06：加密登录、发一封给发起人自己、读回收件箱、错误密码的拒绝样子、投资者邮件能否订到。GM-03 在 F2，见 contract-f2",
+        "sample": "docs/provider-variants.md 的 项目专用 Gmail 一节",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-26T14:23:07Z",
+          "summary": "465 加密登录，发信返回 250；993 加密登录读回；错误密码 SMTP 返回 535，IMAP 返回 AUTHENTICATIONFAILED；投资者邮件订阅确认信已到"
+        }
+      }
+    },
+    {
+      "id": "healthchecks",
+      "name": "Healthchecks.io（心跳）",
+      "where_to_get": "注册免费账号，建一个检查：每小时一次，时区 America/New_York，宽限 90 分钟；告警发到你自己的邮箱，另加第二个收件邮箱（CR-002：去掉 Telegram 后，邮件发不出去时靠它）",
+      "budget_alert": "免费档",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "用脚本访问一次心跳地址，回到控制台看状态",
+        "expect": "返回正文正好是 OK，状态变绿"
+      },
+      "verify_step": "D1",
+      "status": "verified",
+      "notes": "心跳地址等同密钥，只存密码管理器，装生产 runner 时才填。断心跳演练时确认第二个邮箱收到告警。2026-12-26 实测：被限频时正文是 OK (rate limited)，一分钟内前 6 次都收下、第 7 次才被限（文档写每分钟超过 5 次）；Telegram 按 CR-002 不要求；临时检查 10:53 后不再访问，当晚收到 DOWN | btdrinvestment-d1-smoke 告警邮件，邮件渠道通",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-26T17:53:24Z",
+        "summary": "临时检查第一次访问返回 200，正文正好是 OK，控制台状态变绿；正式检查按每小时、America/New_York、宽限 90 分钟建好"
+      },
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "notify",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "D1",
+        "how": "核对 HC-01、HC-02、HC-05、HC-06：正确地址和写错的地址各访问一次，比较正文；看第一次心跳前会不会告警、告警渠道有哪些。HC-03 在 E3、HC-04 在 F2",
+        "sample": "docs/provider-variants.md 的 Healthchecks.io 一节",
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-27T06:14:00Z",
+          "summary": "HC-01 写错地址也是 200，正文 OK (not found)；HC-02 一分钟内第 7 次返回 OK (rate limited)；HC-05 正式检查 12 小时没告警；HC-06 临时检查停发后收到 DOWN 邮件"
+        }
+      }
+    },
+    {
+      "id": "main-lock",
+      "name": "main-lock 规则集",
+      "where_to_get": "网页限制 main 更新、禁止删除和强推，只允许你绕过；只允许 merge commit",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/rulesets",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "main-lock 存在且 enforcement 为 active"
+      },
+      "verify_step": "D3",
+      "status": "not_started",
+      "notes": "D2 推完文档后建，D3 邀请机器账号前确认生效；E3 补必过检查",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "D3",
+          "by": "runner",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "runner",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "branch-locks",
+      "name": "production-lock 和 manual-test 分支保护",
+      "where_to_get": "对这两个分支名建规则集：限制创建、更新、删除，只允许你绕过",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [
+          "PREVIEW_SCOPE_MARKER"
+        ],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/rulesets",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "两个规则集都存在且 enforcement 为 active"
+      },
+      "verify_step": "D3",
+      "status": "not_started",
+      "notes": "Vercel Preview 的 PREVIEW_SCOPE_MARKER 只给 manual-test 分支。没验过隔离之前不放任何第三方密钥",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "D3",
+          "by": "runner",
+          "need": "mock"
+        },
+        {
+          "step": "E3",
+          "by": "maintainer",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "E3",
+        "how": "打开 manual-test、一个 PR 预览和 integration 预览的调试页：只有 manual-test 显示标记，其余显示无，才放真实测试密钥",
+        "evidence": null
+      }
+    },
+    {
+      "id": "machine-account",
+      "name": "机器账号",
+      "where_to_get": "main-lock 生效后邀请机器账号，给 Write；令牌只授权本仓库，有效期不超过 90 天",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [
+          "MACHINE_ACCOUNT_TOKEN"
+        ],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "credential_scopes": [
+        "repo"
+      ],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/collaborators/<machine-account>/permission",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "权限为 write，没有绕过权"
+      },
+      "verify_step": "E3",
+      "status": "not_started",
+      "notes": "高保障档不放进任何越过名单；令牌不带 workflow 权限",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "D3",
+          "by": "runner",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "runner",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "server-agent-login",
+      "name": "执行器登录 AI 命令行",
+      "where_to_get": "用 agent 用户登录 AI 命令行，克隆本项目",
+      "budget_alert": "用现有订阅",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [
+          "AGENT_CLI_LOGIN"
+        ],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "以 agent 用户在项目副本里无界面跑一个读文档并提交的小任务",
+        "expect": "任务正常结束且提交可见"
+      },
+      "verify_step": "D3",
+      "status": "not_started",
+      "notes": "AGENT_CLI_LOGIN 是逻辑名，不是真实变量。服务器上可能已登录过，先查现状",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "D3",
+          "by": "runner",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "runner",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "cezar-cockpit",
+      "name": "Cezar 驾驶舱",
+      "where_to_get": "服务器上已有的话只登记本项目；没有才安装",
+      "budget_alert": "不加钱",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [
+          "CEZAR_SERVICE_PASSPHRASE"
+        ],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "分别在手机和电脑浏览器打开驾驶舱并登录一次",
+        "expect": "两台设备都能登录并看到任务列表"
+      },
+      "verify_step": "D3",
+      "status": "not_started",
+      "notes": "健康探针要的六个 CEZ_PREVIEW_ 变量也在这时配；放行密钥只进手册 B.7 写的那个探针文件",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "D3",
+          "by": "runner",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "runner",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "notify-channel",
+      "name": "执行器的通知渠道",
+      "where_to_get": "服务器上已有的话沿用；没有就用 BotFather 建一个",
+      "budget_alert": "免费",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [
+          "NOTIFY_BOT_TOKEN",
+          "NOTIFY_CHAT_ID"
+        ],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在服务器上触发一条测试通知，在自己的手机上看是否收到",
+        "expect": "手机收到测试消息"
+      },
+      "verify_step": "D3",
+      "status": "not_started",
+      "notes": "只报开发任务进度，和项目自己的机器人分开",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F1",
+          "by": "maintainer",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "vercel-automation-bypass",
+      "name": "Vercel 自动化放行",
+      "where_to_get": "在 Vercel 项目的部署保护里生成自动化放行密钥",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [
+          "VERCEL_AUTOMATION_BYPASS_SECRET"
+        ],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "http_status",
+        "base": "preview_url",
+        "url_path": "/login",
+        "method": "GET",
+        "expect_status": 200,
+        "with_automation_bypass": true
+      },
+      "verify_step": "E2",
+      "status": "not_started",
+      "notes": "D1 配置，E2 有预览后验",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E2",
+          "by": "ci",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "app-test-config",
+      "name": "本项目自己的测试配置",
+      "where_to_get": "随机生成调试口令、会话签名密钥和测试用动态码种子，都不是真实值",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [
+          "ADAPTER_MODE",
+          "DEBUG_TOKEN",
+          "MOCK_SESSION_SECRET",
+          "TOTP_SECRET",
+          "AUTH_ADAPTER"
+        ],
+        "server_env_file": [
+          "ADAPTER_MODE",
+          "DEBUG_TOKEN",
+          "MOCK_SESSION_SECRET",
+          "TOTP_SECRET",
+          "AUTH_ADAPTER"
+        ],
+        "vercel_preview": [
+          "ADAPTER_MODE",
+          "DEBUG_TOKEN",
+          "MOCK_SESSION_SECRET",
+          "TOTP_SECRET",
+          "HEALTH_DEEP_ENABLED",
+          "AUTH_ADAPTER"
+        ],
+        "github_repo_secrets": [
+          "DEBUG_TOKEN"
+        ],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "http_status",
+        "base": "preview_url",
+        "url_path": "/api/debug/run",
+        "method": "GET",
+        "expect_status": 404,
+        "with_automation_bypass": true
+      },
+      "verify_step": "E2",
+      "status": "not_started",
+      "notes": "全部预览都要有。DEBUG_TOKEN 放仓库级 Secrets 是发起人同意的例外（plan 第 15 节第 8 条），每次发布后更换。生产的动态码种子另外生成。AUTH_ADAPTER（CR-002）：本机、开发服务器、全部预览都是 mock；Vercel Preview 的 AUTH_ADAPTER=privy 只给 manual-test 分支",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E1",
+          "by": "foundation",
+          "need": "mock"
+        },
+        {
+          "step": "E2",
+          "by": "ci",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "migration-variables",
+      "name": "GitHub 变量（迁移核对）",
+      "where_to_get": "同 ci-variables 的页面添加；REVIEWED_MIGRATION_SHA 在测试库首次迁移前填独立核对过的提交号",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [
+          "MAINTAINER_GITHUB_LOGIN",
+          "MACHINE_GITHUB_LOGIN",
+          "EXPECTED_DATABASE_HOST",
+          "EXPECTED_DATABASE_NAME",
+          "REVIEWED_MIGRATION_SHA"
+        ],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在 Actions 变量页核对五个都已填写：主机是测试库的直连主机，不含 -pooler；提交号是 40 位",
+        "expect": "五个都在且取值形如说明"
+      },
+      "verify_step": "E2",
+      "status": "not_started",
+      "notes": "DATABASE_CA_CERT_BASE64 不用设，Neon 用公共证书；RELEASE_CHAIN_MODE 可不设，设为 full 才强制全量核验",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E2",
+          "by": "ci",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null,
+      "covers": [
+        "vars.RELEASE_CHAIN_MODE",
+        "vars.DATABASE_CA_CERT_BASE64"
+      ]
+    },
+    {
+      "id": "github-ruleset",
+      "name": "integration 规则集",
+      "where_to_get": "E3 新建：禁止删除和强推，必须经 PR，只允许 squash，必过检查加独立审查，关闭必须基于最新分支",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "gh_api_read",
+        "api_path": "/repos/<owner>/<repo>/rulesets",
+        "method": "GET",
+        "expect_status": 200,
+        "expect": "integration 规则集存在且为 active"
+      },
+      "verify_step": "E3",
+      "status": "not_started",
+      "notes": "越过名单只有你",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "preview-slots",
+      "name": "预览槽位（每个 PR 用自己的一份测试表）",
+      "where_to_get": "地基合并后，用管理员角色运行模板的建槽脚本，建 10 个；按手册附录 B.6 的顺序改变量",
+      "budget_alert": "占测试库的额度，已用 75% 和 90% 各提醒一次",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [
+          "PREVIEW_SLOT_DATABASE_URL",
+          "PREVIEW_SCHEMA_MODE"
+        ],
+        "github_repo_secrets": [],
+        "github_repo_variables": [
+          "PREVIEW_SCHEMA_MODE"
+        ],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "github_repo_secrets",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "http_status",
+        "base": "preview_url",
+        "url_path": "/api/health",
+        "method": "GET",
+        "expect_status": 200,
+        "with_automation_bypass": true
+      },
+      "verify_step": "E3",
+      "status": "not_started",
+      "notes": "先收窄共享测试库变量，再加槽位变量，最后才设仓库变量。派发 prices 之前做完",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E3",
+          "by": "ci",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        },
+        {
+          "step": "E3",
+          "by": "prices",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": {
+        "when": "E3",
+        "how": "新开一个只改文档的 PR，看健康检查：有槽位和代际，共享库变量名单为空；integration 和 manual-test 仍连共享测试库",
+        "evidence": null
+      }
+    },
+    {
+      "id": "preview-slots-migrator",
+      "name": "预览槽位的迁移角色",
+      "where_to_get": "建槽脚本运行后设好密码，把直连串放进 db-admin",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": [
+          "PREVIEW_MIGRATOR_DATABASE_URL"
+        ]
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "看建槽工作流在试点 PR 上成功，日志里没有报缺少凭据",
+        "expect": "preview-schema 状态为成功"
+      },
+      "verify_step": "E3",
+      "status": "not_started",
+      "notes": "和 preview-slots 一起做",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [
+        {
+          "step": "E3",
+          "by": "ci",
+          "need": "mock"
+        },
+        {
+          "step": "F1",
+          "by": "ci",
+          "need": "mock"
+        }
+      ],
+      "contract_smoke": null
+    },
+    {
+      "id": "real-chain",
+      "name": "最小真实链路",
+      "where_to_get": "地基合并后，把 manual-test 快进到核对过的提交，设好开关和令牌",
+      "budget_alert": "只读 SEC，免费",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [
+          "REAL_CHAIN_TOKEN"
+        ],
+        "server_env_file": [],
+        "vercel_preview": [
+          "REAL_CHAIN_TOKEN",
+          "REAL_CHAIN_ENABLED"
+        ],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "server_env_file",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在 manual-test 部署上运行 real-chain 脚本，再打开调试页看最新一份披露的编号",
+        "expect": "脚本退出码 0，刷新后编号仍在"
+      },
+      "verify_step": "E3",
+      "status": "not_started",
+      "notes": "Vercel Preview 的 REAL_CHAIN_TOKEN、REAL_CHAIN_ENABLED 只给 manual-test 分支",
+      "evidence": null,
+      "batch": 2,
+      "consumers": [
+        {
+          "step": "E3",
+          "by": "maintainer",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "E3",
+        "how": "真实读取一次提交清单并入库，刷新仍在；再请求一个不存在的编号，看到失败记录和原因；两条都能按运行编号清理",
+        "sample": "docs/provider-variants.md 的 SEC EDGAR 一节",
+        "evidence": null
+      }
+    },
+    {
+      "id": "contract-e3",
+      "name": "E3 窗口补核的外部行为",
+      "where_to_get": "不用新配置，用 D1 已配好的测试密钥和测试库",
+      "budget_alert": "合计不超过 1 美元",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "逐条看下面契约冒烟列的编号，都写了结果",
+        "expect": "每条都有通过或不通过"
+      },
+      "verify_step": "E3",
+      "status": "not_started",
+      "notes": "放在一起是为了只开一次窗口",
+      "evidence": null,
+      "batch": 2,
+      "consumers": [
+        {
+          "step": "E3",
+          "by": "maintainer",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "E3",
+        "how": "CL-05 不启用自动换模型；NE-01 休眠后首次连接耗时；NE-02 取锁用直连；HC-03 主动报错立即告警；（CR-002）PV-10 严格 CSP 下 Privy 能登录；CH-03 最终确认的取法；CH-06 付款核对；V-9b 在 manual-test 上用地基代码重做令牌、签名钱包和签名核验；（D1 移来）PV-11 Privy 的 HttpOnly Cookie 在配了自定义域名后打开并核对",
+        "sample": "docs/provider-variants.md 的 Claude API、Neon、Healthchecks.io、Privy、公链只读接口 一节",
+        "evidence": null
+      }
+    },
+    {
+      "id": "contract-f2",
+      "name": "F2 窗口补核的外部行为",
+      "where_to_get": "不用新配置；观察一段时间的真实记录，加少量只读请求",
+      "budget_alert": "合计不超过 1 美元",
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": [],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "逐条看下面契约冒烟列的编号，都写了结果",
+        "expect": "每条都有通过或不通过"
+      },
+      "verify_step": "F2",
+      "status": "not_started",
+      "notes": "夏令时切换当天赶不上 F2 就用控制台的下次触发时间核对",
+      "evidence": null,
+      "batch": 3,
+      "consumers": [
+        {
+          "step": "F2",
+          "by": "maintainer",
+          "need": "real"
+        }
+      ],
+      "contract_smoke": {
+        "when": "F2",
+        "how": "SEC-04、SEC-06、SEC-08 看真实清单；GM-03 看当天发信数；CL-07、OA-07 和 BN-19 只核对文档与响应头，不故意耗尽额度；HC-04 看夏令时排程",
+        "sample": "docs/provider-variants.md 的 各服务对应的 一节",
+        "evidence": null
+      }
+    }
+  ],
+  "manual_only": [
+    {
+      "id": "first-publish",
+      "name": "第一次公开推送",
+      "where_to_get": "推送前：GitHub 打开邮箱隐私和拦截暴露邮箱的推送；把全部本地提交的邮箱换成 noreply；去掉问卷里的平台名单，历史提交里也要去掉；确认研报原文不在任何提交里",
+      "budget_alert": null,
+      "unattended_use": false,
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "用脚本扫描全部历史提交，看不到邮箱、平台名单和研报原文",
+        "expect": "扫描没有命中"
+      },
+      "status": "verified",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-24T12:20:00Z",
+        "summary": "7 个提交的邮箱已换成 noreply，问卷平台名单已删，研报原文从未入库，扫描无命中；发起人确认 GitHub 邮箱隐私两项已打开"
+      },
+      "notes": "改写历史和首次推送都要你当场同意。公开后就算删掉也可能已被别人保存。2026-12-24 发起人同意后改写了历史，原历史备份在 local/backup，全局 git 邮箱已改为 noreply。CLI 做不到：gh 令牌没有 user:email 权限，读不回 GitHub 的邮箱隐私设置，要发起人在网页上打开后告诉我"
+    },
+    {
+      "id": "production-launch",
+      "name": "正式站与生产库迁移",
+      "where_to_get": "上线前配置：正式站地址和私密样本路径两个仓库变量；prod-db-admin Environment 只允许 main；另建一个 Neon 生产项目",
+      "budget_alert": "生产库免费档每月 100 CU-小时，预计约 45，到 70 通知",
+      "unattended_use": false,
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在 Actions 运行正式站只读检查，看到首页、调试页和私密样本三项都通过",
+        "expect": "三项都通过"
+      },
+      "status": "not_started",
+      "evidence": null,
+      "notes": "按 plan 第 11 节的六步做。生产库同时建备份 schema",
+      "covers": [
+        "vars.PRODUCTION_ORIGIN",
+        "vars.PRODUCTION_PRIVATE_PROBE_PATH",
+        "environment:prod-db-admin",
+        "secrets.SCHEMA_DATABASE_URL",
+        "secrets.TEST_MIGRATOR_DATABASE_URL@prod-db-admin",
+        "vars.EXPECTED_PRODUCTION_DATABASE_HOST",
+        "vars.EXPECTED_PRODUCTION_DATABASE_NAME"
+      ]
+    },
+    {
+      "id": "production-web",
+      "name": "正式站的登录与数据库",
+      "where_to_get": "在 Vercel 的 Production 环境填网页角色的连接串、Privy 生产应用的 NEXT_PUBLIC_PRIVY_APP_ID 和 PRIVY_VERIFICATION_KEY、生产应用里你的 OWNER_PRIVY_USER_ID，AUTH_ADAPTER 设 privy（CR-002，原为 Neon Auth）",
+      "budget_alert": null,
+      "unattended_use": false,
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "用你的账号登录能看到状态页，用别的账号看到没有权限",
+        "expect": "两种结果都对"
+      },
+      "status": "not_started",
+      "evidence": null,
+      "notes": "动态码种子不放 Vercel。Privy 生产应用见人工项 privy-prod-app"
+    },
+    {
+      "id": "production-runner",
+      "name": "生产 runner",
+      "where_to_get": "在服务器上用独立系统用户安装；填生产数据库、行情、模型、邮件、心跳和动态码种子；（CR-002）Privy 生产应用的 PRIVY_APP_SECRET 和 OWNER_PRIVY_USER_ID、每条链一家公链服务商的主网只读地址 CHAIN_RPC_URLS（单独建一个只开主网的应用）；（CR-006）在 runner 的系统用户下装 Codex 命令行，用你的 ChatGPT 账号单独登录一次，不借用开发执行器的登录；备份用你的公钥加密，私钥你自己保管。不再填 Telegram",
+      "budget_alert": null,
+      "unattended_use": false,
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "运行隔离检查脚本，再看心跳变绿；做一次恢复演练和一次断心跳演练",
+        "expect": "检查退出码 0，两次演练都通过"
+      },
+      "status": "not_started",
+      "evidence": null,
+      "notes": "备份办法：每天从 Neon 导出并加密，存 runner 本机，保留 90 份"
+    },
+    {
+      "id": "binance-read-key",
+      "name": "币安只读密钥",
+      "where_to_get": "在子账户下建只读密钥，绑定服务器 IP，只开读取；（CR-002）还要能读充值设置和充值记录，用来核对你转进子账户的跟投款",
+      "budget_alert": null,
+      "unattended_use": false,
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在 runner 上运行只读核对脚本，看权限、交易规则、报价和余额",
+        "expect": "提现、划转、杠杆、合约都为关，能读到 BTDR 规则"
+      },
+      "status": "not_started",
+      "evidence": null,
+      "notes": "对应 plan V-2，地基合并并装好 runner 后做"
+    },
+    {
+      "id": "binance-trade-key",
+      "name": "币安交易密钥与试单",
+      "where_to_get": "进试单模式前才建：子账户下，绑定服务器 IP，只多开交易权限，不开提现和划转；先把两行授权写进授权清单",
+      "budget_alert": "子账户约 1000 USDC；累计买入上限 1000 美元等值，由代码强制",
+      "unattended_use": false,
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "runner 自动买卖一次约 25 美元，看成交、手续费、到账和账本",
+        "expect": "试单状态为通过"
+      },
+      "status": "not_started",
+      "evidence": null,
+      "notes": "对应 plan V-8。发起人已在对话中同意授权内容，仍要自己写进授权清单"
+    },
+    {
+      "id": "privy-prod-app",
+      "name": "Privy 生产应用",
+      "where_to_get": "在 Privy 控制台另建一个生产应用：允许的域名只填正式域名；登录方式只开邮箱验证码；登录时自动建签名专用钱包；不开代付、不配代签；打开防机器人；用你自己的账号登录一次，记下账号编号",
+      "budget_alert": "免费档每月 499 个活跃用户以内；超过 400 个账号时网页自己暂停注册（plan 2.9）",
+      "unattended_use": false,
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "用你的账号在正式站登录一次，打开状态页；再用另一个邮箱登录，看到展示页、打开首页看到没有权限",
+        "expect": "两种结果都对"
+      },
+      "status": "not_started",
+      "evidence": null,
+      "notes": "CR-002 新增。和测试应用完全分开"
+    },
+    {
+      "id": "receive-wallet",
+      "name": "跟投收款钱包与逐链充值提现测试（V-10）",
+      "where_to_get": "选一个普通钱包（MetaMask 或硬件钱包，不用多签）当跟投收款地址；先开 2 条链（优先 Base、Arbitrum）。每条链：从这个钱包往币安子账户转入 5 USDC，再从币安提回 5 USDC 到这个钱包；合计含手续费不超过 20 USDC，每条链最多试 2 次。通过的链和地址经你合并的 PR 写进受保护配置 receive-addresses.v1.json",
+      "budget_alert": "合计不超过 20 USDC，都是你自己的钱",
+      "unattended_use": false,
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在币安充值记录里看到每条链的转入已到账、无需补填汇款人信息；提现到账；只读接口返回的 USDC contractAddress 与 Circle 公布的原生 USDC 一致",
+        "expect": "每条开放的链都满足"
+      },
+      "status": "not_started",
+      "evidence": null,
+      "notes": "CR-003 新增，对应 plan V-10 和 BD-02 到 BD-07。跟投人的钱先到这个钱包，由你保管；钱包私钥只在你手里，不进任何自动环境"
+    },
+    {
+      "id": "follow-mainnet-test",
+      "name": "跟投主网全链路测试（V-11）",
+      "where_to_get": "在 live 之后、打开跟投开关之前：先把第 16 节第 4 行写进授权清单；set-follow.sh test；用你的第二个 Privy 账号当测试跟投人，从你的另一个钱包转 20 USDC 到收款地址并登记认领；你转进子账户、点已转入子账户；系统立即按最小下单额买入；赎回、卖出；按付款单付到固定的测试钱包",
+      "budget_alert": "含所有费用不超过 30 USDC，计入授权上限，只跑一次",
+      "unattended_use": false,
+      "forbidden_placements": [
+        "local_env_local",
+        "server_env_file",
+        "vercel_preview",
+        "github_repo_secrets",
+        "github_repo_variables",
+        "github_environment_db_admin",
+        "git_repository"
+      ],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "认领、转入子账户、买入、赎回卖出、付款单、付款核对每一步都有记录，付款单显示已付",
+        "expect": "全部通过后才能 set-follow.sh on"
+      },
+      "status": "not_started",
+      "evidence": null,
+      "notes": "CR-002、CR-003 新增，对应 plan V-11。中断后先查账再续跑"
+    }
+  ]
+}

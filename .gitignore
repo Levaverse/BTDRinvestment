@@ -29,3 +29,6 @@ test-results/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 研报原文：不得进入公开仓库（只允许在 docs/ 里引用自己的摘要与结论）
+/docs/BTDR/

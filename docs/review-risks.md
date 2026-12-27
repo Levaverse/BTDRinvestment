@@ -17,3 +17,39 @@
 
 | 编号 | 来源 | 风险（一句话） | 采纳 | 演练或验收 | 负责 | 最迟关闭 | 状态 | 证据 |
 |---|---|---|---|---|---|---|---|---|
+| RK-001 | direction-review #1 | 免费行情取不到可用的实时参考价，交易长期停在 shadow | 已改计划 | plan V-7 的取样记录 | 你 | E2 | 未关闭 | |
+| RK-002 | direction-review #3 | 数据库免费额度用完停机，或模型被反复调用 | 已改计划 | `facts:budget`；生产 CU-小时到 70 的告警演练记录 | foundation | F2 | 未关闭 | |
+| RK-003 | direction-review #4 | prices 带新表，没有预览槽位就过不了验收 | 已改计划 | E3 动作 2（带迁移的试点） | foundation | E3 | 未关闭 | |
+| RK-004 | direction-review #5 | 批次与验收互相等待 | 已改计划 | `node .ai/bin/check-modules.mjs docs/modules.json`；契约矩阵 W-05 到 W-11 的占位跑通 | foundation | E2 | 未关闭 | |
+| RK-005 | direction-review #6 | 币安账号、地区（含服务器 IP）或权限不满足 | 已改计划 | plan V-1、V-2、V-3 的核实记录 | 你 | D3 | 未关闭 | |
+| RK-006 | direction-review #7 | D 阶段人工配置漏项，开跑后卡住 | 已改计划 | plan 第 10 节末尾"操作顺序"逐项核对记录 | 你 | D3 | 未关闭 | |
+| RK-007 | direction-review #8 | 试单与 live 互为前置 | 已改计划 | `trading:trial`、`trading:trial-gate` | trading | F2 | 未关闭 | |
+| RK-008 | direction-review #9 | 交易所一侧挡不住其他标的；密钥误开杠杆、合约或划转权限 | 已改计划 | `trading:permissions`、`trading:token-found`、`foundation:exchange-contract` | trading | F2 | 未关闭 | |
+| RK-009 | direction-review #10 | 暂停、恢复、卖出确认的权限边界有缺口 | 已改计划 | `foundation:web-role-limits`、`console:totp-replay`、`console:bound`、`trading:sell-denied` | foundation | F2 | 未关闭 | |
+| RK-010 | direction-review #11 | 同机的 agent 用户能碰到交易密钥 | 已改计划 | `bash scripts/runner/check-isolation.sh` 退出码 0 | 你 | F2 | 未关闭 | |
+| RK-011 | direction-review #12 | 账本恢复后与交易所对不上仍继续交易 | 已改计划 | `trading:restore`；plan 第 11 节恢复演练记录 | trading | F2 | 未关闭 | |
+| RK-012 | direction-review #13 | 先锋仓第二笔到期前永远买不了 | 已改计划 | `rules:scout-second` | rules | F2 | 未关闭 | |
+| RK-013 | direction-review #14 | SEC 正文取不到决定买入所需的字段 | 已改计划 | plan V-6 的抽取记录 | disclosures | D3 | 未关闭 | |
+| RK-014 | direction-review #15 | 心跳告警没有送达，或进程活着却漏跑任务 | 已改计划 | `notify:heartbeat`、`notify:heartbeat-body`；上线前断心跳演练记录 | notify | F2 | 未关闭 | |
+| RK-015 | plan-review #1 | 试单没有明确授权条件，或重复试单 | 你决定后改 | `trading:trial`、`trading:trial-partial` | trading | F2 | 未关闭 | |
+| RK-016 | plan-review #2 | 落账到终态之间中断，造成重复成交 | 已改计划 | `trading:crash-restart`、`trading:timeout-filled` | trading | F2 | 未关闭 | |
+| RK-017 | plan-review #3 | 累计上限在成交后才发现超出 | 已改计划 | `trading:cap` | trading | F2 | 未关闭 | |
+| RK-018 | plan-review #4 | 人工买入与系统账本冲突 | 你决定后改 | `trading:mismatch`（子账户出现系统没下过的成交即全停） | trading | F2 | 未关闭 | |
+| RK-019 | plan-review #5 | 买入前出现的新披露没有判断 | 已改计划 | `trading:stale-evidence`、`disclosures:scan-receipt` | trading | F2 | 未关闭 | |
+| RK-020 | plan-review #6 | 买、卖、试单的门禁互相矛盾 | 你决定后改 | `trading:expiry`、`trading:sell-denied` | trading | F2 | 未关闭 | |
+| RK-021 | plan-review #7 | 动态码重复使用或残留 | 已改计划 | `console:totp-replay`、`console:totp-lock` | console | F2 | 未关闭 | |
+| RK-022 | plan-review #8 | 生产网页角色能写或删账本 | 已改计划 | `foundation:web-role-limits`；`pnpm test` 里 `prod_web`、`prod_worker` 的权限测试 | foundation | E2 | 未关闭 | |
+| RK-023 | plan-review #9 | 写入型测试打到正式站 | 已改计划 | `pnpm test` 里生产环境下调试入口 404 的测试；`prod-readonly.yml` 的 `/debug` 404 | foundation | E2 | 未关闭 | |
+| RK-024 | plan-review #10 | `DEBUG_TOKEN` 泄露后被滥用 | 你决定后改 | `foundation:run-scope-denied`、`foundation:debug-guard` | foundation | E2 | 未关闭 | |
+| RK-025 | plan-review #11 | 预览连错数据库，或槽位没就绪时回落 | 已改计划 | E3 动作 2；逐个部署的 `/api/health` 记录 | foundation | E3 | 未关闭 | |
+| RK-026 | plan-review #12 | 生产迁移、网页、runner 版本不一致 | 已改计划 | plan 第 11 节六步的发布记录 | 你 | F2 | 未关闭 | |
+| RK-027 | plan-review #13 | 接线表格式不合，或缺入口 | 已改计划 | `node .ai/bin/required-tests.mjs check`；`node .ai/bin/contract-matrix.mjs` 输出 `gaps=0 todo=0` | foundation | E2 | 未关闭 | |
+| RK-028 | plan-review #14 | 消费者需要的数据没有登记接线 | 已改计划 | `docs/contract-gaps.md` 的 E1b 审计 | foundation | E2 | 未关闭 | |
+| RK-029 | plan-review #15 | 行情表的类型没同步，下游编译不过 | 已改计划 | E3 动作 2 加类型同步 PR 的合并记录 | foundation | E3 | 未关闭 | |
+| RK-030 | plan-review #16 | 结果是预置的却亮绿灯 | 已改计划 | E1c 三种反例都为红的记录 | foundation | E2 | 未关闭 | |
+| RK-031 | plan-review #17 | 正确的 PR 排队一直合不进去 | 已改计划 | 3.5.5"两个好改动排队" | 你 | E3 | 未关闭 | |
+| RK-032 | plan-review #18 | 模型费用超限，或 CI 发出真实请求 | 已改计划 | `facts:budget`、`foundation:no-egress` | foundation | F2 | 未关闭 | |
+| RK-033 | plan-review #20 | 漏跑的任务没被发现 | 已改计划 | `notify:heartbeat` | notify | F2 | 未关闭 | |
+| RK-034 | plan-review #21 | 并行测试互删数据 | 已改计划 | `foundation:cleanup` | foundation | E2 | 未关闭 | |
+| RK-035 | plan-review #22 | 真实联调没有可判定的完成条件 | 已改计划 | E3 动作 3（`real-chain.mjs` 退出码 0）；plan V-7 的取样记录 | foundation | E3 | 未关闭 | |
+| RK-036 | plan-review #23 | 发信结果不明时重复轰炸或漏发 | 已改计划 | `notify:once`、`notify:fallback` | notify | F2 | 未关闭 | |

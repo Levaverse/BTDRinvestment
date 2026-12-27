@@ -1,0 +1,160 @@
+{
+  "modules": [
+    {
+      "id": "foundation",
+      "dependsOn": [],
+      "writablePaths": [
+        "**"
+      ]
+    },
+    {
+      "id": "prices",
+      "dependsOn": [
+        "foundation"
+      ],
+      "writablePaths": [
+        "src/features/prices/**",
+        "src/features/prices/jobs.ts",
+        "db/migrations/*_prices_*.sql",
+        "e2e/features/prices/**",
+        "docs/decisions/prices.md"
+      ],
+      "estimate": {
+        "lockedTests": 6,
+        "files": 25
+      }
+    },
+    {
+      "id": "disclosures",
+      "dependsOn": [
+        "foundation"
+      ],
+      "writablePaths": [
+        "src/features/disclosures/**",
+        "src/features/disclosures/jobs.ts",
+        "e2e/features/disclosures/**",
+        "docs/decisions/disclosures.md"
+      ],
+      "estimate": {
+        "lockedTests": 7,
+        "files": 25
+      }
+    },
+    {
+      "id": "console",
+      "dependsOn": [
+        "foundation"
+      ],
+      "writablePaths": [
+        "src/features/console/**",
+        "src/features/console/jobs.ts",
+        "src/app/page.tsx",
+        "src/app/sell/**",
+        "src/app/controls/**",
+        "src/app/api/commands/**",
+        "src/app/followers/**",
+        "src/app/payouts/**",
+        "e2e/features/console/**",
+        "docs/decisions/console.md"
+      ],
+      "estimate": {
+        "lockedTests": 19,
+        "files": 55
+      }
+    },
+    {
+      "id": "notify",
+      "dependsOn": [
+        "foundation"
+      ],
+      "writablePaths": [
+        "src/features/notify/**",
+        "src/features/notify/jobs.ts",
+        "e2e/features/notify/**",
+        "docs/decisions/notify.md"
+      ],
+      "estimate": {
+        "lockedTests": 10,
+        "files": 28
+      }
+    },
+    {
+      "id": "facts",
+      "dependsOn": [
+        "foundation",
+        "disclosures"
+      ],
+      "writablePaths": [
+        "src/features/facts/**",
+        "src/features/facts/jobs.ts",
+        "e2e/features/facts/**",
+        "docs/decisions/facts.md"
+      ],
+      "estimate": {
+        "lockedTests": 9,
+        "files": 35
+      }
+    },
+    {
+      "id": "rules",
+      "dependsOn": [
+        "foundation",
+        "prices"
+      ],
+      "writablePaths": [
+        "src/features/rules/**",
+        "src/features/rules/jobs.ts",
+        "e2e/features/rules/**",
+        "docs/decisions/rules.md"
+      ],
+      "estimate": {
+        "lockedTests": 18,
+        "files": 35
+      }
+    },
+    {
+      "id": "follow",
+      "dependsOn": [
+        "foundation",
+        "prices",
+        "rules",
+        "console",
+        "notify"
+      ],
+      "writablePaths": [
+        "src/features/follow/**",
+        "src/features/follow/jobs.ts",
+        "src/app/strategy/**",
+        "src/app/invest/**",
+        "src/app/api/follow/**",
+        "e2e/features/follow/**",
+        "docs/decisions/follow.md"
+      ],
+      "estimate": {
+        "lockedTests": 19,
+        "files": 55
+      }
+    },
+    {
+      "id": "trading",
+      "dependsOn": [
+        "foundation",
+        "rules",
+        "facts",
+        "console",
+        "notify",
+        "follow"
+      ],
+      "writablePaths": [
+        "src/features/trading/**",
+        "src/features/trading/jobs.ts",
+        "e2e/features/trading/**",
+        "docs/decisions/trading.md"
+      ],
+      "estimate": {
+        "lockedTests": 28,
+        "files": 56
+      }
+    }
+  ]
+}
