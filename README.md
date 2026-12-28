@@ -60,3 +60,4 @@ gh repo create <新项目名> --template <模板仓库所有者>/auto-dev-for-no
 本机工具不在模板里：开跑前体检 `preflight`、建项目工具 `new-project` 和模板发布工具在源仓库 `auto-dev-for-novice`（和模板仓库同一个所有者）的 `tools/` 下，都是可选的。没有它们也能走完全流程：建项目用 GitHub 的 Use this template 再运行 `set-executor.mjs`，体检照手册 D1 门禁和 F1 离开前的清单逐条人工核对。接入清单的校验、生成和排程脚本例外，它们随模板放在 `.ai/bin/`。模板里不含任何令牌、登录态或个人信息。
 Smoke test line.
 Loop drill line, second version.
+Breaker drill line.
