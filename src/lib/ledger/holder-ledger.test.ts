@@ -1,0 +1,53 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "@/lib/testing/pglite";
+import { credit, LedgerRejected, moveToPayable, openHolder, payOut, readLedger, release, reserve, settle } from "./holder-ledger";
+
+const m = (scope: string, holder: string, ref: string) => ({ scope, holder, ref, reason: "test", lockVersion: 1, producedBy: "foundation.test" });
+
+describe("持有人账本（W-33）", () => {
+  let db: TestDb;
+  beforeAll(async () => {
+    db = await createTestDb("test");
+  }, 120_000);
+  afterAll(() => db.close());
+
+  it("两笔预留抢同一笔现金：只有一笔成功；扣到负数被拒", async () => {
+    await db.as("test_worker", async (q) => {
+      const s = "e2e-ledger-1";
+      await credit(q, { ...m(s, "owner", "deposit-1"), amount: "100" });
+      expect(await reserve(q, { ...m(s, "owner", "order-a"), amount: "80" })).toEqual({ applied: true });
+      await expect(reserve(q, { ...m(s, "owner", "order-b"), amount: "80" })).rejects.toBeInstanceOf(LedgerRejected);
+      await expect(moveToPayable(q, { ...m(s, "owner", "redeem-1"), amount: "50" })).rejects.toMatchObject({ code: "insufficient" });
+      const [row] = await readLedger(q, s);
+      expect(row).toMatchObject({ available: "20.000000", reserved: "80.000000" });
+      expect((await q.query("select ref from holder_ledger_moves where scope = $1 order by ref", [s])).rows).toEqual([{ ref: "deposit-1" }, { ref: "order-a" }]);
+    });
+  });
+
+  it("预留后中断再跑，不会预留两次；每次变动记下快照版本", async () => {
+    await db.as("test_worker", async (q) => {
+      const s = "e2e-ledger-2";
+      await credit(q, { ...m(s, "A", "dep"), amount: "500" });
+      expect(await reserve(q, { ...m(s, "A", "order-1"), amount: "100" })).toEqual({ applied: true });
+      expect(await reserve(q, { ...m(s, "A", "order-1"), amount: "100" })).toEqual({ applied: false, duplicate: true });
+      expect(await settle(q, { ...m(s, "A", "order-1"), reserved: "100", spent: "97.92", sharesDelta: "32" })).toEqual({ applied: true });
+      expect(await release(q, { ...m(s, "A", "order-2"), amount: "0" })).toEqual({ applied: true });
+      const [row] = await readLedger(q, s);
+      expect(row).toMatchObject({ available: "402.080000", reserved: "0.000000", shares: "32.00000000", lockVersion: 1 });
+      const versions = await q.query<{ lock_version: number }>("select distinct lock_version from holder_ledger_moves where scope = $1", [s]);
+      expect(versions.rows).toEqual([{ lock_version: 1 }]);
+      await moveToPayable(q, { ...m(s, "A", "redeem"), amount: "402.08" });
+      await payOut(q, { ...m(s, "A", "payout-1"), amount: "402.08" });
+      expect((await readLedger(q, s))[0]).toMatchObject({ available: "0.000000", payable: "0.000000", paidOut: "402.080000" });
+    });
+  });
+
+  it("没开户的持有人不能预留；金额写法不合规直接拒绝", async () => {
+    await db.as("test_worker", async (q) => {
+      await openHolder(q, "e2e-ledger-3", "owner", "x");
+      await expect(reserve(q, { ...m("e2e-ledger-3", "nobody", "r"), amount: "1" })).rejects.toMatchObject({ code: "no-holder" });
+      await expect(reserve(q, { ...m("e2e-ledger-3", "owner", "r2"), amount: "1.0000001" })).rejects.toMatchObject({ code: "bad-amount" });
+      await expect(reserve(q, { ...m("e2e-ledger-3", "owner", "r3"), amount: "-1" })).rejects.toMatchObject({ code: "bad-amount" });
+    });
+  });
+});

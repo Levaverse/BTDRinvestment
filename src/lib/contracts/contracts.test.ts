@@ -1,0 +1,145 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, type TestDb } from "@/lib/testing/pglite";
+import { CommandSchema, verifiedCommands } from "./command";
+import { activeDecision, DecisionSchema } from "./decision";
+import { DisclosureSchema, readComplete } from "./disclosure";
+import { confirmedFacts, FactSchema } from "./fact";
+import { approvedFollowers, AllocationMismatchError, FollowAllocationSchema, FollowClaimSchema, FollowerSchema, FollowLockSchema, holderAllocation, lockedPrincipal, openClaims } from "./follow";
+import { FillSchema, OrderIntentSchema } from "./order";
+import { openPayouts, payoutHistory, PayoutSchema } from "./payout";
+import { PositionMismatchError, PositionSchema, readPositions } from "./position";
+import { latestReading, PriceReadingSchema } from "./price-reading";
+import { pendingRedemptions, RedemptionSchema } from "./redemption";
+import { samples } from "./samples";
+import { latestScan, ScanReceiptSchema } from "./scan-receipt";
+import { createProposal, openProposal, ProposalRejected, SellProposalSchema } from "./sell-proposal";
+import { showcase, ShowcaseSchema } from "./showcase";
+import { SystemStateSchema } from "./system-state";
+
+describe("每个契约的合成样例都合规", () => {
+  it.each([
+    ["disclosure", DisclosureSchema], ["priceReading", PriceReadingSchema], ["fact", FactSchema], ["decision", DecisionSchema], ["sellProposal", SellProposalSchema],
+    ["command", CommandSchema], ["orderIntent", OrderIntentSchema], ["fill", FillSchema], ["position", PositionSchema], ["systemState", SystemStateSchema],
+    ["scanReceipt", ScanReceiptSchema], ["follower", FollowerSchema], ["followClaim", FollowClaimSchema], ["followLock", FollowLockSchema],
+    ["followAllocation", FollowAllocationSchema], ["redemption", RedemptionSchema], ["payout", PayoutSchema], ["showcase", ShowcaseSchema],
+  ] as const)("%s", (name, schema) => {
+    expect(schema.safeParse(samples[name]).success).toBe(true);
+  });
+});
+
+describe("读取函数（真实表结构）", () => {
+  let db: TestDb;
+  const s = "e2e-contracts-1";
+  beforeAll(async () => {
+    db = await createTestDb("test");
+  }, 120_000);
+  afterAll(() => db.close());
+
+  const w = <T,>(fn: Parameters<TestDb["as"]>[1]) => db.as("test_worker", fn) as Promise<T>;
+
+  it("没读全的披露不返回", async () => {
+    await w(async (q) => {
+      await q.query("insert into disclosures (scope, produced_by, accession, form, complete) values ($1, 'disclosures.scan', '0000000000-27-000001', '6-K', true), ($1, 'disclosures.scan', '0000000000-27-000002', '6-K', false)", [s]);
+      await q.query("insert into disclosure_documents (scope, produced_by, accession, name, complete) values ($1, 'x', '0000000000-27-000001', 'a.htm', true), ($1, 'x', '0000000000-27-000002', 'b.htm', true)", [s]);
+      expect((await readComplete(q, s)).map((d) => d.accession)).toEqual(["0000000000-27-000001"]);
+    });
+  });
+
+  it("行情表还没建时返回无法判断", async () => {
+    await w(async (q) => expect(await latestReading(q, s)).toEqual({ status: "unavailable", reason: "price-readings-missing" }));
+  });
+
+  it("只返回确认的事实；有效的买入决策过期或规则版本不符就不返回", async () => {
+    await w(async (q) => {
+      await q.query("insert into facts (scope, produced_by, fact_key, value, period, accession, method, status) values ($1, 'facts.extract', 'current_ratio', '1.2', 'Q3', 'a', 'code', 'confirmed'), ($1, 'facts.extract', 'share_growth', '20', 'Q3', 'a', 'code', 'pending')", [s]);
+      expect((await confirmedFacts(q, s)).map((f) => f.key)).toEqual(["current_ratio"]);
+      await q.query("insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, tranche, ratio, valid_until) values ($1, 'rules.decide', '2027-01-05', 'rules.v1', '[]', '[]', 'buy', 'scout-1', 1, 0.10, '2027-01-19')", [s]);
+      expect((await activeDecision(q, s, "2027-01-19", "rules.v1"))?.tier).toBe("scout-1");
+      expect(await activeDecision(q, s, "2027-01-20", "rules.v1")).toBeNull();
+      expect(await activeDecision(q, s, "2027-01-10", "rules.v2")).toBeNull();
+    });
+  });
+
+  it("持仓从成交算；成交找不到订单时抛错；卖出建议股数超过持仓就拒绝、不写入", async () => {
+    await w(async (q) => {
+      const o = (await q.query<{ id: string }>("insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status) values ($1, 'trading.buy', 'scout-1', 1, 'scout-1-1-aaaaaaaaaaaaaaaaaaaaaaaaaa', 'BUY', 'buy', 3.06, 32, 'filled') returning id", [s])).rows[0]?.id;
+      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', 'exec_1', $2, 'x', 32, 3.05, '2027-01-06T15:02:00Z')", [s, o]);
+      const positions = await readPositions(q, s);
+      expect(positions).toEqual([expect.objectContaining({ tier: "scout-1", shares: "32", cost: "97.60" })]);
+      await expect(createProposal(q, { scope: s, producedBy: "console.manual", source: "manual", tier: "scout-1", shares: "33", reason: "manual", reasonKey: "manual:1", priceFloor: null, validUntil: "2027-01-07T21:00:00Z" })).rejects.toBeInstanceOf(ProposalRejected);
+      const p = await createProposal(q, { scope: s, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "32", reason: "R4", reasonKey: "R4:x", priceFloor: "2.94", validUntil: "2027-01-07T21:00:00Z" });
+      await expect(createProposal(q, { scope: s, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "32", reason: "R4", reasonKey: "R4:x", priceFloor: "2.94", validUntil: "2027-01-07T21:00:00Z" })).rejects.toMatchObject({ code: "duplicate-reason" });
+      expect(await openProposal(q, s, p.id, new Date("2027-01-08T00:00:00Z"))).toMatchObject({ status: "invalid" });
+      expect(await openProposal(q, s, p.id, new Date("2027-01-07T00:00:00Z"))).toMatchObject({ status: "open" });
+      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'x', 'exec_orphan', gen_random_uuid(), 'x', 1, 3, now())", [s]);
+      await expect(readPositions(q, s)).rejects.toBeInstanceOf(PositionMismatchError);
+    });
+  });
+
+  it("只返回已核验、没执行、没过期的指令；扫描记录过期或不完整时不可用", async () => {
+    await w(async (q) => {
+      await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{}'), ($1, 'f', 'sell', 'pending', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-01T00:00:00Z\"}')", [s]);
+      expect(await verifiedCommands(q, s, new Date("2027-01-05T00:00:00Z"))).toHaveLength(1);
+      await q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, all_judged) values ($1, 'disclosures.scan', '2027-01-06T14:45:00Z', true, true)", [s]);
+      expect(await latestScan(q, s, new Date("2027-01-06T15:00:00Z"))).toMatchObject({ complete: true });
+      expect(await latestScan(q, s, new Date("2027-01-06T15:16:00Z"))).toEqual({ status: "unavailable", reason: "scan-stale" });
+    });
+  });
+
+  it("锁定本金：从来没有跟投人时只有发起人本金；已截止不可下单；已冻结返回快照", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-lock";
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "owner-only", ownerPrincipal: "1000.00" });
+      await q.query("insert into followers (scope, produced_by, privy_user_id, signer_address, email, approved_at, status) values ($1, 'follow.approve', 'did:privy:aaaaaaaaaaaaaaaaaaaaaaaaa', '0x00000000000000000000000000000000000000f1', 'a@example.com', now(), 'approved')", [t]);
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "not-tradeable", reason: "no-snapshot" });
+      await q.query("insert into follow_locks (scope, produced_by, version, state) values ($1, 'follow.lock', 1, 'closed')", [t]);
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "not-tradeable", reason: "lock-closed" });
+      await q.query("update follow_locks set state = 'frozen', owner_principal = 1000, total_principal = 1500, shares = $2::jsonb where scope = $1", [t, JSON.stringify(samples.followLock.shares)]);
+      expect(await lockedPrincipal(q, t)).toMatchObject({ kind: "frozen", lock: { totalPrincipal: "1500.000000" } });
+      expect(await approvedFollowers(q, t)).toHaveLength(1);
+      expect(await openClaims(q, t)).toEqual([]);
+    });
+  });
+
+  it("分摊合计和成交对不上时抛错", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-alloc";
+      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', 'exec_9', gen_random_uuid(), 'x', 99, 3, now())", [t]);
+      await q.query("insert into follow_allocations (scope, produced_by, fill_id, holder, shares, amount, fee, lock_version) values ($1, 'trading.allocate', 'exec_9', 'owner', 66, 198, 0.33, 1), ($1, 'trading.allocate', 'exec_9', 'A', 33, 99, 0.17, 1)", [t]);
+      expect(await holderAllocation(q, t, "exec_9")).toHaveLength(2);
+      await q.query("update follow_allocations set shares = 32 where scope = $1 and holder = 'A'", [t]);
+      await expect(holderAllocation(q, t, "exec_9")).rejects.toBeInstanceOf(AllocationMismatchError);
+    });
+  });
+
+  it("赎回只返回已核验的；付款单待付列表不含已付和作废，历史含全部版本", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-pay";
+      const f = "00000000-0000-4000-8000-00000000000a";
+      await q.query("insert into redemptions (scope, produced_by, follower_id, trigger_kind, verify_status) values ($1, 'follow.redeem', $2, 'self', 'pending')", [t, f]);
+      expect(await pendingRedemptions(q, t)).toHaveLength(0);
+      await q.query("update redemptions set verify_status = 'verified' where scope = $1", [t]);
+      expect(await pendingRedemptions(q, t)).toHaveLength(1);
+      const addr = "0x00000000000000000000000000000000000000c3";
+      const usdc = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+      await q.query("insert into payouts (scope, produced_by, version, payout_address, chain_id, usdc_contract, amount, status, redemption_id) values ($1, 'follow.payout', 1, $2, 8453, $3, 619, 'void', $4), ($1, 'follow.payout', 2, $2, 8453, $3, 619, 'pending', $4)", [t, addr, usdc, f]);
+      expect((await openPayouts(q, t)).map((p) => p.version)).toEqual([2]);
+      expect((await payoutHistory(q, t)).map((p) => p.version)).toEqual([1, 2]);
+    });
+  });
+
+  it("展示投影只有条件状态和结论日期，不带依据文字和金额", async () => {
+    await db.as("test_web", async (q) => {
+      const t = "e2e-contracts-show";
+      await q.query(
+        "insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, valid_until) values ($1, 'rules.decide', '2027-01-04', 'rules.v1', '[]', $2::jsonb, 'no-buy', '2027-01-04')",
+        [t, JSON.stringify([{ tier: "scout-1", key: "rate", state: "unmet", basis: "rate 9.80% amount 100000000" }])],
+      );
+      const out = await showcase(q, t);
+      expect(out.latest).toEqual({ decisionDate: "2027-01-04", conclusion: "no-buy", ruleVersion: "rules.v1" });
+      expect(out.conditions).toEqual([{ tier: "scout-1", key: "rate", state: "unmet" }]);
+      expect(JSON.stringify(out)).not.toContain("100000000");
+      expect(JSON.stringify(out)).not.toContain("9.80");
+    }, { viewer: "system" });
+  });
+});

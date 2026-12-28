@@ -1,0 +1,74 @@
+import type { Queryable } from "@/lib/db/types";
+import { toSystemState, type SystemState } from "@/lib/contracts/system-state";
+
+// 改暂停和模式的唯一入口（plan 1.5、W-03）。
+//   暂停只能自动升级（none → buy → all），不能自动降级；恢复必须带一条已核验、还没执行的"恢复"指令，恢复时记下已知晓的红线。
+//   模式与跟投开关只由发起人在服务器上运行脚本切换（actor 为 operator，scripts/runner/set-mode.sh、set-follow.sh）。
+export type Actor = "auto" | "owner" | "operator";
+export type TransitionRequest =
+  | { kind: "pause"; scope: string; level: "buy" | "all"; reason: string; actor: Actor; flag?: string; basis?: string; commandId?: string; producedBy: string; now: Date }
+  | { kind: "resume"; scope: string; commandId: string; actor: Actor; producedBy: string; now: Date }
+  | { kind: "mode"; scope: string; to: SystemState["mode"]; actor: Actor; reason: string; producedBy: string; now: Date }
+  | { kind: "follow-switch"; scope: string; to: SystemState["followSwitch"]; actor: Actor; reason: string; producedBy: string; now: Date };
+
+export type TransitionResult = { ok: true; changed: boolean; state: SystemState } | { ok: false; reason: string; state: SystemState };
+
+const RANK = { none: 0, buy: 1, all: 2 } as const;
+
+/** 读状态；这个范围还没有状态行时按默认（watch、不暂停、开关关闭）建一行。 */
+export async function loadState(db: Queryable, scope: string, producedBy: string, lock = false): Promise<SystemState> {
+  await db.query("insert into system_state (scope, produced_by, updated_by) values ($1, $2, $2) on conflict (scope) do nothing", [scope, producedBy]);
+  const row = (await db.query<Record<string, unknown>>(`select * from system_state where scope = $1${lock ? " for update" : ""}`, [scope])).rows[0];
+  if (!row) throw new Error("读不到系统状态");
+  return toSystemState(scope, row);
+}
+
+async function record(db: Queryable, scope: string, producedBy: string, kind: string, from: string, to: string, reason: string, actor: Actor, commandId: string | null) {
+  await db.query(
+    "insert into state_events (scope, produced_by, kind, from_value, to_value, reason, actor, command_id) values ($1, $2, $3, $4, $5, $6, $7, $8)",
+    [scope, producedBy, kind, from, to, reason, actor, commandId],
+  );
+}
+
+export async function transition(db: Queryable, req: TransitionRequest): Promise<TransitionResult> {
+  const state = await loadState(db, req.scope, req.producedBy, true);
+  const at = req.now.toISOString();
+  if (req.kind === "pause") {
+    const to = RANK[req.level] > RANK[state.pauseLevel] ? req.level : state.pauseLevel;
+    const reasons = [...state.pauseReasons, { level: req.level, reason: req.reason, at, flag: req.flag ?? null, basis: req.basis ?? null }];
+    await db.query("update system_state set pause_level = $2, pause_reasons = $3::jsonb, updated_at = $4, updated_by = $5 where scope = $1", [req.scope, to, JSON.stringify(reasons), at, req.producedBy]);
+    await record(db, req.scope, req.producedBy, "pause", state.pauseLevel, to, req.reason, req.actor, req.commandId ?? null);
+    return { ok: true, changed: to !== state.pauseLevel, state: await loadState(db, req.scope, req.producedBy) };
+  }
+  if (req.kind === "resume") {
+    if (req.actor === "auto") return { ok: false, reason: "auto-cannot-resume", state };
+    const cmd = (await db.query<{ id: string }>(
+      "select id from commands where scope = $1 and id = $2 and kind = 'resume' and verify_status = 'verified' and exec_status = 'pending' for update",
+      [req.scope, req.commandId],
+    )).rows[0];
+    if (!cmd) return { ok: false, reason: "resume-needs-verified-command", state };
+    const acknowledged = [...state.acknowledgedFlags];
+    for (const r of state.pauseReasons) if (r.flag && r.basis && !acknowledged.some((a) => a.flag === r.flag && a.basis === r.basis)) acknowledged.push({ flag: r.flag, basis: r.basis, at });
+    await db.query(
+      "update system_state set pause_level = 'none', pause_reasons = '[]'::jsonb, acknowledged_flags = $2::jsonb, updated_at = $3, updated_by = $4 where scope = $1",
+      [req.scope, JSON.stringify(acknowledged), at, req.producedBy],
+    );
+    await db.query("update commands set exec_status = 'done', executed_at = $3 where scope = $1 and id = $2", [req.scope, req.commandId, at]);
+    await record(db, req.scope, req.producedBy, "resume", state.pauseLevel, "none", "verified resume command", req.actor, req.commandId);
+    return { ok: true, changed: state.pauseLevel !== "none", state: await loadState(db, req.scope, req.producedBy) };
+  }
+  if (req.actor !== "operator") return { ok: false, reason: `${req.kind}-only-by-operator`, state };
+  if (req.kind === "mode") {
+    await db.query("update system_state set mode = $2, updated_at = $3, updated_by = $4 where scope = $1", [req.scope, req.to, at, req.producedBy]);
+    await record(db, req.scope, req.producedBy, "mode", state.mode, req.to, req.reason, req.actor, null);
+    return { ok: true, changed: state.mode !== req.to, state: await loadState(db, req.scope, req.producedBy) };
+  }
+  await db.query("update system_state set follow_switch = $2, follow_ever_on = follow_ever_on or $2 <> 'off', updated_at = $3, updated_by = $4 where scope = $1", [req.scope, req.to, at, req.producedBy]);
+  await record(db, req.scope, req.producedBy, "follow-switch", state.followSwitch, req.to, req.reason, req.actor, null);
+  return { ok: true, changed: state.followSwitch !== req.to, state: await loadState(db, req.scope, req.producedBy) };
+}
+
+/** 某条红线的某个依据是否已被发起人知晓（恢复时记下的）：同一依据不再触发暂停，有新依据才重新触发。 */
+export function acknowledged(state: SystemState, flag: string, basis: string): boolean {
+  return state.acknowledgedFlags.some((a) => a.flag === flag && a.basis === basis);
+}

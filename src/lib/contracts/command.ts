@@ -1,0 +1,42 @@
+import { z } from "zod";
+import type { Queryable } from "@/lib/db/types";
+import { iso, IsoTime, Scope } from "./common";
+
+// Command：console 提供（网页只写指令），trading、rules、follow 使用（W-10）。核验由 runner 做。
+export const CommandKind = z.enum([
+  "sell", "later", "reject", "pause", "resume", "manual-sell",
+  "approve-follower", "revoke-follower", "end-follow", "assign-transfer", "moved-in", "payout-proof", "payout-readdress", "settle-manually",
+]);
+export const CommandSchema = z.object({
+  scope: Scope,
+  id: z.string().uuid(),
+  kind: CommandKind,
+  target: z.string().nullable(),
+  payload: z.record(z.string(), z.unknown()),
+  submittedAt: IsoTime,
+  verifyStatus: z.enum(["pending", "verified", "failed", "expired", "locked"]),
+  execStatus: z.enum(["pending", "done", "failed", "skipped"]),
+  verifiedAt: IsoTime.nullable(),
+});
+export type Command = z.infer<typeof CommandSchema>;
+
+type Row = Record<string, unknown>;
+export function toCommand(scope: string, r: Row): Command {
+  return CommandSchema.parse({
+    scope, id: r.id, kind: r.kind, target: r.target ?? null, payload: (r.payload as Record<string, unknown>) ?? {}, submittedAt: iso(r.submitted_at), verifyStatus: r.verify_status, execStatus: r.exec_status, verifiedAt: iso(r.verified_at),
+  });
+}
+
+/** 已核验、还没执行、没过期（payload.expiresAt）的指令；未核验、过期、已用的不返回。 */
+export async function verifiedCommands(db: Queryable, scope: string, now: Date, kinds?: Array<z.infer<typeof CommandKind>>): Promise<Command[]> {
+  const found = await db.query<Row>(
+    "select * from commands where scope = $1 and verify_status = 'verified' and exec_status = 'pending' and ($2::text[] is null or kind = any($2::text[])) order by submitted_at, id",
+    [scope, kinds ?? null],
+  );
+  return found.rows
+    .map((r) => toCommand(scope, r))
+    .filter((c) => {
+      const exp = c.payload.expiresAt;
+      return typeof exp !== "string" || new Date(exp) >= now;
+    });
+}

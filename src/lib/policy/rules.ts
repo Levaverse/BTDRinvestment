@@ -1,0 +1,78 @@
+import { z } from "zod";
+import raw from "./rules.v1.json";
+
+// 交易规则的唯一读取入口（plan 第 2 节）。规则文件受保护，只有发起人能合并改动；每条决策记下 version。
+const decimal = z.string().regex(/^-?\d+(\.\d+)?$/, "金额、比例一律写十进制字符串");
+const tier = z.object({
+  id: z.enum(["scout-1", "scout-2", "confirm", "upgrade"]),
+  label: z.string(),
+  ratio: decimal,
+  chaseCap: z.object({ kind: z.enum(["event-close", "breakout"]), multiplier: decimal }),
+  afterFirstFillDays: z.number().int().optional(),
+  withinTradingDays: z.number().int().optional(),
+});
+// V-13 记录（CR-007）：没有记录时，先锋仓第一笔的利率条件一律按不满足，依据写"V-13 未完成"。
+const v13 = z.object({ completedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), accession: z.string().min(1), fieldNote: z.string().min(1) }).strict();
+
+export const RulesSchema = z.object({
+  version: z.literal("rules.v1"),
+  symbol: z.literal("BTDR"),
+  quoteAsset: z.literal("USDC"),
+  timezone: z.literal("America/New_York"),
+  authorization: z.object({ ownerBudgetUsdc: decimal, expiresAt: z.string(), lastBuyDay: z.string() }),
+  money: z.object({
+    orderDecimals: z.literal(2),
+    ledgerDecimals: z.literal(6),
+    feeReservePerOrder: decimal,
+    buyLimitMultiplier: decimal,
+    sellLimitMultiplier: decimal,
+    sellFloorMultiplier: decimal,
+    reconcileToleranceUsdc: decimal,
+    defaultShareStep: decimal,
+  }),
+  tiers: z.array(tier).length(4),
+  rounds: z.object({ validTradingDays: z.number().int(), minDaysBetweenTiers: z.number().int() }),
+  thresholds: z.record(z.string(), z.union([decimal, z.number()])),
+  redFlags: z.record(z.enum(["R1", "R2", "R3", "R4"]), z.record(z.string(), z.union([z.string(), z.number()]))),
+  signals: z.object({ weeklyHighWeeks: z.number().int(), weeklyMaWeeks: z.number().int(), monthlyMaMonths: z.number().int() }),
+  sell: z.object({ scoutLossPct: decimal, remindDailyDays: z.number().int(), laterDays: z.number().int() }),
+  preTrade: z.object({
+    sessionStart: z.string(),
+    sessionEnd: z.string(),
+    halfDayEnd: z.string(),
+    retryEveryMinutes: z.number().int(),
+    quoteMaxAgeSeconds: z.number().int(),
+    maxSpreadPct: decimal,
+    maxMidDeviationPct: decimal,
+    scanFreshMinutes: z.number().int(),
+    orderTimeoutSeconds: z.number().int(),
+    unknownHaltMinutes: z.number().int(),
+    maxBuyOrdersPerDay: z.literal(1),
+  }),
+  trial: z.object({ maxUsdcInclFees: decimal, targetUsdc: decimal, maxDays: z.number().int() }),
+  follow: z.object({
+    ownerShareOfProfit: decimal,
+    claimWindowBeforeMinutes: z.number().int(),
+    claimWindowAfterMinutes: z.number().int(),
+    redeemSellMaxDays: z.number().int(),
+    signatureMaxAgeSeconds: z.number().int(),
+    accountCap: z.number().int(),
+    moveInReminderHours: z.number().int(),
+    refundDays: z.number().int(),
+  }),
+  v13: v13.nullable(),
+});
+
+export type Rules = z.infer<typeof RulesSchema>;
+export type TierId = Rules["tiers"][number]["id"];
+
+/** 读规则；传入的覆盖值只给场景用（例如 rules:scout-buy 的"带 V-13 记录"），生产永远读文件本身。 */
+export function loadRules(override?: Partial<Rules>): Rules {
+  return RulesSchema.parse(override ? { ...raw, ...override } : raw);
+}
+
+export function tierRule(rules: Rules, id: TierId) {
+  const found = rules.tiers.find((t) => t.id === id);
+  if (!found) throw new Error("规则里没有这一档：" + id);
+  return found;
+}
