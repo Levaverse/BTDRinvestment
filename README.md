@@ -61,4 +61,4 @@ gh repo create <新项目名> --template <模板仓库所有者>/auto-dev-for-no
 Smoke test line.
 Loop drill line, second version.
 Permission drill line.
-Allowlist drill line.
+Allowlist drill line, revised.
