@@ -62,3 +62,4 @@ Smoke test line.
 Loop drill line, second version.
 Permission drill line.
 Allowlist drill line.
+Post-reboot smoke line.
