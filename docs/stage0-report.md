@@ -153,6 +153,7 @@
 | 场景文件 | 已自测 | 158 个场景、281 种场景与变体组合全部能加载，种子逐行灌进 PGlite 不违反列名和约束（`price_readings` 用契约写明的列临时建表核对） |
 | `.github/scripts` 自带测试（E2 动作 8） | 见第 6 节 | `node --test ".github/scripts/test/*.mjs"` |
 | runner 门槛与脚本 | 已自测（部分） | `gates.test.ts` 11 条（每条门槛单独拒绝）；脚本 `bash -n` 全过；`admin.ts` 在本机库上跑过 `status`、被拒的 `set-mode shadow` 与 `set-follow on`（列出原因）、`set-pause buy`。**`install.sh`、`deploy.sh`、`check-isolation.sh`、`backup.sh`、`restore.sh` 没在真机上跑过**，要你在 runner 服务器上第一次运行时看着 |
+| 3.2b 审查（地基图的 `review` 节点） | **卡住** | `main` 上 `review-run.mjs` 的可信自检把注释里的 `./x` 当成依赖，退出码 20；要你在 `main` 上合一行补丁，见第 8 节 |
 | 规则集与越过名单、直推被拒（E3 动作 1） | 待人工 | 3.3 节；高保障档必做 |
 | 带迁移的试点走完全程、集成头核对（动作 2） | 待人工 | 需要真实 PR、预览、`integration-schema` |
 | 最小真实链路（动作 3） | 待人工 | `node .ai/bin/real-chain.mjs --sha <受测提交> --pilot-pr <试点 PR>`；端点 `src/app/api/debug/real-chain/route.ts` 和适配器 `scripts/real-chain-adapter.mjs` 已交付，本机没有对真实服务跑过 |
@@ -190,8 +191,61 @@
 
 ## 7. 卡点与需要你决定的事
 
-- 无硬卡点。下面几件按计划要你在后面的门里做或确认：
+- **硬卡点：3.2b 审查跑不起来（`main` 上的审查脚本有缺陷），见第 8 节。** 修好之前没有审查回执，草稿 PR 不开，E2 的门走不了。
+- 下面几件按计划要你在后面的门里做或确认：
   - 3.1 节的变量和 `bootstrap-test`；之后预览上的地基 e2e。
   - 授权清单抄写时用 `P16-1`…`P16-4` 作编号（第 2 节第 18 条），否则 `set-mode.sh trial` 与 `set-follow.sh` 会一直拒绝。
   - `install.sh` 要你给 `CODEX_VERSION`（D1 冒烟验过的版本），脚本不替你选。
   - 计划第 6 节可以把 `console:auth` 补进 W-01（第 2 节第 10 条），让计划与接线表一致。
+
+## 8. 卡住：3.2b 审查的可信入口自检失败（模式 blocked）
+
+### 8.1 错误
+
+工作流 `foundation-delivery` 的 `review` 节点（`node .ai/bin/review-run.mjs review --local-commit --author anthropic`）在审查开始之前就退出，退出码 20：
+
+```
+review-run: trusted-missing .ai/bin/x 不在固定的 main 提交上，无法确认审查脚本可信
+```
+
+当时固定的 `origin/main` 是 `a2f09db`（#16），被审的是 `stage-0` 头 `58274d4`。没有调用审查者，没有生成回执，也没有往外发任何东西。
+
+### 8.2 原因（已复现）
+
+- `review-run.mjs` 运行前做可信自检（`trustGate`）：从 `main` 上的 `.ai/bin/review-run.mjs` 出发，用 `localImports()` 的正则数出全部本地依赖（`dependencyClosure()`），每个都要在 `main` 上找得到。
+- `main` 上 `.ai/bin/review-run.mjs` 第 236 行是 `localImports()` 上面的**注释**，里面举例写了 `import "./x"`、`from "./x"`、`import("./x")`。正则不区分注释和代码，于是把 `./x` 当成依赖，解析成 `.ai/bin/x`，`main` 上没有这个文件，自检就停在 `trusted-missing`。
+- 用 `main` 上的文本直接调 `localImports()`，结果是 `./trusted-export.mjs`、三个 `.github/scripts/` 文件和 **`./x`**；其余依赖（`review-record.mjs`、`tier.mjs`、`change-classes.mjs`、`migration-sql.mjs`、`path-pattern.mjs`、`batch-state.mjs`）在 `main` 上都在，别的地方没有同样的问题。
+- 这行注释从 `c104f34`（安装模板）起就在，不是地基改出来的：`stage-0` 没有改 `.ai/` 和 `.github/`（`git diff origin/main HEAD -- .ai/ .github/` 为空）。模板自带的测试里没有用真实的 `review-run.mjs` 文本跑 `dependencyClosure()`，所以没测出来。
+- 自检读的是 **`main` 上的**文本，所以在 `stage-0` 上改什么都不起作用；`.ai/` 又是受保护路径（`.github/protected-paths.txt`），地基分支也不能改。`review`、`prepare-manual`、`submit-manual`、`repro`、`arbitrate` 都先过这道自检，手册 3.2b 写的"手动审查"那条路同样被挡。
+
+### 8.3 试过的办法
+
+1. 重新 `git fetch origin main`，`origin/main` 仍是 `a2f09db`，原样重跑 `review` 节点命令：同样的错误，退出码 20。
+2. 查 `review-run.mjs` 的入口：所有子命令都先过 `trustGate`，没有不经自检的审查路径。
+3. 在 Git 忽略的 `local/` 里把 `main` 上的文件拷出来，只改第 236 行注释（不写带引号的路径），用改过的文本跑 `dependencyClosure()`：能走完，依赖是 8 个文件（`.ai/bin/batch-state.mjs`、`.ai/bin/review-run.mjs`、`.ai/bin/trusted-export.mjs`、`.github/scripts/change-classes.mjs`、`migration-sql.mjs`、`path-pattern.mjs`、`review-record.mjs`、`tier.mjs`），全部在 `main` 上。临时文件跑完已删掉。
+4. **没做的**：没有设 `REVIEW_RUN_TRUSTED` / `TRUSTED_MAIN_SHA` 跳过自检，没有在 `stage-0` 上改 `.ai/`，没有换别的审查脚本。这三样都等于绕过守卫（AGENTS.md 第 1、7 条）。
+
+### 8.4 最小补丁（要你合进 `main`）
+
+只改一行注释，不改行为：
+
+```diff
+--- a/.ai/bin/review-run.mjs
++++ b/.ai/bin/review-run.mjs
+@@ -233,7 +233,7 @@
+   return exportTrustedCopy({ git: (args) => io.git(args), base: trustedBase(io), mainSha, randomHex: (length) => io.randomHex(length) });
+ }
+ 
+-// 文本里的本地 import（相对路径）：import … from "./x"、export … from "./x"、import "./x"、import("./x")。
++// 文本里的本地 import（相对路径）：import … from 加相对路径、export … from 加相对路径、import 加相对路径、import() 加相对路径（这行注释不写带引号的路径，免得被下面的正则当成依赖）。
+ export function localImports(text) {
+```
+
+更稳的做法（可选，也是模板层面的修订）：`localImports()` 先去掉 `//` 和 `/* */` 注释再匹配，并加一条测试，用仓库里真实的 `.ai/bin/review-run.mjs` 跑 `dependencyClosure()`。建议把这个缺陷报回模板上游，别的项目装了同一版模板也会卡在这里。
+
+### 8.5 下一步（E2 交接）
+
+1. **你**在 `main` 上合进 8.4 的补丁（`.ai/` 是受保护路径，高保障档由你合并），记下新的 `main` 提交号。
+2. 回到这个任务，原样重跑工作流的 `review` 节点（`node .ai/bin/review-run.mjs review --local-commit --author anthropic`）。它会重新 fetch、固定新的 `main`，生成 `<git 公共目录>/review-trusted/<新提交号>/` 可信副本，再按 3.2b 审 `stage-0` 的头。
+3. 审查通过以后，工作流照常开草稿 PR，用 `submit-local` 交回执，然后按第 3 节走 E2、E3 两道门。审查要求修改的话，算进"最多修 2 轮"的次数。
+4. 如果 `stage-0` 需要你在 `main` 更新之后合一次 `main`：只有 `node .ai/bin/overlap.mjs <头提交号>` 报 `sync-needed` 时才合；只改一行 `.ai/` 注释，一般不需要合。
