@@ -21,8 +21,8 @@
 | RK-002 | direction-review #3 | 数据库免费额度用完停机，或模型被反复调用 | 已改计划 | `facts:budget`；生产 CU-小时到 70 的告警演练记录 | foundation | F2 | 未关闭 | |
 | RK-003 | direction-review #4 | prices 带新表，没有预览槽位就过不了验收 | 已改计划 | E3 动作 2（带迁移的试点） | foundation | E3 | 未关闭 | |
 | RK-004 | direction-review #5 | 批次与验收互相等待 | 已改计划 | `node .ai/bin/check-modules.mjs docs/modules.json`；契约矩阵 W-05 到 W-11 的占位跑通 | foundation | E2 | 未关闭 | |
-| RK-005 | direction-review #6 | 币安账号、地区（含服务器 IP）或权限不满足 | 已改计划 | plan V-1、V-2、V-3 的核实记录 | 你 | D3 | 未关闭 | |
-| RK-006 | direction-review #7 | D 阶段人工配置漏项，开跑后卡住 | 已改计划 | plan 第 10 节末尾"操作顺序"逐项核对记录 | 你 | D3 | 未关闭 | |
+| RK-005 | direction-review #6 | 币安账号、地区（含服务器 IP）或权限不满足 | 已改计划 | plan V-1、V-2、V-3 的核实记录 | 你 | F2 | 未关闭 | V-1 已核实（接入清单 `binance-access`：服务器访问币安返回 200，子账户能看到并买入 BTDR）；V-2 按计划在 runner 装好、派发 `trading` 之前做；V-3 发起人 2026-12-23 定推迟到试单前。发起人 2026-12-28 同意把最迟关闭从 D3 改到 F2，V-2 仍须在派发 `trading` 之前完成 |
+| RK-006 | direction-review #7 | D 阶段人工配置漏项，开跑后卡住 | 已改计划 | plan 第 10 节末尾"操作顺序"逐项核对记录 | 你 | E3 | 未关闭 | 2026-12-28 逐项核对：清理提交记录与问卷、建公开仓库并首次推送（D2）；机器账号、`main-lock`、`db-admin`、`prod-db-admin`（D2、D3）；关联 Vercel、Neon 测试项目、Privy 测试应用（D1）都已完成。生产 Neon 项目和 Privy 生产应用排到上正式版之前（花费上限、新账号要发起人定）；`integration` 规则集、预览槽位和完整的预览验收按原文在地基之后。发起人 2026-12-28 同意把最迟关闭从 D3 改到 E3 |
 | RK-007 | direction-review #8 | 试单与 live 互为前置 | 已改计划 | `trading:trial`、`trading:trial-gate` | trading | F2 | 未关闭 | |
 | RK-008 | direction-review #9 | 交易所一侧挡不住其他标的；密钥误开杠杆、合约或划转权限 | 已改计划 | `trading:permissions`、`trading:token-found`、`foundation:exchange-contract` | trading | F2 | 未关闭 | |
 | RK-009 | direction-review #10 | 暂停、恢复、卖出确认的权限边界有缺口 | 已改计划 | `foundation:web-role-limits`、`console:totp-replay`、`console:bound`、`trading:sell-denied` | foundation | F2 | 未关闭 | |
