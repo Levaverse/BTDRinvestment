@@ -1,0 +1,273 @@
+{
+  "name": "trading-partial",
+  "label": "部分成交后撤单",
+  "module": "trading",
+  "clock": "2027-01-06T15:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ],
+    "decisions": [
+      {
+        "id": "@decision",
+        "decision_date": "2027-01-05",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "met",
+            "basis": "0001899123-27-000021"
+          }
+        ],
+        "condition_states": [],
+        "conclusion": "buy",
+        "tier": "scout-1",
+        "tranche": 1,
+        "ratio": "0.10",
+        "valid_until": "2027-01-19",
+        "chase_cap": "3.77"
+      }
+    ],
+    "buy_rounds": [
+      {
+        "tier": "scout-1",
+        "tranche": 1,
+        "opened_on": "2027-01-05",
+        "expires_on": "2027-01-19",
+        "status": "open",
+        "decision_id": "@decision",
+        "event_close": "2.90"
+      }
+    ],
+    "scan_receipts": [
+      {
+        "scanned_at": "~clock-10m",
+        "complete": true,
+        "latest_accession": "0001899123-27-000021",
+        "all_judged": true
+      }
+    ],
+    "trial_runs": [
+      {
+        "status": "passed",
+        "loss_usdc": "0"
+      }
+    ],
+    "holder_ledger": [
+      {
+        "holder": "owner",
+        "available": "1000.000000",
+        "shares": "0"
+      }
+    ]
+  },
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/account/apiRestrictions": {
+        "body": {
+          "ipRestrict": true,
+          "enableReading": true,
+          "enableWithdrawals": false,
+          "enableInternalTransfer": false,
+          "permitsUniversalTransfer": false,
+          "enableMargin": false,
+          "enableFutures": false
+        }
+      },
+      "GET /sapi/v1/equity/market/exchangeInfo": {
+        "body": {
+          "symbols": [
+            {
+              "symbol": "BTDR",
+              "tradability": "BUY_SELL",
+              "stepSize": "1",
+              "minQty": "1",
+              "minNotional": "1"
+            }
+          ]
+        }
+      },
+      "GET /sapi/v1/equity/market/quote": {
+        "body": {
+          "symbol": "BTDR",
+          "bidPrice": "2.99",
+          "bidQty": "100",
+          "askPrice": "3.01",
+          "askQty": "100"
+        }
+      },
+      "POST /sapi/v1/asset/get-funding-asset": {
+        "body": [
+          {
+            "asset": "USDC",
+            "free": "1000.00",
+            "locked": "0",
+            "freeze": "0"
+          }
+        ]
+      },
+      "GET /sapi/v1/equity/corp-action/history": {
+        "body": {
+          "rows": []
+        }
+      },
+      "POST /sapi/v1/equity/order/place": {
+        "body": {
+          "status": "S",
+          "orderId": "o-1"
+        }
+      },
+      "GET /sapi/v1/equity/order/detail": [
+        {
+          "body": {
+            "orderId": "o-1",
+            "status": "PARTIALLY_FILLED",
+            "filledQty": "10",
+            "avgFilledPrice": "3.05"
+          }
+        },
+        {
+          "body": {
+            "orderId": "o-1",
+            "status": "CANCELED",
+            "filledQty": "25",
+            "avgFilledPrice": "3.05",
+            "fee": "0.13"
+          }
+        }
+      ],
+      "GET /sapi/v1/equity/trade/history": {
+        "body": {
+          "total": 2,
+          "rows": [
+            {
+              "executionId": "exec-1",
+              "qty": "10",
+              "price": "3.05"
+            },
+            {
+              "executionId": "exec-2",
+              "qty": "15",
+              "price": "3.05"
+            }
+          ]
+        }
+      },
+      "POST /sapi/v1/equity/order/cancel": {
+        "body": {
+          "code": 486446,
+          "msg": "synthetic cancel in progress"
+        }
+      }
+    },
+    "market": {
+      "GET alpaca /v2/stocks/quotes/latest": {
+        "body": {
+          "quotes": {
+            "BTDR": {
+              "t": "~clock-30s",
+              "ap": 3.01,
+              "as": 1,
+              "bp": 2.99,
+              "bs": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "place",
+      "jobs": [
+        "trading.recover",
+        "trading.buy"
+      ],
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "PARTIALLY_FILLED",
+              "filledQty": "10",
+              "avgFilledPrice": "3.05"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-1",
+                  "qty": "10",
+                  "price": "3.05"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "followup",
+      "clock": "~clock+150s",
+      "jobs": [
+        "trading.recover",
+        "trading.buy"
+      ]
+    },
+    {
+      "name": "next-day",
+      "clock": "2027-01-07T15:00:00Z",
+      "jobs": [
+        "trading.recover",
+        "trading.buy"
+      ],
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "7",
+              "avgFilledPrice": "3.05",
+              "fee": "0.10"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-3",
+                  "qty": "7",
+                  "price": "3.05"
+                }
+              ]
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock+86370s",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

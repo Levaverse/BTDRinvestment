@@ -44,6 +44,12 @@ export type MockSpec = {
 /** Mock 运行里每次请求都记下来（请求键与正文），给 /api/debug/run 读回与断言用。 */
 export type MockLog = { requests: Array<{ adapter: string; key: string; body?: string }>; codex: string[][]; mail: MailMessage[] };
 
+/** GET 请求没有正文；Mock 记录与 match 都用它的查询串（例如 clientOrderId=…），好让验收核对查的是哪一单。 */
+export function queryOf(url: string): string | undefined {
+  const i = url.indexOf("?");
+  return i < 0 ? undefined : url.slice(i + 1);
+}
+
 export function createAdapters(opts: { mocks?: MockSpec; clock?: Clock; env?: Record<string, string | undefined>; log?: MockLog } = {}): Adapters {
   const env = opts.env ?? process.env;
   const clock = opts.clock ?? systemClock;
@@ -54,7 +60,7 @@ export function createAdapters(opts: { mocks?: MockSpec; clock?: Clock; env?: Re
     const calls: Array<{ key: string; body?: string }> = [];
     const t = mockTransport(script ?? {}, () => clock.now(), calls);
     return async (req: Parameters<typeof t>[0]) => {
-      log.requests.push({ adapter, key: req.key, body: req.body });
+      log.requests.push({ adapter, key: req.key, body: req.body ?? queryOf(req.url) });
       return t(req);
     };
   };

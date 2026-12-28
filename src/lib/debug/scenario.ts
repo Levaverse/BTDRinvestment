@@ -36,7 +36,7 @@ export const ScenarioSchema = z.object({
   mocks: z.record(z.string(), z.unknown()).default({}),
   steps: z.array(Step).default([]),
   /** 同一个场景的几种变体（逐条缺一项之类）：运行时点名一个，种子追加、data 与 mocks 合并、steps 有就替换。每个变体用自己的运行编号跑。 */
-  variants: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), Variant).default({}),
+  variants: z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,40}$/), Variant).default({}),
 });
 export type Scenario = z.infer<typeof ScenarioSchema> & { clock: string };
 export type ScenarioStep = z.infer<typeof Step>;

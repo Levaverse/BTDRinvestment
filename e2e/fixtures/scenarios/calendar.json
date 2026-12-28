@@ -1,0 +1,15 @@
+{
+  "name": "calendar",
+  "label": "交易日历（占位）",
+  "module": "foundation",
+  "clock": "2027-01-06T15:00:00Z",
+  "data": {
+    "note": "日历内置在 src/lib/calendar（2026 至 2030），场景只给时钟"
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

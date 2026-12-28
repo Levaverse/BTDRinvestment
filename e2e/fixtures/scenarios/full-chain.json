@@ -1,0 +1,12 @@
+{
+  "name": "full-chain",
+  "label": "全链路输入（W-12 占位）",
+  "extends": "trading-full-chain",
+  "module": "foundation",
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

@@ -1,0 +1,352 @@
+{
+  "name": "trading-redeem-guard",
+  "label": "赎回卖出的门禁",
+  "module": "trading",
+  "clock": "2027-01-21T15:00:00Z",
+  "seed": {
+    "trial_runs": [
+      {
+        "status": "passed",
+        "loss_usdc": "0"
+      }
+    ],
+    "holder_ledger": [
+      {
+        "holder": "owner",
+        "available": "800.000000",
+        "shares": "66"
+      },
+      {
+        "holder": "@follower-a",
+        "available": "400.000000",
+        "shares": "33"
+      }
+    ],
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "email": "follower_a@example.com",
+        "approved_at": "2026-12-01T00:00:00.000Z",
+        "status": "approved"
+      }
+    ],
+    "follow_locks": [
+      {
+        "version": 1,
+        "is_current": true,
+        "state": "frozen",
+        "closed_at": "2027-01-05T01:30:00.000Z",
+        "frozen_at": "2027-01-06T01:30:00.000Z",
+        "owner_principal": "1000.000000",
+        "total_principal": "1500.000000",
+        "shares": [
+          {
+            "holder": "owner",
+            "principal": "1000.000000",
+            "numerator": "1000.000000",
+            "denominator": "1500.000000",
+            "share": "0.666666666667"
+          },
+          {
+            "holder": "@follower-a",
+            "principal": "500.000000",
+            "numerator": "500.000000",
+            "denominator": "1500.000000",
+            "share": "0.333333333333"
+          }
+        ]
+      }
+    ],
+    "order_intents": [
+      {
+        "id": "@o-pool",
+        "intent_key": "scout-1",
+        "attempt": 1,
+        "client_order_id": "scout-1-1-0000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "1.50",
+        "quantity": "99",
+        "status": "filled",
+        "fee": "0.50",
+        "lock_version": 1
+      }
+    ],
+    "fills": [
+      {
+        "execution_id": "exec-pool",
+        "order_intent_id": "@o-pool",
+        "client_order_id": "scout-1-1",
+        "quantity": "99",
+        "price": "1.50",
+        "filled_at": "2027-01-06T15:00:00.000Z"
+      }
+    ],
+    "follow_allocations": [
+      {
+        "fill_id": "exec-pool",
+        "holder": "owner",
+        "shares": "66",
+        "amount": "99.000000",
+        "fee": "0.33",
+        "lock_version": 1
+      },
+      {
+        "fill_id": "exec-pool",
+        "holder": "@follower-a",
+        "shares": "33",
+        "amount": "49.500000",
+        "fee": "0.17",
+        "lock_version": 1
+      }
+    ]
+  },
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/account/apiRestrictions": {
+        "body": {
+          "ipRestrict": true,
+          "enableReading": true,
+          "enableWithdrawals": false,
+          "enableInternalTransfer": false,
+          "permitsUniversalTransfer": false,
+          "enableMargin": false,
+          "enableFutures": false
+        }
+      },
+      "GET /sapi/v1/equity/market/exchangeInfo": {
+        "body": {
+          "symbols": [
+            {
+              "symbol": "BTDR",
+              "tradability": "BUY_SELL",
+              "stepSize": "1",
+              "minQty": "1",
+              "minNotional": "1"
+            }
+          ]
+        }
+      },
+      "GET /sapi/v1/equity/market/quote": {
+        "body": {
+          "symbol": "BTDR",
+          "bidPrice": "2.99",
+          "bidQty": "100",
+          "askPrice": "3.01",
+          "askQty": "100"
+        }
+      },
+      "POST /sapi/v1/asset/get-funding-asset": {
+        "body": [
+          {
+            "asset": "USDC",
+            "free": "1000.00",
+            "locked": "0",
+            "freeze": "0"
+          }
+        ]
+      },
+      "GET /sapi/v1/equity/corp-action/history": {
+        "body": {
+          "rows": []
+        }
+      },
+      "POST /sapi/v1/equity/order/place": {
+        "body": {
+          "status": "S",
+          "orderId": "o-1"
+        }
+      },
+      "GET /sapi/v1/equity/order/detail": {
+        "body": {
+          "orderId": "o-1",
+          "status": "FILLED",
+          "filledQty": "33",
+          "avgFilledPrice": "2.96",
+          "fee": "0.17"
+        }
+      },
+      "GET /sapi/v1/equity/trade/history": {
+        "body": {
+          "total": 1,
+          "rows": [
+            {
+              "executionId": "exec-r1",
+              "qty": "33",
+              "price": "2.96"
+            }
+          ]
+        }
+      },
+      "POST /sapi/v1/equity/order/cancel": {
+        "body": {
+          "status": "S"
+        }
+      }
+    },
+    "market": {
+      "GET alpaca /v2/stocks/quotes/latest": {
+        "body": {
+          "quotes": {
+            "BTDR": {
+              "t": "2027-01-21T14:59:00Z",
+              "ap": 3.01,
+              "as": 1,
+              "bp": 2.99,
+              "bs": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "sell",
+      "jobs": [
+        "trading.recover",
+        "trading.redeem-sell"
+      ]
+    }
+  ],
+  "variants": {
+    "unverified": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture",
+            "follow_ever_on": true
+          }
+        ],
+        "redemptions": [
+          {
+            "id": "@redeem-a",
+            "follower_id": "@follower-a",
+            "trigger_kind": "self",
+            "submitted_at": "2027-01-20T14:00:00.000Z",
+            "verify_status": "pending",
+            "exec_status": "pending"
+          }
+        ]
+      }
+    },
+    "all-paused": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "all",
+            "updated_by": "fixture",
+            "follow_ever_on": true
+          }
+        ],
+        "redemptions": [
+          {
+            "id": "@redeem-a",
+            "follower_id": "@follower-a",
+            "trigger_kind": "self",
+            "submitted_at": "2027-01-20T14:00:00.000Z",
+            "verify_status": "verified",
+            "exec_status": "pending"
+          }
+        ]
+      }
+    },
+    "buy-paused": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "buy",
+            "updated_by": "fixture",
+            "follow_ever_on": true
+          }
+        ],
+        "redemptions": [
+          {
+            "id": "@redeem-a",
+            "follower_id": "@follower-a",
+            "trigger_kind": "self",
+            "submitted_at": "2027-01-20T14:00:00.000Z",
+            "verify_status": "verified",
+            "exec_status": "pending"
+          }
+        ]
+      }
+    },
+    "mismatch": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture",
+            "follow_ever_on": true
+          }
+        ],
+        "redemptions": [
+          {
+            "id": "@redeem-a",
+            "follower_id": "@follower-a",
+            "trigger_kind": "self",
+            "submitted_at": "2027-01-20T14:00:00.000Z",
+            "verify_status": "verified",
+            "exec_status": "pending"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "500.00",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "open-order": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture",
+            "follow_ever_on": true
+          }
+        ],
+        "redemptions": [
+          {
+            "id": "@redeem-a",
+            "follower_id": "@follower-a",
+            "trigger_kind": "self",
+            "submitted_at": "2027-01-20T14:00:00.000Z",
+            "verify_status": "verified",
+            "exec_status": "pending"
+          }
+        ],
+        "order_intents": [
+          {
+            "intent_key": "confirm",
+            "attempt": 1,
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "10",
+            "status": "accepted"
+          }
+        ]
+      }
+    }
+  }
+}

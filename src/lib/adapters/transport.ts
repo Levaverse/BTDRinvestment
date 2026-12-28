@@ -20,7 +20,7 @@ export class UnscriptedRequestError extends Error {
 
 /**
  * Mock 传输：按请求键（例如 "GET /sapi/v1/equity/market/quote"）取脚本。数组里每条都带 from 时按时钟选最后一条已生效的；
- * 带 match 的只回应请求正文里含这段文字的请求（同一个 match 的几条按顺序用）；其余按顺序一条一条用，用完后一直重复最后一条。
+ * 带 match 的只回应请求正文（GET 是查询串）里含这段文字的请求（同一个 match 的几条按顺序用）；其余按顺序一条一条用，用完后一直重复最后一条。
  * 没准备的请求抛错，不会悄悄返回空。
  */
 export function mockTransport(script: Script, now: () => Date, calls: Array<{ key: string; body?: string }> = []): Transport {
@@ -36,7 +36,8 @@ export function mockTransport(script: Script, now: () => Date, calls: Array<{ ke
         picked = [...entry].filter((e) => new Date(e.from as string).getTime() <= t).pop();
         if (!picked) throw new UnscriptedRequestError(req.key + " @" + now().toISOString());
       } else {
-        const body = req.body ?? "";
+        const q = req.url.indexOf("?");
+        const body = req.body ?? (q < 0 ? "" : req.url.slice(q + 1));
         const matching = entry.filter((e) => typeof e.match === "string" && body.includes(e.match));
         const pool = matching.length ? matching : entry.filter((e) => typeof e.match !== "string");
         const tag = matching.length ? `${req.key}|${matching[0]?.match}` : req.key;
