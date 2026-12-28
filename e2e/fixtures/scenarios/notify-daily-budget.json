@@ -1,0 +1,309 @@
+{
+  "name": "notify-daily-budget",
+  "label": "每天的发送上限",
+  "module": "notify",
+  "clock": "2027-01-05T15:00:00Z",
+  "seed": {
+    "notifications": [
+      {
+        "event_key": "ready-0",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-60m"
+      },
+      {
+        "event_key": "ready-1",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-59m"
+      },
+      {
+        "event_key": "ready-2",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-58m"
+      },
+      {
+        "event_key": "ready-3",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-57m"
+      },
+      {
+        "event_key": "ready-4",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-56m"
+      },
+      {
+        "event_key": "ready-5",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-55m"
+      },
+      {
+        "event_key": "ready-6",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-54m"
+      },
+      {
+        "event_key": "ready-7",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-53m"
+      },
+      {
+        "event_key": "ready-8",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-52m"
+      },
+      {
+        "event_key": "ready-9",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-51m"
+      },
+      {
+        "event_key": "ready-10",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-50m"
+      },
+      {
+        "event_key": "ready-11",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-49m"
+      },
+      {
+        "event_key": "ready-12",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-48m"
+      },
+      {
+        "event_key": "ready-13",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-47m"
+      },
+      {
+        "event_key": "ready-14",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-46m"
+      },
+      {
+        "event_key": "ready-15",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-45m"
+      },
+      {
+        "event_key": "ready-16",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-44m"
+      },
+      {
+        "event_key": "ready-17",
+        "level": "immediate",
+        "template": "tier-ready",
+        "params": {
+          "summary": "synthetic tier-ready"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-43m"
+      },
+      {
+        "event_key": "fill-a",
+        "level": "immediate",
+        "template": "trade-fill",
+        "params": {
+          "summary": "synthetic trade-fill"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-40m"
+      },
+      {
+        "event_key": "fill-b",
+        "level": "immediate",
+        "template": "trade-fill",
+        "params": {
+          "summary": "synthetic trade-fill"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-39m"
+      },
+      {
+        "event_key": "fill-c",
+        "level": "immediate",
+        "template": "trade-fill",
+        "params": {
+          "summary": "synthetic trade-fill"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-38m"
+      },
+      {
+        "event_key": "pause-a",
+        "level": "immediate",
+        "template": "auto-pause",
+        "params": {
+          "summary": "synthetic auto-pause"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-37m"
+      },
+      {
+        "event_key": "payout-a",
+        "level": "immediate",
+        "template": "payout-result",
+        "params": {
+          "summary": "synthetic payout-result"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-36m"
+      },
+      {
+        "event_key": "other-a",
+        "level": "immediate",
+        "template": "chain-closed",
+        "params": {
+          "summary": "synthetic chain-closed"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-35m"
+      },
+      {
+        "event_key": "other-b",
+        "level": "immediate",
+        "template": "disclosure-missed",
+        "params": {
+          "summary": "synthetic disclosure-missed"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-34m"
+      }
+    ]
+  },
+  "mocks": {
+    "mailer": [
+      {
+        "outcome": "sent",
+        "detail": "250 synthetic accepted"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "daytime",
+      "jobs": [
+        "notify.deliver"
+      ]
+    },
+    {
+      "name": "digest",
+      "clock": "2027-01-06T02:30:00Z",
+      "jobs": [
+        "notify.digest",
+        "notify.deliver"
+      ]
+    }
+  ]
+}

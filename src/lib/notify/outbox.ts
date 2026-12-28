@@ -7,7 +7,7 @@ import { Scope } from "@/lib/contracts/common";
 export const TEMPLATES = [
   "trade-fill", "sell-proposal", "tier-ready", "auto-pause", "overdue-issue", "trial-result", "redemption", "payable-ready", "payout-result",
   "deposit-pending-review", "deposit-move-in", "chain-closed", "follower-approved-info", "follower-not-approved", "follow-deposit-confirmed",
-  "disclosure-missed", "data-unavailable", "budget-reached", "reminder", "monthly-report", "daily-digest", "heartbeat-failed", "generic",
+  "disclosure-missed", "data-unavailable", "budget-reached", "reminder", "monthly-report", "daily-digest", "heartbeat-failed", "totp-locked", "generic",
 ] as const;
 export const FOLLOWER_TEMPLATE = "follow-deposit-confirmed";
 

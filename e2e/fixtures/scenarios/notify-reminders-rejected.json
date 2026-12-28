@@ -1,0 +1,53 @@
+{
+  "name": "notify-reminders-rejected",
+  "label": "卖出建议提醒（拒绝）",
+  "module": "notify",
+  "clock": "2027-01-05T14:00:00Z",
+  "seed": {
+    "sell_proposals": [
+      {
+        "id": "@proposal",
+        "source": "rules",
+        "tier": "scout-1",
+        "shares": "32",
+        "reason": "R4",
+        "reason_key": "R4:reminders",
+        "price_floor": "2.94",
+        "valid_until": "2027-03-01T21:00:00.000Z",
+        "status": "rejected",
+        "created_at": "2027-01-05T14:00:00.000Z"
+      }
+    ]
+  },
+  "mocks": {
+    "mailer": [
+      {
+        "outcome": "sent",
+        "detail": "250 synthetic accepted"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "d01-06",
+      "clock": "2027-01-06T14:00:00Z",
+      "jobs": [
+        "notify.reminders"
+      ]
+    },
+    {
+      "name": "d01-13",
+      "clock": "2027-01-13T14:00:00Z",
+      "jobs": [
+        "notify.reminders"
+      ]
+    },
+    {
+      "name": "d01-26",
+      "clock": "2027-01-26T14:00:00Z",
+      "jobs": [
+        "notify.reminders"
+      ]
+    }
+  ]
+}

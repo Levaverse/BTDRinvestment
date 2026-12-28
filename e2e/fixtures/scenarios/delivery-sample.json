@@ -1,0 +1,50 @@
+{
+  "name": "delivery-sample",
+  "label": "投递渠道样例（notify 占位）",
+  "module": "foundation",
+  "clock": "2027-01-05T15:00:00Z",
+  "seed": {
+    "notifications": [
+      {
+        "event_key": "sample-1",
+        "level": "immediate",
+        "template": "trade-fill",
+        "params": {
+          "summary": "synthetic trade-fill"
+        },
+        "recipient": "owner",
+        "status": "pending"
+      }
+    ]
+  },
+  "mocks": {
+    "mailer": [
+      {
+        "outcome": "sent",
+        "detail": "250 synthetic accepted"
+      },
+      {
+        "outcome": "failed",
+        "detail": "535 synthetic bad credentials"
+      },
+      {
+        "outcome": "unknown",
+        "detail": "synthetic connection dropped"
+      }
+    ],
+    "heartbeat": {
+      "GET heartbeat ok": {
+        "rawBody": "OK"
+      },
+      "GET heartbeat fail": {
+        "rawBody": "OK"
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

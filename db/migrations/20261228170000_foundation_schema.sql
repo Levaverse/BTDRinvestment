@@ -432,6 +432,7 @@ create table follow_claims (
   tx_hash text,
   block_time timestamptz,
   status text not null check (status in ('searching', 'seen', 'pending_review', 'confirmed', 'moved_in', 'refunded')),
+  candidates jsonb not null default '[]',
   reason text,
   reminded_at timestamptz,
   check (scope = 'live' or scope like 'e2e-%')

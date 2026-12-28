@@ -1,0 +1,31 @@
+{
+  "name": "notify-heartbeat-body",
+  "label": "心跳正文不对",
+  "module": "notify",
+  "clock": "2027-01-05T15:00:00.000Z",
+  "mocks": {
+    "heartbeat": {
+      "GET heartbeat ok": {
+        "rawBody": "OK (not found)"
+      },
+      "GET heartbeat fail": {
+        "rawBody": "OK (not found)"
+      }
+    },
+    "mailer": [
+      {
+        "outcome": "sent",
+        "detail": "250 synthetic accepted"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.self-check",
+        "notify.heartbeat"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "name": "notify-heartbeat",
+  "label": "心跳",
+  "module": "notify",
+  "clock": "2027-01-05T15:00:00.000Z",
+  "mocks": {
+    "heartbeat": {
+      "GET heartbeat ok": {
+        "rawBody": "OK"
+      },
+      "GET heartbeat fail": {
+        "rawBody": "OK"
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "healthy",
+      "jobs": [
+        "foundation.self-check",
+        "notify.heartbeat"
+      ]
+    }
+  ],
+  "variants": {
+    "failed": {
+      "steps": [
+        {
+          "name": "failed",
+          "jobs": [
+            "foundation.exchange-sample",
+            "notify.heartbeat"
+          ]
+        }
+      ]
+    },
+    "missed": {
+      "seed": {
+        "job_runs": [
+          {
+            "cycle_id": "notify-heartbeat:missed:2027-01-05T15:00:00.000Z:1",
+            "job": "prices.daily",
+            "expected": true,
+            "status": "pending"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "missed",
+          "jobs": [
+            "foundation.self-check",
+            "notify.heartbeat"
+          ]
+        }
+      ]
+    }
+  }
+}

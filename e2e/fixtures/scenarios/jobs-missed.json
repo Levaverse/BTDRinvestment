@@ -1,0 +1,22 @@
+{
+  "name": "jobs-missed",
+  "label": "漏跑的任务（notify 占位）",
+  "module": "foundation",
+  "clock": "2027-01-05T15:00:00.000Z",
+  "seed": {
+    "job_runs": [
+      {
+        "cycle_id": "jobs-missed:main:2027-01-05T15:00:00.000Z:1",
+        "job": "prices.daily",
+        "expected": true,
+        "status": "pending"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

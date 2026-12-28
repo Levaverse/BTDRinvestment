@@ -586,6 +586,7 @@ export type Database = {
         Row: {
           "amount": number;
           "block_time": string | null;
+          "candidates": Json;
           "chain_id": number;
           "created_at": string;
           "follower_id": string;
@@ -604,6 +605,7 @@ export type Database = {
         Insert: {
           "amount": number;
           "block_time"?: string | null;
+          "candidates"?: Json;
           "chain_id": number;
           "created_at"?: string;
           "follower_id": string;
@@ -622,6 +624,7 @@ export type Database = {
         Update: {
           "amount"?: number;
           "block_time"?: string | null;
+          "candidates"?: Json;
           "chain_id"?: number;
           "created_at"?: string;
           "follower_id"?: string;

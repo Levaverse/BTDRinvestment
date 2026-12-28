@@ -1,0 +1,26 @@
+{
+  "name": "outbox-sample-notes",
+  "label": "待发通知（notify 占位）",
+  "module": "foundation",
+  "clock": "2027-01-05T15:00:00Z",
+  "seed": {
+    "notifications": [
+      {
+        "event_key": "sample-2",
+        "level": "immediate",
+        "template": "sell-proposal",
+        "params": {
+          "summary": "synthetic sell-proposal"
+        },
+        "recipient": "owner",
+        "status": "pending"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

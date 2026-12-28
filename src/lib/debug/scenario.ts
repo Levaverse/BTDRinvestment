@@ -62,6 +62,14 @@ function readRaw(name: string): unknown {
 
 export class ScenarioError extends Error {}
 
+/** 场景时钟写 "now" 时取服务器当前时刻（到秒）：动态码按数据库生成的提交时间核验，这类场景要和真实时间对齐。 */
+export function resolveClock(clock: string): string {
+  if (clock !== "now") return clock;
+  const d = new Date();
+  d.setUTCMilliseconds(0);
+  return d.toISOString();
+}
+
 export function loadScenario(name: string, depth = 0): Scenario {
   if (depth > 3) throw new ScenarioError("场景继承太深");
   const parsed = ScenarioSchema.safeParse(readRaw(name));
@@ -70,14 +78,14 @@ export function loadScenario(name: string, depth = 0): Scenario {
   if (own.name !== name) throw new ScenarioError(`场景文件名与 name 不一致：${name}`);
   if (!own.extends) {
     if (!own.clock) throw new ScenarioError(`场景 ${name} 没有时钟`);
-    return { ...own, clock: own.clock };
+    return { ...own, clock: resolveClock(own.clock) };
   }
   const parent = loadScenario(own.extends, depth + 1);
   const seed: Scenario["seed"] = { ...parent.seed };
   for (const [table, rows] of Object.entries(own.seed)) seed[table] = [...(seed[table] ?? []), ...rows];
   return {
     ...own,
-    clock: own.clock ?? parent.clock,
+    clock: own.clock ? resolveClock(own.clock) : parent.clock,
     data: deepMerge(parent.data, own.data),
     seed,
     mocks: deepMerge(parent.mocks, own.mocks),
@@ -93,7 +101,7 @@ export function applyVariant(s: Scenario, variant: string | undefined): Scenario
   if (!v) throw new ScenarioError(`场景 ${s.name} 没有变体 ${variant}`);
   const seed: Scenario["seed"] = { ...s.seed };
   for (const [table, rows] of Object.entries(v.seed ?? {})) seed[table] = [...(seed[table] ?? []), ...rows];
-  return { ...s, clock: v.clock ?? s.clock, seed, data: deepMerge(s.data, v.data ?? {}), mocks: { ...s.mocks, ...Object.fromEntries(Object.entries(v.mocks ?? {}).map(([k, x]) => [k, { ...((s.mocks[k] ?? {}) as object), ...(x as object) }])) }, steps: v.steps ?? s.steps };
+  return { ...s, clock: v.clock ? resolveClock(v.clock) : s.clock, seed, data: deepMerge(s.data, v.data ?? {}), mocks: { ...s.mocks, ...Object.fromEntries(Object.entries(v.mocks ?? {}).map(([k, x]) => [k, { ...((s.mocks[k] ?? {}) as object), ...(x as object) }])) }, steps: v.steps ?? s.steps };
 }
 
 /** 按范围推导的稳定 UUID：同一次运行里同一个名字永远得到同一个编号。 */

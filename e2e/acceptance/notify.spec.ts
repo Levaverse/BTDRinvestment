@@ -1,0 +1,141 @@
+import { skipUnlessDelivered } from "../support/delivered";
+import { expect, test } from "../support/fixtures";
+import type { Run } from "../support/run";
+
+skipUnlessDelivered("notify");
+
+// notify 的锁定验收（docs/plan.md 4.7）。任务：notify.deliver、notify.digest、notify.monthly、notify.reminders、notify.heartbeat。
+// 发出的邮件读 Mock 发信的记录（mockLog.mail），心跳读 Mock 心跳收到的请求；"发送后、记录前中断"的中断点叫 notify.deliver.after-send。
+type Row = Record<string, unknown>;
+const mails = async (r: Run) => (await r.read()).mockLog.flatMap((s) => s.mail);
+const mailsIn = async (r: Run, step: string) => (await r.read()).mockLog.filter((s) => s.step.endsWith(`:${step}`)).flatMap((s) => s.mail);
+const beatsIn = async (r: Run, step: string) => (await r.read()).mockLog.filter((s) => s.step.endsWith(`:${step}`)).flatMap((s) => s.requests).filter((q) => q.adapter === "heartbeat" && q.key === "GET heartbeat ok");
+
+test("notify:once 正常情况下同一事件只发一次；发送后、记录前连续中断两次，总共也只发两次，第二次注明可能重复", async ({ run }) => {
+  await run.scenario("notify-once");
+  expect(await mails(run)).toHaveLength(1);
+  const [n] = await run.rows("notifications");
+  expect(n).toMatchObject({ status: "sent" });
+  expect((await run.rows("delivery_attempts")).filter((a) => a.produced_by === "notify.deliver" && a.outcome === "sent")).toHaveLength(1);
+
+  const crashed = await run.child("crash");
+  await crashed.scenario("notify-once", { variant: "crash-after-send" });
+  const sent = await mails(crashed);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.subject).toContain("可能重复");
+  expect(sent[0]?.subject).not.toContain("可能重复");
+});
+
+test("notify:fallback 跨三个不同事件各明确失败一次：这一轮不发成功心跳，记送达失败；结果不明不算次数；之后发送成功一次，下一轮恢复心跳；重启后计数不丢", async ({ run }) => {
+  await run.scenario("notify-fallback", { step: "s1" });
+  expect(await beatsIn(run, "s1")).toHaveLength(1);
+  await run.scenario("notify-fallback", { step: "s2" });
+  expect(await beatsIn(run, "s2")).toEqual([]);
+  const failed = (await run.rows("notifications")).filter((x) => x.status === "failed");
+  expect(failed.map((x) => x.event_key).sort()).toEqual(["e1", "e3", "e4"]);
+  await run.scenario("notify-fallback", { step: "restart" });
+  expect(await beatsIn(run, "restart")).toEqual([]);
+  await run.scenario("notify-fallback", { step: "s4" });
+  await run.scenario("notify-fallback", { step: "s5" });
+  expect(await beatsIn(run, "s5")).toHaveLength(1);
+});
+
+test("notify:reminders 卖出建议前 7 天每天一次，之后每周一次；稍后停 7 天，拒绝停止", async ({ run }) => {
+  const reminders = async (r: Run) => (await r.rows("notifications")).filter((x: Row) => x.template === "reminder" && x.produced_by === "notify.reminders").length;
+  const days = ["01-06", "01-07", "01-08", "01-09", "01-10", "01-11", "01-12"];
+  for (const [i, d] of days.entries()) {
+    await run.scenario("notify-reminders", { step: `d${d}` });
+    expect(await reminders(run), d).toBe(i + 1);
+  }
+  for (const d of ["01-13", "01-14", "01-15", "01-16", "01-17", "01-18"]) await run.scenario("notify-reminders", { step: `d${d}` });
+  expect(await reminders(run)).toBe(7);
+  await run.scenario("notify-reminders", { step: "d01-19" });
+  expect(await reminders(run)).toBe(8);
+  await run.scenario("notify-reminders", { step: "d01-26" });
+  expect(await reminders(run)).toBe(9);
+
+  const later = await run.child("later");
+  for (const d of ["01-06", "01-09", "01-11"]) await later.scenario("notify-reminders-later", { step: `d${d}` });
+  expect(await reminders(later)).toBe(0);
+  for (const d of ["01-12", "01-13"]) await later.scenario("notify-reminders-later", { step: `d${d}` });
+  expect(await reminders(later)).toBeGreaterThan(0);
+
+  const rejected = await run.child("rejected");
+  await rejected.scenario("notify-reminders-rejected");
+  expect(await reminders(rejected)).toBe(0);
+});
+
+test("notify:quiet-month 没有任何动作的一个月只有一封月报，写明每个条件为什么不满足", async ({ run }) => {
+  await run.scenario("notify-quiet-month");
+  const reports = (await run.rows("notifications")).filter((x) => x.template === "monthly-report");
+  expect(reports).toHaveLength(1);
+  expect(reports[0]?.produced_by).toBe("notify.monthly");
+  const conditions = ((reports[0]?.params as Row).conditions ?? []) as string[];
+  for (const key of ["phase1-delivered", "financing-rate", "rent-collected", "current-ratio", "share-growth", "trend-confirmed"]) expect(conditions.join("\n")).toContain(key);
+  expect(conditions.length).toBeGreaterThanOrEqual(12);
+  expect(conditions.every((c) => c.includes(":") && c.split(":")[1]?.trim() !== "")).toBe(true);
+});
+
+test("notify:merge-day 同一天两件一般事项合成一封；同一天的成交单独一封；到账邮件单独发到跟投人邮箱，汇总里没有它；别的模板写了发起人以外的收件人不发并记原因", async ({ run }) => {
+  await run.scenario("notify-merge-day", { step: "daytime" });
+  const day = await mailsIn(run, "daytime");
+  expect(day).toHaveLength(2);
+  expect(day.filter((m) => m.to === "follower_a@example.com")).toHaveLength(1);
+  expect(day.filter((m) => m.to === "stranger@example.com")).toEqual([]);
+  await run.scenario("notify-merge-day", { step: "digest" });
+  const night = await mailsIn(run, "digest");
+  expect(night).toHaveLength(1);
+  expect(night[0]?.to).not.toBe("follower_a@example.com");
+  const notes = await run.rows("notifications");
+  expect(notes.find((x) => x.event_key === "bad-1")).toMatchObject({ status: "refused" });
+  expect(String(notes.find((x) => x.event_key === "bad-1")?.status_reason ?? "")).not.toBe("");
+  expect(notes.filter((x) => ["digest-1", "digest-2"].includes(String(x.event_key))).every((x) => x.status === "merged" || x.status === "sent")).toBe(true);
+});
+
+test("notify:monthly-shares 有持仓且 POSITION_SOURCE 为 fills 时，月报写出账本股数，请发起人与 App 核对", async ({ run }) => {
+  await run.scenario("notify-monthly-shares");
+  const report = (await run.rows("notifications")).find((x) => x.template === "monthly-report");
+  expect(report?.produced_by).toBe("notify.monthly");
+  expect((report?.params as Row).sharesToVerify).toBe("32");
+});
+
+test("notify:heartbeat 有任务漏跑或失败，不发成功心跳", async ({ run }) => {
+  await run.scenario("notify-heartbeat");
+  expect(await beatsIn(run, "healthy")).toHaveLength(1);
+  for (const variant of ["failed", "missed"]) {
+    const r = await run.child(variant);
+    await r.scenario("notify-heartbeat", { variant });
+    expect(await beatsIn(r, variant), variant).toEqual([]);
+  }
+});
+
+test("notify:heartbeat-body 返回 200 但正文是 OK (not found)，当作没送到，记为心跳失败并在状态页可见", async ({ run }) => {
+  await run.scenario("notify-heartbeat-body");
+  expect((await run.job("notify.heartbeat")).status).not.toBe("crashed");
+  const flagged = (await run.rows("notifications")).filter((x) => x.template === "heartbeat-failed" && x.produced_by === "notify.heartbeat");
+  expect(flagged).toHaveLength(1);
+  expect(flagged[0]).toMatchObject({ level: "status" });
+});
+
+test("notify:waiting-owner 场景等你处理：一张付款单 48 小时没处理，只再提醒一次；同时邮件发不出去，送达失败和处理已超期两种状态分别记着", async ({ run }) => {
+  for (const step of ["first", "night", "next-day"]) await run.scenario("notify-waiting-owner", { step });
+  const notes = await run.rows("notifications");
+  const reminders = notes.filter((x) => x.template === "reminder" && x.produced_by === "notify.reminders");
+  expect(reminders).toHaveLength(1);
+  expect(reminders[0]).toMatchObject({ status: "failed" });
+  const overdue = notes.filter((x) => x.template === "overdue-issue" && x.produced_by === "notify.reminders");
+  expect(overdue).toHaveLength(1);
+  expect(overdue[0]).toMatchObject({ level: "status" });
+  expect((await run.rows("delivery_attempts")).filter((a) => a.outcome === "failed").length).toBeGreaterThan(0);
+});
+
+test("notify:daily-budget 同一天 25 件要发的事：前 20 封照发；之后的成交、暂停、赎回、付款类照发，其余并进 21:30 的汇总", async ({ run }) => {
+  await run.scenario("notify-daily-budget", { step: "daytime" });
+  expect(await mailsIn(run, "daytime")).toHaveLength(23);
+  const notes = await run.rows("notifications");
+  for (const k of ["fill-c", "pause-a", "payout-a"]) expect(notes.find((x) => x.event_key === k), k).toMatchObject({ status: "sent" });
+  for (const k of ["other-a", "other-b"]) expect(notes.find((x) => x.event_key === k)?.status, k).not.toBe("sent");
+  await run.scenario("notify-daily-budget", { step: "digest" });
+  expect(await mailsIn(run, "digest")).toHaveLength(1);
+  expect((await run.rows("notifications")).filter((x) => ["other-a", "other-b"].includes(String(x.event_key))).every((x) => x.status === "merged")).toBe(true);
+});
