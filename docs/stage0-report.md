@@ -157,7 +157,7 @@
 | 带迁移的试点走完全程、集成头核对（动作 2） | 待人工 | 需要真实 PR、预览、`integration-schema` |
 | 最小真实链路（动作 3） | 待人工 | `node .ai/bin/real-chain.mjs --sha <受测提交> --pilot-pr <试点 PR>`；端点 `src/app/api/debug/real-chain/route.ts` 和适配器 `scripts/real-chain-adapter.mjs` 已交付，本机没有对真实服务跑过 |
 | 改弱守卫被拦（C5） | 待人工 | 需要 GitHub 上的 `guard` |
-| 演练 C1～C4 | 待人工（高保障档必做） | C2 "测试库没开 RLS 时体检失败"本机只跑过正例（`assertTables` 通过）；C4 "新工作树可直接 verify"：本工作树从干净检出跑通过 `corepack pnpm install --frozen-lockfile && corepack pnpm verify` |
+| 演练 C1～C4 | 待人工（高保障档必做） | C2 "测试库没开 RLS 时体检失败"本机只跑过正例（`assertTables` 通过）；C4 "新工作树可直接 verify"：本机对报告提交新建一个干净的 git 工作树，`corepack pnpm install --frozen-lockfile && corepack pnpm verify` 两步都退出码 0（213 个单测）；GitHub 上的演练待人工 |
 | 失败落盘与草稿保留、地基修订与勘误预演 | 待人工 | 3.5.5 第二组 |
 | 备份恢复演练、断心跳演练（进 `trial` 的前提） | 待人工 | runner 上线后做，结果写进 `evidence.json` |
 
@@ -186,7 +186,7 @@
 - `node scripts/check-stage0.mjs`：本报告写好后 `problems=0`（写之前只缺本文件）。
 - 迁移复验：见第 4 节。
 - 本机 e2e：`corepack pnpm exec playwright test e2e/acceptance/foundation.spec.ts`，35/36 通过、失败的那一条单独重跑 2/2 通过。
-- `node --test ".github/scripts/test/*.mjs"`：结果见本节末行。
+- `node --test ".github/scripts/test/*.mjs"`（E2 动作 8，3778 条，在这台开发服务器上不带 `GH_TOKEN` 运行）：干净的 `main` 检出失败 8 条，`stage-0` 头失败 9 条，**8 条完全相同**，都和这台机器的环境有关，地基没有改过相关文件（`stage-0` 没有改 `.github/`、`.ai/`、`docs/workflow-manual.md`）。原因：本项目没有 `.ai/variants/`；测试夹具路径里有任务编号形状的十六进制串；模板自己的 PATH 前置助手测试（`runScript … pathPrepend`）在这台机器上就不过。多出的 1 条是 `pool.sh prepare 本体`：它用 PATH 前置一个假 `corepack`，在这台机器上前置没生效，于是真的 `corepack pnpm install` 按地基的锁文件装回了 Playwright，"没有 Playwright 时失败"这一步就失败不了；`main` 上没有地基的锁文件，所以没装出东西。会话环境里带着 `GH_TOKEN` 时还会多 3 条（测试要求子进程里没有令牌）。**请你在 E2 动作 8 用自己的终端（不带 `GH_TOKEN`）再跑一次**；这 9 条在你那边仍然失败的话，先在干净的 `main` 上对照。
 
 ## 7. 卡点与需要你决定的事
 
