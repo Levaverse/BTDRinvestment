@@ -29,7 +29,7 @@
 | RK-010 | direction-review #11 | 同机的 agent 用户能碰到交易密钥 | 已改计划 | `bash scripts/runner/check-isolation.sh` 退出码 0 | 你 | F2 | 未关闭 | |
 | RK-011 | direction-review #12 | 账本恢复后与交易所对不上仍继续交易 | 已改计划 | `trading:restore`；plan 第 11 节恢复演练记录 | trading | F2 | 未关闭 | |
 | RK-012 | direction-review #13 | 先锋仓第二笔到期前永远买不了 | 已改计划 | `rules:scout-second` | rules | F2 | 未关闭 | |
-| RK-013 | direction-review #14 | SEC 正文取不到决定买入所需的字段 | 已改计划 | plan V-6 的抽取记录 | disclosures | D3 | 未关闭 | |
+| RK-013 | direction-review #14 | SEC 正文取不到决定买入所需的字段 | 已改计划 | plan V-6 的抽取记录 | disclosures | D3 | 已关闭 | V-6 于 2026-12-27 做完：33 个字段两种读法 28 个一致，读不到的 5 个（可转债实际利率、发行价、费用，增发募集总额、费用）按 CR-007 定了取值规则并回计划（`docs/changes.md` CR-007，提交 904690f）；接入清单 `sec-edgar` 已验证 |
 | RK-014 | direction-review #15 | 心跳告警没有送达，或进程活着却漏跑任务 | 已改计划 | `notify:heartbeat`、`notify:heartbeat-body`；上线前断心跳演练记录 | notify | F2 | 未关闭 | |
 | RK-015 | plan-review #1 | 试单没有明确授权条件，或重复试单 | 你决定后改 | `trading:trial`、`trading:trial-partial` | trading | F2 | 未关闭 | |
 | RK-016 | plan-review #2 | 落账到终态之间中断，造成重复成交 | 已改计划 | `trading:crash-restart`、`trading:timeout-filled` | trading | F2 | 未关闭 | |

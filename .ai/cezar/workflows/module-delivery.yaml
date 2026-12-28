@@ -109,6 +109,8 @@ nodes:
   - id: "decide"
     type: "agent"
     runner: "claude"
+    allowedTools: ["Read","Grep","Glob","Edit(docs/decisions/**)","Bash"]
+    bashAllowlist: ["git diff","git show","git log","git status"]
     verdicts: ["decided","must_human"]
     prompt: |
       {{task}}
