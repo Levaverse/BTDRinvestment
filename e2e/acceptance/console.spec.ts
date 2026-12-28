@@ -1,0 +1,342 @@
+import { skipUnlessDelivered } from "../support/delivered";
+import { expect, expectHealthyPage, test } from "../support/fixtures";
+import type { Run } from "../support/run";
+import { code, wrongCode } from "../support/totp";
+import { nameOf, ui } from "../support/ui";
+
+skipUnlessDelivered("console");
+
+// console 的锁定验收（docs/plan.md 4.6）。网页只写指令（commands，produced_by 为 console.web），动态码另存 command_secrets；
+// 由任务 console.commands 按数据库生成的提交时间核验（前后各容许一个 30 秒周期）。e2e 范围的动态码密钥是场景里的合成值（e2e/support/totp.ts）。
+// 核验途中的中断点叫 console.commands.after-claim。页面都在 console 自己的路由里：/、/sell、/sell/<建议编号>、/controls、/followers、/payouts、/api/commands。
+type Row = Record<string, unknown>;
+const commandsFor = async (r: Run, target: string) => (await r.rows("commands")).filter((c) => c.target === target);
+
+async function openProposal(page: import("@playwright/test").Page, r: Run, ref: string): Promise<string> {
+  const id = (await r.read()).refs[ref] ?? "";
+  expect(id).not.toBe("");
+  const res = await page.goto(`/sell/${id}`);
+  expect(res?.status()).toBe(200);
+  return id;
+}
+
+test("console:auth 没登录打开各页都转到登录页；其他人或跟投人看到没有权限，提交指令返回 403 且没有写入", async ({ page, run }) => {
+  await run.scenario("sessions-console");
+  for (const path of ["/", "/sell", "/controls", "/followers", "/payouts"]) {
+    await page.goto(path);
+    await expect(page, path).toHaveURL(/\/login/);
+  }
+  for (const identity of ["other", "follower"] as const) {
+    await page.context().clearCookies();
+    await run.login(identity);
+    for (const path of ["/", "/sell", "/controls", "/followers", "/payouts"]) {
+      await page.goto(path);
+      await expect(ui(page.locator("main"), "login.denied"), `${identity} ${path}`).toBeVisible();
+    }
+    const denied = await page.request.post("/api/commands", { data: { kind: "pause" }, failOnStatusCode: false });
+    expect(denied.status(), identity).toBe(403);
+  }
+  expect(await run.rows("commands")).toEqual([]);
+});
+
+test("console:status 首页看到模式、暂停状态、三档逐条条件（满足、不满足、待核实、无法判断）、持仓、最近结论和异常", async ({ page, run }) => {
+  await run.scenario("console-status");
+  await run.login("owner");
+  await page.goto("/");
+  const main = page.locator("main");
+  for (const key of ["status.mode", "status.tiers", "status.positions", "status.latest", "status.issues"] as const) await expect(ui(main, key), key).toBeVisible();
+  for (const key of ["condition.met", "condition.unmet", "condition.pending", "condition.unknown"] as const) await expect(ui(main, key).first(), key).toBeVisible();
+  await expect(main).toContainText("live");
+  await expect(main).toContainText("32");
+});
+
+test("console:sell-confirm 打开一条卖出建议看到档、股数、理由、价格下限、有效期；输入正确动态码点同意卖出，显示已提交等待核验，处理后显示已核验", async ({ page, run }) => {
+  await run.scenario("console-sell", { step: "verify" });
+  await run.login("owner");
+  const id = await openProposal(page, run, "@proposal-1");
+  const main = page.locator("main");
+  for (const text of ["scout-1", "32", "R4：新的可转债公告", "2.94"]) await expect(main).toContainText(text);
+  await ui(page, "sell.code").fill(code());
+  await ui(page, "sell.approve").click();
+  await expect(ui(main, "sell.submitted")).toBeVisible();
+  const [cmd] = await commandsFor(run, id);
+  expect(cmd).toMatchObject({ kind: "sell", verify_status: "pending", produced_by: "console.web" });
+  await run.scenario("console-sell", { step: "verify", attempt: 2 });
+  await page.reload();
+  await expect(ui(main, "sell.verified")).toBeVisible();
+  expect((await commandsFor(run, id))[0]).toMatchObject({ verify_status: "verified" });
+});
+
+test("console:totp-late 指令在 50 分钟后才被处理，提交时正确的动态码仍有效；提交时就过期的无效", async ({ page, run }) => {
+  await run.scenario("console-sell", { step: "verify" });
+  await run.login("owner");
+  const good = await openProposal(page, run, "@proposal-1");
+  await ui(page, "sell.code").fill(code());
+  await ui(page, "sell.approve").click();
+  await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
+  const stale = await openProposal(page, run, "@proposal-2");
+  await ui(page, "sell.code").fill(code(-120));
+  await ui(page, "sell.approve").click();
+  await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
+  await run.scenario("console-sell", { step: "late" });
+  expect((await commandsFor(run, good))[0]).toMatchObject({ verify_status: "verified" });
+  expect((await commandsFor(run, stale))[0]?.verify_status).not.toBe("verified");
+});
+
+test("console:totp-replay 同一个动态码再用一次被拒；两条指令同时用同一个码只有一条有效；核验途中中断再跑结果不变；处理完后数据库里没有码", async ({ page, run }) => {
+  await run.scenario("console-sell", { step: "verify" });
+  await run.login("owner");
+  const same = code();
+  const first = await openProposal(page, run, "@proposal-1");
+  await ui(page, "sell.code").fill(same);
+  await ui(page, "sell.approve").click();
+  await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
+  const second = await openProposal(page, run, "@proposal-2");
+  await ui(page, "sell.code").fill(same);
+  await ui(page, "sell.approve").click();
+  await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
+  await run.scenario("console-sell", { step: "crash" });
+  expect((await run.jobIn("crash", "console.commands")).status).toBe("crashed");
+  await run.scenario("console-sell", { step: "rerun" });
+  const statuses = [(await commandsFor(run, first))[0]?.verify_status, (await commandsFor(run, second))[0]?.verify_status];
+  expect(statuses.filter((s) => s === "verified")).toHaveLength(1);
+  expect(await run.rows("totp_uses")).toHaveLength(1);
+  expect(await run.rows("command_secrets")).toEqual([]);
+});
+
+test("console:totp-lock 连错 5 次后，正确的码 1 小时内也被拒，并通知", async ({ page, run }) => {
+  await run.scenario("console-sell", { step: "verify" });
+  await run.login("owner");
+  const id = await openProposal(page, run, "@proposal-1");
+  for (let i = 0; i < 5; i++) {
+    await ui(page, "sell.code").fill(wrongCode());
+    await ui(page, "sell.approve").click();
+    await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
+    await run.scenario("console-sell", { step: "verify", attempt: i + 2 });
+    await page.reload();
+  }
+  await ui(page, "sell.code").fill(code());
+  await ui(page, "sell.approve").click();
+  await run.scenario("console-sell", { step: "verify", attempt: 10 });
+  const cmds = await commandsFor(run, id);
+  expect(cmds.filter((c) => c.verify_status === "verified")).toEqual([]);
+  expect(cmds.some((c) => c.verify_status === "locked")).toBe(true);
+  expect((await run.rows("totp_locks"))[0]).toMatchObject({ failures: 5 });
+  expect((await run.rows("notifications")).filter((n) => n.template === "totp-locked")).toHaveLength(1);
+});
+
+test("console:double-submit 连点两次同意卖出，只有一条有效确认", async ({ page, run }) => {
+  await run.scenario("console-sell", { step: "verify" });
+  await run.login("owner");
+  const id = await openProposal(page, run, "@proposal-1");
+  await ui(page, "sell.code").fill(code());
+  await ui(page, "sell.approve").dblclick();
+  await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
+  await run.scenario("console-sell", { step: "verify", attempt: 2 });
+  expect((await commandsFor(run, id)).filter((c) => c.verify_status === "verified")).toHaveLength(1);
+});
+
+test("console:bound 确认只对那一条建议有效，绑定股数、价格下限和有效期（到下一个常规时段结束）；过期或已用的显示已失效", async ({ page, run }) => {
+  await run.scenario("console-bound");
+  await run.login("owner");
+  const id = await openProposal(page, run, "@proposal-1");
+  await ui(page, "sell.code").fill(code());
+  await ui(page, "sell.approve").click();
+  await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
+  const [cmd] = await commandsFor(run, id);
+  const payload = (cmd?.payload ?? {}) as Row;
+  expect(payload).toMatchObject({ proposalId: id, shares: "32", priceFloor: "2.94" });
+  const expires = new Date(String(payload.expiresAt));
+  expect(expires.getTime()).toBeGreaterThan(Date.now());
+  expect(["20:00", "21:00", "17:00", "18:00"]).toContain(expires.toISOString().slice(11, 16));
+  for (const ref of ["@expired", "@used"]) {
+    await openProposal(page, run, ref);
+    await expect(ui(page.locator("main"), "sell.invalid"), ref).toBeVisible();
+    await expect(ui(page, "sell.approve"), ref).toHaveCount(0);
+  }
+});
+
+test("console:later-reject 点稍后或拒绝，不要动态码，建议状态随之改变", async ({ page, run }) => {
+  await run.scenario("console-sell", { step: "verify" });
+  await run.login("owner");
+  const later = await openProposal(page, run, "@proposal-1");
+  await ui(page, "sell.later").click();
+  const reject = await openProposal(page, run, "@proposal-2");
+  await ui(page, "sell.reject").click();
+  await run.scenario("console-sell", { step: "verify", attempt: 2 });
+  const proposals = await run.rows("sell_proposals");
+  expect(proposals.find((p) => p.id === later)?.status).toBe("later");
+  expect(proposals.find((p) => p.id === reject)?.status).toBe("rejected");
+  expect(await run.rows("command_secrets")).toEqual([]);
+});
+
+test("console:manual-sell 在主动卖出选档、填股数、输动态码，生成一条已核验的确认；股数超过持仓时提示超过持仓，不能提交", async ({ page, run }) => {
+  await run.scenario("console-sell", { step: "verify" });
+  await run.login("owner");
+  await page.goto("/sell");
+  const main = page.locator("main");
+  await expect(ui(main, "manualSell.title")).toBeVisible();
+  await ui(page, "manualSell.tier").selectOption("scout-1");
+  await ui(page, "manualSell.shares").fill("33");
+  await expect(ui(main, "manualSell.tooMany")).toBeVisible();
+  await expect(ui(page, "manualSell.submit")).toBeDisabled();
+  await ui(page, "manualSell.shares").fill("10");
+  await ui(page, "sell.code").fill(code());
+  await ui(page, "manualSell.submit").click();
+  await run.scenario("console-sell", { step: "verify", attempt: 2 });
+  const manual = (await run.rows("sell_proposals")).filter((p) => p.source === "manual");
+  expect(manual).toHaveLength(1);
+  expect(manual[0]).toMatchObject({ tier: "scout-1", status: "confirmed" });
+  expect(Number(manual[0]?.shares)).toBe(10);
+});
+
+test("console:pause 点暂停全部交易，不要动态码；后台还没处理时，页面已显示暂停已生效", async ({ page, run }) => {
+  await run.scenario("console-pause");
+  await run.login("owner");
+  await page.goto("/controls");
+  await ui(page, "controls.pause").click();
+  await expect(ui(page.locator("main"), "controls.paused")).toBeVisible();
+  const cmds = (await run.rows("commands")).filter((c) => c.kind === "pause");
+  expect(cmds).toHaveLength(1);
+  expect(cmds[0]).toMatchObject({ exec_status: "pending", produced_by: "console.web" });
+  expect(await run.rows("command_secrets")).toEqual([]);
+});
+
+test("console:resume 恢复要动态码；页面先列出暂停原因和红线，确认后才恢复，并记下已知晓的红线", async ({ page, run }) => {
+  await run.scenario("console-controls");
+  await run.login("owner");
+  await page.goto("/controls");
+  const main = page.locator("main");
+  await expect(main).toContainText("R4 新的可转债公告");
+  await expect(main).toContainText("余额与账本不符");
+  await expect(main).toContainText("0001899123-27-000022");
+  await ui(page, "controls.code").fill(code());
+  await ui(page, "controls.resume").click();
+  await run.scenario("console-controls", { attempt: 2 });
+  const [state] = await run.rows("system_state");
+  expect(state).toMatchObject({ pause_level: "none" });
+  expect(JSON.stringify(state?.acknowledged_flags)).toContain("0001899123-27-000022");
+  expect((await run.rows("commands")).find((c) => c.kind === "resume")).toMatchObject({ verify_status: "verified" });
+});
+
+test("console:follower-approve 填 Privy 账号（格式不对显示格式不对，不能提交）、输动态码点批准跟投：已提交等待核验，核验后已核验；名单显示钱包和本金，没存钱的人才有撤销批准", async ({ page, run }) => {
+  await run.scenario("console-followers");
+  await run.login("owner");
+  await page.goto("/followers");
+  const main = page.locator("main");
+  await ui(page, "followers.account").fill("did:privy:NOT-VALID");
+  await expect(ui(main, "followers.badFormat")).toBeVisible();
+  await expect(ui(page, "followers.approve")).toBeDisabled();
+  await ui(page, "followers.account").fill("did:privy:newfollower00000000000000");
+  await ui(page, "followers.code").fill(code());
+  await ui(page, "followers.approve").click();
+  await expect(ui(main, "followers.submitted")).toBeVisible();
+  await run.scenario("console-followers", { attempt: 2 });
+  await page.reload();
+  await expect(ui(main, "sell.verified").first()).toBeVisible();
+  expect((await run.rows("commands")).find((c) => c.kind === "approve-follower")).toMatchObject({ verify_status: "verified", target: "did:privy:newfollower00000000000000" });
+  const rowA = main.locator("tr, li").filter({ hasText: "0x00000000000000000000000000000000000000f1" });
+  const rowB = main.locator("tr, li").filter({ hasText: "0x00000000000000000000000000000000000000f2" });
+  await expect(rowA).toContainText("500.00");
+  await expect(ui(rowA, "followers.revoke")).toHaveCount(0);
+  await expect(ui(rowB, "followers.revoke")).toBeVisible();
+});
+
+test("console:assign-transfer 跟投人页列出待核实的跟投登记和候选转账；选一笔、输动态码点指定给这位跟投人：已提交等待核验，核验后已核验；不选不能提交", async ({ page, run }) => {
+  await run.scenario("console-followers");
+  await run.login("owner");
+  await page.goto("/followers");
+  const tx = "0x" + "a2".repeat(32);
+  const row = page.locator("main").locator("tr, li, section, article").filter({ hasText: "300.00" }).filter({ has: ui(page, "followers.assign") }).first();
+  await expect(ui(row, "followers.assign")).toBeDisabled();
+  await row.getByLabel(tx).check();
+  await ui(row, "followers.code").fill(code());
+  await ui(row, "followers.assign").click();
+  await expect(ui(page.locator("main"), "followers.submitted")).toBeVisible();
+  await run.scenario("console-followers", { attempt: 2 });
+  const cmd = (await run.rows("commands")).find((c) => c.kind === "assign-transfer");
+  expect(cmd).toMatchObject({ verify_status: "verified" });
+  expect(JSON.stringify(cmd?.payload)).toContain(tx);
+});
+
+test("console:moved-in 已到账等发起人转入子账户的登记有已转入子账户按钮；填子账户充值交易编号、输动态码提交：已提交等待核验，核验后已核验；不填编号不能提交；其他状态没有这个按钮", async ({ page, run }) => {
+  await run.scenario("console-followers");
+  await run.login("owner");
+  await page.goto("/followers");
+  const main = page.locator("main");
+  await expect(ui(main, "followers.movedIn")).toHaveCount(1);
+  const row = main.locator("tr, li, section, article").filter({ hasText: "200.00" }).filter({ has: ui(page, "followers.movedIn") }).first();
+  await ui(row, "followers.code").fill(code());
+  await expect(ui(row, "followers.movedIn")).toBeDisabled();
+  await ui(row, "followers.binanceTx").fill("binance-deposit-0001");
+  await ui(row, "followers.movedIn").click();
+  await expect(ui(main, "followers.submitted")).toBeVisible();
+  await run.scenario("console-followers", { attempt: 2 });
+  expect((await run.rows("commands")).find((c) => c.kind === "moved-in")).toMatchObject({ verify_status: "verified" });
+});
+
+test("console:end-follow 点结束跟投，页面列出受影响的跟投人数和提醒；输动态码确认后指令显示已核验；没输动态码不能提交", async ({ page, run }) => {
+  await run.scenario("console-followers");
+  await run.login("owner");
+  await page.goto("/followers");
+  const main = page.locator("main");
+  await ui(page, "followers.end").click();
+  await expect(ui(main, "followers.endWarning")).toBeVisible();
+  await expect(main).toContainText("2");
+  const confirm = ui(page, "followers.end").last();
+  await expect(confirm).toBeDisabled();
+  await ui(page, "followers.code").last().fill(code());
+  await confirm.click();
+  await run.scenario("console-followers", { attempt: 2 });
+  await page.reload();
+  expect((await run.rows("commands")).find((c) => c.kind === "end-follow")).toMatchObject({ verify_status: "verified" });
+});
+
+test("console:payout-mark 付款单页列出待付款单；填交易编号、输动态码点提交付款凭证后显示等待链上核对；历史里已付、金额不符、多付都能显示；多付的有人工结清；历史里的交易编号再提交被拒", async ({ page, run }) => {
+  await run.scenario("console-payouts");
+  await run.login("owner");
+  await page.goto("/payouts");
+  const main = page.locator("main");
+  for (const text of ["0x00000000000000000000000000000000000000c3", "8453", "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "619.00"]) await expect(main).toContainText(text);
+  for (const key of ["payouts.paid", "payouts.mismatch", "payouts.overpaid"] as const) await expect(ui(main, key).first(), key).toBeVisible();
+  await expect(ui(main, "payouts.settleManually")).toHaveCount(1);
+  const open = main.locator("tr, li, section, article").filter({ hasText: "619.00" }).filter({ has: ui(page, "payouts.markPaid") }).first();
+  await ui(open, "payouts.txid").fill("0x" + "c1".repeat(32));
+  await ui(open, "payouts.code").fill(code());
+  await ui(open, "payouts.markPaid").click();
+  expect((await run.rows("commands")).filter((c) => c.kind === "payout-proof")).toEqual([]);
+  await ui(open, "payouts.txid").fill("0x" + "d9".repeat(32));
+  await ui(open, "payouts.code").fill(code());
+  await ui(open, "payouts.markPaid").click();
+  await expect(ui(main, "payouts.waitingChain").first()).toBeVisible();
+  expect((await run.rows("commands")).filter((c) => c.kind === "payout-proof")).toHaveLength(1);
+});
+
+test("console:payout-readdress 冻结的付款单可以登记新收款地址，要动态码；提交后已提交等待核验，核验后已核验；没有冻结的付款单看不到这个按钮", async ({ page, run }) => {
+  await run.scenario("console-payouts");
+  await run.login("owner");
+  await page.goto("/payouts");
+  const main = page.locator("main");
+  await expect(ui(main, "payouts.readdress")).toHaveCount(1);
+  const frozen = main.locator("tr, li, section, article").filter({ hasText: "120.00" }).filter({ has: ui(page, "payouts.readdress") }).first();
+  // 这一行里先是新收款地址的输入框，再是动态码（名称表没有给新地址单列名称）。
+  await frozen.getByRole("textbox").first().fill("0x00000000000000000000000000000000000000c9");
+  await ui(frozen, "payouts.code").fill(code());
+  await ui(frozen, "payouts.readdress").click();
+  await expect(ui(main, "sell.submitted").first()).toBeVisible();
+  await run.scenario("console-payouts", { attempt: 2 });
+  expect((await run.rows("commands")).find((c) => c.kind === "payout-readdress")).toMatchObject({ verify_status: "verified" });
+});
+
+test("console:mobile 手机宽度下完成一次卖出确认，没有横向滚动，没有严重的无障碍问题", async ({ page, run, pageErrors }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await run.scenario("console-sell", { step: "verify" });
+  await run.login("owner");
+  const id = await openProposal(page, run, "@proposal-1");
+  await ui(page, "sell.code").fill(code());
+  await ui(page, "sell.approve").click();
+  await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
+  await expectHealthyPage(page, info, pageErrors);
+  expect(await commandsFor(run, id)).toHaveLength(1);
+  expect(nameOf("sell.approve")).toBe("同意卖出");
+});

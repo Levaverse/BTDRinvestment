@@ -1,0 +1,12 @@
+{
+  "name": "sessions-console",
+  "label": "控制台登录身份",
+  "extends": "sessions",
+  "module": "console",
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

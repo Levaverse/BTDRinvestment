@@ -1,0 +1,122 @@
+{
+  "name": "console-status",
+  "label": "状态页",
+  "module": "console",
+  "clock": "now",
+  "data": {
+    "totpSecret": "KRUGS4ZANFZSAYJAONUW45DIMV2GSYZAONSWG4TFOQ"
+  },
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "buy",
+        "updated_by": "fixture",
+        "pause_reasons": [
+          {
+            "level": "buy",
+            "reason": "R4",
+            "at": "2027-01-05T15:00:00.000Z",
+            "flag": "R4",
+            "basis": "0001899123-27-000022"
+          }
+        ]
+      }
+    ],
+    "order_intents": [
+      {
+        "id": "@order-scout",
+        "intent_key": "scout-1",
+        "attempt": 1,
+        "client_order_id": "scout-1-1-0000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "32",
+        "status": "filled",
+        "fee": "0.17"
+      }
+    ],
+    "fills": [
+      {
+        "execution_id": "exec-scout",
+        "order_intent_id": "@order-scout",
+        "client_order_id": "scout-1-1",
+        "quantity": "32",
+        "price": "3.05",
+        "filled_at": "~clock-10d"
+      }
+    ],
+    "decisions": [
+      {
+        "decision_date": "2027-01-05",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "met",
+            "basis": "0001899123-27-000021"
+          },
+          {
+            "tier": "scout-1",
+            "key": "financing-rate",
+            "state": "unmet",
+            "basis": "V-13 未完成"
+          },
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "pending",
+            "basis": "两家模型不一致"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unknown",
+            "basis": "行情两源不一致"
+          }
+        ],
+        "condition_states": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "met"
+          },
+          {
+            "tier": "scout-1",
+            "key": "financing-rate",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "pending"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unknown"
+          }
+        ],
+        "conclusion": "no-buy"
+      }
+    ],
+    "job_runs": [
+      {
+        "cycle_id": "status:issue",
+        "job": "prices.daily",
+        "expected": true,
+        "status": "failed",
+        "reason": "tiingo-http-429",
+        "finished_at": "~clock-1h"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

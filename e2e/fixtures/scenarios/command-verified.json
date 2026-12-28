@@ -1,0 +1,43 @@
+{
+  "name": "command-verified",
+  "label": "已核验的指令（W-10 占位）",
+  "module": "foundation",
+  "clock": "2027-01-06T15:05:00.000Z",
+  "seed": {
+    "sell_proposals": [
+      {
+        "id": "@proposal-1",
+        "source": "rules",
+        "tier": "scout-1",
+        "shares": "32",
+        "reason": "R4：新的可转债公告",
+        "reason_key": "R4:@proposal-1",
+        "price_floor": "2.94",
+        "valid_until": "~clock+20h",
+        "status": "open"
+      }
+    ],
+    "commands": [
+      {
+        "id": "@command-1",
+        "kind": "sell",
+        "target": "@proposal-1",
+        "payload": {
+          "proposalId": "@proposal-1",
+          "shares": "32",
+          "priceFloor": "2.94",
+          "expiresAt": "~clock+5h"
+        },
+        "submitted_at": "~clock-5m",
+        "verify_status": "verified",
+        "verified_at": "~clock-1m"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "name": "console-sell",
+  "label": "卖出确认",
+  "extends": "console-base",
+  "module": "console",
+  "steps": [
+    {
+      "name": "verify",
+      "jobs": [
+        "console.commands"
+      ]
+    },
+    {
+      "name": "late",
+      "clock": "~clock+50m",
+      "jobs": [
+        "console.commands"
+      ]
+    },
+    {
+      "name": "crash",
+      "jobs": [
+        "console.commands"
+      ],
+      "crashAt": "console.commands.after-claim"
+    },
+    {
+      "name": "rerun",
+      "clock": "~clock+5m",
+      "jobs": [
+        "console.commands"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "name": "console-payouts",
+  "label": "付款单",
+  "module": "console",
+  "clock": "now",
+  "data": {
+    "totpSecret": "KRUGS4ZANFZSAYJAONUW45DIMV2GSYZAONSWG4TFOQ"
+  },
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ],
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x00000000000000000000000000000000000000f1",
+        "email": "follower_a@example.com",
+        "approved_at": "~clock-7d",
+        "status": "approved"
+      },
+      {
+        "id": "@follower-b",
+        "privy_user_id": "did:privy:mockfollowerb000000000000",
+        "signer_address": "0x00000000000000000000000000000000000000f2",
+        "email": "follower_b@example.com",
+        "approved_at": "~clock-7d",
+        "status": "approved"
+      }
+    ],
+    "payouts": [
+      {
+        "id": "@payout-open",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "pending",
+        "kind": "redemption",
+        "redemption_id": "@payout-open-r"
+      },
+      {
+        "id": "@payout-frozen",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "120.00",
+        "status": "frozen",
+        "kind": "redemption",
+        "redemption_id": "@payout-frozen-r"
+      },
+      {
+        "id": "@payout-paid",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "100.00",
+        "status": "paid",
+        "kind": "redemption",
+        "redemption_id": "@payout-paid-r",
+        "tx_hash": "0xc1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      },
+      {
+        "id": "@payout-short",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "200.00",
+        "status": "mismatch",
+        "kind": "redemption",
+        "redemption_id": "@payout-short-r",
+        "tx_hash": "0xc2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+      },
+      {
+        "id": "@payout-over",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "300.00",
+        "status": "overpaid",
+        "kind": "redemption",
+        "redemption_id": "@payout-over-r",
+        "tx_hash": "0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "verify",
+      "jobs": [
+        "console.commands"
+      ]
+    }
+  ]
+}
