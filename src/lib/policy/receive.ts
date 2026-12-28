@@ -1,6 +1,7 @@
 import { getAddress, isAddress } from "viem";
 import { z } from "zod";
 import raw from "./receive-addresses.v1.json";
+import e2eRaw from "./receive-addresses.e2e.json";
 
 // 收款配置（受保护）：每条链的链编号、原生 USDC 合约、发起人的收款地址、是否开放、预计最终确认时间（分钟，只用来给跟投人显示）。
 // 内置的 Circle 原生 USDC 地址表：配置里的合约必须等于这里的（CH-05）。
@@ -66,4 +67,13 @@ export function enabledChains(checks: ChainCheck[], config: unknown = raw, circl
 
 export function receiveConfig(): ReceiveConfig {
   return ReceiveConfigSchema.parse(raw);
+}
+
+/** 按范围取收款配置：live 读受保护的 receive-addresses.v1.json；e2e- 范围读合成的 receive-addresses.e2e.json（页面不接受参数）。 */
+export function receiveConfigFor(scope: string): ReceiveConfig {
+  return ReceiveConfigSchema.parse(scope === "live" ? raw : e2eRaw);
+}
+
+export function enabledChainsFor(scope: string, checks: ChainCheck[]): EnabledChain[] {
+  return enabledChains(checks, receiveConfigFor(scope));
 }

@@ -8,7 +8,9 @@ import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
 import { SimulatedCrash, type JobContext, type JsonValue } from "@/lib/runner/types";
 import { isE2eScope } from "@/lib/runtime";
-import { applyVariant, deepMerge, loadScenario, resolveValues, ScenarioError, type Scenario } from "./scenario";
+import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues, ScenarioError, type Scenario } from "./scenario";
+
+export { mergeMocks };
 import { DebugRequestError } from "./errors";
 import { IDENT, insertRow } from "./seed";
 
@@ -55,21 +57,6 @@ export async function ensureRegistered(scope: unknown): Promise<string> {
   return scope;
 }
 
-/** 步骤的 Mock 覆盖到"请求键"这一层：同一个请求键的响应整条替换，不和场景里的那条合并。公链按链编号再分一层。 */
-export function mergeMocks(base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [adapter, scripts] of Object.entries(over)) {
-    const prev = (out[adapter] ?? {}) as Record<string, unknown>;
-    if (adapter === "chain" && scripts && typeof scripts === "object" && !Array.isArray(scripts)) {
-      const merged: Record<string, unknown> = { ...prev };
-      for (const [chainId, script] of Object.entries(scripts as Record<string, unknown>)) merged[chainId] = { ...((prev[chainId] ?? {}) as object), ...(script as object) };
-      out[adapter] = merged;
-    } else if (Array.isArray(scripts) || !scripts || typeof scripts !== "object") out[adapter] = scripts;
-    else out[adapter] = { ...prev, ...(scripts as object) };
-  }
-  return out;
-}
-
 export type RunResult = { scope: string; scenario: string; refs: Record<string, string>; cycles: CycleReport[] };
 
 /** 运行一个场景：第一次先灌它的种子，再按顺序跑步骤（给了 step 就只跑那一步）。 */
@@ -100,7 +87,7 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
   const rules = loadRules((baseData.rulesOverride as Partial<Rules> | undefined) ?? undefined);
   const cycles: CycleReport[] = [];
   for (const step of steps) {
-    const stepCtx = { scope, clock: scenario.clock, refs };
+    const stepCtx = { scope, clock: scenario.clock, refs, data: baseData };
     const clockIso = step.clock ? resolveValues(step.clock, stepCtx) : scenario.clock;
     if (step.seed) {
       const stepSeed = resolveValues(step.seed, stepCtx);

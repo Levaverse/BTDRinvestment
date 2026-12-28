@@ -1,0 +1,30 @@
+{
+  "name": "showcase",
+  "label": "展示投影（follow 占位）",
+  "module": "foundation",
+  "clock": "2027-02-01T16:00:00Z",
+  "seed": {
+    "decisions": [
+      {
+        "decision_date": "2027-01-04",
+        "rule_version": "rules.v1",
+        "results": [],
+        "condition_states": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet"
+          }
+        ],
+        "conclusion": "no-buy",
+        "valid_until": "2027-01-04"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

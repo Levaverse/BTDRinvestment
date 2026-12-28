@@ -1,0 +1,98 @@
+{
+  "name": "follow-showcase",
+  "label": "展示页",
+  "module": "follow",
+  "clock": "2027-02-01T16:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "follow_switch": "on",
+        "follow_ever_on": true,
+        "updated_by": "fixture"
+      }
+    ],
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "email": "follower_a@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      },
+      {
+        "id": "@follower-b",
+        "privy_user_id": "did:privy:mockfollowerb000000000000",
+        "signer_address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "email": "follower_b@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      }
+    ],
+    "holder_ledger": [
+      {
+        "holder": "@follower-a",
+        "available": "512.340000"
+      }
+    ],
+    "decisions": [
+      {
+        "decision_date": "2027-01-04",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet",
+            "basis": "合成依据 512.34 美元 4321 股"
+          }
+        ],
+        "condition_states": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "pending"
+          }
+        ],
+        "conclusion": "no-buy",
+        "valid_until": "2027-01-04"
+      }
+    ],
+    "order_intents": [
+      {
+        "id": "@o1",
+        "intent_key": "scout-1",
+        "attempt": 1,
+        "client_order_id": "scout-1-1-0000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "4321",
+        "status": "filled"
+      }
+    ],
+    "fills": [
+      {
+        "execution_id": "exec-1",
+        "order_intent_id": "@o1",
+        "client_order_id": "scout-1-1",
+        "quantity": "4321",
+        "price": "3.05",
+        "filled_at": "2027-01-06T15:00:00.000Z"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "name": "payout-open",
+  "label": "待付款单（console、notify 占位）",
+  "module": "foundation",
+  "clock": "2027-02-01T16:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "follow_switch": "on",
+        "follow_ever_on": true,
+        "updated_by": "fixture"
+      }
+    ],
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "email": "follower_a@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      },
+      {
+        "id": "@follower-b",
+        "privy_user_id": "did:privy:mockfollowerb000000000000",
+        "signer_address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "email": "follower_b@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      }
+    ],
+    "payouts": [
+      {
+        "id": "@payout-open",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "pending",
+        "kind": "redemption",
+        "redemption_id": "@payout-open-r",
+        "created_at": "~clock-2h"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

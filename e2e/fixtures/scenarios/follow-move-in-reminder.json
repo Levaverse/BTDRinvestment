@@ -1,0 +1,112 @@
+{
+  "name": "follow-move-in-reminder",
+  "label": "到账 24 小时没转入",
+  "module": "follow",
+  "clock": "2027-02-01T16:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "follow_switch": "on",
+        "follow_ever_on": true,
+        "updated_by": "fixture"
+      }
+    ],
+    "chain_checks": [
+      {
+        "chain_id": 8453,
+        "available": true
+      },
+      {
+        "chain_id": 42161,
+        "available": true
+      }
+    ],
+    "follow_locks": [
+      {
+        "id": "@lock-1",
+        "version": 1,
+        "is_current": true,
+        "state": "open"
+      }
+    ],
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "email": "follower_a@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      },
+      {
+        "id": "@follower-b",
+        "privy_user_id": "did:privy:mockfollowerb000000000000",
+        "signer_address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "email": "follower_b@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      }
+    ],
+    "follow_claims": [
+      {
+        "id": "@claim-a",
+        "follower_id": "@follower-a",
+        "chain_id": 8453,
+        "amount": "500.000000",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "registered_at": "~clock-26h",
+        "status": "confirmed",
+        "tx_hash": "0x000000000000000000000000000000000000000000000000000000000000e402",
+        "block_time": "~clock-25h"
+      }
+    ]
+  },
+  "mocks": {
+    "chain": {
+      "8453": {
+        "rpc eth_chainId": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": "0x2105"
+          }
+        },
+        "rpc alchemy_getAssetTransfers": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "transfers": []
+            }
+          }
+        },
+        "rpc eth_getBlockByNumber": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "number": "0x40"
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "first",
+      "jobs": [
+        "follow.claims"
+      ]
+    },
+    {
+      "name": "again",
+      "clock": "~clock+2h",
+      "jobs": [
+        "follow.claims"
+      ]
+    }
+  ]
+}

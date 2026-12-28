@@ -1,0 +1,185 @@
+{
+  "name": "follow-payout-sheet",
+  "label": "付款单",
+  "module": "follow",
+  "clock": "2027-02-01T16:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "follow_switch": "on",
+        "follow_ever_on": true,
+        "updated_by": "fixture"
+      }
+    ],
+    "chain_checks": [
+      {
+        "chain_id": 8453,
+        "available": true
+      },
+      {
+        "chain_id": 42161,
+        "available": true
+      }
+    ],
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "email": "follower_a@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      },
+      {
+        "id": "@follower-b",
+        "privy_user_id": "did:privy:mockfollowerb000000000000",
+        "signer_address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "email": "follower_b@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      }
+    ],
+    "follow_locks": [
+      {
+        "id": "@lock-v1",
+        "version": 1,
+        "is_current": true,
+        "state": "frozen",
+        "closed_at": "2027-01-05T01:30:00.000Z",
+        "frozen_at": "2027-01-06T01:30:00.000Z",
+        "owner_principal": "1000.000000",
+        "total_principal": "1500.000000",
+        "shares": [
+          {
+            "holder": "owner",
+            "principal": "1000.000000",
+            "numerator": "1000.000000",
+            "denominator": "1500.000000",
+            "share": "0.666666666667"
+          },
+          {
+            "holder": "@follower-a",
+            "principal": "500.000000",
+            "numerator": "500.000000",
+            "denominator": "1500.000000",
+            "share": "0.333333333333"
+          }
+        ]
+      }
+    ],
+    "holder_ledger": [
+      {
+        "holder": "@follower-a",
+        "payable": "650.000000",
+        "available": "0"
+      },
+      {
+        "holder": "owner",
+        "available": "1000.000000"
+      }
+    ],
+    "redemptions": [
+      {
+        "id": "@redeem-a",
+        "follower_id": "@follower-a",
+        "trigger_kind": "self",
+        "submitted_at": "~clock-3d",
+        "verify_status": "verified",
+        "exec_status": "payable",
+        "sold_shares": "33"
+      }
+    ],
+    "follow_claims": [
+      {
+        "id": "@claim-a",
+        "follower_id": "@follower-a",
+        "chain_id": 8453,
+        "amount": "500.000000",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "registered_at": "~clock-40d",
+        "status": "moved_in"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "unsettled",
+      "jobs": [
+        "follow.redemptions",
+        "follow.payouts"
+      ],
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "0.00",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/capital/config/getall": {
+            "body": [
+              {
+                "coin": "USDC",
+                "networkList": [
+                  {
+                    "network": "BASE",
+                    "depositEnable": true,
+                    "busy": false,
+                    "contractAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "withdrawFee": "1.00",
+                    "withdrawIntegerMultiple": "0.01"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "settled",
+      "clock": "~clock+1d",
+      "jobs": [
+        "follow.redemptions",
+        "follow.payouts"
+      ],
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "5000.00",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/capital/config/getall": {
+            "body": [
+              {
+                "coin": "USDC",
+                "networkList": [
+                  {
+                    "network": "BASE",
+                    "depositEnable": true,
+                    "busy": false,
+                    "contractAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "withdrawFee": "1.00",
+                    "withdrawIntegerMultiple": "0.01"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

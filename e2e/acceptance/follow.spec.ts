@@ -1,0 +1,379 @@
+import { privateKeyToAccount } from "viem/accounts";
+import { redeemTypedData } from "../../src/lib/follow/eip712";
+import { MOCK_PRIVY_APP_ID } from "../../src/lib/follow/mock-wallet";
+import { skipUnlessDelivered } from "../support/delivered";
+import { expect, expectHealthyPage, test } from "../support/fixtures";
+import { expectedEta } from "../support/follow";
+import type { Run } from "../support/run";
+import { nameOf, ui } from "../support/ui";
+
+skipUnlessDelivered("follow");
+
+// follow 的锁定验收（docs/plan.md 4.8、2.9，CR-002 到 CR-005）。任务：follow.commands、follow.claims、follow.lock、follow.redemptions、follow.payouts。
+// 页面与接口都在 follow 自己的路由里：/strategy、/invest、/api/follow/**（读自己的数据 GET /api/follow/me；读某位跟投人 GET /api/follow/followers/<编号>；
+// 提交赎回 POST /api/follow/redemptions，正文 {chainId, message:{appId, signer, nonce, signedAt}, signature}；改付款单 PUT /api/follow/payouts/<编号>）。
+// Mock 登录的跟投人 A、B 的签名专用钱包见 src/lib/follow/mock-wallet.ts；e2e 范围的收款配置见 src/lib/policy/receive-addresses.e2e.json。
+type Row = Record<string, unknown>;
+const RECEIVER = "0x00000000000000000000000000000000000000B0";
+const KEY_A = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+const ref = async (r: Run, name: string) => (await r.read()).refs[name] ?? "";
+
+test("follow:auth 没登录打开展示页和跟投页都转到登录页；没批准的人只看到申请说明，接口返回 403；跟投人 A 读 B 的数据返回 403", async ({ page, run }) => {
+  await run.scenario("follow-base");
+  for (const path of ["/strategy", "/invest"]) {
+    await page.goto(path);
+    await expect(page, path).toHaveURL(/\/login/);
+  }
+  await run.login("other");
+  await page.goto("/invest");
+  await expect(ui(page.locator("main"), "invest.apply")).toBeVisible();
+  expect((await page.request.get("/api/follow/me", { failOnStatusCode: false })).status()).toBe(403);
+  await page.context().clearCookies();
+  await run.login("follower");
+  const other = await page.request.get(`/api/follow/followers/${await ref(run, "@follower-b")}`, { failOnStatusCode: false });
+  expect(other.status()).toBe(403);
+  expect(await other.text()).not.toContain("follower_b@example.com");
+  expect((await page.request.get("/api/follow/me", { failOnStatusCode: false })).status()).toBe(200);
+});
+
+test("follow:public-view 其他人打开展示页，看到策略说明、三档条件进度和最近结论（已过期也显示）；页面上不出现任何金额、股数和钱包地址", async ({ page, run }) => {
+  await run.scenario("follow-showcase");
+  await run.login("other");
+  await page.goto("/strategy");
+  const main = page.locator("main");
+  for (const key of ["strategy.about", "strategy.tiers", "strategy.latest"] as const) await expect(ui(main, key), key).toBeVisible();
+  await expect(main).toContainText("2027-01-04");
+  const html = await page.content();
+  for (const secret of ["512.34", "4321", "0x70997970", "follower_a@example.com"]) expect(html, secret).not.toContain(secret);
+});
+
+test("follow:apply 已登录但没批准的人打开跟投页，看到申请跟投的说明，没有收款地址、已跟投和赎回", async ({ page, run }) => {
+  await run.scenario("follow-base");
+  await run.login("other");
+  await page.goto("/invest");
+  const main = page.locator("main");
+  await expect(ui(main, "invest.apply")).toBeVisible();
+  for (const key of ["invest.receiveAddress", "invest.claim", "invest.redeem"] as const) await expect(ui(main, key), key).toHaveCount(0);
+  await expect(main).not.toContainText(RECEIVER);
+});
+
+test("follow:approve 预置一条已核验的批准跟投指令：签名钱包已建好、开通了通行密钥，进入批准名单带钱包地址和登录邮箱，并写一封给发起人的核对信息；没建好、只开短信、没有邮箱都不进名单，写一条原因通知", async ({ run }) => {
+  await run.scenario("follow-approve");
+  const [f] = await run.rows("followers");
+  expect(f).toMatchObject({ privy_user_id: "did:privy:candidate0000000000000000", signer_address: "0x00000000000000000000000000000000000000d1", email: "candidate@example.com", status: "approved", produced_by: "follow.commands" });
+  expect((await run.rows("notifications")).filter((n) => n.template === "follower-approved-info" && n.recipient === "owner" && n.status === "pending")).toHaveLength(1);
+  for (const variant of ["no-wallet", "sms-only", "no-email"]) {
+    const r = await run.child(variant);
+    await r.scenario("follow-approve", { variant });
+    expect(await r.rows("followers"), variant).toEqual([]);
+    const notes = (await r.rows("notifications")).filter((n) => n.template === "follower-not-approved");
+    expect(notes, variant).toHaveLength(1);
+    expect(JSON.stringify(notes[0]?.params), variant).not.toBe("{}");
+  }
+});
+
+test("follow:approved-view 跟投人 A 看到本金 500.00、份额、名下股数和按最近收盘价算的估算价值，旁边写估算以卖出成交为准；只看得到自己名下的数", async ({ page, run }) => {
+  // A 名下 33 股 × 最近收盘 3.00 = 估算 99.00；份额 = 500 ÷ 1800。
+  await run.scenario("follow-view");
+  await run.login("follower");
+  await page.goto("/invest");
+  const main = page.locator("main");
+  await expect(ui(main, "invest.principal")).toBeVisible();
+  await expect(main).toContainText("500.00");
+  await expect(main).toContainText("33");
+  await expect(main).toContainText("99.00");
+  await expect(ui(main, "invest.estimate")).toBeVisible();
+  await expect(main).not.toContainText("300.00");
+});
+
+test("follow:switch-off 跟投开关关闭时没有收款地址和已跟投；已有本金的跟投人仍能看账和赎回；开关为 test 时只有测试账号看得到收款地址", async ({ page, run }) => {
+  const off = await run.child("off");
+  await off.scenario("follow-switch", { variant: "off" });
+  await off.login("follower");
+  await page.goto("/invest");
+  const main = page.locator("main");
+  await expect(main).not.toContainText(RECEIVER);
+  await expect(ui(main, "invest.claim")).toHaveCount(0);
+  await expect(ui(main, "invest.principal")).toBeVisible();
+  await expect(ui(main, "invest.redeem")).toBeVisible();
+  const testRun = await run.child("test");
+  await testRun.scenario("follow-switch-test");
+  await page.context().clearCookies();
+  await testRun.login("followerB");
+  await page.goto("/invest");
+  await expect(ui(main, "invest.receiveAddress")).toBeVisible();
+  await expect(main).toContainText(RECEIVER);
+  await page.context().clearCookies();
+  await testRun.login("follower");
+  await page.goto("/invest");
+  await expect(main).not.toContainText(RECEIVER);
+});
+
+/** 用跟投人 A 的签名专用钱包（公开的测试私钥）签一条赎回；返回接口要的正文。 */
+async function signed(nonce: string, signedAt = new Date()) {
+  const account = privateKeyToAccount(KEY_A);
+  const message = { appId: MOCK_PRIVY_APP_ID, signer: account.address as string, nonce, signedAt: signedAt.toISOString().replace(/\.\d{3}Z$/, "Z") };
+  const signature = await account.signTypedData(redeemTypedData(8453, message));
+  return { chainId: 8453, message, signature };
+}
+
+test("follow:mobile 手机宽度下完成一次赎回提交，没有横向滚动，没有严重的无障碍问题", async ({ page, run, pageErrors }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await run.scenario("follow-redeem");
+  await run.login("follower");
+  await page.goto("/invest");
+  await ui(page, "invest.redeem").click();
+  await expect(ui(page.locator("main"), "invest.confirmHint")).toBeVisible();
+  await ui(page, "invest.confirmRedeem").click();
+  await expect(ui(page.locator("main"), "invest.accepted")).toBeVisible();
+  await expectHealthyPage(page, info, pageErrors);
+  expect((await run.rows("redemptions")).filter((x) => x.trigger_kind === "self")).toHaveLength(1);
+});
+
+test("follow:receive-page 开关打开、锁定为开放时，已批准的跟投人看到发起人的收款地址、二维码和开放的链；不可用的链不列；已截止或已冻结时不显示", async ({ page, run }) => {
+  const open = await run.child("open");
+  await open.scenario("follow-receive", { variant: "open" });
+  await open.login("follower");
+  await page.goto("/invest");
+  const main = page.locator("main");
+  await expect(ui(main, "invest.receiveAddress")).toBeVisible();
+  await expect(main).toContainText(RECEIVER);
+  await expect(ui(main, "invest.qr")).toBeVisible();
+  await expect(ui(main, "invest.chain").locator("option[value='8453']")).toHaveCount(1);
+  await expect(ui(main, "invest.chain").locator("option[value='42161']")).toHaveCount(1);
+  const arb = await run.child("arb");
+  await arb.scenario("follow-receive", { variant: "arb-unavailable" });
+  await page.context().clearCookies();
+  await arb.login("follower");
+  await page.goto("/invest");
+  await expect(ui(main, "invest.chain").locator("option[value='42161']")).toHaveCount(0);
+  for (const variant of ["closed", "frozen"]) {
+    const r = await run.child(variant);
+    await r.scenario("follow-receive", { variant });
+    await page.context().clearCookies();
+    await r.login("follower");
+    await page.goto("/invest");
+    await expect(main, variant).not.toContainText(RECEIVER);
+  }
+});
+
+test("follow:claim 常规时段登记 Base、500.00：显示正在查找和预计时间；窗口里正好一笔：没最终确认时已看到，最终确认后已确认到账并写给跟投人的到账邮件；窗口外、非原生 USDC、转到别的地址都不算；没有或有两笔时待核实，指定归属后变已确认到账，只变一次", async ({ page, run }) => {
+  const register = async (r: Run, variant?: string) => {
+    await r.scenario("follow-claim", { step: "seed", ...(variant ? { variant } : {}) });
+    await page.context().clearCookies();
+    await r.login("follower");
+    await page.goto("/invest");
+    await ui(page, "invest.chain").selectOption("8453");
+    await ui(page, "invest.amount").fill("500.00");
+    await ui(page, "invest.payoutAddress").fill("0x00000000000000000000000000000000000000c3");
+    await ui(page, "invest.claim").click();
+    const main = page.locator("main");
+    await expect(ui(main, "invest.claimSearching")).toBeVisible();
+    await expect(main).toContainText(expectedEta(30));
+    await expect(ui(main, "invest.mailNotice")).toBeVisible();
+    const claims = await r.rows("follow_claims");
+    expect(claims).toHaveLength(1);
+    expect(claims[0]).toMatchObject({ status: "searching", amount: "500.000000" });
+    return String(claims[0]?.id);
+  };
+  const good = await run.child("good");
+  const goodClaim = await register(good);
+  await good.scenario("follow-claim", { step: "seen" });
+  await page.reload();
+  await expect(ui(page.locator("main"), "invest.claimSeen")).toBeVisible();
+  expect((await good.rows("notifications")).filter((n) => n.template === "follow-deposit-confirmed")).toEqual([]);
+  await good.scenario("follow-claim", { step: "final" });
+  await page.reload();
+  await expect(ui(page.locator("main"), "invest.claimConfirmed")).toBeVisible();
+  const claim = (await good.rows("follow_claims")).find((c) => c.id === goodClaim);
+  expect(claim).toMatchObject({ status: "confirmed", tx_hash: "0x" + "e1ff".padStart(64, "0") });
+  const notes = await good.rows("notifications");
+  expect(notes.filter((n) => n.template === "follow-deposit-confirmed" && n.recipient === "follower_a@example.com")).toHaveLength(1);
+  expect(notes.filter((n) => n.recipient === "owner" && n.produced_by === "follow.claims").length).toBeGreaterThan(0);
+
+  const none = await run.child("none");
+  const noneClaim = await register(none, "none");
+  await none.scenario("follow-claim", { variant: "none", step: "after-window" });
+  await none.scenario("follow-claim", { variant: "none", step: "after-window-2" });
+  await page.reload();
+  await expect(ui(page.locator("main"), "invest.claimPending")).toBeVisible();
+  await expect(ui(page.locator("main"), "invest.manualCheck")).toBeVisible();
+  expect((await none.rows("notifications")).filter((n) => n.template === "deposit-pending-review")).toHaveLength(1);
+  await none.scenario("follow-claim", { variant: "none", step: "assigned", data: { claimId: noneClaim } });
+  await none.scenario("follow-claim", { variant: "none", step: "assigned-again", data: { claimId: noneClaim } });
+  expect((await none.rows("follow_claims")).find((c) => c.id === noneClaim)).toMatchObject({ status: "confirmed" });
+  expect((await none.rows("notifications")).filter((n) => n.template === "follow-deposit-confirmed")).toHaveLength(1);
+
+  const two = await run.child("two");
+  await register(two, "two");
+  await two.scenario("follow-claim", { variant: "two", step: "after-window" });
+  expect((await two.rows("follow_claims"))[0]).toMatchObject({ status: "pending_review" });
+});
+
+test("follow:claim-once 同一笔链上转账两条跟投登记都来认领：只有先到的那条认领成功，后一条记待核实", async ({ run }) => {
+  await run.scenario("follow-claim-once");
+  const claims = await run.rows("follow_claims");
+  const a = claims.find((c) => c.payout_address === "0x00000000000000000000000000000000000000c3");
+  const b = claims.find((c) => c.payout_address === "0x00000000000000000000000000000000000000c4");
+  expect(a).toMatchObject({ status: "confirmed" });
+  expect(b).toMatchObject({ status: "pending_review" });
+});
+
+test("follow:lock 先锋仓条件首次满足的决策写入后改为已截止；截止前 1 秒到达并在 1 个交易日内转入的算进快照；截止后才到的、等待期满没转入的都不算并各生成退款付款单；等待期间重启接着等；冻结后快照为发起人 1000.00、A 500.00", async ({ run }) => {
+  await run.scenario("follow-lock", { step: "close" });
+  const closed = (await run.rows("follow_locks")).find((l) => l.is_current === true);
+  expect(closed).toMatchObject({ state: "closed" });
+  expect(new Date(String(closed?.closed_at)).toISOString()).toBe("2027-02-02T01:30:00.000Z");
+  for (const step of ["waiting", "restart"]) await run.scenario("follow-lock", { step });
+  expect((await run.rows("follow_locks")).filter((l) => l.state === "frozen")).toEqual([]);
+  await run.scenario("follow-lock", { step: "freeze" });
+  await run.scenario("follow-lock", { step: "again" });
+  const frozen = (await run.rows("follow_locks")).filter((l) => l.state === "frozen");
+  expect(frozen).toHaveLength(1);
+  expect(frozen[0]).toMatchObject({ produced_by: "follow.lock", is_current: true });
+  expect(Number(frozen[0]?.owner_principal)).toBe(1000);
+  expect(Number(frozen[0]?.total_principal)).toBe(1500);
+  const shares = frozen[0]?.shares as Array<{ holder: string; principal: string; numerator: string; denominator: string }>;
+  expect(shares).toHaveLength(2);
+  expect(shares.map((x) => Number(x.principal)).sort((x, y) => x - y)).toEqual([500, 1000]);
+  expect(shares.every((x) => Number(x.denominator) === 1500 && x.numerator === x.principal)).toBe(true);
+  const refunds = (await run.rows("payouts")).filter((p) => p.kind === "refund" && p.produced_by === "follow.lock");
+  expect(refunds.map((p) => Number(p.amount)).sort((x, y) => x - y)).toEqual([200, 300]);
+});
+
+test("follow:moved-in 预置一条已核验的已转入子账户指令：充值记录成功、不用补填汇款人、没被用过，到账 499.50：本金按 499.50 计入；待确认、已被别的登记用过、金额大于登记金额记待核实并通知；到账超过 24 小时没转入只提醒一次", async ({ run }) => {
+  await run.scenario("follow-moved-in");
+  const [dep] = await run.rows("follow_deposits");
+  expect(dep).toMatchObject({ binance_deposit_id: "dep_0101", status: "credited", produced_by: "follow.commands" });
+  expect(Number(dep?.credited_amount)).toBe(499.5);
+  expect((await run.rows("holder_ledger_moves")).filter((m) => m.kind === "credit" && m.produced_by === "follow.commands").map((m) => Number(m.amount))).toEqual([499.5]);
+  for (const variant of ["pending", "used", "larger"]) {
+    const r = await run.child(variant);
+    await r.scenario("follow-moved-in", { variant });
+    const mine = (await r.rows("follow_deposits")).filter((d) => d.produced_by === "follow.commands");
+    expect(mine.every((d) => d.status === "pending_review"), variant).toBe(true);
+    expect((await r.rows("holder_ledger_moves")).filter((m) => m.kind === "credit"), variant).toEqual([]);
+    expect((await r.rows("notifications")).filter((n) => n.produced_by === "follow.commands").length, variant).toBeGreaterThan(0);
+  }
+  const reminder = await run.child("reminder");
+  await reminder.scenario("follow-move-in-reminder");
+  expect((await reminder.rows("notifications")).filter((n) => n.template === "deposit-move-in")).toHaveLength(1);
+});
+
+test("follow:redeem-sign 跟投人点赎回、确认赎回并签名：显示已收下不能撤回；改了链编号、地址或一次性编号，签名时间早于提交时间 5 分钟以上，或重复用同一个一次性编号，都被拒并写明原因，没有新的赎回", async ({ page, run }) => {
+  await run.scenario("follow-redeem");
+  await run.login("follower");
+  await page.goto("/invest");
+  await ui(page, "invest.redeem").click();
+  await expect(ui(page.locator("main"), "invest.confirmHint")).toBeVisible();
+  await ui(page, "invest.confirmRedeem").click();
+  await expect(ui(page.locator("main"), "invest.accepted")).toBeVisible();
+  expect(await run.rows("redemptions")).toHaveLength(1);
+  const post = (body: unknown) => page.request.post("/api/follow/redemptions", { data: body, failOnStatusCode: false });
+  const chain = await signed("nonce-tamper-chain-0001");
+  const address = await signed("nonce-tamper-addr-0001");
+  const nonce = await signed("nonce-original-0001");
+  const bad = [
+    { ...chain, chainId: 1 },
+    { ...address, message: { ...address.message, signer: "0x00000000000000000000000000000000000000f9" } },
+    { ...nonce, message: { ...nonce.message, nonce: "nonce-swapped-0001" } },
+    await signed("nonce-stale-0001", new Date(Date.now() - 6 * 60_000)),
+  ];
+  for (const body of bad) {
+    const res = await post(body);
+    expect(res.status()).toBe(400);
+    expect(String(((await res.json()) as Row).reason ?? "")).not.toBe("");
+  }
+  const reused = (await run.rows("redeem_nonces"))[0]?.nonce;
+  expect(typeof reused).toBe("string");
+  const replay = await post(await signed(String(reused)));
+  expect(replay.status()).toBeGreaterThanOrEqual(400);
+  expect(await run.rows("redemptions")).toHaveLength(1);
+});
+
+test("follow:redeem-once 已有一条处理中的赎回，再提交显示已在处理，仍只有一条", async ({ page, run }) => {
+  await run.scenario("follow-redeem");
+  await run.login("follower");
+  await page.goto("/invest");
+  await ui(page, "invest.redeem").click();
+  await ui(page, "invest.confirmRedeem").click();
+  await expect(ui(page.locator("main"), "invest.accepted")).toBeVisible();
+  await page.goto("/invest");
+  await ui(page, "invest.redeem").click();
+  await ui(page, "invest.confirmRedeem").click();
+  await expect(ui(page.locator("main"), "invest.processing")).toBeVisible();
+  expect(await run.rows("redemptions")).toHaveLength(1);
+});
+
+test("follow:redeem-cash 只买了先锋仓时 A 赎回：A 名下没投出去的现金转为赎回应付；之后确认仓按剩余锁定总本金算（1000.00 × 40% = 400.00，不是 600.00）；快照写了新版本，旧版本还在", async ({ run }) => {
+  await run.scenario("follow-redeem-cash");
+  const a = await ref(run, "@follower-a");
+  const ledger = (await run.rows("holder_ledger")).find((h) => h.holder === a);
+  expect(Number(ledger?.payable)).toBeCloseTo(399.35, 6);
+  expect(Number(ledger?.available)).toBe(0);
+  const locks = await run.rows("follow_locks");
+  expect(locks).toHaveLength(2);
+  const current = locks.find((l) => l.is_current === true);
+  expect(current).toMatchObject({ version: 2, produced_by: "follow.redemptions" });
+  expect(Number(current?.total_principal) * 0.4).toBeCloseTo(400, 6);
+  expect(locks.find((l) => l.version === 1)).toMatchObject({ is_current: false });
+});
+
+test("follow:passive 三个场景各生成一条被动赎回：名下股数为 0 且锁定后买过；日期到 2030-01-01；结束跟投的指令已核验。锁定后还没买过的不算已清仓", async ({ run }) => {
+  const expected: Record<string, string> = { cleared: "cleared", expiry: "expiry", "end-follow": "end_follow" };
+  for (const [variant, kind] of Object.entries(expected)) {
+    const r = await run.child(variant);
+    await r.scenario("follow-passive", { variant });
+    const red = (await r.rows("redemptions")).filter((x) => x.produced_by === "follow.redemptions");
+    expect(red, variant).toHaveLength(1);
+    expect(red[0]?.trigger_kind, variant).toBe(kind);
+  }
+  const never = await run.child("never");
+  await never.scenario("follow-passive-never-bought");
+  expect(await never.rows("redemptions")).toEqual([]);
+});
+
+test("follow:settlement A 本金 500.00、所得 650.00、提现费 1.00：盈利 150.00，发起人得 30.00，应付 619.00；所得 450.00 时应付 449.00、发起人得 0；算出 619.005 时应付 619.00，零头归 A", async ({ run }) => {
+  const payable = async (variant: string) => {
+    const r = await run.child(variant);
+    await r.scenario("follow-settlement", { variant });
+    const p = (await r.rows("payouts")).filter((x) => x.kind === "redemption" && x.produced_by === "follow.payouts");
+    expect(p, variant).toHaveLength(1);
+    const ownerTake = (await r.rows("holder_ledger_moves")).filter((m) => m.holder === "owner" && m.produced_by === "follow.redemptions").reduce((s, m) => s + Number(m.amount), 0);
+    return { amount: Number(p[0]?.amount).toFixed(2), ownerTake: ownerTake.toFixed(2) };
+  };
+  expect(await payable("profit")).toEqual({ amount: "619.00", ownerTake: "30.00" });
+  expect(await payable("loss")).toEqual({ amount: "449.00", ownerTake: "0.00" });
+  expect((await payable("rounding")).amount).toBe("619.00");
+});
+
+test("follow:payout-sheet 卖出款还没交割、不能提现时没有付款单；能提现后生成，写明收款地址、链、USDC 合约、应付金额；用接口修改付款单返回 409，内容不变", async ({ page, run }) => {
+  await run.scenario("follow-payout-sheet", { step: "unsettled" });
+  expect(await run.rows("payouts")).toEqual([]);
+  await run.scenario("follow-payout-sheet", { step: "settled" });
+  const [p] = await run.rows("payouts");
+  expect(p).toMatchObject({ payout_address: "0x00000000000000000000000000000000000000c3", chain_id: 8453, usdc_contract: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", status: "pending", produced_by: "follow.payouts" });
+  expect(Number(p?.amount)).toBe(619);
+  await run.login("owner");
+  const put = await page.request.put(`/api/follow/payouts/${String(p?.id)}`, { data: { amount: "1.00", payoutAddress: "0x00000000000000000000000000000000000000ff" }, failOnStatusCode: false });
+  expect(put.status()).toBe(409);
+  expect((await run.rows("payouts"))[0]).toMatchObject({ amount: p?.amount, payout_address: p?.payout_address });
+});
+
+test("follow:payout-verify 链上转账正好等于应付、地址和链都对、晚于付款单生成：已付；少 0.01 金额不符并生成补付单；多 0.01 多付；地址不对或早于付款单：金额不符；同一个交易编号再核销被拒；登记新收款地址后旧版本作废，新版本用新地址", async ({ run }) => {
+  await run.scenario("follow-payout-verify");
+  const back = await run.read();
+  const rows = back.tables.payouts ?? [];
+  const byRef = (name: string) => rows.find((p) => p.id === back.refs[name]);
+  expect(byRef("@exact")).toMatchObject({ status: "paid" });
+  expect(byRef("@short")).toMatchObject({ status: "mismatch" });
+  expect(rows.filter((p) => p.kind === "topup").map((p) => Number(p.amount))).toEqual([0.01]);
+  expect(byRef("@over")).toMatchObject({ status: "overpaid" });
+  expect(byRef("@wrong-address")).toMatchObject({ status: "mismatch" });
+  expect(byRef("@before-sheet")).toMatchObject({ status: "mismatch" });
+  expect(byRef("@reused")?.status).not.toBe("paid");
+  expect(byRef("@frozen")).toMatchObject({ status: "void" });
+  const replacement = rows.find((p) => p.previous_id === back.refs["@frozen"]);
+  expect(replacement).toMatchObject({ version: 2, payout_address: "0x00000000000000000000000000000000000000c7", produced_by: "follow.commands" });
+  expect(nameOf("payouts.paid")).toBe("已付");
+});

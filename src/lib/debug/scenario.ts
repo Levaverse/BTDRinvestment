@@ -51,6 +51,21 @@ export function deepMerge<T>(base: T, over: unknown): T {
   return out as T;
 }
 
+/** 步骤的 Mock 覆盖到"请求键"这一层：同一个请求键的响应整条替换，不和场景里的那条合并。公链按链编号再分一层。 */
+export function mergeMocks(base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const [adapter, scripts] of Object.entries(over)) {
+    const prev = (out[adapter] ?? {}) as Record<string, unknown>;
+    if (adapter === "chain" && scripts && typeof scripts === "object" && !Array.isArray(scripts)) {
+      const merged: Record<string, unknown> = { ...prev };
+      for (const [chainId, script] of Object.entries(scripts as Record<string, unknown>)) merged[chainId] = { ...((prev[chainId] ?? {}) as object), ...(script as object) };
+      out[adapter] = merged;
+    } else if (Array.isArray(scripts) || !scripts || typeof scripts !== "object") out[adapter] = scripts;
+    else out[adapter] = { ...prev, ...(scripts as object) };
+  }
+  return out;
+}
+
 function readRaw(name: string): unknown {
   if (!NAME.test(name)) throw new ScenarioError("场景名不合规");
   try {
@@ -88,7 +103,7 @@ export function loadScenario(name: string, depth = 0): Scenario {
     clock: own.clock ? resolveClock(own.clock) : parent.clock,
     data: deepMerge(parent.data, own.data),
     seed,
-    mocks: deepMerge(parent.mocks, own.mocks),
+    mocks: mergeMocks(parent.mocks, own.mocks),
     steps: own.steps.length ? own.steps : parent.steps,
     variants: { ...parent.variants, ...own.variants },
   };
@@ -101,7 +116,7 @@ export function applyVariant(s: Scenario, variant: string | undefined): Scenario
   if (!v) throw new ScenarioError(`场景 ${s.name} 没有变体 ${variant}`);
   const seed: Scenario["seed"] = { ...s.seed };
   for (const [table, rows] of Object.entries(v.seed ?? {})) seed[table] = [...(seed[table] ?? []), ...rows];
-  return { ...s, clock: v.clock ? resolveClock(v.clock) : s.clock, seed, data: deepMerge(s.data, v.data ?? {}), mocks: { ...s.mocks, ...Object.fromEntries(Object.entries(v.mocks ?? {}).map(([k, x]) => [k, { ...((s.mocks[k] ?? {}) as object), ...(x as object) }])) }, steps: v.steps ?? s.steps };
+  return { ...s, clock: v.clock ? resolveClock(v.clock) : s.clock, seed, data: deepMerge(s.data, v.data ?? {}), mocks: mergeMocks(s.mocks, v.mocks ?? {}), steps: v.steps ?? s.steps };
 }
 
 /** 按范围推导的稳定 UUID：同一次运行里同一个名字永远得到同一个编号。 */
@@ -115,9 +130,11 @@ const CLOCK = /^~clock(?:([+-])(\d+)([smhd]))?$/;
 const UNIT = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 
 /** 把场景里的 "@名字"、"~clock±n单位" 换成这次运行的值；refs 记下用到的名字。 */
-export function resolveValues<T>(value: T, ctx: { scope: string; clock: string; refs: Record<string, string> }): T {
+export function resolveValues<T>(value: T, ctx: { scope: string; clock: string; refs: Record<string, string>; data?: Record<string, unknown> }): T {
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") {
+      const d = /^\$data:([A-Za-z0-9_]+)$/.exec(v);
+      if (d && ctx.data && d[1] && d[1] in ctx.data) return ctx.data[d[1]];
       if (REF.test(v)) {
         const id = scopedId(ctx.scope, v);
         ctx.refs[v] = id;

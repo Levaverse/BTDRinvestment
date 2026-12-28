@@ -1,0 +1,8 @@
+{
+  "version": "receive-addresses.v1",
+  "note": "只给 e2e- 范围用的合成收款配置（地址是合成值，不放钱）；live 永远读 receive-addresses.v1.json。",
+  "chains": [
+    { "name": "Base", "chainId": 8453, "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "receiveAddress": "0x00000000000000000000000000000000000000B0", "open": true, "finalityMinutes": 30 },
+    { "name": "Arbitrum One", "chainId": 42161, "usdc": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "receiveAddress": "0x00000000000000000000000000000000000000B0", "open": true, "finalityMinutes": 17 }
+  ]
+}

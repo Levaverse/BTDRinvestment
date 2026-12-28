@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadRules } from "./rules";
-import { CIRCLE_NATIVE_USDC, enabledChains, judgeChains, receiveConfig } from "./receive";
+import { CIRCLE_NATIVE_USDC, enabledChains, enabledChainsFor, judgeChains, receiveConfig } from "./receive";
 
 describe("交易规则文件", () => {
   it("能读，版本为 rules.v1，没有 V-13 记录，授权到 2030-01-01", () => {
@@ -27,6 +27,10 @@ describe("收款配置（W-25）", () => {
   it("仓库里的配置能读，地址还没填所以一条都不开放", () => {
     expect(receiveConfig().chains.length).toBeGreaterThan(0);
     expect(enabledChains(ok)).toEqual([]);
+  });
+  it("live 读受保护的配置，e2e- 范围读合成配置", () => {
+    expect(enabledChainsFor("live", ok)).toEqual([]);
+    expect(enabledChainsFor("e2e-x-001", ok).map((c) => c.chainId)).toEqual([8453, 42161]);
   });
   it("合规时列出开放的链", () => {
     expect(enabledChains(ok, good).map((c) => c.chainId)).toEqual([8453, 42161]);
