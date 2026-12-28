@@ -1041,9 +1041,13 @@
         "expect": "main-lock 存在且 enforcement 为 active"
       },
       "verify_step": "D3",
-      "status": "not_started",
-      "notes": "D2 推完文档后建，D3 邀请机器账号前确认生效；E3 补必过检查",
-      "evidence": null,
+      "status": "verified",
+      "notes": "D2 推完文档后建，D3 邀请机器账号前确认生效；E3 补必过检查。2026-12-27 建：限制更新、禁止删除和强推，越过名单只有仓库管理员、仅限 PR。同日发起人把仓库转进组织，转移清空了越过名单，已恢复并读回。合并方式没有在规则集里限制，D3 的 PR 都是 squash",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-28T10:38:48Z",
+        "summary": "规则集 active，越过名单只有仓库管理员（仅限 PR）；转仓库后读回与快照一致；直推 main 被 GH013 拒绝"
+      },
       "batch": 1,
       "consumers": [
         {
@@ -1148,8 +1152,8 @@
         "expect": "权限为 write，没有绕过权"
       },
       "verify_step": "E3",
-      "status": "not_started",
-      "notes": "高保障档不放进任何越过名单；令牌不带 workflow 权限",
+      "status": "configured",
+      "notes": "高保障档不放进任何越过名单；令牌不带 workflow 权限。2026-12-27～28：组织成员账号直接给本仓库 Write（读回 push 是，admin、maintain 否）。用细粒度令牌，只授权本仓库，90 天，组织批准后才能写。实际以 GH_TOKEN 放在服务器仓库外的单独文件，由驾驶舱服务读取，不在项目环境文件里。E3 再按 smoke 读回",
       "evidence": null,
       "batch": 1,
       "consumers": [
@@ -1196,9 +1200,13 @@
         "expect": "任务正常结束且提交可见"
       },
       "verify_step": "D3",
-      "status": "not_started",
-      "notes": "AGENT_CLI_LOGIN 是逻辑名，不是真实变量。服务器上可能已登录过，先查现状",
-      "evidence": null,
+      "status": "verified",
+      "notes": "AGENT_CLI_LOGIN 是逻辑名，不是真实变量。codex 已用 ChatGPT 登录。claude 原有设置走第三方中转，拒绝 claude -p；本项目改用单独的配置目录直连官方（发起人订阅），这份登录有到期日，到期前要重新登录",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-28T09:08:38Z",
+        "summary": "agent 用户无界面跑完冒烟：codex 实现并提交，claude 审查，PR 合进 smoke-base；重启服务器后再跑一次也通过"
+      },
       "batch": 1,
       "consumers": [
         {
@@ -1244,8 +1252,8 @@
         "expect": "两台设备都能登录并看到任务列表"
       },
       "verify_step": "D3",
-      "status": "not_started",
-      "notes": "健康探针要的六个 CEZ_PREVIEW_ 变量也在这时配；放行密钥只进手册 B.7 写的那个探针文件",
+      "status": "configured",
+      "notes": "健康探针要的六个 CEZ_PREVIEW_ 变量也在这时配；放行密钥只进手册 B.7 写的那个探针文件。服务器已有 Cezar 0.20.0，只登记了本项目；服务改用机器账号令牌，重启服务器后自己起来。还差：发起人在手机和电脑各登录一次；六个 CEZ_PREVIEW_ 变量等 vercel-automation-bypass",
       "evidence": null,
       "batch": 1,
       "consumers": [
@@ -1293,9 +1301,13 @@
         "expect": "手机收到测试消息"
       },
       "verify_step": "D3",
-      "status": "not_started",
-      "notes": "只报开发任务进度，和项目自己的机器人分开",
-      "evidence": null,
+      "status": "verified",
+      "notes": "只报开发任务进度，和项目自己的机器人分开（本项目按 CR-002 没有自己的机器人）。沿用服务器上已有的通知脚本和私聊，和同机其他项目共用",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-28T10:30:00Z",
+        "summary": "沿用服务器已有的通知脚本；D3 演练 4 次卡点都发出，发起人确认手机收到"
+      },
       "batch": 1,
       "consumers": [
         {
