@@ -101,6 +101,8 @@
 | 循环 `retry`、`decisions`、`requeue`（`module-delivery`、`foundation-delivery`） | 还没跑过 | 未验证（首批运行时记录；到期：项目三 E3 之前） | | |
 | 重启后续跑 | 见第一节"重启恢复" | 从中断的节点重新执行，会话换新，工作树不回滚，agent 步骤不保证幂等 | 未记录 | 2026-12-28 |
 | 审查模型 | `smoke` 图审查节点没设模型 | claude 默认用 claude-sonnet-5-5；一次演练里把已改好的行读错。正式审查走 `review-run.mjs`，模型在 E 阶段再定 | 未记录 | 2026-12-28 |
+| Codex 干地基的额度 | E1 第一次提交 `foundation-delivery`，Codex 用 `gpt-6.3-astra`、推理强度 `high` | 18 分钟后 ChatGPT 额度用完（`usageLimitExceeded`）。工作流在 `implement` 判失败，`writeup` 也因额度失败，走 `log` → `alert` → `blocked`，没有推送。驾驶舱的"额度用完自动续跑"只管聊天式运行，工作流步骤不续跑。这次运行和它的工作树、分支、临时目录已按发起人要求删除 | 运行约 18 分钟 | 2026-12-28 |
+| 干活改用 Claude、审查改用 Codex（地基） | 发起人 2026-12-28 决定。`foundation-delivery` 的 `implement`、`fix`、`writeup` 改为 `runner: "claude"`，审查和仲裁改为 `--author anthropic`；`review-run.mjs` 调 codex 时固定 `-m gpt-6.3-astra -c model_reasoning_effort=high`（`ARG_SAFE` 因此放开 `=`） | 型号和推理强度由提交请求的 `model`、`reasoningEffort` 给出，驾驶舱转成 claude 的 `--model`、`--effort`；`claude -p --model claude-opus-5-5 --effort high` 实测可用。claude 在这台服务器上没有沙箱，Bash 能写工作树外（见上面"agent 的权限模式"）。`module-delivery`、`final-report` 和批量提交脚本仍按 codex 干活，F1 之前再定 | 未记录 | 2026-12-28 |
 | claude 写文件的权限 | 服务器上直接跑 `claude -p --permission-mode dontAsk`，分别放行 `Write` 和 `Edit(docs/decisions/**)`，让它往工作目录内外各写一次 | 只放行 `Write`、不带路径时，能写到工作目录外；放行 `Edit(docs/decisions/**)` 时，写 `docs/decisions/` 可以，写外面被拒（Edit 规则对所有改文件的工具都生效）。Cezar 会把节点的 `allowedTools` 原样传给 claude，所以要限写入范围，就在节点上写带路径的 Edit 规则 | 未记录 | 2026-12-28 |
 
 ## 五、跨板块依赖回执

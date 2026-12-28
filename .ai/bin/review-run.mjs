@@ -43,9 +43,9 @@ export const CLI_OF_FAMILY = Object.freeze({ anthropic: "claude", openai: "codex
 // 参数写法以所装版本的 --help 为准【待验证】；每个参数都必须匹配 ARG_SAFE（Windows 的 .cmd 包装要拼进一条命令行）。
 export const CLI_ARGS = Object.freeze({
   claude: Object.freeze(["-p", "--allowedTools", "Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git log:*),Bash(git status:*)", "--disallowedTools", "Edit,Write"]),
-  codex: Object.freeze(["exec", "--sandbox", "read-only", "-"]),
+  codex: Object.freeze(["exec", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=high", "--sandbox", "read-only", "-"]),
 });
-export const ARG_SAFE = /^[A-Za-z0-9 ,:*()_.-]+$/;
+export const ARG_SAFE = /^[A-Za-z0-9 ,:*()_.=-]+$/;
 const SHA40 = /^[0-9a-f]{40}$/;
 const PR_NUMBER = /^[1-9][0-9]{0,6}$/;
 const SESSION = /^[A-Za-z0-9._:-]{1,80}$/;

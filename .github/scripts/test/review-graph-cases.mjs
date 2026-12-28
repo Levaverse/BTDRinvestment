@@ -82,10 +82,10 @@ describe("云端图：foundation-delivery.yaml", { skip: skipUnless(FOUNDATION_G
     assert.ok(!text.includes("{ from: review_changes.true, to: retry }"));
     for (const edge of REPRO_EDGES) assert.equal(count(text, edge), 1, edge);
     assert.ok(text.includes('command: "node .ai/bin/review-run.mjs repro --local-commit"'));
-    assert.ok(text.includes('command: "node .ai/bin/review-run.mjs arbitrate --local-commit --author openai"'));
+    assert.ok(text.includes('command: "node .ai/bin/review-run.mjs arbitrate --local-commit --author anthropic"'));
   });
   test("review 是检查节点：--local-commit；handoff 之后 submit-local，失败转 prepare_blocked", () => {
-    assert.match(text, /id: "review"\n    type: "check"\n    command: "node \.ai\/bin\/review-run\.mjs review --local-commit --author openai"/);
+    assert.match(text, /id: "review"\n    type: "check"\n    command: "node \.ai\/bin\/review-run\.mjs review --local-commit --author anthropic"/);
     assert.match(text, /command: "node \.ai\/bin\/review-run\.mjs submit-local '\{\{nodes\.pr\.number\}\}'"/);
     assert.equal(count(text, "{ from: handoff.pass, to: submit_review }"), 1);
     assert.equal(count(text, "{ from: submit_review.pass, to: notify }"), 1);

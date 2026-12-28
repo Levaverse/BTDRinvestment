@@ -9,7 +9,7 @@ nodes:
     command: "bash .ai/bin/delivery.sh scope foundation"
   - id: "implement"
     type: "agent"
-    runner: "codex"
+    runner: "claude"
     prompt: |
       {{task}}
 
@@ -19,7 +19,7 @@ nodes:
     command: "corepack pnpm install --frozen-lockfile && corepack pnpm verify"
   - id: "review"
     type: "check"
-    command: "node .ai/bin/review-run.mjs review --local-commit --author openai"
+    command: "node .ai/bin/review-run.mjs review --local-commit --author anthropic"
   - id: "review_changes"
     type: "if"
     condition: {"kind":"output","ref":"review.exitCode","op":"equals","value":10}
@@ -40,7 +40,7 @@ nodes:
     max: 2
   - id: "arbitrate"
     type: "check"
-    command: "node .ai/bin/review-run.mjs arbitrate --local-commit --author openai"
+    command: "node .ai/bin/review-run.mjs arbitrate --local-commit --author anthropic"
   - id: "arbitrate_dismissed"
     type: "if"
     condition: {"kind":"output","ref":"arbitrate.exitCode","op":"equals","value":10}
@@ -52,7 +52,7 @@ nodes:
     max: 2
   - id: "fix"
     type: "agent"
-    runner: "codex"
+    runner: "claude"
     prompt: |
       {{task}}
 
@@ -91,7 +91,7 @@ nodes:
     command: "bash .ai/bin/delivery.sh mode foundation needs-human"
   - id: "writeup"
     type: "agent"
-    runner: "codex"
+    runner: "claude"
     prompt: |
       {{task}}
 
