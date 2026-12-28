@@ -21,10 +21,15 @@ nodes:
   - id: review
     type: agent
     runner: claude
+    allowedTools: [Read, Grep, Glob, Bash]
+    bashAllowlist: [git diff, git show, git log, git status, git merge-base, git rev-parse]
     verdicts: [approve, changes]
     prompt: |
       Review submission {{nodes.mark.output}} for pull request #{{nodes.pr.number}}.
-      Compare that exact commit to its merge base with origin/smoke-base.
+      Compare that exact commit to its merge base with origin/smoke-base. Use only these two
+      commands, each as its own Bash call with nothing else in it:
+      `git diff --stat origin/smoke-base...{{nodes.mark.output}}` and
+      `git diff origin/smoke-base...{{nodes.mark.output}}`.
       It must append one harmless line to README.md and change no other files.
       Review only. Do not edit, commit, push, or use GitHub write commands.
       End with CEZ:VERDICT approve if it passes. Otherwise describe the

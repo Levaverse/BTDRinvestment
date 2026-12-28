@@ -23,12 +23,12 @@
 
 | 验证什么 | 试了什么 | 结果 | 花了多久 | 日期 |
 |---|---|---|---|---|
-| 基本跑通 | | 未验证（到期：交地基之前） | | |
-| 熔断、审查联动 | | 未验证（到期：交地基之前） | | |
-| 回环复用 PR | | 未验证（到期：交地基之前） | | |
-| 重启恢复 | | 未验证（到期：交地基之前） | | |
-| 通知与无界面权限 | | 未验证（到期：交地基之前） | | |
-| AI 代决与搁置 | | 未验证（到期：交地基之前） | | |
+| 基本跑通 | Cezar 0.20.0，模板原样的 `smoke` 图。在临时分支 `smoke-base`（与 `main` 同一提交）上提交任务"README 末尾加一行"，驾驶舱运行 145b439d | 通过：实现 → 提交 → 校验 → 撤防 → 推送 → 草稿 PR #2 → 记提交号 → 审查 `approve` → 合并。合并的是审查过的提交 b97d877，只改 README 一行，`main` 没动。第 1 次（运行 d4ecad35，PR #1）审查失败，原因是服务器上的 claude 命令行走第三方中转、被中转拒绝，见第四节 | 动手未记录；运行 1 分 16 秒 | 2026-12-28 |
+| 熔断、审查联动 | 服务器副本里放一张不提交的临时图 `smoke-drill-breaker`：和 `smoke` 相同，只把审查提示词改成一直给 `changes`；`retry` 的 `max: 2`。运行 fc7ec607 | 通过：审查三次 `changes`、修复两轮，第三次进 `retry` 时走 `exhausted` → `alert`（通知脚本报告已送达）→ `blocked`。PR #5 仍是草稿、没有自动合并、没有合并 | 动手未记录；运行约 3 分 40 秒 | 2026-12-28 |
+| 回环复用 PR | 临时图 `smoke-drill-loop`：审查第一次给 `changes`，改过后给 `approve`（按整行字符串比对）。运行 73e9ce50 | 通过：两次提交都在 PR #4（第二次 Cezar 记"draft PR already open"），PR 头从 0d874a1 变成 453f2b5；第一次没合并，批准后按 453f2b5 合并。另：第一次演练（运行 da843bf0，PR #3）里审查模型把已改好的行读错、又给 `changes`；修复没有新改动 → `commit.nothing` → `validate` 拒绝（"重试必须提交新提交"）→ `blocked`，没有合并 | 动手未记录；运行约 3 分钟 | 2026-12-28 |
+| 重启恢复 | 冒烟任务在 `implement` 进行中时重启驾驶舱服务（`systemctl --user restart`，运行 170d1dd1） | 未验证（已做：服务 11 秒后恢复；任务记"restarted — resuming at implement — re-queued"，换新会话从中断的节点重跑，没有重复开 PR。发现：工作树不回滚，中断前的半截改动还在，重跑后 README 多一行，`validate` 拦下 → `blocked`。没做：重启整台服务器，因为这台机上还有别的项目的正式服务，等发起人定时间；小批次在"Cezar 已接单、PR 未开"时重启后的三方对账，要成组 ③ 的提交服务。谁来验：AI 加发起人；到期：交地基之前） | 动手未记录 | 2026-12-28 |
+| 通知与无界面权限 | 卡点通知：上面几次 `blocked` 都经 `alert` 调了通知脚本。无界面权限：临时图 `smoke-drill-perm`（运行 61b423f1），让 codex、claude 各试一次在工作树外 `touch` 一个无害文件，claude 再试一次没放行的 WebFetch；修正后用和新 `smoke.yaml` 一样的临时图再试（运行 677fca8c、b7190aa0） | 未验证（无界面权限已通过：codex 被沙箱拒绝，`Read-only file system`；claude 拿不到 WebFetch。原来 claude 作为 Cezar 的 agent 步骤时 Bash 不受限，工作树外 `touch` 成功（文件已删）；本 PR 给 `smoke` 审查节点加了 `allowedTools`、`bashAllowlist`（只放行读和六个只读 git 子命令），并让审查只用两条单独的 `git diff`。修正后 `touch` 被拒（"Permission to use Bash has been denied"），审查照常看差异并批准（PR #9）；第一次修正时提示词没限定命令，审查写的组合命令也被拒，三轮后熔断（PR #8），没有合并。给 claude 开沙箱这条路走不通：bubblewrap 被系统"限制非特权用户命名空间"挡住，已撤回。还差：发起人确认手机收到卡点通知；重启通知属成组 ③。到期：交地基之前） | 动手未记录 | 2026-12-28 |
+| AI 代决与搁置 | | 未验证（成组 ② 用临时测试图走 `need_decision` 和代决逻辑；谁来验：AI；到期：交地基之前） | | |
 
 ## 二、冒烟验证第二组（手册 3.5.5，E3 演练）
 
@@ -74,7 +74,12 @@
 
 | 来自手册哪一节 | 试了什么 | 结果 | 花了多久 | 日期 |
 |---|---|---|---|---|
-| （还没有新发现时写"本阶段没有新增"和日期） | | | | |
+| 3.5.1"GitHub 令牌"：细粒度令牌能否用于个人仓库协作者 | 仓库已转进组织；机器账号用细粒度令牌，只授权本仓库，Actions、Contents、Pull requests 读写，Commit statuses、Metadata 读 | 组织仓库可以用。组织默认要批准细粒度令牌：批准前只能读公开内容，推送返回 403。令牌页面没有 Checks 这一项（附录 B.6 那一条要改），公开仓库读 check-runs 不受影响。个人仓库协作者的情形没有验证 | 动手未记录 | 2026-12-28 |
+| 3.5.1"GitHub 令牌"：经典令牌登录 gh | 只勾 `repo` 的经典令牌执行 `gh auth login` | 被 gh 拒收，要求带 `read:org`；改用细粒度令牌放仓库外文件，经驾驶舱服务环境给到 Cezar | 动手未记录 | 2026-12-27 |
+| D3"待验证"：驾驶舱登记仓库的方式 | `cezar projects add <副本目录>` | 通过：登记后项目列表接口里有这一项，名字取目录名的小写 | 动手未记录 | 2026-12-27 |
+| 3.5.1"仓库副本"：Cezar 从副本工作区读图 | 在服务器副本的 `.ai/cezar/workflows/` 放没提交的临时图 | 通过：不用 fetch、不用提交，图列表接口马上列出；图有语法错误时，接口的 `issues` 给出文件和行号，这张图不加载 | 动手未记录 | 2026-12-28 |
+| 3.5 第 6 条：`maxParallel` 的位置 | 只读查看 `~/.cezar/config.json` | 在 `resources.maxParallel`，现值 2；没改，生效方式未验证 | 动手未记录 | 2026-12-28 |
+| 3.10：模板离线回归 | 服务器上的临时副本运行 `node --test .github/scripts/test/*-cases.mjs`（node 24） | 3778 项，通过 3759、失败 7。4 项要模板源仓库才有的文件（`.ai/bin/set-executor.mjs`、`.ai/variants/local/`、两处 `#@cloud` 标记）；3 项与环境有关（ledger L-8b 假 gh 子进程报连不上 GitHub、merge-pr MP-57 引导深度 3 不等于 2、script-header 的 pathPrepend 没生效）。没改测试。本机 Windows 跑 10 分钟没跑完 | 运行约 17 分钟 | 2026-12-28 |
 
 ## 四、所选 AI 工具和 Cezar 的实际行为
 
@@ -85,6 +90,15 @@
 | 从 Claude Code 只读调用 Codex 做评审 | codex-cli 0.179.0：`codex exec --sandbox read-only --no-subagents "<提示词>" < /dev/null`；读 `local/review/canary/note.md`，再尝试新建 `written.md` | 试通：能复述原句；写入被拒，文件没有建出来 | 约 2 分钟 | 2026-12-22 |
 | C2 方向评审实跑 | 同上命令，放后台 | 电脑内存不足，后台外层命令被系统停掉，没写出 `exit.txt`；Codex 进程没退出，断网重连后自己跑完。按手册的采纳检查应判"不采纳"；因为正文完整、末行是"评审结束"、日志有正常结束的用量统计，按项目约定灵活处理，予以采纳。另：Codex 用 PowerShell 读中文会乱码，它自己改用 `rg` 重读 | 约 1 小时，多数时间在等网络 | 2026-12-22 |
 | C3 细节评审实跑 | 同一条 Codex 只读命令，放后台，提示词在 `local/review/c3/prompt.md` | 通过：退出码 0，末行"评审结束"，采纳检查打印"可以采纳"；工作区没有被改动 | 未记录 | 2026-12-22 |
+| Cezar 版本与提交接口 | 已装 0.20.0；读安装包源码，并实际提交 | 提交走 `POST /api/v1/p/<项目>/runs`，带 origin 头，body 用 `workflow`、`task`、`runner`、`autonomous`、`worktree`、`generateFollowups`，返回 201 和运行编号；没有"基线"字段 | 未记录 | 2026-12-28 |
+| 任务基线从哪来 | 读源码，并在冒烟里实测 | 来自登记副本里 `.ai/cezar/config.json` 的 `baseBranch`，没设就用副本当前分支。这个文件只放服务器副本，加进 `.git/info/exclude`，不进仓库；冒烟时设成 `smoke-base`，worktree 的基线显示 `origin/smoke-base`。成组 ③ 要按交付分支改 | 未记录 | 2026-12-28 |
+| GitHub 凭据给到谁 | 读源码，并实测推送和开 PR | 自带的 `git.push`、`github.draft-pr` 用驾驶舱服务进程的 `GH_TOKEN`，agent 也会拿到它；项目级密钥（`cezar secrets set`，受众 checks）只给检查步骤。同一台服务器上的项目共用一把服务令牌；本项目已把它换成机器账号的细粒度令牌，副本里的凭据助手是 `gh auth git-credential` | 未记录 | 2026-12-28 |
+| agent 的权限模式 | 读源码，并做第一节的权限演练 | claude：`--permission-mode dontAsk`，默认放行 Read、Edit、Write、Grep、Glob、Bash，Bash 不限命令、没有沙箱；codex：`approvalPolicy never`，设了 `CEZ_CODEX_NETWORK=0` 时用 workspace-write 沙箱（服务器上的包装脚本另开了网络） | 未记录 | 2026-12-28 |
+| claude 命令行的认证 | 冒烟第 1 次审查失败后排查 | 服务器原有的 claude 设置把请求发给第三方中转，中转拒绝 `claude -p`。本项目改用单独的配置目录直连官方，用发起人的订阅：agent 步骤经服务器上的包装脚本，检查步骤（`review-run.mjs`）经项目级变量 `CLAUDE_CONFIG_DIR`，两条路都实测通过。这份登录有到期时间，到期前要重新登录 | 未记录 | 2026-12-28 |
+| 循环 `retry`（`smoke`） | 0.20.0，图里 `max: 2`；临时图让审查一直给 `changes` | 第 3 次进入时熔断，走 `exhausted` → `alert` → `blocked`；证据：驾驶舱运行 fc7ec607 | 运行约 3 分 40 秒 | 2026-12-28 |
+| 循环 `retry`、`decisions`、`requeue`（`module-delivery`、`foundation-delivery`） | 还没跑过 | 未验证（首批运行时记录；到期：项目三 E3 之前） | | |
+| 重启后续跑 | 见第一节"重启恢复" | 从中断的节点重新执行，会话换新，工作树不回滚，agent 步骤不保证幂等 | 未记录 | 2026-12-28 |
+| 审查模型 | `smoke` 图审查节点没设模型 | claude 默认用 claude-sonnet-5-5；一次演练里把已改好的行读错。正式审查走 `review-run.mjs`，模型在 E 阶段再定 | 未记录 | 2026-12-28 |
 
 ## 五、跨板块依赖回执
 
