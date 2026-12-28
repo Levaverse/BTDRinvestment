@@ -1,0 +1,4453 @@
+{
+  "version": 1,
+  "viewports": [
+    "desktop",
+    "mobile"
+  ],
+  "cases": [
+    {
+      "id": "foundation:home-health",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:login-owner",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/login?run=e2e-local-sample"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/",
+          "kind": "page",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:debug-guard",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "call": 2,
+          "url": "/api/debug/run?scope=e2e-local-sample"
+        },
+        {
+          "call": 4,
+          "url": "/api/debug/run?scope=e2e-local-sample"
+        },
+        {
+          "call": 5,
+          "url": "/login?run=e2e-local-sample"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:run-scenario",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/login?run=e2e-local-sample"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:run-scope-denied",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:cleanup",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:web-role-limits",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:state-transitions",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:outbox",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:tables-roundtrip",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:edgar-chain",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:market-adapter",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:exchange-contract",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:receive-config",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:chain-adapter",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:signature",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:holder-ledger",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:no-egress",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:readings",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:source-mismatch",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:indicators",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:signals",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:split",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:missing",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:dedupe",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:ir-missing",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-16"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:unread-pause",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-14",
+        "W-16"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:resume",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:scan-receipt",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:blocked-page",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:incomplete",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:extract",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:quote-missing",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:models-disagree",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:injection",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:bad-output",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:rate",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:sum-check",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:escalate",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-06",
+        "W-17"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:budget",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-06",
+        "W-17"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:scout-buy",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:confirm-buy",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:upgrade-buy",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:scout-each-missing",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:confirm-each-missing",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:upgrade-each-missing",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:red-flags",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-07"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:red-flag-ack",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-07",
+        "W-10"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:once-a-day",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:current-no-buy",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:scout-second",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:window",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:tier-gap",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:chase-cap",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:sell-scout",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-21"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:sell-others",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-21"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:expiry",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-14",
+        "W-21"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:replay",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:buy",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-04",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-26"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:timeout-filled",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:crash-restart",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:duplicate-id",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:unknown-halt",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:partial",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:cap",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-26"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:guards",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-05",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:stale-evidence",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:paused",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-08",
+        "W-10",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:permissions",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-08",
+        "W-15"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:mismatch",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-15"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:token-found",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-15"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:two-failures",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:shadow",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:trial",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-14",
+        "W-15"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:trial-partial",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-14",
+        "W-15"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:trial-gate",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-08",
+        "W-15"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:sell-confirmed",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-10",
+        "W-11",
+        "W-14",
+        "W-15"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:pool-allocation",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14",
+        "W-15",
+        "W-26",
+        "W-33"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:redeem-sell",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-04",
+        "W-14",
+        "W-15",
+        "W-27",
+        "W-33"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:lock-wait",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-26"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:follow-chain",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-04",
+        "W-08",
+        "W-10",
+        "W-14",
+        "W-15",
+        "W-24",
+        "W-25",
+        "W-26",
+        "W-27",
+        "W-28",
+        "W-33"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:redeem-guard",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-14",
+        "W-15",
+        "W-27"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:sell-denied",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-10",
+        "W-11",
+        "W-14",
+        "W-15"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:expiry",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-08",
+        "W-10",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-27"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:restore",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-15"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:full-chain",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-06",
+        "W-07",
+        "W-08",
+        "W-12",
+        "W-14",
+        "W-15",
+        "W-16",
+        "W-17",
+        "W-18",
+        "W-20",
+        "W-22"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:auth",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/"
+        },
+        {
+          "call": 2,
+          "url": "/"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/sell",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/controls",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/followers",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/payouts",
+          "kind": "page",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:status",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-08",
+        "W-09",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:sell-confirm",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-11",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:totp-late",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-11",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:totp-replay",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-11",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:totp-lock",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-11",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:double-submit",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-11",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:bound",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-11",
+        "W-13",
+        "W-14"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:later-reject",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-11",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:manual-sell",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-09",
+        "W-13",
+        "W-21"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:pause",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-13",
+        "W-22"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:resume",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:follower-approve",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-31"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:assign-transfer",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-31"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:moved-in",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-31"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:end-follow",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-31"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:payout-mark",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-29"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:payout-readdress",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-29"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:mobile",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-11",
+        "W-13"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:once",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:fallback",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18",
+        "W-19"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:reminders",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-11",
+        "W-18"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:quiet-month",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-07",
+        "W-08",
+        "W-18"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:merge-day",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:monthly-shares",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-09",
+        "W-18"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:heartbeat",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-18",
+        "W-19"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:heartbeat-body",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18",
+        "W-19"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:waiting-owner",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18",
+        "W-29"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:daily-budget",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:auth",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-23"
+      ],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/strategy"
+        },
+        {
+          "call": 4,
+          "url": "/api/follow/followers/00000000-0000-0000-0000-000000000000"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/invest",
+          "kind": "page",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:public-view",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-23",
+        "W-32"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:apply",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-23"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:approve",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-10",
+        "W-34"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:approved-view",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-23",
+        "W-28"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:switch-off",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-23"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:mobile",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-23",
+        "W-30"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:receive-page",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-23",
+        "W-25"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:claim",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-10",
+        "W-14",
+        "W-23",
+        "W-24"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:claim-once",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-24"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:lock",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-08",
+        "W-14",
+        "W-24",
+        "W-25"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:moved-in",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-10",
+        "W-25"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:redeem-sign",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-23",
+        "W-30"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:redeem-once",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-23",
+        "W-30"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:redeem-cash",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-08",
+        "W-28",
+        "W-33"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:passive",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-10",
+        "W-14",
+        "W-28"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:settlement",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-28"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:payout-sheet",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-15",
+        "W-28",
+        "W-33"
+      ],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/api/follow/payouts/00000000-0000-0000-0000-000000000000"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:payout-verify",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-10",
+        "W-24"
+      ],
+      "routes": [
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    }
+  ]
+}

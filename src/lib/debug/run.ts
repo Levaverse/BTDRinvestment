@@ -8,7 +8,7 @@ import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
 import { SimulatedCrash, type JobContext, type JsonValue } from "@/lib/runner/types";
 import { isE2eScope } from "@/lib/runtime";
-import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues, ScenarioError, type Scenario } from "./scenario";
+import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues, type Scenario } from "./scenario";
 
 export { mergeMocks };
 import { DebugRequestError } from "./errors";

@@ -123,7 +123,7 @@ export const chainSample: Sample = async (ctx) => {
 const TEST_SIGNER_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 
 /** 签名样板（W-30）：正确的赎回签名通过；改了任一项或不是登记地址都被拒。 */
-export const signatureSample: Sample = async (ctx) => {
+export const signatureSample: Sample = async () => {
   const signer = privateKeyToAccount(TEST_SIGNER_KEY);
   const other = privateKeyToAccount("0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a");
   const appId = "app_test_0001";

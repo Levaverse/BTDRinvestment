@@ -17,7 +17,7 @@
 
 | 编号 | 提供者 | 消费者 | 消费者用例 | 入口 | 测试身份 | 最小合成输入 | 持久化结果 | 拒绝或清理结果 | 占位实现 | 证明用例 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| W-01 | foundation | prices、disclosures、facts、rules、trading、console、notify、follow | prices:readings、prices:source-mismatch、prices:indicators、prices:signals、prices:split、prices:missing、disclosures:dedupe、disclosures:ir-missing、disclosures:unread-pause、disclosures:resume、disclosures:scan-receipt、disclosures:blocked-page、disclosures:incomplete、facts:extract、facts:quote-missing、facts:models-disagree、facts:injection、facts:bad-output、facts:rate、facts:sum-check、facts:escalate、facts:budget、rules:scout-buy、rules:confirm-buy、rules:upgrade-buy、rules:scout-each-missing、rules:confirm-each-missing、rules:upgrade-each-missing、rules:red-flags、rules:red-flag-ack、rules:once-a-day、rules:current-no-buy、rules:scout-second、rules:window、rules:tier-gap、rules:chase-cap、rules:sell-scout、rules:sell-others、rules:expiry、rules:replay、trading:buy、trading:timeout-filled、trading:crash-restart、trading:duplicate-id、trading:unknown-halt、trading:partial、trading:cap、trading:guards、trading:stale-evidence、trading:paused、trading:permissions、trading:mismatch、trading:token-found、trading:two-failures、trading:shadow、trading:trial、trading:trial-partial、trading:trial-gate、trading:sell-confirmed、trading:pool-allocation、trading:redeem-sell、trading:lock-wait、trading:follow-chain、trading:redeem-guard、trading:sell-denied、trading:expiry、trading:restore、trading:full-chain、console:status、console:sell-confirm、console:totp-late、console:totp-replay、console:totp-lock、console:double-submit、console:bound、console:later-reject、console:manual-sell、console:pause、console:resume、console:follower-approve、console:assign-transfer、console:moved-in、console:end-follow、console:payout-mark、console:payout-readdress、console:mobile、notify:once、notify:fallback、notify:reminders、notify:quiet-month、notify:merge-day、notify:monthly-shares、notify:heartbeat、notify:heartbeat-body、notify:waiting-owner、notify:daily-budget、follow:auth、follow:public-view、follow:apply、follow:approve、follow:approved-view、follow:switch-off、follow:mobile、follow:receive-page、follow:claim、follow:claim-once、follow:lock、follow:moved-in、follow:redeem-sign、follow:redeem-once、follow:redeem-cash、follow:passive、follow:settlement、follow:payout-sheet、follow:payout-verify | `/api/debug/run` | `preview_web`，`e2e-` 范围 | `e2e/fixtures/scenarios/foundation-self-check.json` | `job_runs` | 令牌不对 404；范围没登记 400 | 无：地基直接交付 | foundation:run-scenario |
+| W-01 | foundation | prices、disclosures、facts、rules、trading、console、notify、follow | prices:readings、prices:source-mismatch、prices:indicators、prices:signals、prices:split、prices:missing、disclosures:dedupe、disclosures:ir-missing、disclosures:unread-pause、disclosures:resume、disclosures:scan-receipt、disclosures:blocked-page、disclosures:incomplete、facts:extract、facts:quote-missing、facts:models-disagree、facts:injection、facts:bad-output、facts:rate、facts:sum-check、facts:escalate、facts:budget、rules:scout-buy、rules:confirm-buy、rules:upgrade-buy、rules:scout-each-missing、rules:confirm-each-missing、rules:upgrade-each-missing、rules:red-flags、rules:red-flag-ack、rules:once-a-day、rules:current-no-buy、rules:scout-second、rules:window、rules:tier-gap、rules:chase-cap、rules:sell-scout、rules:sell-others、rules:expiry、rules:replay、trading:buy、trading:timeout-filled、trading:crash-restart、trading:duplicate-id、trading:unknown-halt、trading:partial、trading:cap、trading:guards、trading:stale-evidence、trading:paused、trading:permissions、trading:mismatch、trading:token-found、trading:two-failures、trading:shadow、trading:trial、trading:trial-partial、trading:trial-gate、trading:sell-confirmed、trading:pool-allocation、trading:redeem-sell、trading:lock-wait、trading:follow-chain、trading:redeem-guard、trading:sell-denied、trading:expiry、trading:restore、trading:full-chain、console:auth、console:status、console:sell-confirm、console:totp-late、console:totp-replay、console:totp-lock、console:double-submit、console:bound、console:later-reject、console:manual-sell、console:pause、console:resume、console:follower-approve、console:assign-transfer、console:moved-in、console:end-follow、console:payout-mark、console:payout-readdress、console:mobile、notify:once、notify:fallback、notify:reminders、notify:quiet-month、notify:merge-day、notify:monthly-shares、notify:heartbeat、notify:heartbeat-body、notify:waiting-owner、notify:daily-budget、follow:auth、follow:public-view、follow:apply、follow:approve、follow:approved-view、follow:switch-off、follow:mobile、follow:receive-page、follow:claim、follow:claim-once、follow:lock、follow:moved-in、follow:redeem-sign、follow:redeem-once、follow:redeem-cash、follow:passive、follow:settlement、follow:payout-sheet、follow:payout-verify | `/api/debug/run` | `preview_web`，`e2e-` 范围 | `e2e/fixtures/scenarios/foundation-self-check.json` | `job_runs` | 令牌不对 404；范围没登记 400 | 无：地基直接交付 | foundation:run-scenario |
 | W-02 | foundation | prices、trading | prices:readings、prices:source-mismatch、prices:indicators、prices:signals、prices:split、prices:missing、trading:buy、trading:timeout-filled、trading:crash-restart、trading:duplicate-id、trading:unknown-halt、trading:partial、trading:cap、trading:guards、trading:paused、trading:two-failures、trading:shadow、trading:trial、trading:trial-partial、trading:sell-confirmed、trading:pool-allocation、trading:redeem-sell、trading:follow-chain、trading:redeem-guard、trading:sell-denied、trading:expiry、trading:full-chain | `src/lib/adapters/market/index.ts#readDailyBars`、`#readReference` | `preview_web`，`e2e-` 范围 | `e2e/fixtures/scenarios/market-sample.json` | 不持久化，由调用方写 | 形状不对返回"无法判断" | Mock 行情，返回样例 | foundation:market-adapter |
 | W-03 | foundation | prices、disclosures、rules、trading、console、follow | prices:missing、disclosures:unread-pause、rules:red-flags、rules:red-flag-ack、rules:scout-second、trading:unknown-halt、trading:paused、trading:mismatch、trading:token-found、trading:two-failures、trading:trial、trading:trial-partial、trading:redeem-guard、trading:restore、trading:full-chain、console:status、console:pause、console:resume、follow:switch-off | `src/lib/state/system-state.ts#transition` | `preview_web`，`e2e-` 范围 | `e2e/fixtures/scenarios/state.json` | `system_state`、`state_events` | 没有核验过的指令，恢复被拒，状态不变 | 无：地基直接交付 | foundation:state-transitions |
 | W-04 | foundation | prices、disclosures、facts、rules、trading、console、notify、follow | prices:missing、disclosures:ir-missing、disclosures:unread-pause、facts:escalate、facts:budget、rules:scout-buy、rules:confirm-buy、rules:upgrade-buy、rules:red-flags、rules:sell-scout、rules:sell-others、trading:buy、trading:unknown-halt、trading:permissions、trading:mismatch、trading:token-found、trading:two-failures、trading:trial-partial、trading:redeem-sell、trading:follow-chain、trading:full-chain、console:totp-lock、notify:once、notify:fallback、notify:reminders、notify:quiet-month、notify:merge-day、notify:monthly-shares、notify:heartbeat-body、notify:waiting-owner、notify:daily-budget、follow:approve、follow:claim、follow:lock、follow:moved-in | `src/lib/notify/outbox.ts#enqueue` | `preview_web`，`e2e-` 范围 | `e2e/fixtures/scenarios/outbox.json` | `notifications`，事件键唯一 | 参数不合契约时抛错，不写入 | 无：地基直接交付 | foundation:outbox |
@@ -171,3 +171,53 @@
 | `trading` | `trading.trial` | 试单状态机 |
 | `trading` | `trading.reconcile` | 对账、公司行动、权限检查 |
 | `trading` | `trading.redeem-sell` | 赎回卖出 |
+
+## 事实键
+
+`facts` 写进 `facts.fact_key` 的键，`rules` 的条件（`src/lib/policy/rules.v1.json` 的 `conditions` 与 `redFlags`）按这些键读。单位写进 `facts.unit`：`bool` 的值是 `true`/`false`，`pct` 是百分数（`8.20` 表示 8.20%），`usd` 是美元整数或两位小数，`ratio` 是比值，`date` 是 `YYYY-MM-DD`，`days`、`quarters`、`shares` 是整数。
+
+| 事实键 | 单位 | 用处 |
+|---|---|---|
+| `phase1_delivered` | bool | 先锋仓：一期交付并验收 |
+| `financing_effective_rate_pct` | pct | 先锋仓：融资实际年化成本（由 `facts` 按到期收益率从票面、发行价、费用算出，或直接取披露的实际利率） |
+| `financing_disclosed_rate_pct` | pct | 取数：披露里直接写明的实际利率（有它就不用再算） |
+| `financing_coupon_pct`、`financing_issue_price_pct`、`financing_fees_usd`、`financing_principal_usd`、`financing_net_proceeds_usd`、`financing_maturity` | pct、pct、usd、usd、usd、date | 取数：算实际成本用的原始字段 |
+| `large_low_offering` | bool | 先锋仓与红线：有没有大额低价增发 |
+| `financing_terms_changed` | bool | 红线：融资条款被撤回或改变 |
+| `tydal_rent_collected` | bool | 确认仓：Tydal 租金按期收到 |
+| `ai_cloud_margin_positive_2q` | bool | 确认仓：AI 云业务连续两个季度毛利为正 |
+| `operating_cash_improved` | bool | 确认仓：经营现金流改善 |
+| `current_ratio` | ratio | 加码仓：流动比率（`current_assets_usd` ÷ `current_liabilities_usd`） |
+| `current_assets_usd`、`current_liabilities_usd` | usd | 取数：算流动比率用 |
+| `share_growth_yoy_pct` | pct | 加码仓：股数同比增长（由 `shares_outstanding` 两期算出） |
+| `shares_outstanding` | shares | 取数：期末股数 |
+| `cash_positive_or_runway` | bool | 加码仓：现金流为正或现金够用 |
+| `revenue_or_margin_improving` | bool | 加码仓：收入或毛利改善 |
+| `phase2_delivered`、`phase1_delay_days`、`lc_effective`、`year10_unpaid_pct`、`financing_total_usd`、`rent_full_quarters` | bool、days、bool、pct、usd、quarters | V13 相关条件（规则 v13 尚未生效时为 null，场景用 `rulesOverride` 打开） |
+| `operating_cash_ex_prepayments_usd`、`operating_cash_flow_usd`、`deferred_revenue_change_usd`、`interest_expense_usd`、`maintenance_capex_usd` | usd | 现金流与偿债核对 |
+| `atm_quarter_net_usd`、`atm_existing_program_usd`、`atm_new_or_expanded`、`other_offering`、`offering_announced_on` | usd、usd、bool、bool、date | 红线：增发与 ATM（已有的 10 亿美元计划不触发） |
+
+## 读条款的输出格式
+
+两家模型（W-17，`src/lib/adapters/llm/index.ts#extract`）都只返回一个 JSON 对象，`facts` 先过格式校验再用；格式不符、拒答、截断都按"没读成"：
+
+```json
+{"fields":[{"key":"<事实键>","value":"<字符串或 null>","unit":"<单位或 null>","period":"<如 2027-Q1 或 null>","asOf":"<YYYY-MM-DD 或 null>","quote":"<原文逐字引用或 null>"}]}
+```
+
+Claude 一方把 `POST /v1/messages` 返回的文字段拼起来读（`stop_reason` 不是 `end_turn` 算截断）；Codex 一方从 `codex exec` 的最后一条消息里读。场景里的两家 Mock 都按这个格式返回。
+
+## 场景约定
+
+锁定用例和场景按下面这些约定核对，各板块实现时照此写入：
+
+- **谁写的**：后台任务写入的行，`produced_by` 等于任务名（上表）；网页写入的指令，`produced_by` 为 `<板块>.web`（`console.web`、`follow.web`）；场景预置的行一律是 `fixture`。
+- **被拦下**：任务没做本来要做的事时，它那条 `job_runs.reason` 写明原因（非空，简短，不含原文和完整入参）。
+- **全停**：经 `src/lib/state/system-state.ts#transition` 把 `system_state.pause_level` 改为 `all`，`state_events` 里有一条该任务写的记录；需要通知的经 `src/lib/notify/outbox.ts#enqueue` 写 `notifications`。
+- **中断点**（场景步骤的 `crashAt`，任务里调用 `ctx.fault("<名字>")`）：`notify.deliver.after-send`（发出后、记录前）、`console.commands.after-claim`（领到指令后、核验前）、`foundation.ledger-sample.after-reserve`、`trading.after-intent`（写完意向、发请求前）、`trading.after-accepted`（交易所受理后）、`trading.during-cancel`（撤单请求发出后）、`trading.after-partial-fill`（写入部分成交后）。
+- **下单与 Mock**：交易所 Mock 按请求键（如 `POST /sapi/v1/equity/order/place`）返回；`match` 对 POST 比正文、对 GET 比查询串，所以场景能按 `clientOrderId` 的前缀分辨是哪一单。买入的唯一键用决策的档（如 `scout-1`），试单用 `trial-buy`、`trial-sell`，尝试号从 1 起按次递增；`clientOrderId` 由 `src/lib/money/index.ts#clientOrderId` 推导。
+- **watch 与 shadow**：本来会下的单记在 `trading.buy` 那条 `job_runs.details.wouldPlace`：`{"side":"BUY","limitPrice":"3.06","quantity":"32"}`。
+- **合并仓位分摊**：每笔成交按持有人写 `follow_allocations`（`fill_id` 为成交的 `executionId`），股数与手续费都用最大余数法（`src/lib/money/index.ts#allocateLargestRemainder`），合计等于这笔成交。
+- **赎回卖出**：`order_intents.purpose` 为 `redeem-sell`，`redemption_id` 指向那条赎回。
+- **网页路由**：`console` 的页面是 `/`、`/sell`、`/sell/<建议编号>`、`/controls`、`/followers`、`/payouts`，提交指令走 `/api/commands`；`follow` 的是 `/strategy`、`/invest` 和 `/api/follow/**`（`GET /api/follow/me`、`GET /api/follow/followers/<编号>`、`POST /api/follow/redemptions`、`PUT /api/follow/payouts/<编号>`）。
+- **price_readings**：由 `prices` 自己的迁移建（plan 3.1）；列至少有 `src/lib/contracts/price-reading.ts` 开头写的那些。表建好之前，预置了 `price_readings` 的场景运行时返回"场景要预置的表不存在"。
