@@ -1,0 +1,54 @@
+import { deployEnv } from "@/lib/runtime";
+import { ENV_VARS } from "./spec";
+
+type Env = Record<string, string | undefined>;
+
+export type EnvProblem = { name: string; fatal: boolean; message: string };
+
+/** 启动时的环境变量校验。只报变量名，不报值。 */
+export function checkEnv(env: Env = process.env): EnvProblem[] {
+  const problems: EnvProblem[] = [];
+  const where = deployEnv(env);
+  const onRunner = env.RUNNER_ENV === "production";
+  const set = (name: string) => typeof env[name] === "string" && env[name] !== "";
+  for (const v of ENV_VARS) {
+    if (v.serverOnly && set("NEXT_PUBLIC_" + v.name)) {
+      problems.push({ name: "NEXT_PUBLIC_" + v.name, fatal: true, message: "密钥变量不得以 NEXT_PUBLIC_ 开头：删掉这个变量" });
+    }
+    if (!set(v.name)) continue;
+    if (v.neverInTests && !onRunner) {
+      problems.push({ name: v.name, fatal: true, message: "这个变量只许在生产 runner 上设置：从本机、预览或 CI 的配置里删掉" });
+    } else if (v.runnerOnly && !onRunner && where !== "local") {
+      problems.push({ name: v.name, fatal: true, message: "这个变量只属于生产 runner：从 Vercel 的配置里删掉" });
+    }
+  }
+  if (set("DEBUG_TOKEN") && (env.DEBUG_TOKEN ?? "").length < 16) {
+    problems.push({ name: "DEBUG_TOKEN", fatal: false, message: "调试口令至少 16 个字符，否则调试入口保持 404" });
+  }
+  if (set("MOCK_SESSION_SECRET") && (env.MOCK_SESSION_SECRET ?? "").length < 32) {
+    problems.push({ name: "MOCK_SESSION_SECRET", fatal: false, message: "Mock 登录签名密钥至少 32 个字符，否则 Mock 登录不可用" });
+  }
+  if (env.ADAPTER_MODE && !["mock", "sandbox", "real"].includes(env.ADAPTER_MODE)) {
+    problems.push({ name: "ADAPTER_MODE", fatal: true, message: "只能是 mock、sandbox 或 real" });
+  }
+  if (env.ADAPTER_MODE === "real" && !onRunner) {
+    problems.push({ name: "ADAPTER_MODE", fatal: true, message: "real 只给生产 runner；预览与本机用 mock，manual-test 可用 sandbox" });
+  }
+  if (env.AUTH_ADAPTER && !["mock", "privy"].includes(env.AUTH_ADAPTER)) {
+    problems.push({ name: "AUTH_ADAPTER", fatal: true, message: "只能是 mock 或 privy" });
+  }
+  if (env.PREVIEW_SCHEMA_MODE && !["slots", "shared"].includes(env.PREVIEW_SCHEMA_MODE)) {
+    problems.push({ name: "PREVIEW_SCHEMA_MODE", fatal: true, message: "只能是 slots、shared 或不设" });
+  }
+  if (set("LOCAL_DATABASE_ROLE") && where !== "local") {
+    problems.push({ name: "LOCAL_DATABASE_ROLE", fatal: true, message: "只给本机复验库用：从部署的配置里删掉" });
+  }
+  return problems;
+}
+
+export function assertEnv(env: Env = process.env): void {
+  const problems = checkEnv(env);
+  for (const p of problems) console.warn(`[env] ${p.name}: ${p.message}`);
+  const fatal = problems.filter((p) => p.fatal);
+  if (fatal.length) throw new Error("环境变量校验没通过：" + fatal.map((p) => p.name).join("、"));
+}

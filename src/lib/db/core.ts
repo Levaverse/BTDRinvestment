@@ -1,0 +1,84 @@
+import { Pool, type PoolClient } from "pg";
+import { bindSlot, slotsActive } from "./slots";
+import { classifyDbError, DatabaseUnavailableError, type Queryable } from "./types";
+
+// 连接超时 15 秒（Neon 休眠后冷启动），断开后只读事务重连一次；写账本的事务失败不自动重做，先查再定（plan 3.1）。
+const CONNECT_TIMEOUT_MS = 15_000;
+const pools = new Map<string, Pool>();
+
+export function poolFor(url: string | undefined, name: string): Pool {
+  if (!url) throw new DatabaseUnavailableError("unreachable", `${name} 没有配置`);
+  const existing = pools.get(name + "|" + url);
+  if (existing) return existing;
+  const pool = new Pool({ connectionString: url, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, max: 5, idleTimeoutMillis: 10_000 });
+  pool.on("error", () => undefined);
+  pools.set(name + "|" + url, pool);
+  return pool;
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
+export type Purpose = "web" | "worker";
+
+/**
+ * 本机 PGlite 复验库只有一个超级用户登录：LOCAL_DATABASE_ROLE=on 时，只在回环地址、非部署环境里，
+ * 网页事务切到 test_web、后台事务切到 test_worker，让行级权限照常生效。
+ */
+export function localRoleFor(url: string | undefined, purpose: Purpose, env: Record<string, string | undefined> = process.env): string | null {
+  if (env.LOCAL_DATABASE_ROLE !== "on" || !url || env.VERCEL_ENV || env.RUNNER_ENV) return null;
+  const role = purpose === "worker" ? "test_worker" : "test_web";
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return null;
+  }
+  return LOOPBACK.has(host) ? role : null;
+}
+
+export type TxOptions = {
+  readOnly?: boolean;
+  /** 在 begin 之后、业务语句之前执行（session.ts 用它绑定当前身份）。 */
+  prepare?: (client: Queryable) => Promise<void>;
+  statementTimeout?: string;
+};
+
+export type TxContext = { slot: { slot: string; generation: string } | null };
+
+export async function runTransaction<T>(
+  pool: Pool,
+  url: string | undefined,
+  purpose: Purpose,
+  fn: (client: Queryable, ctx: TxContext) => Promise<T>,
+  options: TxOptions = {},
+): Promise<T> {
+  const attempts = options.readOnly ? 2 : 1;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    let client: PoolClient | null = null;
+    let began = false;
+    try {
+      client = await pool.connect();
+      await client.query(options.readOnly ? "begin read only" : "begin");
+      began = true;
+      await client.query(`set local statement_timeout = '${options.statementTimeout ?? "30s"}'`);
+      const role = localRoleFor(url, purpose);
+      if (role) await client.query(`set local role ${role}`);
+      const slot = slotsActive() ? await bindSlot(client, process.env.VERCEL_GIT_COMMIT_SHA) : null;
+      if (options.prepare) await options.prepare(client);
+      const result = await fn(client, { slot });
+      await client.query("commit");
+      return result;
+    } catch (error) {
+      if (client && began) await client.query("rollback").catch(() => undefined);
+      lastError = error;
+      const kind = classifyDbError(error);
+      if (kind === "quota") throw new DatabaseUnavailableError("quota");
+      if (kind === "unreachable" && attempt < attempts) continue;
+      if (kind === "unreachable") throw new DatabaseUnavailableError("unreachable");
+      throw error;
+    } finally {
+      client?.release();
+    }
+  }
+  throw lastError;
+}
