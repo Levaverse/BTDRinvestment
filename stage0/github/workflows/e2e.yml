@@ -1,0 +1,142 @@
+name: test preview e2e
+on:
+  deployment_status:
+permissions: {}
+concurrency:
+  group: e2e-${{ github.event.deployment.id }}-${{ github.event.deployment_status.id }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == vars.TEST_VERCEL_DEPLOYMENT_ENV
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      deployments: read
+      pull-requests: read
+      statuses: read
+      actions: read
+    outputs:
+      sha: ${{ steps.deploy.outputs.sha }}
+      origin: ${{ steps.deploy.outputs.origin }}
+      integration: ${{ steps.deploy.outputs.integration }}
+      module: ${{ steps.deploy.outputs.module }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - id: deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEST_VERCEL_DEPLOYMENT_ENV: ${{ vars.TEST_VERCEL_DEPLOYMENT_ENV }}
+          TEST_VERCEL_PROJECT_ID: ${{ vars.TEST_VERCEL_PROJECT_ID }}
+          TEST_VERCEL_ACTOR_ID: ${{ vars.TEST_VERCEL_ACTOR_ID }}
+          TEST_VERCEL_PROJECT_SLUG: ${{ vars.TEST_VERCEL_PROJECT_SLUG }}
+          TEST_VERCEL_PREVIEW_SUFFIX: ${{ vars.TEST_VERCEL_PREVIEW_SUFFIX }}
+          PRODUCTION_ORIGIN: ${{ vars.PRODUCTION_ORIGIN }}
+        run: node .github/scripts/preview-evidence.mjs deployment
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deployment-evidence
+          path: deployment-evidence.json
+          if-no-files-found: error
+      - if: steps.deploy.outputs.integration == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_SHA: ${{ steps.deploy.outputs.sha }}
+        run: |
+          for attempt in {1..90}; do
+            if node .github/scripts/preview-evidence.mjs schema "$DEPLOYMENT_SHA"; then exit 0; else code=$?; fi
+            if [[ "$code" != 3 ]]; then exit "$code"; fi
+            sleep 20
+          done
+          echo "::error::No successful integration-schema result on $DEPLOYMENT_SHA"
+          exit 1
+      # 开启预览 schema 槽位（仓库变量 PREVIEW_SCHEMA_MODE=slots）后，目标为 integration 的 PR 预览要等自己的槽位建好：读该提交最新一条 preview-schema 状态（preview-evidence.mjs slot）。
+      # integration 部署不进槽位（继续用共享测试库与 integration-schema）。开关没设时这一步不运行，e2e 与原来逐字节相同。
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && steps.deploy.outputs.integration != 'true' && steps.deploy.outputs.slot == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_SHA: ${{ steps.deploy.outputs.sha }}
+        run: |
+          for attempt in {1..90}; do
+            if node .github/scripts/preview-evidence.mjs slot "$DEPLOYMENT_SHA"; then exit 0; else code=$?; fi
+            if [[ "$code" != 3 ]]; then exit "$code"; fi
+            sleep 20
+          done
+          echo "::error::No successful preview-schema result on $DEPLOYMENT_SHA"
+          exit 1
+  browser:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.deploy.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .pnpm-store
+            ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm exec playwright install --with-deps chromium
+      - if: needs.deploy.outputs.integration == 'true'
+        env:
+          BASE_URL: ${{ needs.deploy.outputs.origin }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: node scripts/d1-probe.mjs schema
+      - env:
+          BASE_URL: ${{ needs.deploy.outputs.origin }}
+          DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}
+          INTEGRATION: ${{ needs.deploy.outputs.integration }}
+          MODULE_ID: ${{ needs.deploy.outputs.module }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          # 地基新增（docs/wiring.md"服务端契约"的夹具凭据、e2e/support/global-setup.ts 的开跑前核对）：
+          DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
+          EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
+        run: |
+          if [[ "$INTEGRATION" == true ]]; then
+            corepack pnpm e2e
+          else
+            paths=(e2e/acceptance)
+            if [[ -n "$MODULE_ID" && -d "e2e/features/$MODULE_ID" ]]; then paths+=("e2e/features/$MODULE_ID"); fi
+            corepack pnpm e2e "${paths[@]}"
+          fi
+          corepack pnpm exec tsx e2e/support/check-delivered.ts
+      # 绑定记录（E2 动作 8b 用）：把这一次运行的提交号、运行编号、仓库和报告文件的哈希写进产物，
+      # 维护者本机再用 gh api 取同一次运行的记录，由 main 上固定提交的 required-tests.mjs proofs 逐项核对。
+      - if: ${{ always() }}
+        env:
+          DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}
+        run: |
+          {
+            printf '{"version":1,"sha":"%s","runId":"%s","runAttempt":"%s","repository":"%s","workflow":"%s","files":[' "$DEPLOYMENT_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_REPOSITORY" "$GITHUB_WORKFLOW"
+            sep=""
+            while IFS= read -r file; do
+              case "$file" in *[!A-Za-z0-9._/-]*) continue ;; esac
+              printf '%s{"path":"%s","sha256":"%s"}' "$sep" "$file" "$(sha256sum "$file" | cut -d' ' -f1)"
+              sep=","
+            done < <(find playwright-report test-results -type f -name '*.json' 2>/dev/null | sort)
+            printf ']}\n'
+          } > e2e-binding.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: playwright-${{ needs.deploy.outputs.sha }}
+          path: |
+            playwright-report/
+            test-results/
+            e2e-binding.json

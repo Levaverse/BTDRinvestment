@@ -57,6 +57,7 @@ export const ENV_VARS: readonly EnvVar[] = [
   { name: "POSITION_SOURCE", who: "股数来源：api 或 fills（V-2 定）", where: ["runner"], serverOnly: true, missing: "按 fills", runnerOnly: true },
   { name: "RUNNER_ENV", who: "生产 runner 的 systemd 单元设 production", where: ["runner"], serverOnly: true, missing: "按本机处理（调试入口可能打开）", runnerOnly: true },
   { name: "RUNNER_REVISION", who: "deploy.sh 写入的部署提交号", where: ["runner"], serverOnly: true, missing: "健康信息里提交号为空", runnerOnly: true },
+  { name: "FOLLOW_ROLLBACK_FLOOR", who: "跟投回退下限的提交号（有人存过钱后 rollback.sh 不回退到它之前）", where: ["runner"], serverOnly: true, missing: "rollback.sh 不检查下限", runnerOnly: true },
   { name: "EXPECTED_DATABASE_HOST", who: "e2e 开跑前核对数据库是测试项目（仓库变量，测试库直连主机）", where: ["github", "e2e"], serverOnly: true, missing: "e2e 预检整轮中止" },
   { name: "VERCEL_AUTOMATION_BYPASS_SECRET", who: "e2e 访问受保护测试预览的放行头（附录 B.7）", where: ["github", "e2e"], serverOnly: true, missing: "受保护的预览返回 401" },
   { name: "BASE_URL", who: "Playwright 目标；不设就自动起本机开发服务器", where: ["e2e"], serverOnly: true, missing: "起本机开发服务器" },

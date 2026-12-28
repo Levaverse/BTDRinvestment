@@ -1,0 +1,28 @@
+[Unit]
+Description=BTDR runner: one cycle (lock, due jobs, heartbeat)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=btdr-runner
+Group=btdr-runner
+WorkingDirectory=/opt/btdr/current
+# 密钥文件归 root、权限 600，由 systemd 读出交给 runner（plan 1.6）。
+EnvironmentFile=/etc/btdr-runner/runner.env
+Environment=RUNNER_ENV=production
+Environment=TZ=America/New_York
+Environment=CODEX_LAUNCHER=/usr/local/libexec/btdr-codex-exec
+ExecStart=/opt/btdr/current/node_modules/.bin/tsx --conditions=react-server /opt/btdr/current/src/runner/main.ts
+TimeoutStartSec=50min
+# 以 Codex 用户启动读条款的命令要经 sudo（只放行一条），所以不能设 NoNewPrivileges。
+NoNewPrivileges=no
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/btdr-runner
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=no
+LockPersonality=yes

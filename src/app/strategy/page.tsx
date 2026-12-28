@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 // 展示页占位：任何登录的人都能看，之后归 follow 板块。按三种身份显示不同的占位内容；不显示金额、股数和地址。
 export default async function StrategyPage() {
-  const visitor = pageGuard(await requireVisitor());
+  const visitor = await pageGuard(await requireVisitor());
   if (!visitor) return null;
   const who = visitor.role === "owner" ? "发起人" : visitor.role === "follower" ? "跟投人" : "访客";
   return (

@@ -1,0 +1,7 @@
+[Unit]
+Description=BTDR daily encrypted backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/btdr/current/scripts/runner/backup.sh

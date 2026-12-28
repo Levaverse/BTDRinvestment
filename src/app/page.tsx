@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 // 首页占位：只给发起人看。状态页本体由 console 板块交付（docs/modules.json）。
 export default async function HomePage() {
-  const owner = pageGuard(await requireOwner());
+  const owner = await pageGuard(await requireOwner());
   if (!owner) return <Denied />;
   return (
     <PageBody>

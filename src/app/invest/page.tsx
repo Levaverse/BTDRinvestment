@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 // 跟投页占位：之后归 follow 板块。批准名单里的跟投人、发起人和其他人各看到不同的占位内容。
 export default async function InvestPage() {
-  const visitor = pageGuard(await requireVisitor());
+  const visitor = await pageGuard(await requireVisitor());
   if (!visitor) return null;
   return (
     <PageBody>

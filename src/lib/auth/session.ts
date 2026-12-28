@@ -1,6 +1,5 @@
 import "server-only";
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+// next/headers、next/navigation 按需加载：生产 runner（src/runner/）也用这里的 bindViewer，它不在 Next 里运行。
 import { loadVerificationKey, verifyAccessToken } from "@/lib/adapters/privy/token";
 import { withWebTransaction } from "@/lib/db/server";
 import type { Queryable } from "@/lib/db/types";
@@ -43,6 +42,7 @@ export function mockSessionValue(userId: string, scope: string, debug: boolean):
 }
 
 export async function currentViewer(): Promise<Viewer | null> {
+  const { cookies } = await import("next/headers");
   const jar = await cookies();
   if (mockLoginAvailable()) {
     const mock = parseMock(verifyPayload(jar.get(SESSION_COOKIE)?.value, process.env.MOCK_SESSION_SECRET));
@@ -122,9 +122,12 @@ export async function requireVisitor(): Promise<Guard<Resolved>> {
 }
 
 /** 页面用：没登录转到登录页；不够权限返回 null，由页面显示"没有权限"。 */
-export function pageGuard<T>(guard: Guard<T>): T | null {
+export async function pageGuard<T>(guard: Guard<T>): Promise<T | null> {
   if (guard.ok) return guard.value;
-  if (guard.status === 401) redirect("/login");
+  if (guard.status === 401) {
+    const { redirect } = await import("next/navigation");
+    redirect("/login");
+  }
   return null;
 }
 
