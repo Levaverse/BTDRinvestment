@@ -1230,9 +1230,7 @@
       "callback_url": null,
       "placements": {
         "local_env_local": [],
-        "server_env_file": [
-          "CEZAR_SERVICE_PASSPHRASE"
-        ],
+        "server_env_file": [],
         "vercel_preview": [],
         "github_repo_secrets": [],
         "github_repo_variables": [],
@@ -1248,13 +1246,17 @@
       ],
       "smoke": {
         "type": "manual",
-        "how_to_confirm": "分别在手机和电脑浏览器打开驾驶舱并登录一次",
-        "expect": "两台设备都能登录并看到任务列表"
+        "how_to_confirm": "在服务器上查驾驶舱服务在运行、开机自启，并经本机接口读本项目的图列表",
+        "expect": "服务在运行，接口返回 200，本项目的图都已加载、没有报错"
       },
       "verify_step": "D3",
-      "status": "configured",
-      "notes": "健康探针要的六个 CEZ_PREVIEW_ 变量也在这时配；放行密钥只进手册 B.7 写的那个探针文件。服务器已有 Cezar 0.20.0，只登记了本项目；服务改用机器账号令牌，重启服务器后自己起来。还差：发起人在手机和电脑各登录一次；六个 CEZ_PREVIEW_ 变量等 vercel-automation-bypass",
-      "evidence": null,
+      "status": "verified",
+      "notes": "2026-12-28 发起人决定不用驾驶舱网页界面（平时用 Claude 命令行），删去手机和电脑登录的检查和服务口令 CEZAR_SERVICE_PASSPHRASE（本来也没设口令）。Cezar 服务照常跑图，任务经本机接口提交。服务器已有 Cezar 0.20.0，只登记了本项目；服务用机器账号令牌。健康探针要的六个 CEZ_PREVIEW_ 变量等 vercel-automation-bypass 再配；放行密钥只进手册 B.7 写的那个探针文件",
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-28T13:26:07Z",
+        "summary": "cezar.service 在运行且开机自启；本机接口读本项目图列表返回 200，issues 为空；D3 冒烟和演练都经这个服务跑完，重启服务器后自己起来"
+      },
       "batch": 1,
       "consumers": [
         {
