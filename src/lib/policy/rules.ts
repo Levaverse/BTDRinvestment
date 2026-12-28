@@ -31,9 +31,14 @@ export const RulesSchema = z.object({
     defaultShareStep: decimal,
   }),
   tiers: z.array(tier).length(4),
+  /** 每档的条件与它读的事实键（docs/wiring.md"事实键"）：test 写 eq:<值>、lt:<数>、lte:<数>、gte:<数>；source 表示不读事实（持仓、红线、行情）。 */
+  conditions: z.record(
+    z.enum(["scout-1", "scout-2", "confirm", "upgrade"]),
+    z.array(z.object({ key: z.string().regex(/^[a-z0-9-]+$/), fact: z.string().regex(/^[a-z0-9_]+$/).optional(), test: z.string().regex(/^(eq|lt|lte|gte):[a-z0-9.]+$/).optional(), source: z.enum(["positions", "red_flags", "price_readings"]).optional(), requiresV13: z.boolean().optional() }).refine((c) => (c.fact && c.test) || c.source, "条件要么读事实（fact + test），要么写 source")),
+  ),
   rounds: z.object({ validTradingDays: z.number().int(), minDaysBetweenTiers: z.number().int() }),
   thresholds: z.record(z.string(), z.union([decimal, z.number()])),
-  redFlags: z.record(z.enum(["R1", "R2", "R3", "R4"]), z.record(z.string(), z.union([z.string(), z.number()]))),
+  redFlags: z.record(z.enum(["R1", "R2", "R3", "R4"]), z.record(z.string(), z.union([z.string(), z.number(), z.array(z.string())]))),
   signals: z.object({ weeklyHighWeeks: z.number().int(), weeklyMaWeeks: z.number().int(), monthlyMaMonths: z.number().int() }),
   sell: z.object({ scoutLossPct: decimal, remindDailyDays: z.number().int(), laterDays: z.number().int() }),
   preTrade: z.object({

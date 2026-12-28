@@ -1,0 +1,39 @@
+{
+  "name": "position-scout",
+  "label": "先锋仓持仓（rules、console 占位）",
+  "module": "foundation",
+  "clock": "2027-01-06T01:30:00Z",
+  "seed": {
+    "order_intents": [
+      {
+        "id": "@order-scout-1",
+        "intent_key": "scout-1",
+        "attempt": 1,
+        "client_order_id": "scout-1-1-00000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "32",
+        "reserved_usdc": "0",
+        "status": "filled",
+        "fee": "0.17"
+      }
+    ],
+    "fills": [
+      {
+        "execution_id": "exec-scout-1",
+        "order_intent_id": "@order-scout-1",
+        "client_order_id": "scout-1-1",
+        "quantity": "32",
+        "price": "3.05",
+        "filled_at": "2027-01-05T15:30:00.000Z"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

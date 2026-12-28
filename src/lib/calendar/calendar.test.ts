@@ -37,7 +37,8 @@ describe("交易日历", () => {
     expect(inOrderWindow(new Date("2027-01-02T16:00:00Z"))).toBe(false);
   });
   it("日历取不到就抛错", () => {
-    expect(() => tradingDay("2030-06-03")).toThrow(CalendarUnavailableError);
-    expect(() => addTradingDays("2029-12-31", 1)).toThrow(CalendarUnavailableError);
+    expect(() => tradingDay("2031-06-03")).toThrow(CalendarUnavailableError);
+    expect(() => addTradingDays("2030-12-31", 1)).toThrow(CalendarUnavailableError);
+    expect(addTradingDays("2029-12-31", 1)).toBe("2030-01-02");
   });
 });
