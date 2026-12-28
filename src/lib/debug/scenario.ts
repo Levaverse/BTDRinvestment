@@ -18,6 +18,13 @@ const Step = z.object({
   data: z.record(z.string(), z.unknown()).optional(),
   crashAt: z.string().optional(),
 });
+const Variant = z.object({
+  seed: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+  mocks: z.record(z.string(), z.unknown()).optional(),
+  steps: z.array(Step).optional(),
+  clock: z.string().optional(),
+});
 export const ScenarioSchema = z.object({
   name: z.string().regex(NAME),
   label: z.string().min(1),
@@ -28,6 +35,8 @@ export const ScenarioSchema = z.object({
   seed: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).default({}),
   mocks: z.record(z.string(), z.unknown()).default({}),
   steps: z.array(Step).default([]),
+  /** 同一个场景的几种变体（逐条缺一项之类）：运行时点名一个，种子追加、data 与 mocks 合并、steps 有就替换。每个变体用自己的运行编号跑。 */
+  variants: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/), Variant).default({}),
 });
 export type Scenario = z.infer<typeof ScenarioSchema> & { clock: string };
 export type ScenarioStep = z.infer<typeof Step>;
@@ -73,7 +82,18 @@ export function loadScenario(name: string, depth = 0): Scenario {
     seed,
     mocks: deepMerge(parent.mocks, own.mocks),
     steps: own.steps.length ? own.steps : parent.steps,
+    variants: { ...parent.variants, ...own.variants },
   };
+}
+
+/** 套用一个变体。 */
+export function applyVariant(s: Scenario, variant: string | undefined): Scenario {
+  if (!variant) return s;
+  const v = s.variants[variant];
+  if (!v) throw new ScenarioError(`场景 ${s.name} 没有变体 ${variant}`);
+  const seed: Scenario["seed"] = { ...s.seed };
+  for (const [table, rows] of Object.entries(v.seed ?? {})) seed[table] = [...(seed[table] ?? []), ...rows];
+  return { ...s, clock: v.clock ?? s.clock, seed, data: deepMerge(s.data, v.data ?? {}), mocks: { ...s.mocks, ...Object.fromEntries(Object.entries(v.mocks ?? {}).map(([k, x]) => [k, { ...((s.mocks[k] ?? {}) as object), ...(x as object) }])) }, steps: v.steps ?? s.steps };
 }
 
 /** 按范围推导的稳定 UUID：同一次运行里同一个名字永远得到同一个编号。 */

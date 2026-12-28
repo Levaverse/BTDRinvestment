@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // 板块之间交接的数据（plan 第 5 节）：金额用十进制字符串；时间用 UTC，另存美东交易日；每条都带 scope。
-export const Scope = z.string().regex(/^(live|e2e-[a-z0-9][a-z0-9-]{2,80})$/);
+export const Scope = z.string().regex(/^(live|e2e-[a-z0-9][a-z0-9-]{2,90})$/);
 export const DecimalString = z.string().regex(/^-?\d+(\.\d+)?$/, "金额写十进制字符串");
 export const IsoTime = z.string().datetime({ offset: true });
 export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

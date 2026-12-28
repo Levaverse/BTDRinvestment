@@ -1,0 +1,88 @@
+import { skipUnlessDelivered } from "../support/delivered";
+import { expect, test } from "../support/fixtures";
+
+skipUnlessDelivered("disclosures");
+
+// disclosures 的锁定验收（docs/plan.md 4.2）。产物由任务 disclosures.scan、disclosures.inbox 写入（produced_by 必须等于它们）。
+const A1 = "0001899123-27-000011";
+const A2 = "0001899123-27-000012";
+type Row = Record<string, unknown>;
+
+test("disclosures:dedupe 场景新披露：同一份出现两次只记一条，正文和附件都保存，有原文哈希", async ({ run }) => {
+  await run.scenario("disclosures-new");
+  await run.scenario("disclosures-new", { attempt: 2 });
+  const filings = (await run.rows("disclosures")).filter((d) => d.accession === A1);
+  expect(filings).toHaveLength(1);
+  expect(filings[0]).toMatchObject({ complete: true, form: "6-K", produced_by: "disclosures.scan" });
+  expect(String(filings[0]?.source_hash)).toMatch(/^[0-9a-f]{64}$/);
+  const docs = (await run.rows("disclosure_documents")).filter((d) => d.accession === A1);
+  expect(docs.map((d) => d.name).sort()).toEqual(["ex99-1.htm", "synthetic6k.htm"]);
+  for (const d of docs) {
+    expect(d).toMatchObject({ complete: true, produced_by: "disclosures.scan" });
+    expect(String(d.sha256)).toMatch(/^[0-9a-f]{64}$/);
+    expect(String(d.body)).toMatch(/^\[redacted:\d+\]$/);
+  }
+});
+
+test("disclosures:ir-missing 场景邮件先到：IR 邮件有而 EDGAR 24 小时内没有，产生一条提醒，不影响买卖判断", async ({ run }) => {
+  await run.scenario("disclosures-ir-first");
+  const notes = (await run.rows("notifications")).filter((n) => n.template === "disclosure-missed");
+  expect(notes).toHaveLength(1);
+  expect(notes[0]).toMatchObject({ produced_by: "disclosures.inbox", recipient: "owner" });
+  expect((await run.rows("system_state"))[0]).toMatchObject({ pause_level: "none" });
+  expect(await run.rows("state_events")).toEqual([]);
+});
+
+test("disclosures:unread-pause 场景连续读不到：第 3 个交易日停买并通知一次", async ({ run }) => {
+  for (const step of ["day-1", "day-2"]) await run.scenario("disclosures-unreadable", { step });
+  expect((await run.rows("system_state"))[0]).toMatchObject({ pause_level: "none" });
+  await run.scenario("disclosures-unreadable", { step: "day-3" });
+  await run.scenario("disclosures-unreadable", { step: "day-3-again" });
+  expect((await run.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
+  expect((await run.rows("state_events")).filter((e) => e.to_value === "buy" && e.produced_by === "disclosures.scan")).toHaveLength(1);
+  expect((await run.rows("notifications")).filter((n) => n.template === "data-unavailable" && n.produced_by === "disclosures.scan")).toHaveLength(1);
+});
+
+test("disclosures:resume 场景中断后重跑：补齐漏掉的，不重复", async ({ run }) => {
+  await run.scenario("disclosures-resume", { step: "interrupted" });
+  expect((await run.rows("disclosures")).find((d) => d.accession === A2)?.complete).not.toBe(true);
+  await run.scenario("disclosures-resume", { step: "rerun" });
+  const filings = await run.rows("disclosures");
+  expect(filings.map((d) => d.accession).sort()).toEqual([A1, A2]);
+  expect(filings.every((d) => d.complete === true && d.produced_by === "disclosures.scan")).toBe(true);
+  const docs = await run.rows("disclosure_documents");
+  expect(docs).toHaveLength(4);
+  expect(new Set(docs.map((d) => `${String(d.accession)}/${String(d.name)}`)).size).toBe(4);
+});
+
+test("disclosures:scan-receipt 场景买入前扫描：写下扫描时间、是否完整、最新披露编号；有一份没读全，就记为不完整", async ({ run }) => {
+  await run.scenario("disclosures-pre-buy-scan");
+  const [receipt] = await run.rows("scan_receipts");
+  expect(receipt).toMatchObject({ complete: true, latest_accession: A2, produced_by: "disclosures.scan" });
+  expect(new Date(String(receipt?.scanned_at)).toISOString()).toBe("2027-01-06T14:30:00.000Z");
+
+  const partial = await run.child("partial");
+  await partial.scenario("disclosures-pre-buy-scan", { variant: "unreadable-exhibit" });
+  expect((await partial.rows("scan_receipts"))[0]).toMatchObject({ complete: false, produced_by: "disclosures.scan" });
+  expect((await partial.rows("disclosures")).find((d) => d.accession === A2)).toMatchObject({ complete: false });
+});
+
+test("disclosures:blocked-page 场景被拦截：返回网页而不是文件，算读取失败，不解析", async ({ run }) => {
+  await run.scenario("disclosures-blocked");
+  const filing = (await run.rows("disclosures")).find((d) => d.accession === A1);
+  expect(filing).toMatchObject({ complete: false, produced_by: "disclosures.scan" });
+  const primary = (await run.rows("disclosure_documents")).find((d: Row) => d.name === "synthetic6k.htm");
+  expect(primary?.complete ?? false).toBe(false);
+  expect(primary?.body ?? null).toBeNull();
+  expect(await run.rows("facts")).toEqual([]);
+});
+
+test("disclosures:incomplete 场景附件缺失：标没读全，下一轮重试，读全之前不交给取数", async ({ run }) => {
+  await run.scenario("disclosures-attachment-missing", { step: "first" });
+  expect((await run.rows("disclosures")).find((d) => d.accession === A1)).toMatchObject({ complete: false });
+  expect((await run.job("disclosures.scan")).status).not.toBe("crashed");
+  await run.scenario("disclosures-attachment-missing", { step: "retry" });
+  const filing = (await run.rows("disclosures")).find((d) => d.accession === A1);
+  expect(filing).toMatchObject({ complete: true, produced_by: "disclosures.scan" });
+  expect((await run.rows("disclosure_documents")).filter((d) => d.accession === A1 && d.complete === true)).toHaveLength(2);
+});

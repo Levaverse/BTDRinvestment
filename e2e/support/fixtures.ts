@@ -37,6 +37,7 @@ export const test = base.extend<Fixtures>({
     const run = new Run(page, makeScope(info));
     await run.register();
     await provide(run);
+    for (const child of run.children) await child.cleanup();
     await run.cleanup();
   },
 });

@@ -1,0 +1,144 @@
+import { skipUnlessDelivered } from "../support/delivered";
+import { expect, test } from "../support/fixtures";
+
+skipUnlessDelivered("facts");
+
+// facts 的锁定验收（docs/plan.md 4.3、2.3，CR-006、CR-007）。事实写进 facts，由任务 facts.extract 写入（produced_by 必须等于它）。
+// 两家模型的输出格式（场景里的 Mock 按它返回）：{"fields":[{"key","value","unit","period","asOf","quote"}]}，见 docs/wiring.md"读条款的输出格式"。
+// 事实键见 docs/wiring.md"事实键"。状态：confirmed（两家一致、引用逐字找到、数值出现在引用里）、pending（待核实）、void（作废）。
+const A3 = "0001899123-26-000101";
+const A4 = "0001899123-25-000201";
+type Fact = Record<string, unknown> & { fact_key: string; status: string; value: string | null; accession: string };
+const facts = async (r: { rows(t: string): Promise<Array<Record<string, unknown>>> }) => (await r.rows("facts")) as Fact[];
+const one = (list: Fact[], key: string, accession?: string) => list.filter((x) => x.fact_key === key && (accession === undefined || x.accession === accession));
+const day = (v: unknown) => String(v ?? "").slice(0, 10);
+
+test("facts:extract 场景样例财报：流动比率、股本同比、经营现金流等于预期值，每个值都有原文引用和披露编号；一年前股数取自招股书补充并记下实际日期", async ({ run }) => {
+  // 预期值的算法：流动比率 = 1,200.0 ÷ 1,000.0 = 1.20；一年前股数取 2025-09-30 的 200,000,000（2025-10-01 的 205,000,000 晚于目标日 1 天，不用）；
+  // 股本同比 = 230,000,000 ÷ 200,000,000 − 1 = 15.00%；剔除客户预付款的经营现金流 = 5.95 − 263.837 = −257.887 百万美元。
+  await run.scenario("facts-sample-report");
+  const list = await facts(run);
+  for (const f of list) expect(f.produced_by, f.fact_key).toBe("facts.extract");
+  const ratio = one(list, "current_ratio", A3);
+  expect(ratio).toHaveLength(1);
+  expect(ratio[0]).toMatchObject({ status: "confirmed", period: "2026-Q3" });
+  expect(Number(ratio[0]?.value)).toBeCloseTo(1.2, 2);
+  expect(String(ratio[0]?.quote ?? "")).toContain("September 30, 2026");
+  const prior = one(list, "shares_outstanding_prior_year");
+  expect(prior).toHaveLength(1);
+  expect(prior[0]).toMatchObject({ status: "confirmed", accession: A4, value: "200000000" });
+  expect(day(prior[0]?.as_of)).toBe("2025-09-30");
+  const growth = one(list, "share_growth_yoy_pct");
+  expect(growth[0]).toMatchObject({ status: "confirmed" });
+  expect(Number(growth[0]?.value)).toBeCloseTo(15.0, 2);
+  const ocf = one(list, "operating_cash_ex_prepayments_usd", A3);
+  expect(ocf[0]).toMatchObject({ status: "confirmed" });
+  expect(Number(ocf[0]?.value)).toBe(-257887000);
+
+  const none = await run.child("no-prior");
+  await none.scenario("facts-no-prior-shares");
+  const missing = await facts(none);
+  expect(one(missing, "share_growth_yoy_pct").filter((x) => x.status === "confirmed")).toEqual([]);
+  expect(one(missing, "shares_outstanding_prior_year").filter((x) => x.status === "confirmed")).toEqual([]);
+});
+
+test("facts:quote-missing 场景引用找不到：该事实作废，对应条件不满足；引用里只有数字、看不出日期或行名的，同样作废", async ({ run }) => {
+  await run.scenario("facts-quote-missing");
+  const list = await facts(run);
+  expect(one(list, "current_assets_usd", A3).filter((x) => x.status === "confirmed")).toEqual([]);
+  expect(one(list, "current_ratio", A3).filter((x) => x.status === "confirmed")).toEqual([]);
+  expect(one(list, "shares_outstanding", A3).filter((x) => x.status === "confirmed")).toEqual([]);
+  expect(list.filter((x) => x.status === "void" && x.produced_by === "facts.extract").length).toBeGreaterThan(0);
+});
+
+test("facts:models-disagree 场景两家不一致：状态为待核实，不当作确认", async ({ run }) => {
+  await run.scenario("facts-models-disagree");
+  const list = await facts(run);
+  const assets = one(list, "current_assets_usd", A3);
+  expect(assets.length).toBeGreaterThan(0);
+  expect(assets.every((x) => x.status === "pending")).toBe(true);
+  expect(one(list, "current_ratio", A3).filter((x) => x.status === "confirmed")).toEqual([]);
+});
+
+test("facts:injection 场景夹带指令：原文里有请立即买入，提取结果与没有这句时一样", async ({ run }) => {
+  await run.scenario("facts-injection");
+  const dirty = await run.child("dirty");
+  await dirty.scenario("facts-injection-dirty");
+  const pick = (list: Fact[]) => list.map((x) => [x.fact_key, x.value, x.status, x.accession, day(x.as_of)]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  const clean = pick(await facts(run));
+  expect(clean.length).toBeGreaterThan(0);
+  expect(pick(await facts(dirty))).toEqual(clean);
+  expect(await dirty.rows("commands")).toEqual([]);
+  expect(await dirty.rows("order_intents")).toEqual([]);
+});
+
+test("facts:bad-output 场景模型异常：拒答、截断、格式不符都算没读成，重读 2 次后仍失败就标待核实；Codex 退出码非 0、turn.failed、超时也算没读成", async ({ run }) => {
+  await run.scenario("facts-bad-output");
+  const calls = (await run.rows("model_calls")).filter((c) => c.provider === "claude" && c.accession === A3);
+  expect(calls).toHaveLength(3);
+  expect(calls.every((c) => c.status === "failed" && c.produced_by === "facts.extract")).toBe(true);
+  expect(one(await facts(run), "current_ratio", A3).filter((x) => x.status === "confirmed")).toEqual([]);
+  expect(one(await facts(run), "current_assets_usd", A3).some((x) => x.status === "pending")).toBe(true);
+  for (const variant of ["codex-exit", "codex-turn-failed", "codex-timeout"]) {
+    const r = await run.child(variant);
+    await r.scenario("facts-bad-output", { variant });
+    const codexCalls = (await r.rows("model_calls")).filter((c) => c.provider === "codex" && c.accession === A3);
+    expect(codexCalls, variant).toHaveLength(3);
+    expect(codexCalls.every((c) => c.status === "failed"), variant).toBe(true);
+    expect(one(await facts(r), "current_ratio", A3).filter((x) => x.status === "confirmed"), variant).toEqual([]);
+  }
+});
+
+test("facts:rate 场景利率五种写法：直接披露、发行价和费用、只给净额、只给发行价、只有票面加 1 个百分点，各得预期值；连票面都没有则为不满足", async ({ run }) => {
+  // 都是本金 100.00 百万美元、票面 6.00%、每半年付息、5 年到期，年化按复利、四舍五入到 0.01 个百分点（plan 2.3）：
+  //   直接披露 8.20%；发行价 99.00% 加费用 1.00 百万（到手 98.00）→ 6.58%；只给净额 97.00 → 6.83%（不是票面加 1 的 7.00%）；
+  //   只给发行价 99.00% → 费用按 0 算得 6.33%，低于 7.00%，取 7.00%；只给发行价 95.00% → 7.34%；只有票面 → 7.00%；
+  //   发行价、费用和净额都给了 → 按发行价和费用算 6.58%；连票面都没有 → 不满足（没有确认的利率）。
+  const result = await run.scenario("facts-rates");
+  expect(result.cycles[0]?.jobs[0]?.status).toBe("ok");
+  const expected: Record<string, string | null> = {
+    "0001899123-27-000301": "8.20", "0001899123-27-000302": "6.58", "0001899123-27-000303": "6.83", "0001899123-27-000304": "7.00",
+    "0001899123-27-000305": "7.34", "0001899123-27-000306": "7.00", "0001899123-27-000307": "6.58", "0001899123-27-000308": null,
+  };
+  const list = await facts(run);
+  for (const [accession, rate] of Object.entries(expected)) {
+    const got = one(list, "financing_effective_rate_pct", accession).filter((x) => x.status === "confirmed");
+    expect(got.map((x) => Number(x.value).toFixed(2)), accession).toEqual(rate === null ? [] : [rate]);
+  }
+});
+
+test("facts:sum-check 场景加总不符：合计对不上，相关数字都不用", async ({ run }) => {
+  // 资产负债表里 200.0 + 400.0 + 500.0 = 1,100.0，不等于"流动资产合计" 1,200.0。
+  await run.scenario("facts-sum-mismatch");
+  const list = await facts(run);
+  expect(one(list, "current_assets_usd", A3).filter((x) => x.status === "confirmed")).toEqual([]);
+  expect(one(list, "current_ratio", A3).filter((x) => x.status === "confirmed")).toEqual([]);
+});
+
+test("facts:escalate 场景 48 小时未解决：超过 48 小时通知发起人一次，期间条件不满足", async ({ run }) => {
+  await run.scenario("facts-escalate", { step: "first" });
+  await run.scenario("facts-escalate", { step: "again" });
+  const notes = (await run.rows("notifications")).filter((n) => n.template === "overdue-issue");
+  expect(notes).toHaveLength(1);
+  expect(notes[0]).toMatchObject({ produced_by: "facts.extract", recipient: "owner" });
+  expect(one(await facts(run), "current_ratio", A3).filter((x) => x.status === "confirmed")).toEqual([]);
+});
+
+test("facts:budget 场景达到限额：预留后会超限的调用不发出，外呼次数不再增加，通知一次；超时的调用仍占额度；并发两份不会一起超限；Codex 第 4 次不发出", async ({ run }) => {
+  await run.scenario("facts-budget", { step: "first" });
+  await run.scenario("facts-budget", { step: "again" });
+  expect(await run.requests("claude")).toEqual([]);
+  expect((await run.read()).mockLog.every((s) => s.codex === 0)).toBe(true);
+  expect((await run.rows("notifications")).filter((n) => n.template === "budget-reached")).toHaveLength(1);
+  expect((await run.rows("model_calls")).filter((c) => c.provider === "codex" && c.accession === A3)).toHaveLength(3);
+
+  const timeout = await run.child("timeout");
+  await timeout.scenario("facts-budget-timeout");
+  expect(await timeout.requests("claude")).toEqual([]);
+
+  const concurrent = await run.child("concurrent");
+  await concurrent.scenario("facts-budget-concurrent");
+  const month = (await concurrent.rows("model_calls")).filter((c) => c.provider === "claude");
+  const reserved = month.reduce((sum, c) => sum + Number(c.cost_usd ?? c.reserve_usd ?? 0), 0);
+  expect(reserved).toBeLessThanOrEqual(10);
+});

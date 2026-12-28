@@ -18,7 +18,7 @@ export function revision(env: Env = process.env): string | null {
 
 /** 生产固定 live；其余环境的范围由 Mock 登录的签名 Cookie 或调试接口给出。 */
 export const LIVE_SCOPE = "live";
-export const E2E_SCOPE = /^e2e-[a-z0-9][a-z0-9-]{2,80}$/;
+export const E2E_SCOPE = /^e2e-[a-z0-9][a-z0-9-]{2,90}$/;
 
 export function isE2eScope(scope: unknown): scope is string {
   return typeof scope === "string" && E2E_SCOPE.test(scope);

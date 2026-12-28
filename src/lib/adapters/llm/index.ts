@@ -78,13 +78,17 @@ export function realCodexRunner(launcher: string | undefined): CodexRunner {
   };
 }
 
-/** Mock 的 Codex：按场景脚本依次返回 { exitCode, events, lastMessage } 或超时；从不启动子进程。 */
-export function mockCodexRunner(runs: Array<CodexRun & { elapsedMs?: number }>, calls: string[][] = []): CodexRunner {
-  let i = 0;
-  return async (args) => {
+/** Mock 的 Codex：按场景脚本依次返回 { exitCode, events, lastMessage } 或超时；带 match 的只回应提示词里含这段文字的调用。从不启动子进程。 */
+export function mockCodexRunner(runs: Array<CodexRun & { elapsedMs?: number; match?: string }>, calls: string[][] = []): CodexRunner {
+  const cursor = new Map<string, number>();
+  return async (args, stdin) => {
     calls.push(args);
-    const run = runs[Math.min(i, runs.length - 1)];
-    i += 1;
+    const matching = runs.filter((r) => typeof r.match === "string" && stdin.includes(r.match));
+    const pool = matching.length ? matching : runs.filter((r) => typeof r.match !== "string");
+    const tag = matching[0]?.match ?? "";
+    const i = cursor.get(tag) ?? 0;
+    const run = pool[Math.min(i, pool.length - 1)];
+    cursor.set(tag, i + 1);
     if (!run) return { exitCode: null, events: [{ type: "error", message: "Mock 没有准备 Codex 的结果" }], lastMessage: null };
     if (typeof run.elapsedMs === "number" && run.elapsedMs > CODEX_TIMEOUT_MS) return { exitCode: null, events: run.events ?? [], lastMessage: null, timedOut: true };
     return run;

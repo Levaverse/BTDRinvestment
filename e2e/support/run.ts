@@ -17,7 +17,16 @@ export type Identity = "owner" | "follower" | "followerB" | "other";
 
 /** 调试接口（/api/debug/run）的客户端：请求经 page.request，所以登录 Cookie 与页面共享。 */
 export class Run {
+  readonly children: Run[] = [];
   constructor(readonly page: Page, readonly scope: string) {}
+
+  /** 同一个用例里另开一个登记过的运行（场景的变体各用各的范围）；用例结束时一起清理。 */
+  async child(suffix: string): Promise<Run> {
+    const r = new Run(this.page, `${this.scope}-${suffix}`.slice(0, 84));
+    await r.register();
+    this.children.push(r);
+    return r;
+  }
 
   private headers() {
     return { "x-debug-token": debugToken(), "content-type": "application/json" };
@@ -32,7 +41,7 @@ export class Run {
     expect(r.status(), await r.text()).toBe(201);
   }
 
-  async scenario(name: string, opts: { step?: string; attempt?: number; data?: Record<string, unknown> } = {}): Promise<RunResult> {
+  async scenario(name: string, opts: { variant?: string; step?: string; attempt?: number; data?: Record<string, unknown> } = {}): Promise<RunResult> {
     const r = await this.post({ action: "run", scope: this.scope, scenario: name, ...opts });
     expect(r.status(), await r.text()).toBe(200);
     return (await r.json()) as RunResult;

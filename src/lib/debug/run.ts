@@ -8,7 +8,7 @@ import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
 import { SimulatedCrash, type JobContext, type JsonValue } from "@/lib/runner/types";
 import { isE2eScope } from "@/lib/runtime";
-import { deepMerge, loadScenario, resolveValues, ScenarioError, type Scenario } from "./scenario";
+import { applyVariant, deepMerge, loadScenario, resolveValues, ScenarioError, type Scenario } from "./scenario";
 import { DebugRequestError } from "./errors";
 import { IDENT, insertRow } from "./seed";
 
@@ -73,12 +73,12 @@ export function mergeMocks(base: Record<string, unknown>, over: Record<string, u
 export type RunResult = { scope: string; scenario: string; refs: Record<string, string>; cycles: CycleReport[] };
 
 /** 运行一个场景：第一次先灌它的种子，再按顺序跑步骤（给了 step 就只跑那一步）。 */
-export async function runScenario(input: { scope: unknown; scenario: unknown; step?: unknown; attempt?: unknown; data?: Record<string, unknown> }): Promise<RunResult> {
+export async function runScenario(input: { scope: unknown; scenario: unknown; variant?: unknown; step?: unknown; attempt?: unknown; data?: Record<string, unknown> }): Promise<RunResult> {
   const scope = await ensureRegistered(input.scope);
   if (typeof input.scenario !== "string") throw new DebugRequestError(400, "scenario-required");
   let scenario: Scenario;
   try {
-    scenario = loadScenario(input.scenario);
+    scenario = applyVariant(loadScenario(input.scenario), typeof input.variant === "string" ? input.variant : undefined);
   } catch (error) {
     throw new DebugRequestError(400, error instanceof Error ? error.message : "bad-scenario");
   }
@@ -89,9 +89,10 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; st
   const baseMocks = resolveValues(scenario.mocks, ctxValues);
   await system(async (db) => {
     const row = await requireActive(db, scope);
-    if (row.seeded.includes(scenario.name)) return;
+    const seedKey = typeof input.variant === "string" ? `${scenario.name}@${input.variant}` : scenario.name;
+    if (row.seeded.includes(seedKey)) return;
     for (const [table, rows] of Object.entries(seed)) for (const r of rows) await insertRow(db, table, scope, r);
-    await db.query("update e2e_runs set seeded = seeded || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [scope, JSON.stringify([scenario.name]), JSON.stringify(refs)]);
+    await db.query("update e2e_runs set seeded = seeded || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [scope, JSON.stringify([seedKey]), JSON.stringify(refs)]);
   });
   const steps = typeof input.step === "string" ? scenario.steps.filter((s) => s.name === input.step) : scenario.steps;
   if (steps.length === 0) throw new DebugRequestError(400, "no-such-step");

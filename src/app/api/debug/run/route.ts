@@ -11,14 +11,14 @@ export const maxDuration = 60;
 
 // 调试接口（plan 3.1、W-01、S-01 到 S-03）：请求头 x-debug-token 必须等于 DEBUG_TOKEN，生产一律 404。
 //   POST {action:"register", scope}                         登记一个运行（只收 e2e- 开头的范围）
-//   POST {action:"run", scope, scenario, step?, attempt?, data?}  用指定场景和时钟触发 runCycle
+//   POST {action:"run", scope, scenario, variant?, step?, attempt?, data?}  用指定场景（可点名变体）和时钟触发 runCycle
 //   POST {action:"session", scope, identity, debug?}         给自动测试写 Mock 登录的签名 Cookie（与预览登录页同一种）
 //   GET  ?scope=…                                           按运行编号读回契约数据
 //   GET  ?op=identity | ?op=live-counts                     开跑前的预检、run-scope-denied 用的计数
 //   DELETE ?scope=…[&failAfter=n]                           按登记的编号清理，可重复、可续清
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("register"), scope: z.string() }),
-  z.object({ action: z.literal("run"), scope: z.string(), scenario: z.string(), step: z.string().optional(), attempt: z.number().int().positive().optional(), data: z.record(z.string(), z.unknown()).optional() }),
+  z.object({ action: z.literal("run"), scope: z.string(), scenario: z.string(), variant: z.string().optional(), step: z.string().optional(), attempt: z.number().int().positive().optional(), data: z.record(z.string(), z.unknown()).optional() }),
   z.object({ action: z.literal("session"), scope: z.string(), identity: z.enum(["owner", "follower", "followerB", "other"]), debug: z.boolean().optional() }),
 ]);
 

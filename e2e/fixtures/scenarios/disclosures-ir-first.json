@@ -1,0 +1,86 @@
+{
+  "name": "disclosures-ir-first",
+  "label": "邮件先到",
+  "module": "disclosures",
+  "clock": "2027-01-07T01:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "watch",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ]
+  },
+  "mocks": {
+    "edgar": {
+      "GET /submissions": {
+        "body": {
+          "filings": {
+            "recent": {
+              "accessionNumber": [
+                "0001899123-26-000099"
+              ],
+              "form": [
+                "6-K"
+              ],
+              "filingDate": [
+                "2026-12-20"
+              ],
+              "acceptanceDateTime": [
+                "2026-12-20T21:05:00.000Z"
+              ],
+              "primaryDocument": [
+                "synthetic6k.htm"
+              ]
+            },
+            "files": []
+          }
+        }
+      },
+      "GET /index.json:0001899123-26-000099": {
+        "body": {
+          "directory": {
+            "item": [
+              {
+                "name": "synthetic6k.htm"
+              },
+              {
+                "name": "ex99-1.htm"
+              }
+            ]
+          }
+        }
+      },
+      "GET /document/0001899123-26-000099/synthetic6k.htm": {
+        "rawBody": "<html><body><p>Synthetic report on Form 6-K 0001899123-26-000099.</p></body></html>",
+        "headers": {
+          "content-type": "text/html"
+        }
+      },
+      "GET /document/0001899123-26-000099/ex99-1.htm": {
+        "rawBody": "<html><body><p>Exhibit 99.1 for 0001899123-26-000099: synthetic press release.</p></body></html>",
+        "headers": {
+          "content-type": "text/html"
+        }
+      }
+    },
+    "inbox": [
+      {
+        "messageId": "<ir-0001@example.com>",
+        "from": "ir@example.com",
+        "subject": "Synthetic Corp announces results",
+        "receivedAt": "~clock-25h"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "disclosures.inbox",
+        "disclosures.scan"
+      ]
+    }
+  ]
+}

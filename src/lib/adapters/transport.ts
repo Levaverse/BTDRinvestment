@@ -8,7 +8,7 @@ export type Transport = (req: HttpRequest & { key: string }) => Promise<HttpResp
 export const realTransport = (service: AdapterName): Transport => (req) => request(service, req);
 
 /** 脚本里的一条响应：http 默认 200；body 转成 JSON 文本，rawBody 原样；timeout 表示请求超时（结果不明）；from 表示从这个时刻起才返回它。 */
-export type ScriptedResponse = { http?: number; body?: unknown; rawBody?: string; timeout?: boolean; headers?: Record<string, string>; from?: string };
+export type ScriptedResponse = { http?: number; body?: unknown; rawBody?: string; timeout?: boolean; headers?: Record<string, string>; from?: string; match?: string };
 export type Script = Record<string, ScriptedResponse | ScriptedResponse[]>;
 
 export class UnscriptedRequestError extends Error {
@@ -20,7 +20,8 @@ export class UnscriptedRequestError extends Error {
 
 /**
  * Mock 传输：按请求键（例如 "GET /sapi/v1/equity/market/quote"）取脚本。数组里每条都带 from 时按时钟选最后一条已生效的；
- * 否则按顺序一条一条用，用完后一直重复最后一条。没准备的请求抛错，不会悄悄返回空。
+ * 带 match 的只回应请求正文里含这段文字的请求（同一个 match 的几条按顺序用）；其余按顺序一条一条用，用完后一直重复最后一条。
+ * 没准备的请求抛错，不会悄悄返回空。
  */
 export function mockTransport(script: Script, now: () => Date, calls: Array<{ key: string; body?: string }> = []): Transport {
   const cursor = new Map<string, number>();
@@ -35,9 +36,13 @@ export function mockTransport(script: Script, now: () => Date, calls: Array<{ ke
         picked = [...entry].filter((e) => new Date(e.from as string).getTime() <= t).pop();
         if (!picked) throw new UnscriptedRequestError(req.key + " @" + now().toISOString());
       } else {
-        const i = cursor.get(req.key) ?? 0;
-        picked = entry[Math.min(i, entry.length - 1)];
-        cursor.set(req.key, i + 1);
+        const body = req.body ?? "";
+        const matching = entry.filter((e) => typeof e.match === "string" && body.includes(e.match));
+        const pool = matching.length ? matching : entry.filter((e) => typeof e.match !== "string");
+        const tag = matching.length ? `${req.key}|${matching[0]?.match}` : req.key;
+        const i = cursor.get(tag) ?? 0;
+        picked = pool[Math.min(i, pool.length - 1)];
+        cursor.set(tag, i + 1);
       }
     } else {
       picked = entry;

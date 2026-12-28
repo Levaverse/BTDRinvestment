@@ -33,7 +33,7 @@ export type MockSpec = {
   edgar?: Script;
   market?: Script;
   claude?: Script;
-  codex?: Array<CodexRun & { elapsedMs?: number }>;
+  codex?: Array<CodexRun & { elapsedMs?: number; match?: string }>;
   mailer?: MailOutcome[];
   heartbeat?: Script;
   privy?: Script;

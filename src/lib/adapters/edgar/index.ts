@@ -38,12 +38,12 @@ export function createEdgar(transport: Transport, opts: { real: boolean; contact
       return rows ? { ok: true, value: rows } : { ok: false, reason: "columns-uneven-or-missing" };
     },
     async filingIndex(accession, cik = BTDR_CIK) {
-      const res = expectJson(await get("GET /index.json", `${folder(accession, cik)}/index.json`));
+      const res = expectJson(await get(`GET /index.json:${accession}`, `${folder(accession, cik)}/index.json`));
       return res.ok ? { ok: true, value: planDocuments(res.value) } : res;
     },
     async document(accession, name, cik = BTDR_CIK) {
       if (!/^[A-Za-z0-9._-]+$/.test(name)) return { ok: false, reason: "bad-file-name" };
-      const res = await get(`GET /document/${name}`, `${folder(accession, cik)}/${name}`);
+      const res = await get(`GET /document/${accession}/${name}`, `${folder(accession, cik)}/${name}`);
       if (res.timedOut) return { ok: false, reason: "timeout" };
       if (res.status !== 200) return { ok: false, reason: `http-${res.status}` };
       if (/Undeclared Automated Tool|Request Rate Threshold Exceeded/i.test(res.text)) return { ok: false, reason: "blocked-page" };

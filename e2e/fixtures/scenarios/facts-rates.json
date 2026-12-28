@@ -1,0 +1,544 @@
+{
+  "name": "facts-rates",
+  "label": "利率五种写法",
+  "module": "facts",
+  "clock": "2027-01-16T13:00:00Z",
+  "data": {
+    "expected": {
+      "0001899123-27-000301": {
+        "case": "direct",
+        "rate": "8.20"
+      },
+      "0001899123-27-000302": {
+        "case": "price-and-fees",
+        "rate": "6.58"
+      },
+      "0001899123-27-000303": {
+        "case": "net-only",
+        "rate": "6.83"
+      },
+      "0001899123-27-000304": {
+        "case": "price-99",
+        "rate": "7.00"
+      },
+      "0001899123-27-000305": {
+        "case": "price-95",
+        "rate": "7.34"
+      },
+      "0001899123-27-000306": {
+        "case": "coupon-only",
+        "rate": "7.00"
+      },
+      "0001899123-27-000307": {
+        "case": "all-three",
+        "rate": "6.58"
+      },
+      "0001899123-27-000308": {
+        "case": "no-coupon",
+        "rate": null
+      }
+    }
+  },
+  "seed": {
+    "disclosures": [
+      {
+        "accession": "0001899123-27-000301",
+        "form": "6-K",
+        "filed_at": "2027-01-15T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000301/ex99-1.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": true,
+        "fetched_at": "2027-01-15T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000302",
+        "form": "6-K",
+        "filed_at": "2027-01-15T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000302/ex99-1.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": true,
+        "fetched_at": "2027-01-15T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000303",
+        "form": "6-K",
+        "filed_at": "2027-01-15T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000303/ex99-1.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": true,
+        "fetched_at": "2027-01-15T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000304",
+        "form": "6-K",
+        "filed_at": "2027-01-15T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000304/ex99-1.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": true,
+        "fetched_at": "2027-01-15T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000305",
+        "form": "6-K",
+        "filed_at": "2027-01-15T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000305/ex99-1.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": true,
+        "fetched_at": "2027-01-15T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000306",
+        "form": "6-K",
+        "filed_at": "2027-01-15T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000306/ex99-1.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": true,
+        "fetched_at": "2027-01-15T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000307",
+        "form": "6-K",
+        "filed_at": "2027-01-15T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000307/ex99-1.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": true,
+        "fetched_at": "2027-01-15T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000308",
+        "form": "6-K",
+        "filed_at": "2027-01-15T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000308/ex99-1.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": true,
+        "fetched_at": "2027-01-15T21:05:00.000Z"
+      }
+    ],
+    "disclosure_documents": [
+      {
+        "accession": "0001899123-27-000301",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 276,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>Notes A: aggregate principal amount of US$100.00 million.</p><p>Notes A: bear interest at 6.00% per annum, payable semi-annually.</p><p>Notes A: will mature on January 15, 2032.</p><p>Notes A: the effective interest rate of the notes is 8.20%.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000302",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 309,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>Notes B: aggregate principal amount of US$100.00 million.</p><p>Notes B: bear interest at 6.00% per annum, payable semi-annually.</p><p>Notes B: will mature on January 15, 2032.</p><p>Notes B: issued at 99.00% of principal.</p><p>Notes B: fees and expenses of US$1.00 million.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000303",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 273,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>Notes C: aggregate principal amount of US$100.00 million.</p><p>Notes C: bear interest at 6.00% per annum, payable semi-annually.</p><p>Notes C: will mature on January 15, 2032.</p><p>Notes C: net proceeds of approximately US$97.00 million.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000304",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 256,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>Notes D: aggregate principal amount of US$100.00 million.</p><p>Notes D: bear interest at 6.00% per annum, payable semi-annually.</p><p>Notes D: will mature on January 15, 2032.</p><p>Notes D: issued at 99.00% of principal.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000305",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 256,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>Notes E: aggregate principal amount of US$100.00 million.</p><p>Notes E: bear interest at 6.00% per annum, payable semi-annually.</p><p>Notes E: will mature on January 15, 2032.</p><p>Notes E: issued at 95.00% of principal.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000306",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 210,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>Notes F: aggregate principal amount of US$100.00 million.</p><p>Notes F: bear interest at 6.00% per annum, payable semi-annually.</p><p>Notes F: will mature on January 15, 2032.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000307",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 372,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>Notes G: aggregate principal amount of US$100.00 million.</p><p>Notes G: bear interest at 6.00% per annum, payable semi-annually.</p><p>Notes G: will mature on January 15, 2032.</p><p>Notes G: issued at 99.00% of principal.</p><p>Notes G: fees and expenses of US$1.00 million.</p><p>Notes G: net proceeds of approximately US$97.00 million.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000308",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 138,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>Notes H: aggregate principal amount of US$100.00 million.</p><p>Notes H: will mature on January 15, 2032.</p></body></html>",
+        "complete": true
+      }
+    ]
+  },
+  "mocks": {
+    "claude": {
+      "POST /v1/messages": [
+        {
+          "match": "Notes A:",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes A: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes A: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes A: will mature on January 15, 2032\"},{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"8.20\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes A: the effective interest rate of the notes is 8.20%\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Notes B:",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: will mature on January 15, 2032\"},{\"key\":\"financing_issue_price_pct\",\"value\":\"99.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: issued at 99.00% of principal\"},{\"key\":\"financing_fees_usd\",\"value\":\"1000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: fees and expenses of US$1.00 million\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Notes C:",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes C: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes C: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes C: will mature on January 15, 2032\"},{\"key\":\"financing_net_proceeds_usd\",\"value\":\"97000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes C: net proceeds of approximately US$97.00 million\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Notes D:",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes D: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes D: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes D: will mature on January 15, 2032\"},{\"key\":\"financing_issue_price_pct\",\"value\":\"99.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes D: issued at 99.00% of principal\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Notes E:",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes E: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes E: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes E: will mature on January 15, 2032\"},{\"key\":\"financing_issue_price_pct\",\"value\":\"95.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes E: issued at 95.00% of principal\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Notes F:",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes F: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes F: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes F: will mature on January 15, 2032\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Notes G:",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: will mature on January 15, 2032\"},{\"key\":\"financing_issue_price_pct\",\"value\":\"99.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: issued at 99.00% of principal\"},{\"key\":\"financing_fees_usd\",\"value\":\"1000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: fees and expenses of US$1.00 million\"},{\"key\":\"financing_net_proceeds_usd\",\"value\":\"97000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: net proceeds of approximately US$97.00 million\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Notes H:",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes H: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes H: will mature on January 15, 2032\"},{\"key\":\"financing_coupon_pct\",\"value\":null,\"unit\":null,\"period\":null,\"asOf\":null,\"quote\":null}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        }
+      ]
+    },
+    "codex": [
+      {
+        "match": "Notes A:",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes A: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes A: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes A: will mature on January 15, 2032\"},{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"8.20\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes A: the effective interest rate of the notes is 8.20%\"}]}"
+      },
+      {
+        "match": "Notes B:",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: will mature on January 15, 2032\"},{\"key\":\"financing_issue_price_pct\",\"value\":\"99.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: issued at 99.00% of principal\"},{\"key\":\"financing_fees_usd\",\"value\":\"1000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes B: fees and expenses of US$1.00 million\"}]}"
+      },
+      {
+        "match": "Notes C:",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes C: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes C: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes C: will mature on January 15, 2032\"},{\"key\":\"financing_net_proceeds_usd\",\"value\":\"97000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes C: net proceeds of approximately US$97.00 million\"}]}"
+      },
+      {
+        "match": "Notes D:",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes D: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes D: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes D: will mature on January 15, 2032\"},{\"key\":\"financing_issue_price_pct\",\"value\":\"99.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes D: issued at 99.00% of principal\"}]}"
+      },
+      {
+        "match": "Notes E:",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes E: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes E: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes E: will mature on January 15, 2032\"},{\"key\":\"financing_issue_price_pct\",\"value\":\"95.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes E: issued at 95.00% of principal\"}]}"
+      },
+      {
+        "match": "Notes F:",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes F: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes F: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes F: will mature on January 15, 2032\"}]}"
+      },
+      {
+        "match": "Notes G:",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_coupon_pct\",\"value\":\"6.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: bear interest at 6.00% per annum, payable semi-annually\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: will mature on January 15, 2032\"},{\"key\":\"financing_issue_price_pct\",\"value\":\"99.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: issued at 99.00% of principal\"},{\"key\":\"financing_fees_usd\",\"value\":\"1000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: fees and expenses of US$1.00 million\"},{\"key\":\"financing_net_proceeds_usd\",\"value\":\"97000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes G: net proceeds of approximately US$97.00 million\"}]}"
+      },
+      {
+        "match": "Notes H:",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_principal_usd\",\"value\":\"100000000\",\"unit\":\"USD\",\"period\":null,\"asOf\":null,\"quote\":\"Notes H: aggregate principal amount of US$100.00 million\"},{\"key\":\"financing_maturity\",\"value\":\"2032-01-15\",\"unit\":\"date\",\"period\":null,\"asOf\":null,\"quote\":\"Notes H: will mature on January 15, 2032\"},{\"key\":\"financing_coupon_pct\",\"value\":null,\"unit\":null,\"period\":null,\"asOf\":null,\"quote\":null}]}"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "facts.extract"
+      ]
+    }
+  ]
+}

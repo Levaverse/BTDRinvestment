@@ -34,7 +34,7 @@
           }
         }
       },
-      "GET /document/does-not-exist.htm": {
+      "GET /document/0000000000-00-000000/does-not-exist.htm": {
         "http": 404,
         "rawBody": "Not Found"
       }
