@@ -1,0 +1,14 @@
+{
+  "name": "edgar-failure",
+  "label": "EDGAR 故意失败",
+  "extends": "foundation-mocks",
+  "module": "foundation",
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.edgar-failure"
+      ]
+    }
+  ]
+}

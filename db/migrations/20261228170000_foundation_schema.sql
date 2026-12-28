@@ -394,6 +394,8 @@ create table e2e_runs (
   created_at timestamptz not null default now(),
   status text not null default 'active' check (status in ('active', 'cleaning', 'cleaned')),
   seeded jsonb not null default '[]',
+  refs jsonb not null default '{}',
+  mock_log jsonb not null default '[]',
   cleanup_progress jsonb not null default '[]',
   cleaned_at timestamptz,
   check (scope = 'live' or scope like 'e2e-%'),

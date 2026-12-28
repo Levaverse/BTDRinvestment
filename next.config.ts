@@ -7,6 +7,12 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // 不让 next dev 往受保护的 AGENTS.md 里加升级提醒（板块不能改 package.json，也不能自己升级）；文档规则区块照常保留。
   experimental: { agentUpgrade: false },
+  // 场景文件在运行时按名字读取：让 Vercel 把它们打进调试入口的函数包。
+  outputFileTracingIncludes: {
+    "/api/debug/run": ["./e2e/fixtures/scenarios/**/*.json"],
+    "/api/debug/real-chain": ["./e2e/fixtures/scenarios/**/*.json"],
+    "/debug": ["./e2e/fixtures/scenarios/**/*.json"],
+  },
   async headers() {
     return [
       {

@@ -50,6 +50,7 @@ export default defineConfig([
   },
   {
     files: ["e2e/**/*.ts"],
+    ignores: ["**/*.test.ts"],
     ...playwright.configs["flat/recommended"],
     rules: {
       ...playwright.configs["flat/recommended"].rules,
@@ -61,6 +62,7 @@ export default defineConfig([
   {
     // skipUnlessDelivered 在这里按交付开关整份跳过（附录 B.4），只许带条件的写法。
     files: ["e2e/support/**/*.ts"],
+    ignores: ["**/*.test.ts"],
     rules: { "playwright/no-skipped-test": ["error", { allowConditional: true }] },
   },
 ]);

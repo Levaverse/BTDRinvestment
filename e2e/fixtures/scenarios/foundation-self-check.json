@@ -1,0 +1,14 @@
+{
+  "name": "foundation-self-check",
+  "label": "地基自检",
+  "module": "foundation",
+  "clock": "2027-01-05T16:00:00Z",
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.self-check"
+      ]
+    }
+  ]
+}

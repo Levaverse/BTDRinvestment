@@ -1,0 +1,229 @@
+import "server-only";
+import { createAdapters, type MockLog, type MockSpec } from "@/lib/adapters";
+import { fixedClock } from "@/lib/adapters/clock";
+import { bindViewer } from "@/lib/auth/session";
+import { withWorkerTransaction } from "@/lib/db/admin";
+import type { Queryable } from "@/lib/db/types";
+import { loadRules, type Rules } from "@/lib/policy/rules";
+import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
+import { SimulatedCrash, type JobContext, type JsonValue } from "@/lib/runner/types";
+import { isE2eScope } from "@/lib/runtime";
+import { deepMerge, loadScenario, resolveValues, ScenarioError, type Scenario } from "./scenario";
+import { DebugRequestError } from "./errors";
+import { IDENT, insertRow } from "./seed";
+
+export { insertRow };
+
+// 调试入口背后的实现（plan 3.1）：登记运行、按场景预置数据并用指定时钟触发 runCycle、按运行编号读回契约数据、按登记清理。
+// 只接受 e2e- 开头、且已在 e2e_runs 登记的范围；生产里路由先判断环境，令牌正确也是 404（路由负责）。
+export { DebugRequestError };
+
+const system = <T,>(fn: (db: Queryable) => Promise<T>) => withWorkerTransaction(fn, { prepare: (db) => bindViewer(db, { kind: "system" }) });
+
+type RunRow = { status: string; seeded: string[]; refs: Record<string, string>; mock_log: unknown[]; cleanup_progress: string[] };
+
+async function runRow(db: Queryable, scope: string): Promise<RunRow | null> {
+  const r = await db.query<RunRow>("select status, seeded, refs, mock_log, cleanup_progress from e2e_runs where scope = $1", [scope]);
+  return r.rows[0] ?? null;
+}
+
+export function assertE2eScope(scope: unknown): asserts scope is string {
+  if (!isE2eScope(scope)) throw new DebugRequestError(400, "scope-not-allowed");
+}
+
+export async function registerRun(scope: unknown): Promise<{ scope: string; created: boolean }> {
+  assertE2eScope(scope);
+  return system(async (db) => {
+    const existing = await runRow(db, scope);
+    if (existing?.status === "cleaned" || existing?.status === "cleaning") throw new DebugRequestError(409, "run-already-cleaned");
+    if (existing) return { scope, created: false };
+    await db.query("insert into e2e_runs (scope, produced_by) values ($1, 'foundation.debug') on conflict (scope) do nothing", [scope]);
+    return { scope, created: true };
+  });
+}
+
+async function requireActive(db: Queryable, scope: string): Promise<RunRow> {
+  const row = await runRow(db, scope);
+  if (!row) throw new DebugRequestError(400, "run-not-registered");
+  if (row.status !== "active") throw new DebugRequestError(409, "run-not-active");
+  return row;
+}
+
+export async function ensureRegistered(scope: unknown): Promise<string> {
+  assertE2eScope(scope);
+  await system((db) => requireActive(db, scope));
+  return scope;
+}
+
+/** 步骤的 Mock 覆盖到"请求键"这一层：同一个请求键的响应整条替换，不和场景里的那条合并。公链按链编号再分一层。 */
+export function mergeMocks(base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const [adapter, scripts] of Object.entries(over)) {
+    const prev = (out[adapter] ?? {}) as Record<string, unknown>;
+    if (adapter === "chain" && scripts && typeof scripts === "object" && !Array.isArray(scripts)) {
+      const merged: Record<string, unknown> = { ...prev };
+      for (const [chainId, script] of Object.entries(scripts as Record<string, unknown>)) merged[chainId] = { ...((prev[chainId] ?? {}) as object), ...(script as object) };
+      out[adapter] = merged;
+    } else if (Array.isArray(scripts) || !scripts || typeof scripts !== "object") out[adapter] = scripts;
+    else out[adapter] = { ...prev, ...(scripts as object) };
+  }
+  return out;
+}
+
+export type RunResult = { scope: string; scenario: string; refs: Record<string, string>; cycles: CycleReport[] };
+
+/** 运行一个场景：第一次先灌它的种子，再按顺序跑步骤（给了 step 就只跑那一步）。 */
+export async function runScenario(input: { scope: unknown; scenario: unknown; step?: unknown; attempt?: unknown; data?: Record<string, unknown> }): Promise<RunResult> {
+  const scope = await ensureRegistered(input.scope);
+  if (typeof input.scenario !== "string") throw new DebugRequestError(400, "scenario-required");
+  let scenario: Scenario;
+  try {
+    scenario = loadScenario(input.scenario);
+  } catch (error) {
+    throw new DebugRequestError(400, error instanceof Error ? error.message : "bad-scenario");
+  }
+  const refs: Record<string, string> = {};
+  const ctxValues = { scope, clock: scenario.clock, refs };
+  const seed = resolveValues(scenario.seed, ctxValues);
+  const baseData = resolveValues(deepMerge(scenario.data, input.data ?? {}), ctxValues);
+  const baseMocks = resolveValues(scenario.mocks, ctxValues);
+  await system(async (db) => {
+    const row = await requireActive(db, scope);
+    if (row.seeded.includes(scenario.name)) return;
+    for (const [table, rows] of Object.entries(seed)) for (const r of rows) await insertRow(db, table, scope, r);
+    await db.query("update e2e_runs set seeded = seeded || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [scope, JSON.stringify([scenario.name]), JSON.stringify(refs)]);
+  });
+  const steps = typeof input.step === "string" ? scenario.steps.filter((s) => s.name === input.step) : scenario.steps;
+  if (steps.length === 0) throw new DebugRequestError(400, "no-such-step");
+  const attempt = typeof input.attempt === "number" && Number.isInteger(input.attempt) && input.attempt > 0 ? input.attempt : 1;
+  const rules = loadRules((baseData.rulesOverride as Partial<Rules> | undefined) ?? undefined);
+  const cycles: CycleReport[] = [];
+  for (const step of steps) {
+    const stepCtx = { scope, clock: scenario.clock, refs };
+    const clockIso = step.clock ? resolveValues(step.clock, stepCtx) : scenario.clock;
+    if (step.seed) {
+      const stepSeed = resolveValues(step.seed, stepCtx);
+      await system(async (db) => {
+        const already = (await runRow(db, scope))?.seeded.includes(`${scenario.name}#${step.name}`);
+        if (already) return;
+        for (const [table, rows] of Object.entries(stepSeed)) for (const r of rows) await insertRow(db, table, scope, r);
+        await db.query("update e2e_runs set seeded = seeded || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [scope, JSON.stringify([`${scenario.name}#${step.name}`]), JSON.stringify(refs)]);
+      });
+    }
+    const clock = fixedClock(clockIso);
+    const log: MockLog = { requests: [], codex: [], mail: [] };
+    const mocks = mergeMocks(baseMocks, resolveValues(step.mocks ?? {}, stepCtx)) as MockSpec;
+    const data = deepMerge(baseData, resolveValues(step.data ?? {}, stepCtx)) as Record<string, JsonValue>;
+    const ctx: JobContext = {
+      scope,
+      cycleId: `${scenario.name}:${step.name}:${clockIso}:${attempt}`,
+      now: clock.now(),
+      clock,
+      adapters: createAdapters({ mocks, clock, log }),
+      rules,
+      db: (fn) => system(fn),
+      fault(point) {
+        if (step.crashAt === point) throw new SimulatedCrash(point);
+      },
+      totpSecret: () => (typeof data.totpSecret === "string" ? data.totpSecret : null),
+      ensureRunnerLock: async () => true,
+      scenario: { name: scenario.name, step: step.name, data },
+    };
+    const report = await runCycle({ ctx, only: step.jobs });
+    cycles.push(report);
+    await system((db) =>
+      db.query("update e2e_runs set mock_log = mock_log || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [
+        scope,
+        JSON.stringify([{ step: `${scenario.name}:${step.name}`, requests: log.requests.map((r) => ({ adapter: r.adapter, key: r.key, body: r.body?.slice(0, 2000) ?? null })), codex: log.codex.length, mail: log.mail.map((m) => ({ to: m.to, subject: m.subject })) }]),
+        JSON.stringify(refs),
+      ]),
+    );
+  }
+  return { scope, scenario: scenario.name, refs, cycles };
+}
+
+const REDACT: Record<string, string[]> = { command_secrets: ["code"], disclosure_documents: ["body"] };
+
+async function scopedTables(db: Queryable): Promise<string[]> {
+  const r = await db.query<{ table_name: string }>(`
+    select c.table_name from information_schema.columns c join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+     where c.table_schema = current_schema() and c.column_name = 'scope' and t.table_type = 'BASE TABLE' order by c.table_name`);
+  return r.rows.map((x) => x.table_name).filter((t) => IDENT.test(t));
+}
+
+export type ReadBack = { scope: string; status: string; refs: Record<string, string>; mockLog: unknown[]; tables: Record<string, Array<Record<string, unknown>>> };
+
+/** 按运行编号读回：这个范围在每张带 scope 的表里的行（动态码只说有没有，披露正文只给长度）。 */
+export async function readBack(scope: unknown): Promise<ReadBack> {
+  assertE2eScope(scope);
+  return system(async (db) => {
+    const run = await runRow(db, scope);
+    if (!run) throw new DebugRequestError(400, "run-not-registered");
+    const tables: ReadBack["tables"] = {};
+    for (const t of await scopedTables(db)) {
+      if (t === "e2e_runs") continue;
+      const rows = (await db.query<Record<string, unknown>>(`select * from ${t} where scope = $1 limit 500`, [scope])).rows;
+      for (const r of rows) for (const col of REDACT[t] ?? []) if (col in r) r[col] = r[col] === null ? null : `[redacted:${String(r[col]).length}]`;
+      tables[t] = rows;
+    }
+    return { scope, status: run.status, refs: run.refs, mockLog: run.mock_log, tables };
+  });
+}
+
+export class CleanupInterrupted extends Error {
+  readonly done: string[];
+  constructor(done: string[]) {
+    super("cleanup-interrupted");
+    this.done = done;
+  }
+}
+
+/** 按登记的编号逐表删除；中途失败可以续清；最后才把登记标为已清理。可以重复调用。 */
+export async function cleanupRun(scope: unknown, opts: { failAfter?: number } = {}): Promise<{ scope: string; tables: number; status: "cleaned" }> {
+  assertE2eScope(scope);
+  const { tables, done } = await system(async (db) => {
+    const run = await runRow(db, scope);
+    if (!run) throw new DebugRequestError(400, "run-not-registered");
+    if (run.status === "active") await db.query("update e2e_runs set status = 'cleaning' where scope = $1", [scope]);
+    return { tables: (await scopedTables(db)).filter((t) => t !== "e2e_runs"), done: run.cleanup_progress };
+  });
+  let removedThisCall = 0;
+  for (const t of tables) {
+    if (done.includes(t)) continue;
+    if (opts.failAfter !== undefined && removedThisCall >= opts.failAfter) throw new CleanupInterrupted([...done]);
+    await system(async (db) => {
+      await db.query(`delete from ${t} where scope = $1`, [scope]);
+      await db.query("update e2e_runs set cleanup_progress = cleanup_progress || $2::jsonb where scope = $1", [scope, JSON.stringify([t])]);
+    });
+    done.push(t);
+    removedThisCall += 1;
+  }
+  await system((db) => db.query("update e2e_runs set status = 'cleaned', cleaned_at = now(), mock_log = '[]'::jsonb where scope = $1", [scope]));
+  return { scope, tables: tables.length, status: "cleaned" };
+}
+
+/** run-scope-denied 用：live 范围几张表的行数（只是计数，不含内容）。 */
+export async function liveCounts(): Promise<Record<string, number>> {
+  return system(async (db) => {
+    const out: Record<string, number> = {};
+    for (const t of ["job_runs", "e2e_runs", "commands", "real_chain_records"]) {
+      const r = await db.query<{ n: string }>(`select count(*)::text as n from ${t} where scope = 'live'`);
+      out[t] = Number(r.rows[0]?.n ?? "0");
+    }
+    return out;
+  });
+}
+
+/** 预检用：数据库身份（角色名与项目编号，不含连接串）。 */
+export async function databaseIdentity(): Promise<{ databaseRole: string; databaseProject: string | null }> {
+  const { withWebTransaction } = await import("@/lib/db/server");
+  const role = await withWebTransaction(async (db) => (await db.query<{ r: string }>("select current_user::text as r")).rows[0]?.r ?? "", { readOnly: true });
+  let project: string | null = null;
+  try {
+    const host = new URL(process.env.PREVIEW_SLOT_DATABASE_URL && process.env.PREVIEW_SCHEMA_MODE === "slots" ? process.env.PREVIEW_SLOT_DATABASE_URL : process.env.DATABASE_URL ?? "").hostname;
+    project = host.split(".")[0]?.replace(/-pooler$/, "") ?? null;
+  } catch {
+    project = null;
+  }
+  return { databaseRole: role, databaseProject: project };
+}

@@ -1,0 +1,33 @@
+{
+  "name": "exchange-sample",
+  "label": "交易所样板",
+  "extends": "foundation-mocks",
+  "module": "foundation",
+  "steps": [
+    {
+      "name": "normal",
+      "jobs": [
+        "foundation.exchange-sample"
+      ]
+    },
+    {
+      "name": "missing-field",
+      "jobs": [
+        "foundation.exchange-sample"
+      ],
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/account/apiRestrictions": {
+            "body": {
+              "ipRestrict": true,
+              "enableWithdrawals": false,
+              "enableInternalTransfer": false,
+              "enableMargin": false,
+              "enableFutures": false
+            }
+          }
+        }
+      }
+    }
+  ]
+}

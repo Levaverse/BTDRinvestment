@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import "./e2e/support/env";
 
 // 附录 B.4：BASE_URL 指向预览；没有就自动起本机开发服务器（端口读 PORT，不借用别人的服务）。
 const port = Number(process.env.PORT ?? "3000");

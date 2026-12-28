@@ -1,0 +1,14 @@
+{
+  "name": "outbox",
+  "label": "通知发件箱样板",
+  "module": "foundation",
+  "clock": "2027-01-05T16:00:00Z",
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.outbox-sample"
+      ]
+    }
+  ]
+}

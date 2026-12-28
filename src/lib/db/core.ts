@@ -8,11 +8,14 @@ const pools = new Map<string, Pool>();
 
 export function poolFor(url: string | undefined, name: string): Pool {
   if (!url) throw new DatabaseUnavailableError("unreachable", `${name} 没有配置`);
-  const existing = pools.get(name + "|" + url);
+  // 本机 PGlite 复验库只有一个会话：网页与后台共用一条连接，事务一个接一个跑。
+  const local = process.env.LOCAL_DATABASE_ROLE === "on" && !process.env.VERCEL_ENV && !process.env.RUNNER_ENV;
+  const key = local ? "local|" + url : name + "|" + url;
+  const existing = pools.get(key);
   if (existing) return existing;
-  const pool = new Pool({ connectionString: url, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, max: 5, idleTimeoutMillis: 10_000 });
+  const pool = new Pool({ connectionString: url, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, max: local ? 1 : 5, idleTimeoutMillis: 10_000 });
   pool.on("error", () => undefined);
-  pools.set(name + "|" + url, pool);
+  pools.set(key, pool);
   return pool;
 }
 

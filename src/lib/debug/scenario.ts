@@ -1,0 +1,123 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+
+// 场景文件 e2e/fixtures/scenarios/<名字>.json（plan 3.1"诊断与测试入口"）：时钟、各 Mock 的返回、预置的上游数据、要跑的任务。
+// 写法：
+//   "@<名字>"            → 这次运行里固定的 UUID（按范围推导：并行的运行各用各的，互不冲突）；
+//   "~clock"、"~clock+90m"、"~clock-25m"、"~clock+2d" → 相对场景时钟的 UTC 时刻；
+//   extends：继承另一个场景（种子按表追加，mocks、data 深合并，steps 有就覆盖）。
+const NAME = /^[a-z0-9][a-z0-9-]{1,60}$/;
+const Step = z.object({
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/),
+  clock: z.string().optional(),
+  jobs: z.array(z.string().regex(/^[a-z]+\.[a-z0-9-]+$/)).default([]),
+  mocks: z.record(z.string(), z.unknown()).optional(),
+  seed: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+  crashAt: z.string().optional(),
+});
+export const ScenarioSchema = z.object({
+  name: z.string().regex(NAME),
+  label: z.string().min(1),
+  module: z.string(),
+  extends: z.string().regex(NAME).optional(),
+  clock: z.string().optional(),
+  data: z.record(z.string(), z.unknown()).default({}),
+  seed: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).default({}),
+  mocks: z.record(z.string(), z.unknown()).default({}),
+  steps: z.array(Step).default([]),
+});
+export type Scenario = z.infer<typeof ScenarioSchema> & { clock: string };
+export type ScenarioStep = z.infer<typeof Step>;
+
+export const SCENARIO_DIR = join(process.cwd(), "e2e/fixtures/scenarios");
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export function deepMerge<T>(base: T, over: unknown): T {
+  if (!isObj(base) || !isObj(over)) return (over === undefined ? base : over) as T;
+  const out: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(over)) out[k] = k in out ? deepMerge(out[k], v) : v;
+  return out as T;
+}
+
+function readRaw(name: string): unknown {
+  if (!NAME.test(name)) throw new ScenarioError("场景名不合规");
+  try {
+    return JSON.parse(readFileSync(join(SCENARIO_DIR, `${name}.json`), "utf8"));
+  } catch {
+    throw new ScenarioError(`没有这个场景：${name}`);
+  }
+}
+
+export class ScenarioError extends Error {}
+
+export function loadScenario(name: string, depth = 0): Scenario {
+  if (depth > 3) throw new ScenarioError("场景继承太深");
+  const parsed = ScenarioSchema.safeParse(readRaw(name));
+  if (!parsed.success) throw new ScenarioError(`场景 ${name} 的格式不对：${parsed.error.issues[0]?.message ?? ""}`);
+  const own = parsed.data;
+  if (own.name !== name) throw new ScenarioError(`场景文件名与 name 不一致：${name}`);
+  if (!own.extends) {
+    if (!own.clock) throw new ScenarioError(`场景 ${name} 没有时钟`);
+    return { ...own, clock: own.clock };
+  }
+  const parent = loadScenario(own.extends, depth + 1);
+  const seed: Scenario["seed"] = { ...parent.seed };
+  for (const [table, rows] of Object.entries(own.seed)) seed[table] = [...(seed[table] ?? []), ...rows];
+  return {
+    ...own,
+    clock: own.clock ?? parent.clock,
+    data: deepMerge(parent.data, own.data),
+    seed,
+    mocks: deepMerge(parent.mocks, own.mocks),
+    steps: own.steps.length ? own.steps : parent.steps,
+  };
+}
+
+/** 按范围推导的稳定 UUID：同一次运行里同一个名字永远得到同一个编号。 */
+export function scopedId(scope: string, ref: string): string {
+  const h = createHash("sha256").update(`${scope}|${ref}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${((parseInt(h.slice(16, 17), 16) & 0x3) | 0x8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+const REF = /^@[a-z0-9][a-z0-9-]{0,60}$/;
+const CLOCK = /^~clock(?:([+-])(\d+)([smhd]))?$/;
+const UNIT = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+
+/** 把场景里的 "@名字"、"~clock±n单位" 换成这次运行的值；refs 记下用到的名字。 */
+export function resolveValues<T>(value: T, ctx: { scope: string; clock: string; refs: Record<string, string> }): T {
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") {
+      if (REF.test(v)) {
+        const id = scopedId(ctx.scope, v);
+        ctx.refs[v] = id;
+        return id;
+      }
+      const m = CLOCK.exec(v);
+      if (m) {
+        const base = new Date(ctx.clock).getTime();
+        const delta = m[1] ? (m[1] === "+" ? 1 : -1) * Number(m[2]) * UNIT[m[3] as keyof typeof UNIT] : 0;
+        return new Date(base + delta).toISOString();
+      }
+      return v;
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  return walk(value) as T;
+}
+
+/** 场景下拉框：名字与中文名。 */
+export function listScenarios(names: string[]): Array<{ name: string; label: string }> {
+  return names.flatMap((n) => {
+    try {
+      const s = loadScenario(n);
+      return [{ name: s.name, label: s.label }];
+    } catch {
+      return [];
+    }
+  });
+}

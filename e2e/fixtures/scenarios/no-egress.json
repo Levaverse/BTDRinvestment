@@ -1,0 +1,28 @@
+{
+  "name": "no-egress",
+  "label": "无外呼",
+  "extends": "foundation-mocks",
+  "module": "foundation",
+  "data": {
+    "queries": [
+      {
+        "name": "exact",
+        "chainId": 8453,
+        "to": "0x00000000000000000000000000000000000000b0",
+        "usdc": "0x00000000000000000000000000000000000000a1",
+        "windowStart": "2027-01-05T14:40:00.000Z",
+        "windowEnd": "2027-01-05T16:00:00.000Z",
+        "amount": "500.000000"
+      }
+    ],
+    "start": "2027-01-04"
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.no-egress"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,313 @@
+{
+  "name": "tables-roundtrip",
+  "label": "表读写样板",
+  "module": "foundation",
+  "clock": "2027-01-05T16:00:00Z",
+  "data": {
+    "rows": {
+      "disclosures": {
+        "id": "@rt-disclosures",
+        "accession": "0001899123-27-000004",
+        "form": "6-K",
+        "filed_at": "~clock",
+        "url": "https://example.com/synthetic6k.htm",
+        "source_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "complete": true
+      },
+      "disclosure_documents": {
+        "id": "@rt-disclosure-documents",
+        "accession": "0001899123-27-000004",
+        "name": "synthetic6k.htm",
+        "content_type": "text/html",
+        "bytes": 1200,
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "body": "<html>synthetic</html>",
+        "complete": true
+      },
+      "facts": {
+        "id": "@rt-facts",
+        "fact_key": "current_ratio",
+        "value": "1.12",
+        "unit": "ratio",
+        "period": "2026-Q3",
+        "as_of": "2026-09-30",
+        "accession": "0001899123-27-000004",
+        "quote": "synthetic quote",
+        "method": "code",
+        "status": "confirmed"
+      },
+      "model_calls": {
+        "id": "@rt-model-calls",
+        "accession": "0001899123-27-000004",
+        "provider": "claude",
+        "attempt": 1,
+        "status": "ok",
+        "model": "claude-opus-5-6",
+        "reserve_usd": "0.50",
+        "cost_usd": "0.12",
+        "usage": {
+          "input_tokens": 100
+        }
+      },
+      "decisions": {
+        "id": "@rt-decisions",
+        "decision_date": "2027-01-05",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet",
+            "basis": "synthetic"
+          }
+        ],
+        "condition_states": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet"
+          }
+        ],
+        "conclusion": "no-buy"
+      },
+      "buy_rounds": {
+        "id": "@rt-buy-rounds",
+        "tier": "scout-1",
+        "tranche": 1,
+        "opened_on": "2027-01-05",
+        "expires_on": "2027-01-19",
+        "status": "open"
+      },
+      "red_flags": {
+        "id": "@rt-red-flags",
+        "code": "R4",
+        "basis": "0001899123-27-000004",
+        "detected_on": "2027-01-05"
+      },
+      "sell_proposals": {
+        "id": "@rt-sell-proposals",
+        "source": "rules",
+        "tier": "scout-1",
+        "shares": "32",
+        "reason": "R4",
+        "reason_key": "R4:rt",
+        "price_floor": "2.94",
+        "valid_until": "~clock+1d",
+        "status": "open"
+      },
+      "commands": {
+        "id": "@rt-commands",
+        "kind": "pause",
+        "submitted_at": "~clock"
+      },
+      "order_intents": {
+        "id": "@rt-order-intents",
+        "intent_key": "scout-1",
+        "attempt": 1,
+        "client_order_id": "scout-1-1-0123456789abcdef0123456789",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "32",
+        "reserved_usdc": "98.42",
+        "status": "reserved"
+      },
+      "fills": {
+        "id": "@rt-fills",
+        "execution_id": "exec_rt",
+        "order_intent_id": "@rt-order",
+        "client_order_id": "scout-1-1-0123456789abcdef0123456789",
+        "quantity": "32",
+        "price": "3.05",
+        "filled_at": "~clock"
+      },
+      "account_snapshots": {
+        "id": "@rt-account-snapshots",
+        "taken_at": "~clock",
+        "usdc_free": "902.23",
+        "usdc_locked": "0",
+        "source": "api"
+      },
+      "corp_actions": {
+        "id": "@rt-corp-actions",
+        "external_id": "ca_rt",
+        "symbol": "BTDR",
+        "kind": "SYNTHETIC_SPLIT",
+        "raw": {
+          "type": "SYNTHETIC_SPLIT"
+        }
+      },
+      "system_state": {
+        "id": "@rt-system-state",
+        "mode": "watch",
+        "pause_level": "none",
+        "updated_by": "roundtrip"
+      },
+      "state_events": {
+        "id": "@rt-state-events",
+        "kind": "pause",
+        "from_value": "none",
+        "to_value": "buy",
+        "reason": "roundtrip",
+        "actor": "auto"
+      },
+      "notifications": {
+        "id": "@rt-notifications",
+        "event_key": "rt:1",
+        "level": "immediate",
+        "template": "generic",
+        "params": {
+          "a": 1
+        }
+      },
+      "delivery_attempts": {
+        "id": "@rt-delivery-attempts",
+        "notification_id": "@rt-note",
+        "channel": "email",
+        "attempt": 1,
+        "outcome": "sent"
+      },
+      "command_secrets": {
+        "id": "@rt-command-secrets",
+        "command_id": "@rt-command",
+        "code": "123456"
+      },
+      "totp_uses": {
+        "id": "@rt-totp-uses",
+        "period": 59934000,
+        "command_id": "@rt-command"
+      },
+      "totp_locks": {
+        "id": "@rt-totp-locks",
+        "failures": 0
+      },
+      "job_runs": {
+        "id": "@rt-job-runs",
+        "cycle_id": "rt",
+        "job": "foundation.rt",
+        "expected": true,
+        "status": "ok",
+        "details": {
+          "x": 1
+        }
+      },
+      "scan_receipts": {
+        "id": "@rt-scan-receipts",
+        "scanned_at": "~clock",
+        "complete": true,
+        "latest_accession": "0001899123-27-000004",
+        "all_judged": true
+      },
+      "trial_runs": {
+        "id": "@rt-trial-runs",
+        "status": "not_started"
+      },
+      "trade_reviews": {
+        "id": "@rt-trade-reviews",
+        "summary": "roundtrip"
+      },
+      "real_chain_records": {
+        "id": "@rt-real-chain-records",
+        "run_id": "rt",
+        "kind": "external",
+        "external_ref": "0001899123-27-000004",
+        "status": "ok",
+        "record_count": 1
+      },
+      "e2e_runs": {
+        "id": "@rt-e2e-runs",
+        "status": "active"
+      },
+      "followers": {
+        "id": "@rt-followers",
+        "privy_user_id": "did:privy:rtfollower000000000000000",
+        "signer_address": "0x00000000000000000000000000000000000000f1",
+        "email": "rt@example.com",
+        "approved_at": "~clock",
+        "status": "approved"
+      },
+      "follow_claims": {
+        "id": "@rt-follow-claims",
+        "follower_id": "@rt-follower",
+        "chain_id": 8453,
+        "amount": "500.000000",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "registered_at": "~clock",
+        "status": "searching"
+      },
+      "follow_deposits": {
+        "id": "@rt-follow-deposits",
+        "claim_id": "@rt-claim",
+        "follower_id": "@rt-follower",
+        "binance_deposit_id": "dep_rt",
+        "credited_amount": "499.500000",
+        "status": "credited"
+      },
+      "follow_locks": {
+        "id": "@rt-follow-locks",
+        "version": 1,
+        "is_current": true,
+        "state": "open"
+      },
+      "follow_allocations": {
+        "id": "@rt-follow-allocations",
+        "fill_id": "exec_rt",
+        "holder": "owner",
+        "shares": "32",
+        "amount": "97.60",
+        "fee": "0.17",
+        "lock_version": 1
+      },
+      "redemptions": {
+        "id": "@rt-redemptions",
+        "follower_id": "@rt-follower",
+        "trigger_kind": "self",
+        "submitted_at": "~clock"
+      },
+      "redeem_nonces": {
+        "id": "@rt-redeem-nonces",
+        "follower_id": "@rt-follower",
+        "nonce": "nonce-rt-0001"
+      },
+      "payouts": {
+        "id": "@rt-payouts",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "pending",
+        "redemption_id": "@rt-redemption"
+      },
+      "chain_checks": {
+        "id": "@rt-chain-checks",
+        "chain_id": 8453,
+        "available": true
+      },
+      "holder_ledger": {
+        "id": "@rt-holder-ledger",
+        "holder": "owner",
+        "available": "100.000000"
+      },
+      "holder_ledger_moves": {
+        "id": "@rt-holder-ledger-moves",
+        "holder": "owner",
+        "kind": "credit",
+        "ref": "rt",
+        "amount": "100.000000",
+        "reason": "roundtrip"
+      },
+      "privy_accounts": {
+        "id": "@rt-privy-accounts",
+        "privy_user_id": "did:privy:rtaccount0000000000000000"
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.tables-roundtrip"
+      ]
+    }
+  ]
+}

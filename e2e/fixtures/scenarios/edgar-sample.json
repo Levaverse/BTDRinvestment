@@ -1,0 +1,14 @@
+{
+  "name": "edgar-sample",
+  "label": "EDGAR 样板",
+  "extends": "foundation-mocks",
+  "module": "foundation",
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.edgar-sample"
+      ]
+    }
+  ]
+}

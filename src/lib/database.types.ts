@@ -421,7 +421,9 @@ export type Database = {
           "cleanup_progress": Json;
           "created_at": string;
           "id": string;
+          "mock_log": Json;
           "produced_by": string;
+          "refs": Json;
           "scope": string;
           "seeded": Json;
           "status": string;
@@ -431,7 +433,9 @@ export type Database = {
           "cleanup_progress"?: Json;
           "created_at"?: string;
           "id"?: string;
+          "mock_log"?: Json;
           "produced_by": string;
+          "refs"?: Json;
           "scope": string;
           "seeded"?: Json;
           "status"?: string;
@@ -441,7 +445,9 @@ export type Database = {
           "cleanup_progress"?: Json;
           "created_at"?: string;
           "id"?: string;
+          "mock_log"?: Json;
           "produced_by"?: string;
+          "refs"?: Json;
           "scope"?: string;
           "seeded"?: Json;
           "status"?: string;
