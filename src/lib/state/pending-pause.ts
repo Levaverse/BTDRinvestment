@@ -10,13 +10,22 @@ export async function hasPendingPause(db: Queryable, scope: string): Promise<boo
   }
 }
 
-/** 实际生效的暂停级别：系统状态与未处理的暂停指令合在一起；读不到按全停。 */
+/**
+ * 实际生效的暂停级别：系统状态与未处理的暂停指令合在一起；读不到按全停。
+ * 两样在同一条语句里读（同一个快照，第四次审查 F19）：分两次查时，另一个事务恰好在中间把暂停指令落实成全停并标为已处理，
+ * 第一次读到旧的 none、第二次又看不到这条指令，合起来就成了 none。
+ */
 export async function effectivePause(db: Queryable, scope: string): Promise<"none" | "buy" | "all"> {
   try {
-    const row = (await db.query<{ pause_level: "none" | "buy" | "all" }>("select pause_level from system_state where scope = $1", [scope])).rows[0];
+    const row = (await db.query<{ pause_level: "none" | "buy" | "all"; pending_pause: boolean }>(
+      `select s.pause_level,
+              exists (select 1 from commands c where c.scope = s.scope and c.kind = 'pause' and c.exec_status = 'pending') as pending_pause
+         from system_state s where s.scope = $1`,
+      [scope],
+    )).rows[0];
     if (!row) return "all";
-    if (await hasPendingPause(db, scope)) return "all";
-    return row.pause_level;
+    if (row.pending_pause !== false) return "all";
+    return row.pause_level === "none" || row.pause_level === "buy" ? row.pause_level : "all";
   } catch {
     return "all";
   }
