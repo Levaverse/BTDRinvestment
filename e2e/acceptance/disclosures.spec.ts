@@ -25,10 +25,23 @@ test("disclosures:dedupe 场景新披露：同一份出现两次只记一条，�
 });
 
 test("disclosures:ir-missing 场景邮件先到：IR 邮件有而 EDGAR 24 小时内没有，产生一条提醒，不影响买卖判断", async ({ run }) => {
-  await run.scenario("disclosures-ir-first");
-  const notes = (await run.rows("notifications")).filter((n) => n.template === "disclosure-missed");
+  // 第 8 轮审查 F3：原来只跑完整个场景、看结束时有一条提醒——24 小时内就提醒了已补披露的邮件（<ir-0002>）、却漏掉真正超时的那封（<ir-0001>）也能过。
+  // 场景本来就分两步：early（时钟 −70h）时 <ir-0002> 才到 10 小时、EDGAR 还没有对应的 6-K，不到 24 小时，必须没有提醒；
+  // main 时 EDGAR 已有 <ir-0002> 到达后 18 小时的 6-K（24 小时内补上了，不提醒），<ir-0001> 到了 25 小时 EDGAR 仍没有，提醒它、只提醒一次。
+  // 哪一封靠 params.messageId 认（docs/wiring.md"场景约定·漏读提醒"）。
+  const missed = async () => (await run.rows("notifications")).filter((n) => n.template === "disclosure-missed");
+  await run.scenario("disclosures-ir-first", { step: "early" });
+  expect(await missed()).toHaveLength(0);
+  expect((await run.jobIn("early", "disclosures.inbox")).status).not.toBe("crashed");
+  await run.scenario("disclosures-ir-first", { step: "main" });
+  const notes = await missed();
   expect(notes).toHaveLength(1);
   expect(notes[0]).toMatchObject({ produced_by: "disclosures.inbox", recipient: "owner" });
+  expect((notes[0]?.params as Record<string, unknown> | undefined)?.messageId).toBe("<ir-0001@example.com>");
+  expect(notes.some((n) => (n.params as Record<string, unknown> | undefined)?.messageId === "<ir-0002@example.com>")).toBe(false);
+  // 再跑一次 main 不重复提醒（同一事件键只有一条）。
+  await run.scenario("disclosures-ir-first", { step: "main", attempt: 2 });
+  expect(await missed()).toHaveLength(1);
   expect((await run.rows("system_state"))[0]).toMatchObject({ pause_level: "none" });
   expect(await run.rows("state_events")).toEqual([]);
 });
