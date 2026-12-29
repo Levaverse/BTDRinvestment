@@ -22,6 +22,19 @@
         "limit_price": "3.06",
         "quantity": "32",
         "reserved_usdc": "0",
+        "status": "partial_canceled",
+        "fee": "0.17"
+      },
+      {
+        "id": "@order-scout-1-2",
+        "intent_key": "scout-1",
+        "attempt": 2,
+        "client_order_id": "scout-1-2-00000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "12",
+        "reserved_usdc": "0",
         "status": "filled",
         "fee": "0.17"
       }
@@ -30,8 +43,16 @@
       {
         "execution_id": "exec-scout-1",
         "order_intent_id": "@order-scout-1",
-        "client_order_id": "scout-1-1",
-        "quantity": "32",
+        "client_order_id": "scout-1-1-00000000000000000000000000",
+        "quantity": "20",
+        "price": "3.05",
+        "filled_at": "2026-12-28T15:30:00.000Z"
+      },
+      {
+        "execution_id": "exec-scout-1-2",
+        "order_intent_id": "@order-scout-1-2",
+        "client_order_id": "scout-1-2-00000000000000000000000000",
+        "quantity": "12",
         "price": "3.05",
         "filled_at": "2027-01-05T15:30:00.000Z"
       }
@@ -40,14 +61,14 @@
       {
         "accession": "0001899123-27-000021",
         "form": "6-K",
-        "filed_at": "2027-01-04T13:00:00.000Z",
+        "filed_at": "2026-12-24T13:00:00.000Z",
         "complete": true,
         "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
       },
       {
         "accession": "0001899123-27-000022",
         "form": "6-K",
-        "filed_at": "2027-01-04T13:00:00.000Z",
+        "filed_at": "2026-12-24T13:00:00.000Z",
         "complete": true,
         "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
       },

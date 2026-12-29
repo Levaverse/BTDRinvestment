@@ -1420,7 +1420,30 @@
           "clock": "2027-04-03T00:30:00Z",
           "jobs": [
             "rules.decide"
-          ]
+          ],
+          "seed": {
+            "disclosures": [
+              {
+                "accession": "0001899123-27-000051",
+                "form": "6-K",
+                "filed_at": "2027-04-02T12:00:00.000Z",
+                "complete": true,
+                "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+              }
+            ],
+            "facts": [
+              {
+                "fact_key": "phase1_delivered",
+                "value": "true",
+                "unit": "n/a",
+                "period": "2027-Q1",
+                "accession": "0001899123-27-000051",
+                "quote": "synthetic quote for phase1_delivered",
+                "method": "code+models",
+                "status": "confirmed"
+              }
+            ]
+          }
         }
       ]
     },
@@ -1438,7 +1461,46 @@
             "status": "confirmed"
           }
         ]
-      }
+      },
+      "steps": [
+        {
+          "name": "day-1",
+          "clock": "2027-01-06T01:30:00Z",
+          "jobs": [
+            "rules.decide"
+          ]
+        },
+        {
+          "name": "day-2",
+          "clock": "2027-01-07T01:30:00Z",
+          "jobs": [
+            "rules.decide"
+          ],
+          "seed": {
+            "disclosures": [
+              {
+                "accession": "0001899123-27-000052",
+                "form": "6-K",
+                "filed_at": "2027-01-06T13:00:00.000Z",
+                "complete": true,
+                "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+              }
+            ],
+            "facts": [
+              {
+                "fact_key": "financing_effective_rate_pct",
+                "value": "8.50",
+                "unit": "n/a",
+                "period": "2026-Q4",
+                "accession": "0001899123-27-000052",
+                "quote": "synthetic quote for financing_effective_rate_pct",
+                "method": "code+models",
+                "status": "confirmed"
+              }
+            ]
+          }
+        }
+      ]
     },
     "R3": {
       "seed": {
@@ -1494,7 +1556,46 @@
             "status": "confirmed"
           }
         ]
-      }
+      },
+      "steps": [
+        {
+          "name": "day-1",
+          "clock": "2027-01-06T01:30:00Z",
+          "jobs": [
+            "rules.decide"
+          ]
+        },
+        {
+          "name": "day-2",
+          "clock": "2027-01-07T01:30:00Z",
+          "jobs": [
+            "rules.decide"
+          ],
+          "seed": {
+            "disclosures": [
+              {
+                "accession": "0001899123-27-000053",
+                "form": "6-K/A",
+                "filed_at": "2027-01-06T13:00:00.000Z",
+                "complete": true,
+                "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+              }
+            ],
+            "facts": [
+              {
+                "fact_key": "operating_cash_ex_prepayments_usd",
+                "value": "80000000",
+                "unit": "n/a",
+                "period": "2026-Q4",
+                "accession": "0001899123-27-000053",
+                "quote": "synthetic quote for operating_cash_ex_prepayments_usd",
+                "method": "code+models",
+                "status": "confirmed"
+              }
+            ]
+          }
+        }
+      ]
     },
     "R4": {
       "seed": {
@@ -1508,9 +1609,472 @@
             "quote": "synthetic quote for offering_announced_on",
             "method": "code+models",
             "status": "confirmed"
+          },
+          {
+            "fact_key": "phase1_delivered",
+            "value": "true",
+            "unit": "n/a",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000021",
+            "quote": "synthetic quote for phase1_delivered",
+            "method": "code+models",
+            "status": "confirmed"
+          }
+        ],
+        "price_readings": [
+          {
+            "trading_day": "2027-03-01",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-02",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-03",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-04",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-05",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-08",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-09",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-10",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-11",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-12",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-15",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-16",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-17",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-18",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-19",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-22",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-23",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-24",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-25",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-29",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-30",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-03-31",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-04-01",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-04-02",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-04-05",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-04-06",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-04-07",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-04-08",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
+          },
+          {
+            "trading_day": "2027-04-09",
+            "close_primary": "3.00",
+            "close_secondary": "3.00",
+            "source_primary": "tiingo",
+            "source_secondary": "alpaca",
+            "usable": true,
+            "high_13w": "3.00",
+            "ma_10w": "2.9500",
+            "ma_10m": "2.8000",
+            "breakout": null,
+            "weekly_signal": false,
+            "monthly_signal": false,
+            "reason": null
           }
         ]
-      }
+      },
+      "steps": [
+        {
+          "name": "day-1",
+          "clock": "2027-01-06T01:30:00Z",
+          "jobs": [
+            "rules.decide"
+          ]
+        },
+        {
+          "name": "day-2",
+          "clock": "2027-04-06T00:30:00Z",
+          "jobs": [
+            "rules.decide"
+          ]
+        }
+      ]
     },
     "exempt": {
       "seed": {

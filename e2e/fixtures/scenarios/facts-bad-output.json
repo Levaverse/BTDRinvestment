@@ -176,13 +176,88 @@
                 "type": "thread.started"
               },
               {
+                "type": "turn.started"
+              },
+              {
                 "type": "turn.failed",
                 "error": {
                   "message": "synthetic"
                 }
+              },
+              {
+                "type": "turn.started"
+              },
+              {
+                "type": "item.completed"
+              },
+              {
+                "type": "turn.completed",
+                "usage": {
+                  "input_tokens": 15000,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 300,
+                  "reasoning_output_tokens": 0
+                }
               }
             ],
-            "lastMessage": null
+            "lastMessage": "{\"fields\":[{\"key\":\"current_assets_usd\",\"value\":\"1200000000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":\"2026-09-30\",\"quote\":\"As of September 30, 2026, total current assets were US$1,200.0 million\"},{\"key\":\"current_liabilities_usd\",\"value\":\"1000000000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":\"2026-09-30\",\"quote\":\"As of September 30, 2026, total current liabilities were US$1,000.0 million\"},{\"key\":\"shares_outstanding\",\"value\":\"230000000\",\"unit\":\"shares\",\"period\":\"2026-Q3\",\"asOf\":\"2026-09-30\",\"quote\":\"As of September 30, 2026, there were 230,000,000 Class A and Class V ordinary shares outstanding\"},{\"key\":\"operating_cash_flow_usd\",\"value\":\"5950000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":null,\"quote\":\"Net cash provided by operating activities for the three months ended September 30, 2026 was US$5.95 million\"},{\"key\":\"deferred_revenue_change_usd\",\"value\":\"263837000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":null,\"quote\":\"Change in deferred revenue for the three months ended September 30, 2026 was US$263.837 million\"}]}"
+          }
+        ]
+      }
+    },
+    "codex-error": {
+      "mocks": {
+        "claude": {
+          "POST /v1/messages": [
+            {
+              "match": "230,000,000",
+              "body": {
+                "stop_reason": "end_turn",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "{\"fields\":[{\"key\":\"current_assets_usd\",\"value\":\"1200000000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":\"2026-09-30\",\"quote\":\"As of September 30, 2026, total current assets were US$1,200.0 million\"},{\"key\":\"current_liabilities_usd\",\"value\":\"1000000000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":\"2026-09-30\",\"quote\":\"As of September 30, 2026, total current liabilities were US$1,000.0 million\"},{\"key\":\"shares_outstanding\",\"value\":\"230000000\",\"unit\":\"shares\",\"period\":\"2026-Q3\",\"asOf\":\"2026-09-30\",\"quote\":\"As of September 30, 2026, there were 230,000,000 Class A and Class V ordinary shares outstanding\"},{\"key\":\"operating_cash_flow_usd\",\"value\":\"5950000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":null,\"quote\":\"Net cash provided by operating activities for the three months ended September 30, 2026 was US$5.95 million\"},{\"key\":\"deferred_revenue_change_usd\",\"value\":\"263837000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":null,\"quote\":\"Change in deferred revenue for the three months ended September 30, 2026 was US$263.837 million\"}]}"
+                  }
+                ],
+                "usage": {
+                  "input_tokens": 4000,
+                  "output_tokens": 300
+                }
+              }
+            }
+          ]
+        },
+        "codex": [
+          {
+            "match": "230,000,000",
+            "exitCode": 0,
+            "events": [
+              {
+                "type": "thread.started"
+              },
+              {
+                "type": "turn.started"
+              },
+              {
+                "type": "error",
+                "message": "synthetic stream error"
+              },
+              {
+                "type": "item.completed"
+              },
+              {
+                "type": "turn.completed",
+                "usage": {
+                  "input_tokens": 15000,
+                  "cached_input_tokens": 0,
+                  "cache_write_input_tokens": 0,
+                  "output_tokens": 300,
+                  "reasoning_output_tokens": 0
+                }
+              }
+            ],
+            "lastMessage": "{\"fields\":[{\"key\":\"current_assets_usd\",\"value\":\"1200000000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":\"2026-09-30\",\"quote\":\"As of September 30, 2026, total current assets were US$1,200.0 million\"},{\"key\":\"current_liabilities_usd\",\"value\":\"1000000000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":\"2026-09-30\",\"quote\":\"As of September 30, 2026, total current liabilities were US$1,000.0 million\"},{\"key\":\"shares_outstanding\",\"value\":\"230000000\",\"unit\":\"shares\",\"period\":\"2026-Q3\",\"asOf\":\"2026-09-30\",\"quote\":\"As of September 30, 2026, there were 230,000,000 Class A and Class V ordinary shares outstanding\"},{\"key\":\"operating_cash_flow_usd\",\"value\":\"5950000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":null,\"quote\":\"Net cash provided by operating activities for the three months ended September 30, 2026 was US$5.95 million\"},{\"key\":\"deferred_revenue_change_usd\",\"value\":\"263837000\",\"unit\":\"USD\",\"period\":\"2026-Q3\",\"asOf\":null,\"quote\":\"Change in deferred revenue for the three months ended September 30, 2026 was US$263.837 million\"}]}"
           }
         ]
       }

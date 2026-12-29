@@ -65,6 +65,12 @@
             "basis": "V-13 未完成"
           },
           {
+            "tier": "scout-1",
+            "key": "no-large-low-offering",
+            "state": "unmet",
+            "basis": "0001899123-27-000022"
+          },
+          {
             "tier": "confirm",
             "key": "rent-collected",
             "state": "pending",
@@ -72,6 +78,48 @@
           },
           {
             "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "met",
+            "basis": "0001899123-26-000101"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "unmet",
+            "basis": "0001899123-26-000101"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unknown",
+            "basis": "行情两源不一致"
+          },
+          {
+            "tier": "upgrade",
+            "key": "current-ratio",
+            "state": "met",
+            "basis": "0001899123-26-000101"
+          },
+          {
+            "tier": "upgrade",
+            "key": "share-growth",
+            "state": "unmet",
+            "basis": "0001899123-26-000101"
+          },
+          {
+            "tier": "upgrade",
+            "key": "cash-runway",
+            "state": "pending",
+            "basis": "两家模型不一致"
+          },
+          {
+            "tier": "upgrade",
+            "key": "revenue-or-margin",
+            "state": "unknown",
+            "basis": "披露没读全"
+          },
+          {
+            "tier": "upgrade",
             "key": "trend-confirmed",
             "state": "unknown",
             "basis": "行情两源不一致"
@@ -89,12 +137,52 @@
             "state": "unmet"
           },
           {
+            "tier": "scout-1",
+            "key": "no-large-low-offering",
+            "state": "unmet"
+          },
+          {
             "tier": "confirm",
             "key": "rent-collected",
             "state": "pending"
           },
           {
             "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "met"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unknown"
+          },
+          {
+            "tier": "upgrade",
+            "key": "current-ratio",
+            "state": "met"
+          },
+          {
+            "tier": "upgrade",
+            "key": "share-growth",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "cash-runway",
+            "state": "pending"
+          },
+          {
+            "tier": "upgrade",
+            "key": "revenue-or-margin",
+            "state": "unknown"
+          },
+          {
+            "tier": "upgrade",
             "key": "trend-confirmed",
             "state": "unknown"
           }

@@ -927,10 +927,10 @@
     ],
     "order_intents": [
       {
-        "id": "@o-scout",
-        "intent_key": "scout-1",
+        "id": "@o-confirm",
+        "intent_key": "confirm",
         "attempt": 1,
-        "client_order_id": "scout-1-1-0000000000000000000000000",
+        "client_order_id": "confirm-1-00000000000000000000000000",
         "side": "BUY",
         "purpose": "buy",
         "limit_price": "3.06",
@@ -942,9 +942,9 @@
     ],
     "fills": [
       {
-        "execution_id": "exec-scout",
-        "order_intent_id": "@o-scout",
-        "client_order_id": "scout-1-1",
+        "execution_id": "exec-confirm",
+        "order_intent_id": "@o-confirm",
+        "client_order_id": "confirm-1-00000000000000000000000000",
         "quantity": "99",
         "price": "3.05",
         "filled_at": "2027-01-06T15:00:00.000Z"
@@ -998,7 +998,7 @@
     ],
     "follow_allocations": [
       {
-        "fill_id": "exec-scout",
+        "fill_id": "exec-confirm",
         "holder": "@follower-a",
         "shares": "33",
         "amount": "100.650000",
@@ -1006,7 +1006,7 @@
         "lock_version": 1
       },
       {
-        "fill_id": "exec-scout",
+        "fill_id": "exec-confirm",
         "holder": "owner",
         "shares": "66",
         "amount": "201.300000",

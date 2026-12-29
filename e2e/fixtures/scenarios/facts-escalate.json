@@ -13,6 +13,15 @@
         "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         "complete": true,
         "fetched_at": "2026-11-20T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-26-000111",
+        "form": "6-K",
+        "filed_at": "2026-11-20T22:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912326000111/ex99-1.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": true,
+        "fetched_at": "2026-11-20T22:05:00.000Z"
       }
     ],
     "disclosure_documents": [
@@ -23,6 +32,15 @@
         "bytes": 1104,
         "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
         "body": "<html><body><p>As of September 30, 2026, total current assets were US$1,200.0 million.</p><p>As of September 30, 2026, total current liabilities were US$1,000.0 million.</p><p>As of September 30, 2026, there were 230,000,000 Class A and Class V ordinary shares outstanding.</p><p>Net cash provided by operating activities for the three months ended September 30, 2026 was US$5.95 million.</p><p>Change in deferred revenue for the three months ended September 30, 2026 was US$263.837 million.</p><table><caption>Balance sheet (US$ in millions) as of September 30, 2026</caption><tr><td>Cash and cash equivalents</td><td>300.0</td></tr><tr><td>Accounts receivable</td><td>400.0</td></tr><tr><td>Other current assets</td><td>500.0</td></tr><tr><td>Total current assets</td><td>1,200.0</td></tr><tr><td>Total current liabilities</td><td>1,000.0</td></tr></table><table><caption>Cash flows (US$ in millions) three months ended September 30, 2026</caption><tr><td>Net cash provided by operating activities</td><td>5.95</td></tr><tr><td>Change in deferred revenue</td><td>263.837</td></tr></table></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-26-000111",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 1132,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>Second synthetic 6-K.</p><p>As of September 30, 2026, total current assets were US$1,200.0 million.</p><p>As of September 30, 2026, total current liabilities were US$1,000.0 million.</p><p>As of September 30, 2026, there were 230,000,000 Class A and Class V ordinary shares outstanding.</p><p>Net cash provided by operating activities for the three months ended September 30, 2026 was US$5.95 million.</p><p>Change in deferred revenue for the three months ended September 30, 2026 was US$263.837 million.</p><table><caption>Balance sheet (US$ in millions) as of September 30, 2026</caption><tr><td>Cash and cash equivalents</td><td>300.0</td></tr><tr><td>Accounts receivable</td><td>400.0</td></tr><tr><td>Other current assets</td><td>500.0</td></tr><tr><td>Total current assets</td><td>1,200.0</td></tr><tr><td>Total current liabilities</td><td>1,000.0</td></tr></table><table><caption>Cash flows (US$ in millions) three months ended September 30, 2026</caption><tr><td>Net cash provided by operating activities</td><td>5.95</td></tr><tr><td>Change in deferred revenue</td><td>263.837</td></tr></table></body></html>",
         "complete": true
       }
     ],
@@ -36,7 +54,18 @@
         "method": "code+models",
         "status": "pending",
         "reason": "models-disagree",
-        "first_seen_at": "~clock-49h"
+        "first_seen_at": "~clock-47h"
+      },
+      {
+        "fact_key": "current_ratio",
+        "value": null,
+        "unit": "ratio",
+        "period": "2026-Q3",
+        "accession": "0001899123-26-000111",
+        "method": "code+models",
+        "status": "pending",
+        "reason": "models-disagree",
+        "first_seen_at": "~clock-1h"
       }
     ]
   },
@@ -99,7 +128,7 @@
     },
     {
       "name": "again",
-      "clock": "~clock+1h",
+      "clock": "~clock+2h",
       "jobs": [
         "facts.extract"
       ]

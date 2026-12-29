@@ -25,6 +25,13 @@
       "crashAt": "console.commands.after-claim"
     },
     {
+      "name": "crash-in-verify",
+      "jobs": [
+        "console.commands"
+      ],
+      "crashAt": "console.commands.after-verify-writes"
+    },
+    {
       "name": "rerun",
       "clock": "~clock+5m",
       "jobs": [

@@ -1306,7 +1306,26 @@
     },
     "condition-broken": {
       "seed": {
+        "disclosures": [
+          {
+            "accession": "0001899123-27-000041",
+            "form": "6-K",
+            "filed_at": "2027-02-22T13:00:00.000Z",
+            "complete": true,
+            "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          }
+        ],
         "facts": [
+          {
+            "fact_key": "operating_cash_improved",
+            "value": "true",
+            "unit": "n/a",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for operating_cash_improved",
+            "method": "code+models",
+            "status": "confirmed"
+          },
           {
             "fact_key": "tydal_rent_collected",
             "value": "true",
@@ -1332,7 +1351,7 @@
             "value": "false",
             "unit": "n/a",
             "period": "2027-Q1",
-            "accession": "0001899123-27-000022",
+            "accession": "0001899123-27-000041",
             "quote": "synthetic quote for operating_cash_improved",
             "method": "code+models",
             "status": "confirmed"
