@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { applyVariant, loadScenario } from "@/lib/debug/scenario";
 import { createLlm, mockCodexRunner, spawnLauncher } from "./index";
-import { parseClaudeMessage } from "./parse";
+import { CLAUDE_MAX_OUTPUT_TOKENS, CLAUDE_MAX_PROMPT_TOKENS, claudeCostUsd, claudePromptTokenBound, claudeRequest, claudeWorstCaseUsd, parseClaudeMessage } from "./parse";
 
 // 第四次审查 F21（CL-01、W-17）、F22（plan 1.6、CR-006）。
 const X = z.object({ x: z.string() });
@@ -76,5 +76,42 @@ describe("Mock Codex 能模拟 --json 里的 error 事件", () => {
     const llm = createLlm({ real: false, claude: async () => ({ status: 500, headers: {}, text: "" }), codex: mockCodexRunner(runs) });
     const r = await llm.extract({ provider: "codex", accession: "0001899123-26-000101", prompt: { system: "s", user: "230,000,000" }, schema: z.object({ fields: z.array(z.unknown()) }), callsSoFar: 0 });
     expect(r).toMatchObject({ ok: false, reason: "error-event", retryable: true });
+  });
+});
+
+describe("Claude 单次调用的最坏费用（发起人 2026-12-29 定，报告第 10 条）", () => {
+  it("最坏费用 =（提示词 token 上限 × 输入标价 + max_tokens × 输出标价）；请求里的 max_tokens 就是算账用的那个", () => {
+    expect(claudeWorstCaseUsd()).toBe("0.150000");
+    expect(claudeRequest({ system: "s", user: "u" }, {}).max_tokens).toBe(CLAUDE_MAX_OUTPUT_TOKENS);
+  });
+  it("实际费用按用量算，缓存读写按输入标价；用量不明返回 null（预留不释放）", () => {
+    expect(claudeCostUsd({ input_tokens: 4000, output_tokens: 300 })).toBe("0.027500");
+    expect(claudeCostUsd({ input_tokens: 4000, output_tokens: 300, cache_read_input_tokens: 1000 })).toBe("0.032500");
+    expect(claudeCostUsd(null)).toBeNull();
+    expect(claudeCostUsd({ output_tokens: 1 })).toBeNull();
+  });
+  it("提示词超过 token 上限（按 UTF-8 字节估上界）就不发出，一次请求都没有", async () => {
+    const sent: string[] = [];
+    const llm = createLlm({ real: false, claude: async (req) => (sent.push(req.key), res({ stop_reason: "end_turn", content: [{ type: "text", text: '{"x":"a"}' }] })), codex: mockCodexRunner([]) });
+    const big = "字".repeat(Math.ceil(CLAUDE_MAX_PROMPT_TOKENS / 3));
+    expect(claudePromptTokenBound({ system: "", user: big }, {})).toBeGreaterThan(CLAUDE_MAX_PROMPT_TOKENS);
+    expect(await llm.extract({ provider: "claude", accession: "a", prompt: { system: "", user: big }, schema: X, callsSoFar: 0 })).toEqual({ ok: false, reason: "prompt-too-long", retryable: false, notifyOwner: false });
+    expect(sent).toEqual([]);
+    expect(await llm.extract({ provider: "claude", accession: "a", prompt: { system: "s", user: "短" }, schema: X, callsSoFar: 0 })).toMatchObject({ ok: true });
+    expect(sent).toHaveLength(1);
+  });
+  it("场景 facts-budget-concurrent：剩余额度在一次到两次最坏预留之间，且先发的那份结算后剩下的也不够第二次预留——两份并发、先后跑都恰好一份能发", () => {
+    const s = loadScenario("facts-budget-concurrent");
+    const spent = (s.seed.model_calls ?? []).filter((c) => c.provider === "claude").reduce((p, c) => p + Math.max(Number(c.cost_usd ?? 0), Number(c.reserve_usd ?? 0)), 0);
+    const left = Math.round((10 - spent) * 1e6) / 1e6;
+    const worst = Number(claudeWorstCaseUsd());
+    expect(left).toBeGreaterThanOrEqual(worst);
+    expect(left).toBeLessThan(2 * worst);
+    const usage = ((s.mocks.claude as Record<string, Array<{ body: { usage: Record<string, number> } }>>)["POST /v1/messages"] ?? [])[0]?.body.usage ?? null;
+    const actual = Number(claudeCostUsd(usage));
+    expect(actual).toBeGreaterThan(0);
+    expect(left - actual).toBeLessThan(worst);
+    // 两份披露的提示词都远低于上限，最坏预留按上限算。
+    for (const doc of s.seed.disclosure_documents ?? []) expect(claudePromptTokenBound({ system: "", user: String(doc.body) }, {})).toBeLessThan(CLAUDE_MAX_PROMPT_TOKENS);
   });
 });

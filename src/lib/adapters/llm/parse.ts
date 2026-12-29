@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import type { z } from "zod";
 import type { HttpResponse } from "../http";
 import { parseJson } from "../transport";
@@ -9,14 +10,46 @@ export const CODEX_MODEL = "gpt-6.3-astra";
 export const CODEX_TIMEOUT_MS = 5 * 60_000;
 export const MAX_CALLS_PER_DISCLOSURE = 3;
 
+/**
+ * Claude 一方单次调用的最坏费用（plan 4.3"按最坏费用预留"，发起人 2026-12-29 定，报告第 10 条）：
+ *   最坏费用 = 提示词 token 上限 × 输入标价 + max_tokens × 输出标价（标价按每百万 token）。
+ * 提示词的 token 数按"系统说明 + 用户内容 + 格式文件的 UTF-8 字节数 + 固定余量"估上界（每个 token 至少一个字节）；
+ * 超过上限的提示词不发出（`prompt-too-long`），所以这个数确实是上界。facts 在 model_calls 里按它预留，返回后按 claudeCostUsd 结算。
+ * 标价是写进代码的常量，D1/F2 按控制台价目表核对，变了就改这里（场景 facts-budget-concurrent 的前提由单测按这几个常量重算）。
+ */
+export const CLAUDE_MAX_PROMPT_TOKENS = 20_000;
+export const CLAUDE_MAX_OUTPUT_TOKENS = 2_000;
+export const CLAUDE_PROMPT_OVERHEAD_TOKENS = 1_000;
+export const CLAUDE_PRICE_USD_PER_MTOK = { input: "5", output: "25" } as const;
+
+/** 提示词 token 数的上界：三段文字的 UTF-8 字节数加固定余量（消息结构、格式约束的包装）。 */
+export function claudePromptTokenBound(prompt: { system: string; user: string }, schema: Record<string, unknown>): number {
+  const bytes = (v: string) => new TextEncoder().encode(v).length;
+  return bytes(prompt.system) + bytes(prompt.user) + bytes(JSON.stringify(schema)) + CLAUDE_PROMPT_OVERHEAD_TOKENS;
+}
+
+const perToken = (usdPerMTok: string) => new Decimal(usdPerMTok).div(1_000_000);
+
+/** 单次调用的最坏费用（美元，6 位小数的字符串）：0.150000 = 20000 × 5 / 1e6 + 2000 × 25 / 1e6。 */
+export function claudeWorstCaseUsd(): string {
+  return perToken(CLAUDE_PRICE_USD_PER_MTOK.input).times(CLAUDE_MAX_PROMPT_TOKENS).plus(perToken(CLAUDE_PRICE_USD_PER_MTOK.output).times(CLAUDE_MAX_OUTPUT_TOKENS)).toFixed(6, Decimal.ROUND_UP);
+}
+
+/** 返回后的实际费用：输入类用量（含缓存读写，一律按输入标价，只会高估）加输出用量；用量不明返回 null（预留不释放）。 */
+export function claudeCostUsd(usage: Usage | null): string | null {
+  if (!usage || typeof usage.input_tokens !== "number" || typeof usage.output_tokens !== "number") return null;
+  const input = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+  return perToken(CLAUDE_PRICE_USD_PER_MTOK.input).times(input).plus(perToken(CLAUDE_PRICE_USD_PER_MTOK.output).times(usage.output_tokens)).toFixed(6, Decimal.ROUND_UP);
+}
+
 export type Usage = Record<string, number>;
 export type LlmFailure =
   | "not-end-turn" | "refusal" | "format" | "overloaded" | "spend-limit" | "retention-required" | "request-error" | "http-error" | "timeout"
-  | "exit-nonzero" | "error-event" | "no-completion" | "model-unsupported" | "not-json" | "call-limit" | "transport";
+  | "exit-nonzero" | "error-event" | "no-completion" | "model-unsupported" | "not-json" | "call-limit" | "transport" | "prompt-too-long";
 export type LlmResult<T> = { ok: true; data: T; usage: Usage | null; usageKnown: boolean } | { ok: false; reason: LlmFailure; retryable: boolean; notifyOwner: boolean };
 
 /** CL-04、CL-05：请求里不带自带引用，也没有换模型的配置；格式约束用 output_config.format，收到后自己再校验。 */
-export function claudeRequest(prompt: { system: string; user: string }, schema: Record<string, unknown>, maxTokens = 2000) {
+export function claudeRequest(prompt: { system: string; user: string }, schema: Record<string, unknown>, maxTokens = CLAUDE_MAX_OUTPUT_TOKENS) {
   return {
     model: CLAUDE_MODEL,
     max_tokens: maxTokens,

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Deferred } from "@/lib/runner/types";
 import { assertEgressAllowed, countEgress } from "../http";
 import type { Transport } from "../transport";
-import { claudeRequest, codexArgs, CODEX_TIMEOUT_MS, mayCall, parseClaudeMessage, parseCodexRun, type CodexRun, type LlmResult } from "./parse";
+import { CLAUDE_MAX_PROMPT_TOKENS, claudePromptTokenBound, claudeRequest, codexArgs, CODEX_TIMEOUT_MS, mayCall, parseClaudeMessage, parseCodexRun, type CodexRun, type LlmResult } from "./parse";
 
 // 大模型适配器（W-17）：extract() 用固定的格式让两家各读一次。Codex 一方是唯一不走 http.ts 的外呼：
 // 以 plan 1.6 的 Codex 用户、经固定命令（CODEX_LAUNCHER）启动 codex exec，每次一个新建的空目录，环境变量只留 PATH 与 HOME。
@@ -25,6 +25,8 @@ export function createLlm(opts: { real: boolean; claude: Transport; anthropicKey
       const jsonSchema = z.toJSONSchema(req.schema) as Record<string, unknown>;
       if (req.provider === "claude") {
         if (opts.real && !opts.anthropicKey) return { ok: false, reason: "request-error", retryable: false, notifyOwner: true };
+        // 最坏费用按提示词 token 上限算（parse.ts#claudeWorstCaseUsd）：超过上限的不发出，预留才是真的上界（报告第 10 条）。
+        if (claudePromptTokenBound(req.prompt, jsonSchema) > CLAUDE_MAX_PROMPT_TOKENS) return { ok: false, reason: "prompt-too-long", retryable: false, notifyOwner: false };
         const res = await opts.claude({
           key: "POST /v1/messages",
           method: "POST",
