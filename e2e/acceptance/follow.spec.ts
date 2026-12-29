@@ -255,7 +255,7 @@ test("follow:moved-in 预置一条已核验的已转入子账户指令：充值�
   expect(dep).toMatchObject({ binance_deposit_id: "dep_0101", status: "credited", produced_by: "follow.commands" });
   expect(Number(dep?.credited_amount)).toBe(499.5);
   expect((await run.rows("holder_ledger_moves")).filter((m) => m.kind === "credit" && m.produced_by === "follow.commands").map((m) => Number(m.amount))).toEqual([499.5]);
-  for (const variant of ["pending", "used", "larger"]) {
+  for (const variant of ["pending", "larger"]) {
     const r = await run.child(variant);
     await r.scenario("follow-moved-in", { variant });
     const mine = (await r.rows("follow_deposits")).filter((d) => d.produced_by === "follow.commands");
@@ -265,6 +265,18 @@ test("follow:moved-in 预置一条已核验的已转入子账户指令：充值�
     expect((await r.rows("holder_ledger_moves")).filter((m) => m.kind === "credit"), variant).toEqual([]);
     expect((await r.rows("notifications")).filter((n) => n.produced_by === "follow.commands").length, variant).toBeGreaterThan(0);
   }
+  // 改正（发起人 2026-12-29 定，报告第 5 条、a6 F23）：dep_0101 已经由别人的登记入账，follow_deposits 的
+  // unique (scope, binance_deposit_id) 不许再写一行，所以"待核实"落在登记 @claim-a 上，原有入账行一字不动。
+  const used = await run.child("used");
+  await used.scenario("follow-moved-in", { variant: "used" });
+  const claimA = await ref(used, "@claim-a");
+  expect((await used.rows("follow_claims")).find((c) => c.id === claimA)?.status).toBe("pending_review");
+  const deps = (await used.rows("follow_deposits")).filter((d) => d.binance_deposit_id === "dep_0101");
+  expect(deps).toHaveLength(1);
+  expect(deps[0]).toMatchObject({ claim_id: await ref(used, "@other-claim"), follower_id: await ref(used, "@follower-b"), status: "credited", produced_by: "fixture" });
+  expect(Number(deps[0]?.credited_amount)).toBe(100);
+  expect((await used.rows("holder_ledger_moves")).filter((m) => m.kind === "credit")).toEqual([]);
+  expect((await used.rows("notifications")).filter((n) => n.produced_by === "follow.commands")).toHaveLength(1);
   const reminder = await run.child("reminder");
   await reminder.scenario("follow-move-in-reminder");
   expect((await reminder.rows("notifications")).filter((n) => n.template === "deposit-move-in")).toHaveLength(1);

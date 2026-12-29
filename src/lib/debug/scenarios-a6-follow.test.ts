@@ -202,6 +202,13 @@ describe("follow-moved-in#used：先用掉这条充值记录的是另一条真�
     expect(claim).toMatchObject({ status: "moved_in", follower_id: used?.follower_id });
     expect(claim?.follower_id).not.toBe(r.refs["@follower-a"]);
   });
+  it("发起人决定（2026-12-29，报告第 5 条）：锁定用例核对 @claim-a 变为 pending_review、dep_0101 只有那一行入账——场景里 @claim-a 起初是 confirmed，dep_0101 只预置一行", () => {
+    const r = resolved(applyVariant(loadScenario("follow-moved-in"), "used"));
+    expect((r.seed.follow_claims ?? []).find((c) => c.id === r.refs["@claim-a"])?.status).toBe("confirmed");
+    expect((r.seed.follow_deposits ?? []).filter((d) => d.binance_deposit_id === "dep_0101")).toHaveLength(1);
+    expect(r.seed.holder_ledger_moves ?? []).toEqual([]);
+    expect(r.seed.notifications ?? []).toEqual([]);
+  });
 });
 
 // ---- 地基返修收尾（a6 返修报告"需要别的线配合"第 5 项，审计 F24）：Mock 公链可以声明高于最终确认块的链头 ----

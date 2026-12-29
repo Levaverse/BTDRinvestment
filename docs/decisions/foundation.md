@@ -93,3 +93,5 @@
 
 **已定、照做**
 - 规则修订号（报告第 1 条，a3 F19）：不动锁定用例；`src/lib/policy/rules.ts#ruleRevision` 派生修订号，`loadRules()` 带 `revision`；`rules` 写决策时在 `results` 每一条写附加字段 `ruleRevision`，`activeDecision` 第四个参数改为修订号并按它比对。没写修订号的旧行按 `rule_version` 算。撤回：`activeDecision` 改回比对 `rule_version`。
+- 地基表主键不含 scope（报告第 2 条，a4 F5）：维持现状，不改迁移。
+- `follow:moved-in` 的 `used` 变体（报告第 5 条，a6 F23）：改正锁定用例——核对登记 `@claim-a` 变为 `pending_review`、原有 `dep_0101` 入账行（别人的登记、`fixture` 写的、100.000000）不变、没有入账流水、`follow.commands` 写了一条通知；`follow_deposits` 的唯一键不动。
