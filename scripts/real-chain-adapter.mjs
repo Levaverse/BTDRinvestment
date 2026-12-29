@@ -49,10 +49,14 @@ export async function upload() {
   throw new Error("upload 不适用：本项目没有上传入口");
 }
 
+/** 与 src/features/foundation/samples.ts#EDGAR_MISSING_FILE_REASON 相同：EDGAR 适配器把上游 404 记作 http-404。 */
+const MISSING_FILE_REASON = "http-404";
+
 /**
  * 只影响测试数据的失败：请求一个不存在的文件编号，记录状态为失败和简短原因。
  * 交出编号之前先核对（第四次审查 F30）：登记成功、样板任务跑完（任务本身记 ok，表示它按计划记下了失败）、
  * 读回的任务记录里 details.edgar 是 "real"、details.recorded 是 "failed"，并且这次运行写了一条状态为失败、带原因的 failure 记录。
+ * 原因必须是上游答复"没有这个文件"（http-404）：超时、被拦截、服务端错误都不是"请求了不存在的文件"的证据（第 10 轮审查 F2）。
  * 任何一步不对就抛错：Mock 的 EDGAR、注册返回 500、任务没跑，都不能当成"这次真的请求了不存在的文件"。
  */
 export async function triggerFailure(ctx, { runId }) {
@@ -66,9 +70,11 @@ export async function triggerFailure(ctx, { runId }) {
   const job = jobs.find((j) => j?.job === "foundation.edgar-failure" && j?.status === "ok");
   if (job?.details?.edgar !== "real") throw new Error("failure 样板没有用真实 EDGAR");
   if (job?.details?.recorded !== "failed") throw new Error("failure 样板没有记下失败");
+  if (job?.details?.reason !== MISSING_FILE_REASON) throw new Error("failure 样板没有得到文件不存在的答复");
   const records = Array.isArray(back?.tables?.real_chain_records) ? back.tables.real_chain_records : [];
   const record = records.find((x) => x?.run_id === id && x?.kind === "failure");
   if (record?.status !== "failed" || typeof record?.reason !== "string" || record.reason === "") throw new Error("failure 记录不对");
+  if (record.reason !== MISSING_FILE_REASON) throw new Error("failure 记录的原因不是文件不存在");
   return { id };
 }
 

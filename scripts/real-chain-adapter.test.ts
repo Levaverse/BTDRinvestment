@@ -71,7 +71,7 @@ describe("readBack", () => {
 });
 
 // 第四次审查 F30：failure 一项交出编号前，要核对注册、任务结果，以及任务确实用了真实 EDGAR、记下了失败。
-type FailBack = { register?: number; run?: number; job?: string; status?: string; edgar?: string; recorded?: string; record?: { status: string; reason: string } | null };
+type FailBack = { register?: number; run?: number; job?: string; status?: string; edgar?: string; recorded?: string; reason?: string; record?: { status: string; reason: string } | null };
 type FailCtx = ReturnType<typeof failCtx>;
 function failCtx(b: FailBack = {}) {
   const calls: string[] = [];
@@ -91,7 +91,7 @@ function failCtx(b: FailBack = {}) {
         const record = b.record === undefined ? { run_id: id, kind: "failure", status: "failed", reason: "http-404" } : b.record === null ? null : { run_id: id, kind: "failure", ...b.record };
         return json(200, {
           tables: {
-            job_runs: [{ job: b.job ?? "foundation.edgar-failure", status: b.status ?? "ok", details: { edgar: b.edgar ?? "real", recorded: b.recorded ?? "failed" } }],
+            job_runs: [{ job: b.job ?? "foundation.edgar-failure", status: b.status ?? "ok", details: { edgar: b.edgar ?? "real", recorded: b.recorded ?? "failed", reason: b.reason ?? "http-404" } }],
             real_chain_records: record ? [record] : [],
           },
         });
@@ -114,6 +114,14 @@ describe("triggerFailure", () => {
   it("EDGAR 是 Mock、任务没记下失败、任务名或状态不对、没有失败记录：都抛错", async () => {
     for (const b of [{ edgar: "mock" }, { recorded: "none" }, { job: "foundation.edgar-sample" }, { status: "failed" }, { record: null }, { record: { status: "ok", reason: "x" } }, { record: { status: "failed", reason: "" } }] as FailBack[]) {
       await expect(adapter.triggerFailure(failCtx(b), { runId: RUN }), JSON.stringify(b)).rejects.toThrow();
+    }
+  });
+  // 第 10 轮审查 F2 举一反三：合格的失败证据只有上游答复"没有这个文件"（http-404）；任务记下的原因或那条失败记录的原因是超时、被拦截、
+  // 服务端错误时，说明没拿到上游对不存在编号的答复，不交出编号（旧实现只看原因非空）。
+  it("任务记下的原因或失败记录的原因不是 http-404（超时、403、5xx、拦截页）：抛错，不交出编号", async () => {
+    for (const reason of ["timeout", "http-403", "http-500", "blocked-page"]) {
+      await expect(adapter.triggerFailure(failCtx({ reason }), { runId: RUN }), `job ${reason}`).rejects.toThrow(/不存在/);
+      await expect(adapter.triggerFailure(failCtx({ record: { status: "failed", reason } }), { runId: RUN }), `record ${reason}`).rejects.toThrow(/不存在/);
     }
   });
 });

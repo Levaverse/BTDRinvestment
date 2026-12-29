@@ -8,7 +8,7 @@ async function record(scope: string, runId: string, kind: "external" | "failure"
   const job = kind === "external" ? "foundation.edgar-sample" : "foundation.edgar-failure";
   await db.as("test_migrator", async (q) => {
     await q.query("insert into real_chain_records (scope, produced_by, run_id, kind, external_ref, status, reason) values ($1, $2, $3, $4, $5, $6, $7)", [
-      scope, job, runId, kind, kind === "external" ? `acc-${runId}` : null, kind === "external" ? "ok" : "failed", kind === "external" ? null : "not-found",
+      scope, job, runId, kind, kind === "external" ? `acc-${runId}` : null, kind === "external" ? "ok" : "failed", kind === "external" ? null : "http-404",
     ]);
     await q.query("insert into job_runs (scope, produced_by, cycle_id, job, status, details) values ($1, 'foundation.run-cycle', $2, $3, 'ok', $4::jsonb)", [scope, `c-${runId}`, job, JSON.stringify({ edgar })]);
   });
@@ -44,7 +44,7 @@ describe("realChainLookup", () => {
   const look = (id: string, kind: string) => db.as("test_worker", (q) => realChainLookup(q, id, kind), { viewer: "system" });
   it("这次运行范围里的真实记录：找到，条数只算这个范围", async () => {
     expect(await look("rc-1", "external")).toMatchObject({ found: true, count: 1, status: "ok", jobs: 1 });
-    expect(await look("rc-1-f", "failure")).toMatchObject({ found: true, count: 1, status: "failed", reason: "not-found" });
+    expect(await look("rc-1-f", "failure")).toMatchObject({ found: true, count: 1, status: "failed", reason: "http-404" });
   });
   it("同一个编号只在别的范围有（e2e-other-run 里 Mock 跑的那条不算进 rc-1）；本范围是 Mock 跑的；编号不合格式：都找不到", async () => {
     const none = { found: false, count: 0, status: null, reason: null, bytes: null };
