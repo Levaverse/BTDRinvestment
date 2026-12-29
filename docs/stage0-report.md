@@ -158,7 +158,7 @@
 | 3.2b 审查（地基图的 `review` 节点） | **卡住** | `main` 上 `review-run.mjs` 的可信自检把注释里的 `./x` 当成依赖，退出码 20；要你在 `main` 上合一行补丁，见第 8 节 |
 | 规则集与越过名单、直推被拒（E3 动作 1） | 待人工 | 3.3 节；高保障档必做 |
 | 带迁移的试点走完全程、集成头核对（动作 2） | 待人工 | 需要真实 PR、预览、`integration-schema` |
-| 最小真实链路（动作 3） | 待人工 | `node .ai/bin/real-chain.mjs --sha <受测提交> --pilot-pr <试点 PR>`；端点 `src/app/api/debug/real-chain/route.ts` 和适配器 `scripts/real-chain-adapter.mjs` 已交付，本机没有对真实服务跑过 |
+| 最小真实链路（动作 3） | 待人工 | 在你本机主副本的仓库根运行 `node .ai/bin/real-chain.mjs --sha <受测提交> --pilot-pr <试点 PR> --allow-secret DEBUG_TOKEN`（第 9 轮审查 F2 补上 `--allow-secret DEBUG_TOKEN`：适配器声明要用 `DEBUG_TOKEN`，它不在运行器默认允许列表里，不点名就在发业务请求前以 `PRECHECK adapter-secret-not-allowed:DEBUG_TOKEN` 退出码 2 拒绝，第 2 节第 16 条）。运行前：同一仓库根的 `.env.local` 里有 `REAL_CHAIN_TOKEN`（与 `manual-test` 上的同值）和 `DEBUG_TOKEN`（与 Vercel Preview 上的同值）；`manual-test` 已快进到受测提交并部署成功（第 3.1 节第 4 步的分支级变量都在）；`gh` 已登录；预览开了保护层的，只在这个终端里临时 `export VERCEL_AUTOMATION_BYPASS_SECRET`。端点 `src/app/api/debug/real-chain/route.ts` 和适配器 `scripts/real-chain-adapter.mjs` 已交付，本机没有对真实服务跑过 |
 | 改弱守卫被拦（C5） | 待人工 | 需要 GitHub 上的 `guard` |
 | 演练 C1～C4 | 待人工（高保障档必做） | C2 "测试库没开 RLS 时体检失败"本机只跑过正例（`assertTables` 通过）；C4 "新工作树可直接 verify"：本机对报告提交新建一个干净的 git 工作树，`corepack pnpm install --frozen-lockfile && corepack pnpm verify` 两步都退出码 0（213 个单测）；GitHub 上的演练待人工 |
 | 失败落盘与草稿保留、地基修订与勘误预演 | 待人工 | 3.5.5 第二组 |

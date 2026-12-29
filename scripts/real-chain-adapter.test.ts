@@ -1,3 +1,4 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 
 // 适配器是给 .ai/bin/real-chain.mjs 加载的纯 JS 模块，没有类型声明：按路径动态导入，再标注用到的签名。
@@ -113,5 +114,57 @@ describe("triggerFailure", () => {
     for (const b of [{ edgar: "mock" }, { recorded: "none" }, { job: "foundation.edgar-sample" }, { status: "failed" }, { record: null }, { record: { status: "ok", reason: "x" } }, { record: { status: "failed", reason: "" } }] as FailBack[]) {
       await expect(adapter.triggerFailure(failCtx(b), { runId: RUN }), JSON.stringify(b)).rejects.toThrow();
     }
+  });
+});
+
+// 第 9 轮审查 F2：交接报告第 4 节给的 E3 动作 3 命令没有 --allow-secret DEBUG_TOKEN。运行器（.ai/bin/real-chain.mjs）默认只放行
+// ADAPTER_SECRETS 里的名字，适配器声明的别的密钥要在命令行逐个点名，否则在发业务请求之前就以 PRECHECK adapter-secret-not-allowed 退出码 2 拒绝。
+// 举一反三：仓库里地基写的文档（模板手册 workflow-manual.md 除外，它是各项目通用的写法）凡给出这条命令的，都要带齐；
+// 运行器还从 .env.local 读 REAL_CHAIN_TOKEN 和放行的密钥值（readEnvLocal、readSecret），报告的那一行要写明它们放在哪里。
+describe("交接文档里的 E3 动作 3 命令（第 9 轮审查 F2）", () => {
+  const read = (path: string) => readFileSync(path, "utf8");
+  const commandsIn = (text: string) => [...text.matchAll(/node \.ai\/bin\/real-chain\.mjs --[^`\n]*/g)].map((m) => m[0]);
+  const docs = () => {
+    const files = ["docs/stage0-report.md", "docs/acceptance-script.md", "docs/wiring.md", "docs/field-notes.md", "scripts/real-chain-adapter.mjs"];
+    for (const dir of ["docs/decisions", "docs/stage0-fixes", "docs/ops"]) {
+      for (const name of readdirSync(dir)) if (name.endsWith(".md")) files.push(`${dir}/${name}`);
+    }
+    return files.filter((f) => existsSync(f));
+  };
+  let declared: string[] = [];
+  let allowed: readonly string[] = [];
+  beforeAll(async () => {
+    declared = ((await import(/* @vite-ignore */ ADAPTER)) as { secrets: string[] }).secrets;
+    allowed = ((await import(/* @vite-ignore */ "../.ai/bin/real-chain.mjs")) as { ADAPTER_SECRETS: readonly string[] }).ADAPTER_SECRETS;
+  });
+  it("F2 适配器声明了不在运行器默认允许列表里的密钥（本项目是 DEBUG_TOKEN），所以命令必须点名", () => {
+    expect(declared).toEqual(["DEBUG_TOKEN"]);
+    expect(allowed).not.toContain("DEBUG_TOKEN");
+  });
+  it("F2 交接报告第 4 节\"最小真实链路（动作 3）\"一行的命令为每个要点名的密钥带了 --allow-secret", () => {
+    const row = read("docs/stage0-report.md").split("\n").find((l) => l.includes("最小真实链路（动作 3）"));
+    expect(row).toBeDefined();
+    const commands = commandsIn(row ?? "");
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands) for (const name of declared.filter((n) => !allowed.includes(n))) expect(command).toContain(`--allow-secret ${name}`);
+  });
+  it("F2 地基写的文档里凡给出这条命令的都带齐 --allow-secret，参数只用运行器认的四个选项", () => {
+    let seen = 0;
+    for (const file of docs()) {
+      for (const command of commandsIn(read(file))) {
+        seen += 1;
+        for (const name of declared.filter((n) => !allowed.includes(n))) expect(command, file).toContain(`--allow-secret ${name}`);
+        const flags = command.split(/\s+/).filter((t) => t.startsWith("--"));
+        for (const flag of flags) expect(["--sha", "--pilot-pr", "--via", "--allow-secret"], `${file}: ${command}`).toContain(flag);
+        expect(command, file).toMatch(/--sha \S+/);
+        expect(command, file).toMatch(/--pilot-pr \S+/);
+      }
+    }
+    expect(seen).toBeGreaterThanOrEqual(2);
+  });
+  it("F2 报告那一行写明运行器从 .env.local 读的值：REAL_CHAIN_TOKEN 与每个点名的密钥", () => {
+    const row = read("docs/stage0-report.md").split("\n").find((l) => l.includes("最小真实链路（动作 3）")) ?? "";
+    expect(row).toContain(".env.local");
+    for (const name of ["REAL_CHAIN_TOKEN", ...declared]) expect(row).toContain(name);
   });
 });
