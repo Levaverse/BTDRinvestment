@@ -277,13 +277,31 @@ describe("板块追加迁移之后（审查返修 R2-F20）", () => {
   }, 120_000);
 });
 
-describe("地基之后追加的迁移（第二次审查 F3）", () => {
-  it("过得了模板的加法白名单（不改已有迁移，只追加）", async () => {
-    type Safe = (source: string, name: string, scope: string) => string;
+describe("只有一份引导迁移（发起人 2026-12-29 定，审查 F1）", () => {
+  // 原来的两份追加迁移（20261229070000 动态码删除、20261229082335 范围不变与付款单核销）从没在任何库上应用过（migrate.yml 没运行过），
+  // 已并进引导迁移：E2 预演和发布链第 0 批只认一份 *_foundation_schema.sql。
+  it("db/migrations 里只有 20261228170000_foundation_schema.sql，过得了模板的引导迁移检查", async () => {
+    type Safe = (source: string, name: string, scope: string, opts?: { bootstrap?: boolean }) => string;
     const path = "../../../.github/scripts/migration-sql.mjs";
     const mod = (await import(/* @vite-ignore */ path)) as { safeMigration: Safe };
-    const later = migrationFiles().filter((f) => f !== "20261228170000_foundation_schema.sql");
-    expect(later.length).toBeGreaterThan(0);
-    for (const f of later) expect(() => mod.safeMigration(readFileSync(join(process.cwd(), "db/migrations", f), "utf8"), f, "test"), f).not.toThrow();
+    expect(migrationFiles()).toEqual(["20261228170000_foundation_schema.sql"]);
+    for (const scope of ["test", "prod"]) {
+      expect(() => mod.safeMigration(readFileSync(join(process.cwd(), "db/migrations/20261228170000_foundation_schema.sql"), "utf8"), "20261228170000_foundation_schema.sql", scope, { bootstrap: true }), scope).not.toThrow();
+    }
   });
+  it("并进来的内容都在：live 动态码只有 prod_worker 能删、每张表的范围不变策略、少付也算已核销的唯一索引，旧索引不在了", async () => {
+    const db = await createTestDb("test");
+    try {
+      const policy = (await db.as("test_migrator", (q) => q.query<{ qual: string }>("select pg_get_expr(polqual, polrelid) as qual from pg_policy where polname = 'command_secrets_worker_delete'"))).rows[0]?.qual ?? "";
+      expect(policy).toContain("prod_worker");
+      const idx = (await db.as("test_migrator", (q) => q.query<{ name: string; def: string }>("select indexname as name, indexdef as def from pg_indexes where schemaname = $1 and tablename = 'payouts'", [db.schema]))).rows;
+      expect(idx.map((i) => i.name)).toContain("payouts_tx_applied_once");
+      expect(idx.find((i) => i.name === "payouts_tx_applied_once")?.def).toContain("mismatch");
+      expect(idx.map((i) => i.name)).not.toContain("payouts_tx_once");
+      const fixed = (await db.as("test_migrator", (q) => q.query<{ n: string }>("select count(*)::text as n from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and p.polname like '%_scope_fixed'", [db.schema]))).rows[0]?.n;
+      expect(Number(fixed)).toBe(foundationTables().length);
+    } finally {
+      await db.close();
+    }
+  }, 120_000);
 });
