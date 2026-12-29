@@ -201,6 +201,40 @@ describe("测试库（test_web、test_worker）", () => {
   it("每张表都有 scope 与 produced_by 两列，唯一键都含 scope", async () => {
     expect(await tableShapeProblems(db)).toEqual([]);
   });
+
+  it("a4-F3 test_worker 不能把一行在 live 与 e2e- 之间改范围（改了就落进可删范围）；改同一范围里的其他列照旧", async () => {
+    await db.as("test_worker", async (q) => {
+      expect(await rejected(q, "update system_state set scope = 'e2e-probe-moved' where scope = 'live'")).toMatch(/row-level security/);
+      expect(await rejected(q, "update holder_ledger set scope = 'live' where scope = 'e2e-probe-2'")).toMatch(/row-level security|duplicate/);
+      expect(await rejected(q, "update disclosures set scope = 'e2e-probe-moved'")).toBeNull(); // 表是空的：没有行可改
+      expect((await q.query("update system_state set mode = 'shadow' where scope = 'live'")).rowCount).toBe(1);
+      expect((await q.query("select count(*)::int as n from system_state where scope = 'live'")).rows).toEqual([{ n: 1 }]);
+    }, { commit: false });
+    await db.as("test_web", async (q) => {
+      expect(await rejected(q, "update system_state set scope = 'e2e-probe-other' where scope = 'e2e-probe-2'")).toMatch(/row-level security/);
+      expect((await q.query("update system_state set mode = 'shadow' where scope = 'e2e-probe-2'")).rowCount).toBe(1);
+    }, { commit: false });
+  });
+
+  it("a4-F3 每张地基表都有限制 scope 不变的 UPDATE 策略", async () => {
+    const r = await db.pg.query<{ rel: string }>(
+      "select c.relname as rel from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and not p.polpermissive and p.polcmd = 'w' and p.polname like '%_scope_fixed'",
+      [db.schema],
+    );
+    expect(r.rows.map((x) => x.rel).sort()).toEqual([...foundationTables()].sort());
+  });
+
+  it("a4-F4 少付（mismatch）用过的转账不能再核销另一张付款单；回到 pending 的未核销凭证不占用", async () => {
+    await db.as("test_worker", async (q) => {
+      const sql = "insert into payouts (scope, produced_by, payout_address, chain_id, usdc_contract, amount, status, tx_hash) values ($1, 'fixture', 'payout-test', 1, 'contract-test', 10, $2, $3)";
+      expect(await rejected(q, sql, ["e2e-probe-2", "mismatch", "tx-under"])).toBeNull();
+      expect(await rejected(q, sql, ["e2e-probe-2", "paid", "tx-under"])).toMatch(/duplicate key/);
+      expect(await rejected(q, sql, ["e2e-probe-2", "pending", "tx-rejected"])).toBeNull();
+      expect(await rejected(q, sql, ["e2e-probe-2", "paid", "tx-rejected"])).toBeNull();
+      // 不同范围互不影响。
+      expect(await rejected(q, sql, ["e2e-probe-3", "paid", "tx-under"])).toBeNull();
+    }, { commit: false });
+  });
 });
 
 describe("板块追加迁移之后（审查返修 R2-F20）", () => {
