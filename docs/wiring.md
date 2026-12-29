@@ -60,7 +60,7 @@
 
 ## 服务端契约
 
-夹具凭据：只有一个，**`DEBUG_TOKEN`**（仓库 secret 与 Vercel Preview 变量同名；e2e 工作流在 `stage0/github/workflows/e2e.yml` 里把它放进跑 Playwright 那一步的 `env`；本机取 `.env.local`）。Mock 登录 Cookie 的签名密钥 `MOCK_SESSION_SECRET` 只在服务端，e2e 里不需要。
+夹具凭据：只有一个，**`DEBUG_TOKEN`**（仓库 secret 与 Vercel Preview 变量同名；联调分支 `manual-test` 用分支级变量覆盖成另一个值，CI 拿不到，那里的真实 EDGAR 样板只能由持有这个值的维护者经 real-chain 脚本触发（第 11 轮审查 F3，plan 第 15 节第 8 条）；e2e 工作流在 `stage0/github/workflows/e2e.yml` 里把它放进跑 Playwright 那一步的 `env`；本机取 `.env.local`）。Mock 登录 Cookie 的签名密钥 `MOCK_SESSION_SECRET` 只在服务端，e2e 里不需要。
 
 | 编号 | 类别 | 服务端入口或授权 | 调用身份与凭据来源 | 允许时 | 拒绝时 | 清理后 | 证明用例 |
 |---|---|---|---|---|---|---|---|

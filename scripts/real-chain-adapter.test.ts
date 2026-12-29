@@ -177,3 +177,64 @@ describe("交接文档里的 E3 动作 3 命令（第 9 轮审查 F2）", () => 
     for (const name of ["REAL_CHAIN_TOKEN", ...declared]) expect(row).toContain(name);
   });
 });
+
+// 第 11 轮审查 F3：联调分支 manual-test 开了真实 EDGAR 之后，触发入口（POST /api/debug/run 的 edgar-sample、edgar-failure）只认 DEBUG_TOKEN；
+// 仓库 secret DEBUG_TOKEN 会交给每次 e2e 里跑 PR 代码的 browser 作业。计划第 15 节第 8 条放它进仓库级的前提是"只能触发和清理 e2e- 合成数据"，
+// 所以交接要求 manual-test 用分支级变量把 DEBUG_TOKEN 覆盖成 CI 拿不到的另一个值，real-chain 脚本从本机 .env.local 读这个值。
+describe("联调分支的调试凭据与自动验收的分开（第 11 轮审查 F3）", () => {
+  const report = () => readFileSync("docs/stage0-report.md", "utf8");
+  const vercelStep = () => report().split("\n4. **Vercel")[1]?.split("\n5. **")[0] ?? "";
+  it("F3 第 3.1 节第 4 步：全部预览的 DEBUG_TOKEN 同第 2 步，manual-test 那一条另设不同的值", () => {
+    const step = vercelStep();
+    expect(step).toContain("`DEBUG_TOKEN`：同第 2 步的值");
+    const manual = step.split("**只给 `manual-test` 分支**")[1]?.split("\n   -")[0] ?? "";
+    expect(manual).toContain("把 `DEBUG_TOKEN` 覆盖为**另一个**");
+    expect(manual).toContain("不要与第 2 步的仓库 secret 同值");
+    expect(manual).toContain("不进 GitHub");
+  });
+  it("F3 第 2 步、变量汇总表、E3 动作 3 一行都写明 manual-test 用的是另一个值，脚本读的是它", () => {
+    const text = report();
+    const secretLine = text.split("\n").find((l) => l.includes("New repository secret：`DEBUG_TOKEN`")) ?? "";
+    expect(secretLine).toContain("`manual-test` 另设一个不同的值");
+    const row = text.split("\n").find((l) => l.startsWith("| `DEBUG_TOKEN` |")) ?? "";
+    expect(row).toContain("`manual-test` 分支级覆盖");
+    const e3 = text.split("\n").find((l) => l.includes("最小真实链路（动作 3）")) ?? "";
+    expect(e3).toContain("与 `manual-test` 分支级覆盖的那个值相同，不是仓库 secret 那个");
+    expect(e3).not.toContain("`DEBUG_TOKEN`（与 Vercel Preview 上的同值）");
+  });
+  it("F3 接线表的夹具凭据一段写明 manual-test 的覆盖", () => {
+    const wiring = readFileSync("docs/wiring.md", "utf8").split("\n").find((l) => l.startsWith("夹具凭据：")) ?? "";
+    expect(wiring).toContain("`manual-test` 用分支级变量覆盖成另一个值");
+  });
+});
+
+// 第 11 轮审查 F4（plan"最小真实链路"：两者的记录都按运行编号清理）：人工验收"真实读取披露"在读回之后按运行编号清理成功与故意失败两组记录，
+// 并读回核对清理结果。范围与适配器一致：成功 e2e-<运行编号>、故意失败 e2e-<运行编号>-f（scripts/real-chain-adapter.mjs 的 scopeOf）。
+describe("真实链路两组记录按运行编号清理并核对（第 11 轮审查 F4）", () => {
+  const section = () => readFileSync("docs/acceptance-script.md", "utf8").split("板块：foundation（真实读取披露）")[1]?.split("\n```")[0] ?? "";
+  it("F4 验收脚本：两个范围、清理接口、读回、按运行编号查真实链路记录都在，预期写明清理后为空", () => {
+    const s = section();
+    for (const part of ["运行编号", "`e2e-<运行编号>`", "`e2e-<运行编号>-f`", "-X DELETE", "/api/debug/run?scope=<范围>", "op=lookup&kind=external&id=<运行编号>", "kind=failure&id=<运行编号>-f"]) expect(s, part).toContain(part);
+    for (const part of ['"status":"cleaned"', "每张表都是空的", '"found":false', "两条记录都不见了"]) expect(s, part).toContain(part);
+    // 凭据只从终端变量读，不写进命令行。
+    expect(s).toContain("read -rs DEBUG_TOKEN");
+    expect(s).toMatch(/unset DEBUG_TOKEN REAL_CHAIN_TOKEN/);
+    expect(s).not.toMatch(/x-debug-token: [^$"]/);
+  });
+  it("F4 范围的写法与适配器推出的范围一致：成功 e2e-<编号>，故意失败 e2e-<编号>-f", async () => {
+    const src = readFileSync("scripts/real-chain-adapter.mjs", "utf8");
+    expect(src).toContain('const scopeOf = (id) => "e2e-" + String(id).toLowerCase()');
+    expect(src).toContain("const id = `${runId}-f`;");
+    const calls: string[] = [];
+    const c = { secret: async () => "t", request: async (path: string, init: Init = {}) => {
+      calls.push(`${init.method ?? "GET"} ${path} ${init.body ?? ""}`);
+      return { status: 500, json: async () => ({}), text: async () => "{}" };
+    } };
+    await adapter.triggerFailure(c as unknown as FailCtx, { runId: "rc20270101000000abcd" }).catch(() => undefined);
+    expect(calls[0]).toContain('"scope":"e2e-rc20270101000000abcd-f"');
+  });
+  it("F4 交接报告 E3 动作 3 一行写明运行后清理两组记录并核对", () => {
+    const e3 = readFileSync("docs/stage0-report.md", "utf8").split("\n").find((l) => l.includes("最小真实链路（动作 3）")) ?? "";
+    for (const part of ["清理", "`e2e-<运行编号>`", "`e2e-<运行编号>-f`", "found:false"]) expect(e3, part).toContain(part);
+  });
+});

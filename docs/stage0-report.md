@@ -85,7 +85,7 @@
 1. **把工作流的改动移进 `.github/`**（E2 动作 3）：本机检出 `stage-0`，合进 `main` 的最新更新后，逐个对照：`diff .github/workflows/e2e.yml stage0/github/workflows/e2e.yml`（应当只有上文"`stage0/github/workflows/e2e.yml`"一条列的四处：新加的 `slot` 作业、`browser` 的 `needs`、Playwright 那一步的四行 `env`、上传前的脱敏步骤与上传那一步的条件——见本条末尾"脱敏失败时的形状"；`deploy` 作业一个字不改。`.github/scripts/test/` 下的可信用例**不用改**：第 11 轮起 `src/lib/testing/stage0-workflows.test.ts` 在 `pnpm verify` 里把暂存的两份工作流替换进去实跑 `workflow-shape-cases.mjs`、`required-tests-cases.mjs` 的 RT-38、`failure-comment-cases.mjs`，全过）；`diff .github/workflows/ci.yml stage0/github/workflows/ci.yml`（第一轮审查返修 R1-F18 加的：`verify` 作业挂一个 `postgres:17` 服务容器，`verify` 之后多一步在容器里跑 `src/lib/db/rls.test.ts`，带 `TEST_POSTGRES_URL`，没有密钥）。`EXPECTED_PREVIEW_SLOT`、`EXPECTED_PREVIEW_GENERATION` 只在 `PREVIEW_SCHEMA_MODE=slots` 且目标是 `integration` 的 PR 预览时有值。确认后把两个文件 `mv` 到 `.github/workflows/` 下同名位置，删掉 `stage0/` 目录，用你的账号提交并推回 `stage-0`；移完后在本机跑一次 `node --test .github/scripts/test/workflow-shape-cases.mjs .github/scripts/test/required-tests-cases.mjs`，应当全过。
    **脱敏失败时的形状（第六轮审查 F3，随 `e2e.yml` 一起移进 `.github/`）**：`browser` 作业里脱敏那一步是 `- id: redact` 加 `if: ${{ always() }}`（e2e 红了也照样脱敏）；脚本出错时打印 `::error::report redaction failed (…)`，逐个删除 `playwright-report/`、`test-results/`（不再 `ignore_errors=True`，删不掉的打印 `::error::could not remove …` 和 `::error::unredacted report directories remain: …`），然后 `sys.exit(1)`，这一步失败、整个作业失败；之后的 `actions/upload-artifact@v4`（`playwright-<提交号>`）那一步条件是 `if: ${{ always() && steps.redact.outcome == 'success' }}`，所以脱敏失败或清理失败时不上传任何报告；"绑定记录"（写 `e2e-binding.json`）那一步与模板相同仍是 `if: ${{ always() }}`（可信用例 RT-38 要它测试失败时也写记录），它只写提交号、运行编号和报告文件的哈希，不上传——脱敏失败时报告目录已删，记录里没有文件也不会被传出去（第 11 轮审查 F1 改正：第六轮把它也挂在 redact 条件上，装进 `.github/` 后 RT-38 会红）。脱敏正常时与原来一样，e2e 红了也上传。移进去后模板的可信用例全过（见上）。本机证明：`src/lib/testing/stage0-workflows.test.ts` 的"脱敏失败或清理失败时作业失败、不上传（第六轮审查 F3）"四条。
 2. **GitHub → 仓库 → Settings → Secrets and variables → Actions**：
-   - **Secrets** 页签 → New repository secret：`DEBUG_TOKEN`，值为一个至少 32 字符的随机值（和下面 Vercel Preview 的 `DEBUG_TOKEN` 同一个值）。`VERCEL_AUTOMATION_BYPASS_SECRET` 按模板已有就不用动。
+   - **Secrets** 页签 → New repository secret：`DEBUG_TOKEN`，值为一个至少 32 字符的随机值（和下面 Vercel Preview 对全部预览生效的 `DEBUG_TOKEN` 同一个值；`manual-test` 另设一个不同的值，见第 4 步，第 11 轮审查 F3）。`VERCEL_AUTOMATION_BYPASS_SECRET` 按模板已有就不用动。
    - **Variables** 页签 → New repository variable：`EXPECTED_DATABASE_HOST`（Neon 测试项目的**直连**主机名，不含 `-pooler`）、`EXPECTED_DATABASE_NAME`（默认 `neondb`）。`MAINTAINER_GITHUB_LOGIN`、`TEST_VERCEL_DEPLOYMENT_ENV`、`TEST_VERCEL_PROJECT_ID`、`TEST_VERCEL_ACTOR_ID`、`TEST_VERCEL_PROJECT_SLUG`、`TEST_VERCEL_PREVIEW_SUFFIX` 按 D1 已配就不用动。
    - 首次测试地基前再加 `REVIEWED_MIGRATION_SHA`：值为你独立核对过的地基 PR 当前头的 40 位提交号（见第 4 步）。
 3. **GitHub → Settings → Environments → `db-admin`**（只允许 `main`，不设必需审批人）：确认有 secret `TEST_MIGRATOR_DATABASE_URL`（`test_migrator` 的直连串）。
@@ -93,11 +93,11 @@
    - `DATABASE_URL`：`test_web` 的**池化**连接串。
    - `WORKER_DATABASE_URL`：`test_worker` 的池化连接串，**必须设**（第 8 轮审查 F2 改正：原来写成可以省略、省略时回落到网页连接，与计划第 6 节不符）。共享测试库的网页角色是 `test_web`，计划第 6 节规定与它成对的后台角色是 `test_worker`；没设时 `stage-0` 预览（启用槽位之前，连共享测试库）的后台任务报错、`/api/health` 的 `workerProject` 为 `null`，写入型验收的预检整轮中止，不会回落到 `test_web`。
    - 启用槽位时（计划 3.1、第 9 节，附录 B.6）：把 `DATABASE_URL`、`WORKER_DATABASE_URL` 改成只给 `integration`、`manual-test` 的分支级变量并轮换旧密码；`manual-test` 另设分支级 `PREVIEW_SCHEMA_MODE=shared`（其余预览照仓库变量走 `slots`，只用自己的槽位）。
-   - `DEBUG_TOKEN`：同第 2 步的值。
+   - `DEBUG_TOKEN`：同第 2 步的值（对全部预览生效；`manual-test` 在下面用分支级变量覆盖成另一个值）。
    - `MOCK_SESSION_SECRET`：另一个至少 32 字符的随机值。
    - `AUTH_ADAPTER=mock`、`ADAPTER_MODE=mock`、`HEALTH_DEEP_ENABLED=1`。
    - 可选：`TOTP_SECRET`（测试用的 base32 值，只影响 live 范围的预览演示；e2e 用场景里的合成值）、`NEXT_PUBLIC_PRIVY_APP_ID`、`PRIVY_VERIFICATION_KEY`、`OWNER_PRIVY_USER_ID`（只有要在预览上试 Privy 登录时才设）。
-   - **只给 `manual-test` 分支**（分支级变量，先按附录 B.7 "先验隔离，再放真值"）：`PREVIEW_SCOPE_MARKER=manual-test-only`；验过隔离后再加 `REAL_CHAIN_TOKEN`、`REAL_CHAIN_ENABLED=1`，并把这个分支覆盖为 `ADAPTER_MODE=sandbox`（EDGAR 走真实；不覆盖就继承上面的 `mock`，real-chain 的 external 一项会因"EDGAR 不是真实"判失败）、`SEC_CONTACT_EMAIL`（SEC 要求的联系邮箱，没有就不发 EDGAR 请求）、`AUTH_ADAPTER=privy`、`NEXT_PUBLIC_PRIVY_APP_ID`、`PRIVY_VERIFICATION_KEY`、`OWNER_PRIVY_USER_ID`（Privy 测试应用；发起人用 Privy 登录后 `/debug` 只读显示真实链路记录）。（第一轮审查返修 R1-F8、R1-F9）
+   - **只给 `manual-test` 分支**（分支级变量，先按附录 B.7 "先验隔离，再放真值"）：`PREVIEW_SCOPE_MARKER=manual-test-only`；同时把 `DEBUG_TOKEN` 覆盖为**另一个**至少 32 字符的随机值（联调专用，不要与第 2 步的仓库 secret 同值；只放在你的密码管理器和本机主副本的 `.env.local`，real-chain 脚本经 `--allow-secret DEBUG_TOKEN` 从那里读，不进 GitHub。第 11 轮审查 F3：仓库 secret 会交给每次 e2e 里跑 PR 代码的 `browser` 作业，计划第 15 节第 8 条放它进仓库级的前提是"只能触发和清理 `e2e-` 合成数据"；联调分支开了真实 EDGAR 之后，同一个值就能从 PR 代码触发真实外呼，所以联调分支的触发入口要一个 CI 拿不到的值。e2e 不对 `manual-test` 跑，覆盖后自动验收不受影响）；验过隔离后再加 `REAL_CHAIN_TOKEN`、`REAL_CHAIN_ENABLED=1`，并把这个分支覆盖为 `ADAPTER_MODE=sandbox`（EDGAR 走真实；不覆盖就继承上面的 `mock`，real-chain 的 external 一项会因"EDGAR 不是真实"判失败）、`SEC_CONTACT_EMAIL`（SEC 要求的联系邮箱，没有就不发 EDGAR 请求）、`AUTH_ADAPTER=privy`、`NEXT_PUBLIC_PRIVY_APP_ID`、`PRIVY_VERIFICATION_KEY`、`OWNER_PRIVY_USER_ID`（Privy 测试应用；发起人用 Privy 登录后 `/debug` 只读显示真实链路记录）。（第一轮审查返修 R1-F8、R1-F9）
    - **Production** 环境先不设数据库变量（生产分支按 B.6 暂设为不存在的分支，G2 再接）；G2 时再加 `DATABASE_URL`（`prod_web`）、`AUTH_ADAPTER=privy`、`NEXT_PUBLIC_PRIVY_APP_ID`、`PRIVY_VERIFICATION_KEY`、`OWNER_PRIVY_USER_ID`。
    - 改完点 Deployments → 地基 PR 的预览 → Redeploy，让新变量生效。
 5. **建测试库的表**（E2 动作 5，附录 B.5）：GitHub → Actions → `migrate`（`migrate.yml`）→ Run workflow，分支选 `main`；`mode` 选 `bootstrap-test`；`ref` 填第 2 步的那个 40 位提交号；`pull_request` 填地基 PR 编号。成功后：
@@ -129,7 +129,7 @@
 
 | 名字 | 放在哪 | 说明 |
 |---|---|---|
-| `DEBUG_TOKEN` | GitHub 仓库 secret；Vercel Preview | 同一个随机值；e2e 的夹具凭据（`docs/wiring.md` 服务端契约） |
+| `DEBUG_TOKEN` | GitHub 仓库 secret；Vercel Preview（全部预览）；`manual-test` 分支级覆盖 | 仓库 secret 与全部预览同一个随机值，是 e2e 的夹具凭据（`docs/wiring.md` 服务端契约）；`manual-test` 另一个值，只在你的密码管理器和本机主副本 `.env.local`（第 11 轮审查 F3） |
 | `EXPECTED_DATABASE_HOST` | GitHub 仓库变量 | e2e 开跑前核对数据库是测试项目；`migrate.yml` 也用 |
 | `EXPECTED_DATABASE_NAME` | GitHub 仓库变量 | `migrate.yml` 用 |
 | `REVIEWED_MIGRATION_SHA` | GitHub 仓库变量 | 首次 `bootstrap-test` 前 |
@@ -158,7 +158,7 @@
 | 3.2b 审查（地基图的 `review` 节点） | **卡住** | `main` 上 `review-run.mjs` 的可信自检把注释里的 `./x` 当成依赖，退出码 20；要你在 `main` 上合一行补丁，见第 8 节 |
 | 规则集与越过名单、直推被拒（E3 动作 1） | 待人工 | 3.3 节；高保障档必做 |
 | 带迁移的试点走完全程、集成头核对（动作 2） | 待人工 | 需要真实 PR、预览、`integration-schema` |
-| 最小真实链路（动作 3） | 待人工 | 在你本机主副本的仓库根运行 `node .ai/bin/real-chain.mjs --sha <受测提交> --pilot-pr <试点 PR> --allow-secret DEBUG_TOKEN`（第 9 轮审查 F2 补上 `--allow-secret DEBUG_TOKEN`：适配器声明要用 `DEBUG_TOKEN`，它不在运行器默认允许列表里，不点名就在发业务请求前以 `PRECHECK adapter-secret-not-allowed:DEBUG_TOKEN` 退出码 2 拒绝，第 2 节第 16 条）。运行前：同一仓库根的 `.env.local` 里有 `REAL_CHAIN_TOKEN`（与 `manual-test` 上的同值）和 `DEBUG_TOKEN`（与 Vercel Preview 上的同值）；`manual-test` 已快进到受测提交并部署成功（第 3.1 节第 4 步的分支级变量都在）；`gh` 已登录；预览开了保护层的，只在这个终端里临时 `export VERCEL_AUTOMATION_BYPASS_SECRET`。端点 `src/app/api/debug/real-chain/route.ts` 和适配器 `scripts/real-chain-adapter.mjs` 已交付，本机没有对真实服务跑过 |
+| 最小真实链路（动作 3） | 待人工 | 在你本机主副本的仓库根运行 `node .ai/bin/real-chain.mjs --sha <受测提交> --pilot-pr <试点 PR> --allow-secret DEBUG_TOKEN`（第 9 轮审查 F2 补上 `--allow-secret DEBUG_TOKEN`：适配器声明要用 `DEBUG_TOKEN`，它不在运行器默认允许列表里，不点名就在发业务请求前以 `PRECHECK adapter-secret-not-allowed:DEBUG_TOKEN` 退出码 2 拒绝，第 2 节第 16 条）。运行前：同一仓库根的 `.env.local` 里有 `REAL_CHAIN_TOKEN`（与 `manual-test` 上的同值）和 `DEBUG_TOKEN`（与 `manual-test` 分支级覆盖的那个值相同，不是仓库 secret 那个，第 11 轮审查 F3）；`manual-test` 已快进到受测提交并部署成功（第 3.1 节第 4 步的分支级变量都在）；`gh` 已登录；预览开了保护层的，只在这个终端里临时 `export VERCEL_AUTOMATION_BYPASS_SECRET`。运行后：按 `docs/acceptance-script.md`"真实读取披露"一节，先在 `/debug` 人工读回，再按摘要行 `run=` 的运行编号清理成功（范围 `e2e-<运行编号>`）与故意失败（范围 `e2e-<运行编号>-f`）两组记录，读回两个范围都是 `cleaned` 且各表为空、`/api/debug/real-chain?op=lookup` 两次都是 `found:false`（第 11 轮审查 F4，plan"最小真实链路"）。端点 `src/app/api/debug/real-chain/route.ts` 和适配器 `scripts/real-chain-adapter.mjs` 已交付，本机没有对真实服务跑过 |
 | 改弱守卫被拦（C5） | 待人工 | 需要 GitHub 上的 `guard` |
 | 演练 C1～C4 | 待人工（高保障档必做） | C2 "测试库没开 RLS 时体检失败"本机只跑过正例（`assertTables` 通过）；C4 "新工作树可直接 verify"：本机对报告提交新建一个干净的 git 工作树，`corepack pnpm install --frozen-lockfile && corepack pnpm verify` 两步都退出码 0（213 个单测）；GitHub 上的演练待人工 |
 | 失败落盘与草稿保留、地基修订与勘误预演 | 待人工 | 3.5.5 第二组 |
