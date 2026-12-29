@@ -835,3 +835,44 @@ suggest 项这一轮没做。
 **需要你做的**
 1. E3 动作 3 跑 failure 一项时，SEC 对不存在的编号应答 404。答的是别的状态时，real-chain 脚本会报"failure 样板没有得到文件不存在的答复"，这一步不算通过；`/debug` 上看不到那条失败记录，任务记录的 `details.observed` 写着实际原因（F2）。
 2. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。
+
+## 第 11 轮审查返修（自动）
+
+第 11 轮审查（`local/review/stage-0/r11/receipt.json`，被审提交 `6051e53`，结论 `changes`）有 4 条必修：F1 到 F4，这一轮都修了。其余 13 条是建议项（F5、R1-F20 到 R10-F3），回执里都标为延后，这一轮没有专门处理。其中 R5-F5 和 F1 是同一件事，R7-F6、R10-F3 和 F4 是同一件事，随必修项一起修掉了；R3-F17 说的第 1 节"暂存 e2e 工作流"那一条，也按当前文件重写了。本轮由服务器上的循环自动发起，协调者不在场。
+
+四条都先在 `6051e53` 上跑了回执给的复现命令，都失败，问题确实存在。接着补了在旧代码上失败的用例：F1 的 6 条、F2 的 2 条场景单测、F3 和 F4 的 5 条文档用例，换回旧文件跑都失败。改完后这些用例和四条复现命令都通过。
+
+以计划为准：F1 不改可信断言（那是改护栏），把暂存工作流改成符合它；F2 按 plan 2.7 第 6 项"停在预留且交易所查不到的，等 10 分钟再查一次，仍查不到才作废"改正锁定用例；F3 按计划第 15 节第 8 条"它只能触发和清理 `e2e-` 合成数据"收紧交接；F4 按计划"最小真实链路"的"两者的记录都按运行编号清理"补上清理步骤。
+
+| # | 事项 | 结论 | 改动文件 | 用例 | 提交 |
+|---|---|---|---|---|---|
+| F1 | 照 E2 动作 3 把暂存的 `e2e.yml` 装进 `.github/` 后，可信形状用例"e2e.yml 的新步骤"三条失败：槽位那一步被换成内联脚本，deploy 作业多了两项输出 | 已修。`deploy` 作业改回与模板逐字相同。取槽位和代际改由新加的只读作业 `slot` 做：同一份状态列表用 `slotExitCode` 核验后，从同一条状态取值；提交上没有 `preview-schema` 状态就留空。`browser` 改为 `needs: [deploy, slot]`，权限不变。报告第 1 节、第 3.1 节第 1 步改写，"E2 时改可信断言"的交接（第 12(a) 条、第 13 条、决策文件、`docs/stage0-fixes/a4.md` 第 6 条）都注明作废 | `stage0/github/workflows/e2e.yml`、`src/lib/testing/stage0-workflows.test.ts`、本文件、`docs/decisions/foundation.md`、`docs/stage0-fixes/a4.md` | `stage0-workflows.test.ts`："F1 .github/scripts/test/workflow-shape-cases.mjs 对暂存的工作流全过"、"F1 …required-tests-cases.mjs（RT-38）对暂存的工作流全过"、"F1 …failure-comment-cases.mjs 对暂存的工作流全过"、"F1 替换确实生效：…形状用例就红"、"F1 deploy 作业与 .github/ 里模板的 deploy 作业逐字相同；browser 作业的权限仍只有 contents: read"、"F1 提交上没有 preview-schema 状态…成功，不写预期值"、"F1 槽位正在重建…退出码 3 再等；已被回收…退出码 2"、"F1 取值的作业：…" | `c4422d0` |
+| F2 | `trading:crash-restart` 的 after-intent 写的是 `restartMustNot: []`，允许重启第一次查不到就立即发单，漏验 plan 2.7 第 6 项的"等 10 分钟再查一次" | 已修（改正锁定用例，不删断言、不放松期望值）。重启那一步不许发单（`restartMustNot: [PLACE]`）；场景加一步 `wait`（+9m，离第一次查不到、离写意向都不满 10 分钟），这一步也不许发单；满 10 分钟的 `settle` 一步要先按第 1 号的编号再查一次，然后才下单，下的是第 2 号；第 1 号到了终态、不是成交、没有成交行，第 2 号成交。`restart`、`wait` 两步的报价、扫描、决策都放行，只剩"还没等满 10 分钟"这一道门 | `e2e/acceptance/trading.spec.ts`、`e2e/fixtures/scenarios/trading-crash-restart.json`、`src/lib/debug/scenarios-a6-trading-gates.test.ts` | 锁定用例 `trading:crash-restart`（新增 after-intent 断言，交付前跳过）；`scenarios-a6-trading-gates.test.ts`："第 11 轮 F2 trading-crash-restart：after-intent 的步骤是 crash、restart、wait、settle；…"、"第 11 轮 F2 举一反三 …其余三个变体的 restart 一步…" | `965c1e5` |
+| F3 | 交接让 `manual-test` 继承自动验收的 `DEBUG_TOKEN`。那里真实 EDGAR 样板的触发入口只认这个值，而仓库 secret 会交给每次 e2e 里跑 PR 代码的 `browser` 作业 | 已修（交接文档）。第 3.1 节第 4 步里 `manual-test` 那一条加上：用分支级变量把 `DEBUG_TOKEN` 覆盖成另一个值，不与仓库 secret 同值，不进 GitHub。第 2 步、第 3.5 节汇总表、E3 动作 3 一行（`.env.local` 里放的是这个值）、`docs/wiring.md` 夹具凭据一段同步改。代码不用改：e2e 不对 `manual-test` 跑；适配器也不能改用 `REAL_CHAIN_TOKEN`，运行器禁止 | 本文件、`docs/wiring.md` | `scripts/real-chain-adapter.test.ts`："F3 第 3.1 节第 4 步：…manual-test 那一条另设不同的值"、"F3 第 2 步、变量汇总表、E3 动作 3 一行都写明…"、"F3 接线表的夹具凭据一段写明 manual-test 的覆盖" | `fa1ea17` |
+| F4 | EDGAR 实链路的人工验收停在刷新读回，没有按运行编号清理成功和故意失败两组记录、核对清理结果的步骤 | 已修。`docs/acceptance-script.md`"真实读取披露"补上：取摘要行 `run=` 的运行编号，对 `e2e-<运行编号>`、`e2e-<运行编号>-f` 各做一次 `DELETE /api/debug/run`；用 `GET` 读回，应为 `cleaned`、各表为空；用 `/api/debug/real-chain?op=lookup` 查两次，应为 `found:false`；最后刷新 `/debug`，两条都应消失。凭据用 `read -rs` 读入，做完 `unset`。E3 动作 3 一行同步 | `docs/acceptance-script.md`、本文件 | `scripts/real-chain-adapter.test.ts`："F4 验收脚本：两个范围、清理接口、读回…"、"F4 范围的写法与适配器推出的范围一致…"、"F4 交接报告 E3 动作 3 一行写明运行后清理两组记录并核对" | `fa1ea17` |
+
+**顺带补的**
+1. F1，同一组可信用例：`.github/scripts/test/` 里直接读 `e2e.yml`、`ci.yml` 的用例，逐组换成暂存文件跑了一遍。除了回执说的三条，`required-tests-cases.mjs` 的 RT-38 也会红：它要求绑定记录那一步在测试失败时也写记录，条件是 `always()`。第 6 轮把这一步也挂在了脱敏条件上，现在改回模板的 `always()`。上传那一步仍只在脱敏成功时运行，记录只有哈希、不上传，"可能没脱敏的报告不被上传"这一点不变。对应的第六轮 F3 用例按这个改正，原来要求绑定记录带脱敏条件，现在要求脱敏之后只写 `always()` 的只有这一步、它不用任何 action。`failure-comment-cases.mjs`、`rename-cases.mjs`、`main-sync-cases.mjs` 换进去也全过。
+2. F1，核过、不归本板块：`.github/scripts/test/database-url-cases.mjs` 的"db-advisors.yml：只读体检"一条，不换任何文件也失败。它找的是 `#@cloud`、`#@local` 标记，安装后的 `db-advisors.yml` 里没有。这一条和 `main` 上的 `.github/` 一致，地基没碰过。E2 动作 8 如果要跑整套可信用例会看到它，请按模板的安装说明处理。
+3. F2，同一组锁定用例：另外三个变体（after-accepted、during-cancel、after-partial-fill）的"重启不再发单"，原来 restart 一步的报价都过期了，断言可能只是被过期报价挡住。现在每个 restart 一步都补了一份新鲜报价，场景单测核过扫描、决策也都放行。after-intent 的 `settle` 一步报价、扫描本来就新鲜（第 a6 轮 F12）。
+4. F2，同一条计划：plan 2.7 第 5 项（`不明`、10 分钟内查不清就全停）由 `trading:unknown-halt` 覆盖，`five-min` 一步要求不全停，`eleven-min` 一步要求全停并通知，没有同类缺口。
+5. F3，同一类入口：`manual-test` 上会真实外呼的只有 `REAL_EDGAR_SCENARIOS` 里的两个样板，都经 `/api/debug/run`，都由 `DEBUG_TOKEN` 把门，改一处交接就都覆盖了。`/api/debug/real-chain` 本来就只认 `REAL_CHAIN_TOKEN`，这个令牌只给 `manual-test`。
+6. F4，同一份验收脚本：其余各节在"开始前"第 4 步统一要求"每条做完，点清理本次数据"。只有这一节在 `manual-test` 上用 Privy 登录、`/debug` 是只读的，所以单独写了清理办法。
+
+本节和决策文件"第 11 轮审查返修"一节都在本节所在的提交里。
+
+**跑过的检查**（本机，不启动开发服务器，不跑 e2e）：
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿：typecheck、lint（`--max-warnings 0`）、64 个测试文件 1227 条、`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=34 findings=0`。
+- `corepack pnpm secrets` 退出码 0。
+- `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=488 gaps=0 todo=0 unresolved=0`。
+- 回执 F1 的复现命令改完后 63 条全过，F2、F3、F4 的复现命令改完后退出码 0。
+- 锁定 spec 这一轮只改了 `e2e/acceptance/trading.spec.ts` 的 `trading:crash-restart`：after-intent 的 `restartMustNot` 由 `[]` 改为 `[PLACE]`，并追加 after-intent 的等待与复查断言，原有断言和期望值都没变。
+
+**需要你决定**
+
+1. **`manual-test` 的联调专用 `DEBUG_TOKEN`（新密钥值，F3）**。推荐照第 3.1 节第 4 步做：生成一个新的、至少 32 字符的随机值，只设成 `manual-test` 的分支级变量，存进你的密码管理器和本机主副本的 `.env.local`，不进 GitHub。理由：不用新变量名，不用改代码，也不碰 `.ai/` 的运行器；CI 拿到的仓库 secret 在 `manual-test` 上只会得到 404，从 PR 代码触发不了真实 EDGAR，正好守住计划第 15 节第 8 条的前提。另一个办法是新加一个只给真实样板用的变量名，那要改 `src/lib/debug/run.ts` 和适配器的 `secrets` 声明，多一个要管的密钥，不推荐。你不同意的话，删掉第 4 步里那一句就回到原来的做法。
+
+**需要你做的**
+1. E2 动作 3 照第 3.1 节第 1 步，`diff` 应当只有那里列的四处，`deploy` 作业一个字不改。`.github/scripts/test/` 下的可信断言不用改。装进去后本机跑 `node --test .github/scripts/test/workflow-shape-cases.mjs .github/scripts/test/required-tests-cases.mjs` 应当全过。
+2. E3 动作 3 之前按上面第 1 条设好 `manual-test` 的 `DEBUG_TOKEN`；跑完按 `docs/acceptance-script.md`"真实读取披露"清理两组记录并核对。
+3. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。

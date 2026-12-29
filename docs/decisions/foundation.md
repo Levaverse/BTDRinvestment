@@ -169,3 +169,13 @@
 
 - **F1 同一条用例里几条要核验通过的指令怎样取码**：加 `e2e/support/totp.ts#totpSequence`，只发"现在"或"下一个"周期的码，周期严格递增，两个都用过时等到下一个周期开始。没选"往前取上一个周期"：取码到提交之间跨过边界时，上一个周期会落到容许范围外。没选"每次都等到新周期"：最多多等 30 秒，用例总时限 60 秒。周期严格递增，所以按"不接受不晚于上次的周期"实现的核验也能通过。`console:payout-mark` 里历史交易编号那一次由页面直接拒绝、不落指令，照旧用 `code()`，免得三次取码时要等一个周期。守卫用例只数不带偏移的 `code()`：`code(-120)` 是故意过期的码，不占现在的周期。撤回：两条锁定用例改回 `code()`、删掉 `totpSequence` 和守卫用例（不建议，照 plan 4.6 实现的核验会拒掉第二条）。
 - **F2 什么算"请求了不存在的文件"的证据**：只认适配器的 `http-404`（`EDGAR_MISSING_FILE_REASON`）。没把 410 一起算进来，因为计划没提，SEC 对缺文件答 404。真实联调时 SEC 要是答了别的状态，E3 会明确报错，不会悄悄通过；到时候要放宽，改 `samples.ts` 与 `scripts/real-chain-adapter.mjs` 里同名的常量就行。这个编号的旧记录改成在请求之前删：请求抛错时任务直接失败，旧记录也不会留下来当证据。撤回：`edgarFailure` 去掉原因判断，删除挪回"请求竟然成功"那一支；适配器去掉两处原因核对。
+
+## 第 11 轮审查返修（2026-12-29，可撤回）
+
+- **F1 槽位与代际在哪里取**：暂存 `e2e.yml` 的 `deploy` 作业改回与模板逐字相同（可信形状用例要它只多那一步、输出只有四项），取值挪到新加的只读作业 `slot`（`contents`、`statuses`、`actions` 只读，没有密钥，三步都带开关和非 integration 两个条件），`browser` 改为 `needs: [deploy, slot]`、权限不变。没把取值放进 `browser`：那个作业跑 PR 的代码，不给它读状态和运行的令牌。小决定：提交上没有任何 `preview-schema` 状态时当作这次没等槽位，输出留空、作业成功（`slot` 作业看不到 deploy 的 `slot` 输出）；槽位模式的 PR 预览拿不到预期值时由 `e2e/support/preflight.ts` 中止，安全性不变。撤回：删掉 `slot` 作业，`browser` 的 `needs` 和两个 env 改回取 `deploy` 的输出（那样就要你改可信断言）。
+- **F1 绑定记录那一步的条件**：回到模板的 `always()`（可信用例 RT-38 要它测试失败时也写记录），撤回第 6 轮"脱敏失败时连绑定记录也不写"那一半。上传那一步仍只在脱敏成功时运行，记录只有哈希、不上传，报告不会被传出去。撤回：条件改回 `always() && steps.redact.outcome == 'success'`（那样装进 `.github/` 后 RT-38 会红）。
+- **F1 怎样证明装进去之后可信用例照样全过**：`src/lib/testing/stage0-workflows.test.ts` 在读文件处把 `.github/workflows/{e2e,ci}.yml` 换成暂存的那一份，实跑 `workflow-shape-cases.mjs`、`required-tests-cases.mjs` 的 RT-38、`failure-comment-cases.mjs`。这几组是 `.github/scripts/test/` 里直接读这两份工作流的全部用例。`stage0/` 移走后直接跑 `.github/` 里的。
+- **F2 等待期的那一步放在几分钟**：`wait` 放在 `~clock+9m`，离第一次查不到（+5m）和离写意向（+0）都不满 10 分钟。计划"等 10 分钟再查一次"从哪一刻算起没写死，两种算法下这一步都还在等待期，所以不替计划选。settle（+16m）离两者都满 10 分钟。第 1 号作废后的状态名计划没定，用例只要求它到了终态、不是成交、没有成交行。撤回：删掉 `wait` 一步和对应断言。
+- **F2 举一反三：restart 一步的报价**：四个变体 restart 一步的报价原来都是过期的，"重启不再发单"可能只是被过期报价挡住。现在每个 restart 一步都补了一份新鲜报价（离那一步 30 秒），扫描、决策本来就放行。撤回：删掉各 restart 一步的 `market` Mock。
+- **F3 联调分支的触发凭据**：不新增变量名，也不改代码，交接改为 `manual-test` 用分支级变量把 `DEBUG_TOKEN` 覆盖成另一个值，CI 拿不到。适配器不能用 `REAL_CHAIN_TOKEN`：运行器 `.ai/bin/real-chain.mjs` 的 `NEVER_SECRET` 禁止 `REAL_CHAIN_` 开头的名字，`x-real-chain-token` 也是适配器的禁用请求头。这个值要你生成和保管，所以同时列进报告"需要你决定"。撤回：删掉第 4 步里那一句，`manual-test` 继承全部预览的值。
+- **F4 怎样清理**：用现有的 `DELETE /api/debug/run?scope=…`（S-03），对 `e2e-<运行编号>` 和 `e2e-<运行编号>-f` 各清一次，用 `GET` 读回、用 `/api/debug/real-chain?op=lookup` 复核。`manual-test` 用 Privy 登录，`/debug` 是只读的，没有"清理本次数据"按钮可点，所以写成本机 `curl`，凭据用 `read -rs` 从终端读入。
