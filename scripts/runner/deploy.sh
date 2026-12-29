@@ -23,7 +23,7 @@ if [ ! -d "$release" ]; then
   git -C "$REPO_DIR" archive "$sha" | tar -x -C "$tmp"
   (cd "$tmp" && corepack pnpm install --frozen-lockfile --prod=false >/dev/null)
   chown -R root:root "$tmp"
-  chmod -R go-w "$tmp"
+  release_perms "$tmp"
   mv "$tmp" "$release"
 fi
 

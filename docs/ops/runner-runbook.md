@@ -69,7 +69,7 @@
 
 **恢复**：
 1. 停 runner：`systemctl stop btdr-runner.timer btdr-runner.service`。
-2. 准备隔离库（不能和正式库同一个主机），用 `migrate.yml` 或本机复验流程建好表结构。
+2. 准备隔离库（不能是正式库），用 `migrate.yml` 或本机复验流程建好表结构；再用隔离库的库主执行一次 `alter database <隔离库名> set btdr.restore_target = 'isolated';`（新连接才生效）。`restore.sh` 只认带这个标记、且正式库读得到并不带标记的目标，不比主机名（同一个库的直连和池化主机名不同）。正式库永远不设这个标记。
 3. `sudo RESTORE_DATABASE_URL=<隔离库> scripts/runner/restore.sh <备份文件> <私钥文件>`（连接串和私钥只在这一次命令里出现）。
 4. 在隔离库里和交易所核对成交、挂单、余额，补核备份之后的充值、赎回、付款单和链上付款；有差异就保持全停，跟投开关保持关闭。
 5. 发起人确认后覆盖正式库：`sudo RESTORE_PRODUCTION_DATABASE_URL=<正式库的库主连接> scripts/runner/restore.sh <备份文件> <私钥文件> --overwrite-production`，按提示输入目标库名。
@@ -79,7 +79,7 @@
 
 `runner.env` 里的变量（含义见 `src/lib/env/spec.ts`，`.env.example` 由它生成）：
 
-`WORKER_DATABASE_URL`、`WORKER_LOCK_DATABASE_URL`、`ADAPTER_MODE=real`、`PRIVY_VERIFICATION_KEY`、`OWNER_PRIVY_USER_ID`、`PRIVY_APP_SECRET`、`FOLLOW_TEST_PRIVY_USER_ID`、`CHAIN_RPC_URLS`、`SEC_CONTACT_EMAIL`、`TIINGO_TOKEN`、`ALPACA_KEY`、`ALPACA_SECRET`、`ANTHROPIC_API_KEY`、`MAIL_USER`、`MAIL_APP_PASSWORD`、`NOTIFY_TO`、`HEARTBEAT_URL`、`BINANCE_READ_KEY`、`BINANCE_READ_SECRET`、`BINANCE_TRADE_KEY`、`BINANCE_TRADE_SECRET`（进 `trial` 前才建）、`TOTP_SECRET`、`BACKUP_PUBLIC_KEY`、`ALLOW_MAINNET`、`TRADING_MODE`、`POSITION_SOURCE`、`FOLLOW_ROLLBACK_FLOOR`。`RUNNER_ENV`、`RUNNER_REVISION`、`TRADING_MODE` 由脚本维护；`CODEX_LAUNCHER` 在 systemd 单元里写死。
+`WORKER_DATABASE_URL`、`WORKER_LOCK_DATABASE_URL`、`ADAPTER_MODE=real`、`NEXT_PUBLIC_PRIVY_APP_ID`（Privy 应用编号，不是密钥；批准跟投查用户、核验赎回签名都要它）、`PRIVY_VERIFICATION_KEY`、`OWNER_PRIVY_USER_ID`、`PRIVY_APP_SECRET`、`FOLLOW_TEST_PRIVY_USER_ID`、`CHAIN_RPC_URLS`、`SEC_CONTACT_EMAIL`、`TIINGO_TOKEN`、`ALPACA_KEY`、`ALPACA_SECRET`、`ANTHROPIC_API_KEY`、`MAIL_USER`、`MAIL_APP_PASSWORD`、`NOTIFY_TO`、`HEARTBEAT_URL`、`BINANCE_READ_KEY`、`BINANCE_READ_SECRET`、`BINANCE_TRADE_KEY`、`BINANCE_TRADE_SECRET`（进 `trial` 前才建）、`TOTP_SECRET`、`BACKUP_PUBLIC_KEY`、`ALLOW_MAINNET`、`TRADING_MODE`、`POSITION_SOURCE`、`FOLLOW_ROLLBACK_FLOOR`。`RUNNER_ENV`、`RUNNER_REVISION`、`TRADING_MODE` 由脚本维护；`CODEX_LAUNCHER` 在 systemd 单元里写死。
 
 换一个密钥：
 1. `set-pause.sh all 换密钥`（换交易所密钥时必须；换别的可以省）。

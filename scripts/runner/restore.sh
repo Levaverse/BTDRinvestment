@@ -11,7 +11,6 @@ require_root
 file="${1:-}"; key="${2:-}"; mode="${3:-}"
 [ -f "$file" ] && [ -f "$key" ] || die "用法：restore.sh <备份文件> <私钥文件> [--overwrite-production]"
 if [ -f "$file.sha256" ]; then sha256sum -c --quiet "$file.sha256" || die "备份的校验值不符"; fi
-host_of() { sed -E 's#^[a-z]+://[^@]*@([^/:?]+).*#\1#'; }
 
 if [ "$mode" = "--overwrite-production" ]; then
   url="${RESTORE_PRODUCTION_DATABASE_URL:-}"
@@ -25,8 +24,11 @@ if [ "$mode" = "--overwrite-production" ]; then
 else
   url="${RESTORE_DATABASE_URL:-}"
   [ -n "$url" ] || die "设置 RESTORE_DATABASE_URL（隔离库，不能是正式库）"
-  prod_host="$(as_runner bash -c 'printf %s "$WORKER_LOCK_DATABASE_URL"' | host_of)"
-  [ "$(printf %s "$url" | host_of)" != "$prod_host" ] || die "隔离库和正式库是同一个主机"
+  # 不比主机名（同一个库的直连与池化主机名不同）：目标要带隔离库标记，正式库要读得到且不带；读不到就拒绝（运行手册第 5 节）。
+  # 正式库的标记在 runner 的环境里读，连接串不经过这个 shell。
+  target_marker="$(psql "$url" -Atc "$RESTORE_MARKER_SQL")" || die "读不到目标库的隔离标记，没有恢复"
+  prod_marker="$(as_runner bash -c 'psql "$WORKER_LOCK_DATABASE_URL" -Atc "$1"' _ "$RESTORE_MARKER_SQL")" || die "读不到正式库，无法确认目标是隔离库，没有恢复"
+  isolation_markers_ok "$target_marker" "$prod_marker" || die "目标不是带标记（btdr.restore_target = isolated）的隔离库，或正式库也带了标记：没有恢复"
 fi
 
 plain="$(mktemp)"

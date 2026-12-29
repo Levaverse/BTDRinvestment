@@ -59,6 +59,21 @@ set_env_var() {
   chmod 600 "$ENV_FILE"
 }
 
+# 发布目录：归 root、谁都不能写，但 runner 要能进入和读（mktemp -d 建出来是 700，只去掉写权限不够）。
+# 目录 755，文件 644，原来可执行的文件 755。
+release_perms() {
+  chmod -R u+rwX,go+rX,go-w "$1"
+}
+
+# 隔离库的身份（restore.sh）：不比主机名（同一个库的直连与池化主机名不同）。
+# 隔离库建好后由发起人用库主执行一次 alter database <库名> set btdr.restore_target = 'isolated'；正式库永远不设。
+# 两边各自读这个标记：目标必须是 isolated，正式库必须读得到且不是 isolated；任一边读不到都由调用方拒绝。
+RESTORE_MARKER_SQL="select coalesce(current_setting('btdr.restore_target', true), '')"
+isolation_markers_ok() {
+  local target="$1" production="$2"
+  [ "$target" = "isolated" ] && [ "$production" != "isolated" ]
+}
+
 env_value() {
   local name="$1"
   grep -E "^${name}=" "$ENV_FILE" | tail -n1 | cut -d= -f2- || true

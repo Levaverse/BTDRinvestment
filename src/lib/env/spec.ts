@@ -27,7 +27,7 @@ export const ENV_VARS: readonly EnvVar[] = [
   { name: "AUTH_ADAPTER", who: "登录适配器：mock 或 privy；预览默认 mock，manual-test 与生产设 privy", where: ["local", "preview", "production"], serverOnly: true, missing: "非生产按 mock；生产按 privy（生产里 Mock 登录永远 404）" },
   { name: "ADAPTER_MODE", who: "外部服务适配器：mock、sandbox 或 real；CI 与预览只用 mock", where: ["local", "preview", "runner"], serverOnly: true, missing: "按 mock" },
   { name: "HEALTH_DEEP_ENABLED", who: "只在 Vercel Preview 设 1，打开 /api/health?deep=1", where: ["preview"], serverOnly: true, missing: "深度检查返回 404" },
-  { name: "NEXT_PUBLIC_PRIVY_APP_ID", who: "Privy 应用编号（浏览器可见，不是密钥）", where: ["local", "preview", "production"], serverOnly: false, missing: "Privy 登录按钮不可用" },
+  { name: "NEXT_PUBLIC_PRIVY_APP_ID", who: "Privy 应用编号（浏览器可见，不是密钥；runner 批准跟投查用户、核验赎回签名也用它）", where: ["local", "preview", "production", "runner"], serverOnly: false, missing: "Privy 登录按钮不可用；runner 批准跟投查不到用户" },
   { name: "PRIVY_VERIFICATION_KEY", who: "核验 Privy 访问令牌的公钥（ES256，SPKI PEM）", where: ["local", "preview", "production", "runner"], serverOnly: true, missing: "Privy 登录一律拒绝" },
   { name: "OWNER_PRIVY_USER_ID", who: "发起人的 Privy 账号编号（did:privy:…）", where: ["local", "preview", "production", "runner"], serverOnly: true, missing: "没有人能以发起人身份进入（Privy 模式）" },
   { name: "PRIVY_APP_SECRET", who: "查用户与签名钱包（批准跟投时）", where: ["runner"], serverOnly: true, missing: "批准跟投的指令记失败并通知", runnerOnly: true },
