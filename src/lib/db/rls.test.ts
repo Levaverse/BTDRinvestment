@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createTestDb, rejected, type TestDb } from "@/lib/testing/pglite";
+import { createTestDb, migrationFiles, rejected, type TestDb } from "@/lib/testing/pglite";
 
 /**
  * 表结构规则：地基迁移建的 38 张表都在；每张表（含各板块以后追加的，例如 prices 的 price_readings）都有 scope 与 produced_by，
@@ -179,6 +179,10 @@ describe("测试库（test_web、test_worker）", () => {
       expect((await q.query("delete from holder_ledger where scope = 'e2e-probe-2'")).rowCount).toBe(3);
       expect((await q.query("delete from holder_ledger where scope = 'live'")).rowCount).toBe(0);
       expect((await q.query("update system_state set mode = 'shadow' where scope = 'live'")).rowCount).toBe(1);
+      // 第二次审查 F3：live 的动态码只有 prod_worker 能删，test_worker 删不掉；e2e- 的照旧能删。
+      expect((await q.query("select * from command_secrets where scope = 'live'")).rows).toHaveLength(1);
+      expect((await q.query("delete from command_secrets where scope = 'live'")).rowCount).toBe(0);
+      expect((await q.query("delete from command_secrets where scope = 'e2e-probe-2'")).rowCount).toBe(1);
     }, { commit: false });
   });
 
@@ -206,4 +210,14 @@ describe("板块追加迁移之后（审查返修 R2-F20）", () => {
       await db.close();
     }
   }, 120_000);
+});
+
+describe("地基之后追加的迁移（第二次审查 F3）", () => {
+  it("过得了模板的加法白名单（不改已有迁移，只追加）", async () => {
+    type Safe = (source: string, name: string, scope: string) => string;
+    const mod = (await import(/* @vite-ignore */ "../../../.github/scripts/migration-sql.mjs")) as { safeMigration: Safe };
+    const later = migrationFiles().filter((f) => f !== "20261228170000_foundation_schema.sql");
+    expect(later.length).toBeGreaterThan(0);
+    for (const f of later) expect(() => mod.safeMigration(readFileSync(join(process.cwd(), "db/migrations", f), "utf8"), f, "test"), f).not.toThrow();
+  });
 });
