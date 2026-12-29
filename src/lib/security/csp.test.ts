@@ -9,6 +9,12 @@ describe("内容安全策略", () => {
     expect(contentSecurityPolicy({ dev: false })).not.toContain("unsafe-eval");
     expect(d["frame-ancestors"]).toEqual(["'none'"]);
   });
+  // 第四次审查 F24 的 repro：不带 nonce 的写法（接口的响应头）也不放行任意内联脚本；页面的 nonce 由 src/proxy.ts 给。
+  it("不带 nonce 时脚本只认 'self'，没有 'unsafe-inline'", () => {
+    expect(cspDirectives({ dev: false })["script-src"]).toEqual(["'self'"]);
+    expect(contentSecurityPolicy({ dev: false })).toMatch(/script-src 'self';/);
+    expect(cspDirectives({ dev: true })["script-src"]).toEqual(["'self'", "'unsafe-eval'"]);
+  });
 });
 
 // 第四次审查 F24（PV-10 严格 CSP）：带 nonce 时脚本只认 'self' 和这个 nonce，不放行任意内联脚本。
