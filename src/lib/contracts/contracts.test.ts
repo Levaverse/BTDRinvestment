@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Queryable } from "@/lib/db/types";
 import { createTestDb, rejected, type TestDb } from "@/lib/testing/pglite";
 import { CommandSchema, verifiedCommands } from "./command";
 import { activeDecision, DecisionSchema } from "./decision";
@@ -12,7 +13,7 @@ import { latestReading, PriceReadingSchema } from "./price-reading";
 import { pendingRedemptions, RedemptionSchema } from "./redemption";
 import { samples } from "./samples";
 import { latestScan, ScanReceiptSchema } from "./scan-receipt";
-import { createProposal, openProposal, ProposalRejected, SellProposalSchema } from "./sell-proposal";
+import { createProposal, openProposal, SellProposalSchema } from "./sell-proposal";
 import { showcase, ShowcaseSchema } from "./showcase";
 import { applyVariant, loadScenario } from "@/lib/debug/scenario";
 import { SystemStateSchema } from "./system-state";
@@ -95,9 +96,12 @@ describe("读取函数（真实表结构）", () => {
       await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', 'exec_1', $2, 'x', 32, 3.05, '2027-01-06T15:02:00Z')", [s, o]);
       const positions = await readPositions(q, s);
       expect(positions).toEqual([expect.objectContaining({ tier: "scout-1", shares: "32", cost: "97.60" })]);
-      await expect(createProposal(q, { scope: s, producedBy: "console.manual", source: "manual", tier: "scout-1", shares: "33", reason: "manual", reasonKey: "manual:1", priceFloor: null, validUntil: "2027-01-07T21:00:00Z" })).rejects.toBeInstanceOf(ProposalRejected);
-      const p = await createProposal(q, { scope: s, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "32", reason: "R4", reasonKey: "R4:x", priceFloor: "2.94", validUntil: "2027-01-07T21:00:00Z" });
-      await expect(createProposal(q, { scope: s, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "32", reason: "R4", reasonKey: "R4:x", priceFloor: "2.94", validUntil: "2027-01-07T21:00:00Z" })).rejects.toMatchObject({ code: "duplicate-reason" });
+      // 第七轮审查 F1 改正：原来用主动卖出、未确认（open）来测超过持仓——主动卖出不再写 open（会先被拒为 not-confirmed），
+      // 超过持仓改用规则建议来测，并断言拒绝码确是 exceeds-position（原来只断言"被拒"）。时钟显式传，不随真实时间过期。
+      const T0 = new Date("2027-01-06T16:00:00Z");
+      await expect(createProposal(q, { scope: s, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "33", reason: "R4", reasonKey: "R4:over", priceFloor: "2.94", validUntil: "2027-01-07T21:00:00Z" }, T0)).rejects.toMatchObject({ code: "exceeds-position" });
+      const p = await createProposal(q, { scope: s, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "32", reason: "R4", reasonKey: "R4:x", priceFloor: "2.94", validUntil: "2027-01-07T21:00:00Z" }, T0);
+      await expect(createProposal(q, { scope: s, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "32", reason: "R4", reasonKey: "R4:x", priceFloor: "2.94", validUntil: "2027-01-07T21:00:00Z" }, T0)).rejects.toMatchObject({ code: "duplicate-reason" });
       expect(await openProposal(q, s, p.id, new Date("2027-01-08T00:00:00Z"))).toMatchObject({ status: "invalid" });
       expect(await openProposal(q, s, p.id, new Date("2027-01-07T00:00:00Z"))).toMatchObject({ status: "open" });
       await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'x', 'exec_orphan', gen_random_uuid(), 'x', 1, 3, now())", [s]);
@@ -408,41 +412,56 @@ describe("读取函数（真实表结构）", () => {
     expect(PayoutSchema.safeParse({ ...ok, status: "mismatch", mismatchReason: "wrong-chain", txHash: "0x01" }).success).toBe(false);
   });
 
+  // 主动卖出的已确认建议要一条和它完全对得上的指令（第七轮审查 F1）：下面几个用例共用的场景。
+  const T0 = new Date("2027-01-06T16:00:00Z");
+  const EXPIRES = "2027-01-07T21:00:00.000Z";
+  const manualPayload = (over: Record<string, unknown> = {}) => ({ tier: "scout-1", shares: "1", priceFloor: "2.94", confirmedPrice: "3.00", expiresAt: EXPIRES, ...over });
+  const holding = async (q: Queryable, t: string, code: string, opts: { mode?: string; pause?: string; noState?: boolean } = {}) => {
+    const o = (await q.query<{ id: string }>("insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status) values ($1, 'trading.buy', 'scout-1', 1, $2, 'BUY', 'buy', 3.06, 32, 'filled') returning id", [t, `scout-1-1-${code.repeat(26).slice(0, 26)}`])).rows[0]?.id;
+    await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', $2, $3, 'x', 32, 3.05, '2027-01-06T15:02:00Z')", [t, `exec_${t}`, o]);
+    if (!opts.noState) await q.query("insert into system_state (scope, produced_by, updated_by, mode, pause_level) values ($1, 'fixture', 'fixture', $2, $3)", [t, opts.mode ?? "live", opts.pause ?? "none"]);
+  };
+  const manualCommand = async (q: Queryable, t: string, payload: Record<string, unknown>, over: { kind?: string; verify?: string; exec?: string } = {}) =>
+    (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, exec_status, payload) values ($1, 'console.web', $2, $3, $4, $5::jsonb) returning id", [t, over.kind ?? "manual-sell", over.verify ?? "verified", over.exec ?? "pending", JSON.stringify(payload)])).rows[0]?.id;
+  const manualInput = (t: string, reasonKey: string, commandId: string | undefined, over: Record<string, unknown> = {}) =>
+    ({ scope: t, producedBy: "console.manual", source: "manual" as const, tier: "scout-1" as const, shares: "1", reason: "manual", reasonKey, priceFloor: "2.94", confirmedPrice: "3.00", validUntil: EXPIRES, status: "confirmed" as const, commandId, ...over });
+
   it("地基返修 a3 F17：规则建议不能直接写成已确认；只有主动卖出、带一条已核验的卖出指令时才能", async () => {
     await w(async (q) => {
       const t = "e2e-contracts-a3-proposal";
-      const o = (await q.query<{ id: string }>("insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status) values ($1, 'trading.buy', 'scout-1', 1, 'scout-1-1-dddddddddddddddddddddddddd', 'BUY', 'buy', 3.06, 32, 'filled') returning id", [t])).rows[0]?.id;
-      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', 'exec_p', $2, 'x', 32, 3.05, '2027-01-06T15:02:00Z')", [t, o]);
-      const base = { scope: t, tier: "scout-1" as const, shares: "10", reason: "manual", priceFloor: null, validUntil: "2027-01-07T21:00:00Z" };
-      await expect(createProposal(q, { ...base, producedBy: "rules.sell", source: "rules", reasonKey: "r:1", status: "confirmed" })).rejects.toMatchObject({ code: "not-confirmed" });
-      await expect(createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:1", status: "confirmed" })).rejects.toMatchObject({ code: "not-confirmed" });
-      const pending = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'manual-sell', 'pending', '{}') returning id", [t])).rows[0]?.id;
-      await expect(createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:2", status: "confirmed", commandId: pending })).rejects.toMatchObject({ code: "not-confirmed" });
-      const other = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'pause', 'verified', '{}') returning id", [t])).rows[0]?.id;
-      await expect(createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:3", status: "confirmed", commandId: other })).rejects.toMatchObject({ code: "not-confirmed" });
+      await holding(q, t, "d");
+      const base = { scope: t, tier: "scout-1" as const, shares: "10", reason: "manual", priceFloor: "2.94", validUntil: EXPIRES };
+      await expect(createProposal(q, { ...base, producedBy: "rules.sell", source: "rules", reasonKey: "r:1", status: "confirmed" }, T0)).rejects.toMatchObject({ code: "not-confirmed" });
+      await expect(createProposal(q, { ...manualInput(t, "m:1", undefined), shares: "10", commandId: null }, T0)).rejects.toMatchObject({ code: "not-confirmed" });
+      const pending = await manualCommand(q, t, manualPayload({ shares: "10" }), { verify: "pending" });
+      await expect(createProposal(q, manualInput(t, "m:2", pending, { shares: "10" }), T0)).rejects.toMatchObject({ code: "not-confirmed" });
+      // 别的种类的已核验指令不算（原来用 pause；第七轮起还没处理的暂停指令本身就让确认被拒为 blocked，换成同样不是卖出的 later）。
+      const other = await manualCommand(q, t, manualPayload({ shares: "10" }), { kind: "later" });
+      await expect(createProposal(q, manualInput(t, "m:3", other, { shares: "10" }), T0)).rejects.toMatchObject({ code: "not-confirmed" });
       expect((await q.query("select 1 from sell_proposals where scope = $1", [t])).rows).toHaveLength(0);
-      const ok = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'manual-sell', 'verified', '{}') returning id", [t])).rows[0]?.id;
-      expect(await createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:4", status: "confirmed", commandId: ok })).toMatchObject({ status: "confirmed", source: "manual" });
-      expect(await createProposal(q, { ...base, producedBy: "rules.sell", source: "rules", reasonKey: "r:2" })).toMatchObject({ status: "open" });
+      const ok = await manualCommand(q, t, manualPayload({ shares: "10" }));
+      expect(await createProposal(q, manualInput(t, "m:4", ok, { shares: "10" }), T0)).toMatchObject({ status: "confirmed", source: "manual" });
+      expect(await createProposal(q, { ...base, producedBy: "rules.sell", source: "rules", reasonKey: "r:2" }, T0)).toMatchObject({ status: "open" });
+      // 确认时价格写进 sell_proposals.confirmed_price（trading 做"参考价低于确认时价格的 98% 就作废"要用）。
+      expect((await q.query<{ confirmed_price: string }>("select confirmed_price::text from sell_proposals where scope = $1 and command_id = $2", [t, ok])).rows).toEqual([{ confirmed_price: "3.000000" }]);
     });
   });
 
   it("第六轮审查 F2：一条卖出指令只能确认一次——已执行、失败、跳过的指令，和已被别的建议用过的指令，都不能再生成已确认的建议（plan 2.6、2.7）", async () => {
     await w(async (q) => {
       const t = "e2e-contracts-r6-proposal";
-      const o = (await q.query<{ id: string }>("insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status) values ($1, 'trading.buy', 'scout-1', 1, 'scout-1-1-eeeeeeeeeeeeeeeeeeeeeeeeee', 'BUY', 'buy', 3.06, 32, 'filled') returning id", [t])).rows[0]?.id;
-      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', 'exec_r6', $2, 'x', 32, 3.05, '2027-01-06T15:02:00Z')", [t, o]);
-      const base = { scope: t, producedBy: "console.manual", source: "manual" as const, tier: "scout-1" as const, shares: "1", reason: "manual", priceFloor: null, validUntil: "2027-01-07T21:00:00Z", status: "confirmed" as const };
-      const cmd = async (exec: string) => (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, exec_status, payload) values ($1, 'console.web', 'manual-sell', 'verified', $2, '{}') returning id", [t, exec])).rows[0]?.id;
+      await holding(q, t, "e");
+      const base = manualInput(t, "", undefined);
+      const cmd = async (exec: string) => manualCommand(q, t, manualPayload(), { exec });
       // 已执行（审查给的复现）、执行失败、跳过：都算用过。
       for (const exec of ["done", "failed", "skipped"]) {
-        await expect(createProposal(q, { ...base, reasonKey: `m:${exec}`, commandId: await cmd(exec) }), exec).rejects.toMatchObject({ code: "not-confirmed" });
+        await expect(createProposal(q, { ...base, reasonKey: `m:${exec}`, commandId: await cmd(exec) }, T0), exec).rejects.toMatchObject({ code: "not-confirmed" });
       }
       expect((await q.query("select 1 from sell_proposals where scope = $1", [t])).rows).toHaveLength(0);
       // 还没执行的：第一次能确认；同一条指令再拿来确认另一条（理由不同）被拒，不写入。
       const fresh = await cmd("pending");
-      expect(await createProposal(q, { ...base, reasonKey: "m:first", commandId: fresh })).toMatchObject({ status: "confirmed" });
-      await expect(createProposal(q, { ...base, reasonKey: "m:second", commandId: fresh })).rejects.toMatchObject({ code: "not-confirmed" });
+      expect(await createProposal(q, { ...base, reasonKey: "m:first", commandId: fresh }, T0)).toMatchObject({ status: "confirmed" });
+      await expect(createProposal(q, { ...base, reasonKey: "m:second", commandId: fresh }, T0)).rejects.toMatchObject({ code: "not-confirmed" });
       expect((await q.query("select reason_key from sell_proposals where scope = $1 and command_id = $2", [t, fresh])).rows).toEqual([{ reason_key: "m:first" }]);
       // 并发的后一个由唯一索引挡下：绕过前面的检查直接写第二行，照样被拒；不同范围互不影响。
       const ins = "insert into sell_proposals (scope, produced_by, source, tier, shares, reason, reason_key, valid_until, status, command_id) values ($1, 'console.manual', 'manual', 'scout-1', 1, 'manual', $2, '2027-01-07T21:00:00Z', 'confirmed', $3)";
@@ -451,8 +470,71 @@ describe("读取函数（真实表结构）", () => {
       // 两个请求都过了前面的检查（这里把"有没有被引用过"那一句藏起来模拟），后写的那个撞上索引，也拒绝为 not-confirmed。
       const racing: typeof q = { query: (sql: string, params?: unknown[]) => (sql.startsWith("select 1 from sell_proposals where scope = $1 and command_id") ? Promise.resolve({ rows: [] }) : q.query(sql, params)) } as typeof q;
       await q.query("savepoint race");
-      await expect(createProposal(racing, { ...base, reasonKey: "m:race-2", commandId: fresh })).rejects.toMatchObject({ code: "not-confirmed" });
+      await expect(createProposal(racing, { ...base, reasonKey: "m:race-2", commandId: fresh }, T0)).rejects.toMatchObject({ code: "not-confirmed" });
       await q.query("rollback to savepoint race");
+    });
+  });
+
+  it("第七轮审查 F1：已确认的建议逐条对照计划 2.5、2.6、2.7、4.6——过期、档位股数价格有效期不符、指令种类不对、超过持仓、模式或暂停不允许，都不写入", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-r7-proposal";
+      await holding(q, t, "f");
+      const count = async () => (await q.query("select 1 from sell_proposals where scope = $1", [t])).rows.length;
+      const denied = async (label: string, payload: Record<string, unknown>, code: string, over: Record<string, unknown> = {}, cmdOver: { kind?: string } = {}) => {
+        const id = await manualCommand(q, t, payload, cmdOver);
+        await expect(createProposal(q, manualInput(t, `m:${label}`, id, over), T0), label).rejects.toMatchObject({ code });
+      };
+      // 审查给的复现：指令已过期，授权的档位是确认仓、股数是 1，建议却是先锋仓 2 股。
+      await denied("review-repro", { tier: "confirm", shares: "1", expiresAt: "2020-01-01T00:00:00Z", priceFloor: "2.94", confirmedPrice: "3.00" }, "not-confirmed", { shares: "2" });
+      // 条件 4：没过期。指令有效期已过、缺、读不出（不是真实日历日）；建议的有效期晚于指令的有效期。
+      await denied("cmd-expired", manualPayload({ expiresAt: "2027-01-06T15:59:59Z" }), "not-confirmed");
+      await denied("no-expiry", manualPayload({ expiresAt: undefined }), "not-confirmed");
+      await denied("bad-expiry", manualPayload({ expiresAt: "2027-02-30T21:00:00Z" }), "not-confirmed");
+      await denied("outlives-cmd", manualPayload({ expiresAt: "2027-01-07T20:00:00Z" }), "not-confirmed");
+      // 条件 5：授权的内容一致。档位、股数、价格下限、确认时价格任一不同或缺。
+      await denied("tier", manualPayload({ tier: "confirm" }), "not-confirmed");
+      await denied("no-tier", manualPayload({ tier: undefined }), "not-confirmed");
+      await denied("shares", manualPayload({ shares: "2" }), "not-confirmed");
+      await denied("shares-number", manualPayload({ shares: 1 }), "not-confirmed");
+      await denied("floor", manualPayload({ priceFloor: "2.95" }), "not-confirmed");
+      await denied("no-floor", manualPayload({ priceFloor: undefined }), "not-confirmed");
+      await denied("confirmed-price", manualPayload({ confirmedPrice: "3.01" }), "not-confirmed");
+      await denied("no-confirmed-price", manualPayload({ confirmedPrice: null }), "not-confirmed", { confirmedPrice: null });
+      await denied("null-floor", manualPayload({ priceFloor: null }), "not-confirmed", { priceFloor: null });
+      // 条件 1：只认主动卖出指令；对某条已有建议的确认（sell）不能拿来新建另一条。
+      await denied("sell-kind", { ...manualPayload(), proposalId: "00000000-0000-4000-8000-000000000001" }, "not-confirmed", {}, { kind: "sell" });
+      expect(await count()).toBe(0);
+      // 有效期已过的建议，不论来源都不写（expired）。
+      await expect(createProposal(q, { scope: t, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "1", reason: "R4", reasonKey: "r:expired", priceFloor: "2.94", validUntil: T0.toISOString() }, T0)).rejects.toMatchObject({ code: "expired" });
+      // 规则建议只写 open，不带指令、不带确认时价格；主动卖出不写 open。
+      const spare = await manualCommand(q, t, manualPayload());
+      await expect(createProposal(q, { scope: t, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "1", reason: "R4", reasonKey: "r:with-cmd", priceFloor: "2.94", validUntil: EXPIRES, commandId: spare }, T0)).rejects.toMatchObject({ code: "not-confirmed" });
+      await expect(createProposal(q, { scope: t, producedBy: "rules.sell", source: "rules", tier: "scout-1", shares: "1", reason: "R4", reasonKey: "r:with-price", priceFloor: "2.94", confirmedPrice: "3.00", validUntil: EXPIRES }, T0)).rejects.toMatchObject({ code: "not-confirmed" });
+      await expect(createProposal(q, { ...manualInput(t, "m:open", undefined), status: "open", commandId: null, confirmedPrice: null }, T0)).rejects.toMatchObject({ code: "not-confirmed" });
+      expect(await count()).toBe(0);
+      // 条件 7：模式与暂停。不是 live、全停、有一条还没处理的暂停指令：blocked；停买不拦（plan 1.5"已确认的卖出照常执行"）。
+      for (const [mode, pause] of [["shadow", "none"], ["trial", "none"], ["watch", "none"], ["live", "all"]] as const) {
+        await q.query("update system_state set mode = $2, pause_level = $3 where scope = $1", [t, mode, pause]);
+        await denied(`state-${mode}-${pause}`, manualPayload(), "blocked");
+      }
+      await q.query("update system_state set mode = 'live', pause_level = 'none' where scope = $1", [t]);
+      const pausing = await manualCommand(q, t, {}, { kind: "pause" });
+      await denied("pending-pause", manualPayload(), "blocked");
+      await q.query("update commands set exec_status = 'done' where id = $1", [pausing]);
+      expect(await count()).toBe(0);
+      await q.query("update system_state set pause_level = 'buy' where scope = $1", [t]);
+      const first = await manualCommand(q, t, manualPayload({ shares: "30" }));
+      expect(await createProposal(q, manualInput(t, "m:buy-paused", first, { shares: "30" }), T0)).toMatchObject({ status: "confirmed" });
+      // 条件 6：加上这一档已确认、没用掉、没过期的 30 股，再确认 3 股就超过 32 股的持仓；2 股正好。
+      await denied("over-with-pending", manualPayload({ shares: "3" }), "exceeds-position", { shares: "3" });
+      const fits = await manualCommand(q, t, manualPayload({ shares: "2.0" }));
+      expect(await createProposal(q, manualInput(t, "m:fits", fits, { shares: "2" }), T0)).toMatchObject({ status: "confirmed" });
+      expect((await q.query<{ reason_key: string }>("select reason_key from sell_proposals where scope = $1 order by reason_key", [t])).rows.map((r) => r.reason_key)).toEqual(["m:buy-paused", "m:fits"]);
+      // 没有系统状态行的范围按不允许处理（读不到就不卖，plan 1.5"读不到数据库也不发单"）。
+      const bare = "e2e-contracts-r7-bare";
+      await holding(q, bare, "g", { noState: true });
+      const lone = await manualCommand(q, bare, manualPayload());
+      await expect(createProposal(q, manualInput(bare, "m:bare", lone), T0)).rejects.toMatchObject({ code: "blocked" });
     });
   });
 

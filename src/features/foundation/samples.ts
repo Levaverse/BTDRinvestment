@@ -401,10 +401,10 @@ export const proposalSample: Sample = async (ctx) => {
   };
   return ctx.db(async (db) => {
     const count = async () => (await db.query("select 1 from sell_proposals where scope = $1 and reason_key = $2", [ctx.scope, reasonKey])).rows.length;
-    const overHoldings = await rejected(() => createProposal(db, { ...base, shares: held.plus(1).toString() }));
+    const overHoldings = await rejected(() => createProposal(db, { ...base, shares: held.plus(1).toString() }, ctx.now));
     const writtenAfterReject = await count();
-    const created = await rejected(() => createProposal(db, { ...base, shares: held.toString() }));
-    const duplicate = await rejected(() => createProposal(db, { ...base, shares: "1" }));
+    const created = await rejected(() => createProposal(db, { ...base, shares: held.toString() }, ctx.now));
+    const duplicate = await rejected(() => createProposal(db, { ...base, shares: "1" }, ctx.now));
     const open = (await db.query("select 1 from sell_proposals where scope = $1 and reason_key = $2 and status in ('open', 'later')", [ctx.scope, reasonKey])).rows.length;
     return { status: "ok", details: { overHoldings, writtenAfterReject, created, duplicate, openForReason: open } };
   });
