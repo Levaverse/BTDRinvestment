@@ -1,14 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
 import "./env";
+import { egressMarker, forbiddenHost, forbiddenSocketHost, guardRoute, recordedHits, recordHit } from "./egress";
 import { makeScope, Run } from "./run";
 
 // 锁定 spec 的公共夹具：
 //   run：每个用例一个登记过的运行编号，结束后按编号清理（多个 PR 共用测试库）；
 //   pageErrors：收集未捕获的页面错误；
-//   浏览器里出现任何发往 Privy 或公链服务商的请求，就让用例失败（plan 3.1"写入型测试只打测试目标"）。
-const FORBIDDEN_HOSTS = /(^|\.)(privy\.io|privy\.systems|alchemy\.com|g\.alchemy\.com|infura\.io|binance\.com|sec\.gov|tiingo\.com|alpaca\.markets|anthropic\.com)$/;
-
+//   egressGuard：浏览器里发往 Privy、公链服务商等真实服务商的请求在发出前就中止，用例失败，并让本轮之后的用例都失败（整轮中止，plan 3.1，./egress.ts）。
 type Fixtures = { run: Run; pageErrors: string[]; egressGuard: void };
 
 export const test = base.extend<Fixtures>({
@@ -18,18 +17,23 @@ export const test = base.extend<Fixtures>({
     await provide(errors);
   },
   egressGuard: [
-    async ({ page }, provide) => {
+    async ({ context }, provide) => {
+      const marker = egressMarker();
+      const earlier = recordedHits(marker);
+      if (earlier.length) throw new Error(`整轮中止：本轮前面的用例在浏览器里发出过发往真实服务商的请求（${[...new Set(earlier)].join("、")}）`);
       const hits: string[] = [];
-      page.on("request", (r) => {
-        try {
-          const host = new URL(r.url()).hostname;
-          if (FORBIDDEN_HOSTS.test(host)) hits.push(host);
-        } catch {
-          // 非网址请求（data: 等）不管。
-        }
+      await context.route((url) => forbiddenHost(url.href) !== null, async (route) => {
+        const host = await guardRoute(route, marker);
+        if (host) hits.push(host);
+      });
+      await context.routeWebSocket((url) => forbiddenSocketHost(url.href) !== null, async (ws) => {
+        const host = forbiddenSocketHost(ws.url()) ?? "websocket";
+        hits.push(host);
+        recordHit(marker, host);
+        await ws.close();
       });
       await provide();
-      expect(hits, "浏览器发出了发往真实服务商的请求").toEqual([]);
+      expect(hits, "浏览器想发出发往真实服务商的请求（已中止，本轮其余用例也会失败）").toEqual([]);
     },
     { auto: true },
   ],

@@ -1,10 +1,13 @@
 import { request, type FullConfig } from "@playwright/test";
+import { egressMarker, resetMarker } from "./egress";
 import { debugToken } from "./env";
 
 // 写入型测试只打测试目标（plan 3.1）：开跑前读 /api/health 与调试接口的身份，任一不符就整轮中止。
 //   环境是预览或本机；提交号相符（DEPLOYMENT_SHA）；数据库角色是 test_web 或 preview_web；
 //   数据库是测试项目（项目编号与仓库变量 EXPECTED_DATABASE_HOST 的第一段比对）；开了槽位就要有槽位和代际；每个适配器都是 Mock。
 export default async function globalSetup(config: FullConfig): Promise<void> {
+  // 浏览器外呼护栏的本轮标记：清掉上一轮留下的（./egress.ts）。
+  resetMarker(egressMarker());
   const baseURL = config.projects[0]?.use.baseURL;
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
   const ctx = await request.newContext({ baseURL, extraHTTPHeaders: bypass ? { "x-vercel-protection-bypass": bypass } : {} });
