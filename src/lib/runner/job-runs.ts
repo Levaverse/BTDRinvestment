@@ -14,14 +14,18 @@ export const JobRunSchema = z.object({
 });
 export type JobRun = z.infer<typeof JobRunSchema>;
 
-/** 某一轮的应跑与实跑对照。expectedJobs 给出时，连 job_runs 里一行都没有的任务也算漏跑。 */
+/**
+ * 某一轮的应跑与实跑对照。expectedJobs 给出时，清单里的任务一律按应跑算（第四次审查 F22：库里那一行写着 expected = false，
+ * 也不能让一个应跑的失败任务被 cycleHealthy 略过），连 job_runs 里一行都没有的也算漏跑。
+ */
 export async function expectedVersusActual(db: Queryable, scope: string, cycleId: string, expectedJobs: string[] = []): Promise<JobRun[]> {
   const rows = (await db.query<Record<string, unknown>>("select * from job_runs where scope = $1 and cycle_id = $2 order by job", [scope, cycleId])).rows;
-  const out: JobRun[] = rows.map((r) =>
-    JobRunSchema.parse({
-      scope, cycleId, job: r.job, expected: r.expected === true, status: r.status === "pending" && r.expected === true ? "missed" : r.status, reason: r.reason ?? null, finishedAt: iso(r.finished_at),
-    }),
-  );
+  const out: JobRun[] = rows.map((r) => {
+    const expected = r.expected === true || expectedJobs.includes(String(r.job));
+    return JobRunSchema.parse({
+      scope, cycleId, job: r.job, expected, status: r.status === "pending" && expected ? "missed" : r.status, reason: r.reason ?? null, finishedAt: iso(r.finished_at),
+    });
+  });
   for (const job of expectedJobs) if (!out.some((r) => r.job === job)) out.push({ scope, cycleId, job, expected: true, status: "missed", reason: "no-record", finishedAt: null });
   return out.sort((a, b) => (a.job < b.job ? -1 : 1));
 }

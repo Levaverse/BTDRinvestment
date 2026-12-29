@@ -18,16 +18,30 @@ export type CycleReport = { cycleId: string; jobs: Array<{ job: string; status: 
 /** 每轮的分服务请求数记在这个任务名下（expected = false，不算应跑任务，心跳不看它）。只给 live 范围落库：e2e 场景全是 Mock，真实请求数恒为 0。 */
 export const REQUEST_COUNTS_JOB = "foundation.request-counts";
 
-const SECRETISH = /(postgres(ql)?:\/\/\S+|Bearer\s+\S+|[A-Za-z0-9+/]{40,}={0,2})/g;
+/**
+ * 写进 job_runs、runner 日志和调试接口的失败原因（plan 3.1"简短原因"、4.6"只出现状态，不出现码"）。
+ * 只留受控的类别，不截取异常原文再挑着打码（第四次审查 F21、第三次审查 F11：otp=123456、短口令都会原样留下）：
+ * 错误的类名，加上消息本身就是一个原因代码的情况（一个词，小写字母开头，由字母数字和 - _ . : 连起来，不超过 60 字符，
+ * 没有连着 4 位以上的数字，例如 result-not-recorded、http-404）。别的消息一律不要。
+ */
+const SAFE_NAME = /^[A-Za-z][A-Za-z0-9]{0,40}$/;
+const REASON_CODE = /^[a-z][a-z0-9]*(?:[-_.:][a-z0-9]+)*$/;
 export function shortReason(error: unknown): string {
-  const raw = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
-  return raw.replace(SECRETISH, "[redacted]").slice(0, 200);
+  const name = error instanceof Error && SAFE_NAME.test(error.name) ? error.name : "Error";
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  const code = message.length <= 60 && REASON_CODE.test(message) && !/\d{4,}/.test(message) ? message : "";
+  return code ? `${name}: ${code}` : name;
 }
 
+/**
+ * 先登记本轮应跑的任务。同一个 cycleId 重跑时（任务可重复运行），把上次的结果清回 pending：本轮的结果要由本轮写回，
+ * 写回失败时库里留下的是"漏跑"，不是上一次的成功（第四次审查 F23）。
+ */
 async function markExpected(db: Queryable, ctx: JobContext, names: string[]) {
   for (const job of names) {
     await db.query(
-      "insert into job_runs (scope, produced_by, cycle_id, job, expected, status) values ($1, 'foundation.run-cycle', $2, $3, true, 'pending') on conflict (scope, cycle_id, job) do nothing",
+      `insert into job_runs (scope, produced_by, cycle_id, job, expected, status) values ($1, 'foundation.run-cycle', $2, $3, true, 'pending')
+       on conflict (scope, cycle_id, job) do update set expected = true, status = 'pending', reason = null, details = '{}'::jsonb, started_at = null, finished_at = null`,
       [ctx.scope, ctx.cycleId, job],
     );
   }
