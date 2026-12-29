@@ -1,5 +1,6 @@
 import { DatabaseUnavailableError } from "@/lib/db/types";
 import type { Queryable } from "@/lib/db/types";
+import { egressCountsSince, egressSnapshot } from "@/lib/adapters/http";
 import { allJobs } from "./registry";
 import { Deferred, SimulatedCrash, type JobContext, type JobDefinition, type JobResult } from "./types";
 
@@ -12,7 +13,10 @@ export type CycleInput = {
   jobs?: JobDefinition[];
 };
 
-export type CycleReport = { cycleId: string; jobs: Array<{ job: string; status: string; reason: string | null }> };
+export type CycleReport = { cycleId: string; jobs: Array<{ job: string; status: string; reason: string | null }>; requests?: { real: Record<string, number>; blocked: Record<string, number> } };
+
+/** 每轮的分服务请求数记在这个任务名下（expected = false，不算应跑任务，心跳不看它）。只给 live 范围落库：e2e 场景全是 Mock，真实请求数恒为 0。 */
+export const REQUEST_COUNTS_JOB = "foundation.request-counts";
 
 const SECRETISH = /(postgres(ql)?:\/\/\S+|Bearer\s+\S+|[A-Za-z0-9+/]{40,}={0,2})/g;
 export function shortReason(error: unknown): string {
@@ -50,6 +54,7 @@ export async function runCycle(input: CycleInput): Promise<CycleReport> {
   } else {
     selected = registry.filter((j) => j.due(ctx));
   }
+  const egressBefore = egressSnapshot();
   await ctx.db((db) => markExpected(db, ctx, selected.map((j) => j.name)));
   const report: CycleReport = { cycleId: ctx.cycleId, jobs: [] };
   for (const job of selected) {
@@ -75,6 +80,21 @@ export async function runCycle(input: CycleInput): Promise<CycleReport> {
     }
     report.jobs.push({ job: job.name, status, reason });
     if (status === "crashed") break;
+  }
+  // 每轮记下各服务的实际请求数（plan 3.1，第三次审查 F18）：写进报告（生产入口打印到日志），live 范围另落库一行，进程退出也留得下。
+  report.requests = egressCountsSince(egressBefore);
+  if (ctx.scope === "live") {
+    try {
+      await ctx.db((db) =>
+        db.query(
+          `insert into job_runs (scope, produced_by, cycle_id, job, expected, status, details, started_at, finished_at) values ($1, 'foundation.run-cycle', $2, $3, false, 'ok', $4::jsonb, $5, $6)
+           on conflict (scope, cycle_id, job) do update set details = excluded.details, finished_at = excluded.finished_at`,
+          [ctx.scope, ctx.cycleId, REQUEST_COUNTS_JOB, JSON.stringify(report.requests), ctx.now.toISOString(), new Date().toISOString()],
+        ),
+      );
+    } catch {
+      report.jobs.push({ job: REQUEST_COUNTS_JOB, status: "failed", reason: "result-not-recorded" });
+    }
   }
   return report;
 }

@@ -26,6 +26,7 @@ async function main(): Promise<number> {
     const ctx = liveContext({ now: new Date(), ensureRunnerLock: () => lock.held() });
     const report = await runCycle({ ctx });
     for (const j of report.jobs) console.log(`[runner] ${report.cycleId} ${j.job} ${j.status}${j.reason ? " " + j.reason : ""}`);
+    console.log(`[runner] ${report.cycleId} requests ${JSON.stringify(report.requests ?? {})}`);
     return report.jobs.some((j) => j.status === "failed" || j.status === "crashed") ? 1 : 0;
   } finally {
     await lock.release();

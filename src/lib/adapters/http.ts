@@ -35,6 +35,13 @@ export function egressAttemptsSince(before: Counters): { real: number; blocked: 
   return { real: sum(now.real, before.real), blocked: sum(now.blocked, before.blocked), spawns: now.spawns - before.spawns };
 }
 
+/** 从某个快照起，各服务的实际请求数与被挡下的次数（plan 3.1"每轮记下各服务的实际请求数"）。只列有数的服务。 */
+export function egressCountsSince(before: Counters): { real: Record<string, number>; blocked: Record<string, number> } {
+  const now = egressSnapshot();
+  const diff = (a: Record<string, number>, b: Record<string, number>) => Object.fromEntries(Object.keys(a).map((k) => [k, (a[k] ?? 0) - (b[k] ?? 0)]).filter(([, n]) => (n as number) > 0));
+  return { real: diff(now.real, before.real), blocked: diff(now.blocked, before.blocked) };
+}
+
 export function guardEgress(service: AdapterName, kind: "http" | "spawn" | "socket" = "http"): void {
   if (effectiveMode(service) !== "real") {
     counters.blocked[service] = (counters.blocked[service] ?? 0) + 1;
