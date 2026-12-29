@@ -445,14 +445,16 @@
     {
       "name": "monthly",
       "jobs": [
-        "notify.monthly"
+        "notify.monthly",
+        "notify.deliver"
       ]
     },
     {
       "name": "again",
       "clock": "~clock+1h",
       "jobs": [
-        "notify.monthly"
+        "notify.monthly",
+        "notify.deliver"
       ]
     }
   ]

@@ -13,7 +13,8 @@
           "summary": "synthetic trade-fill"
         },
         "recipient": "owner",
-        "status": "pending"
+        "status": "pending",
+        "created_at": "~clock-3m"
       },
       {
         "event_key": "e2",
@@ -24,7 +25,7 @@
         },
         "recipient": "owner",
         "status": "pending",
-        "created_at": "~clock+1m"
+        "created_at": "~clock-2m"
       },
       {
         "event_key": "e3",
@@ -35,7 +36,7 @@
         },
         "recipient": "owner",
         "status": "pending",
-        "created_at": "~clock+2m"
+        "created_at": "~clock-1m"
       }
     ]
   },
@@ -86,7 +87,8 @@
               "summary": "synthetic trial-result"
             },
             "recipient": "owner",
-            "status": "pending"
+            "status": "pending",
+            "created_at": "~clock+59m"
           }
         ]
       },
@@ -123,7 +125,8 @@
               "summary": "synthetic redemption"
             },
             "recipient": "owner",
-            "status": "pending"
+            "status": "pending",
+            "created_at": "~clock+179m"
           }
         ]
       },
