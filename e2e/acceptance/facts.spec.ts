@@ -49,6 +49,12 @@ test("facts:quote-missing 场景引用找不到：该事实作废，对应条件
   expect(one(list, "current_ratio", A3).filter((x) => x.status === "confirmed")).toEqual([]);
   expect(one(list, "shares_outstanding", A3).filter((x) => x.status === "confirmed")).toEqual([]);
   expect(list.filter((x) => x.status === "void" && x.produced_by === "facts.extract").length).toBeGreaterThan(0);
+  // 地基返修 a5 F28：两类无效引用各自作废的是它自己那条事实（留着作废记录，不是直接丢掉，也不是作废别的字段）：
+  // 流动资产的引用在原文里找不到（1,250.0 对不上原文的 1,200.0）；股数的引用只有数字"230,000,000"，看不出日期或行名。
+  for (const key of ["current_assets_usd", "shares_outstanding"]) {
+    const rows = one(list, key, A3);
+    expect(rows.map((x) => [x.status, x.produced_by]), key).toEqual([["void", "facts.extract"]]);
+  }
 });
 
 test("facts:models-disagree 场景两家不一致：状态为待核实，不当作确认", async ({ run }) => {
@@ -56,7 +62,7 @@ test("facts:models-disagree 场景两家不一致：状态为待核实，不当�
   const list = await facts(run);
   const assets = one(list, "current_assets_usd", A3);
   expect(assets.length).toBeGreaterThan(0);
-  expect(assets.every((x) => x.status === "pending")).toBe(true);
+  expect(assets.every((x) => x.status === "pending" && x.produced_by === "facts.extract")).toBe(true);
   expect(one(list, "current_ratio", A3).filter((x) => x.status === "confirmed")).toEqual([]);
 });
 
@@ -79,7 +85,8 @@ test("facts:bad-output 场景模型异常：拒答、截断、格式不符都算
   expect(calls.every((c) => c.status === "failed" && c.produced_by === "facts.extract")).toBe(true);
   expect(one(await facts(run), "current_ratio", A3).filter((x) => x.status === "confirmed")).toEqual([]);
   expect(one(await facts(run), "current_assets_usd", A3).some((x) => x.status === "pending")).toBe(true);
-  for (const variant of ["codex-exit", "codex-turn-failed", "codex-timeout"]) {
+  // 地基返修 a5 F28：计划单列的 Codex `error` 事件也要有一个变体（场景补 codex-error）。
+  for (const variant of ["codex-exit", "codex-turn-failed", "codex-error", "codex-timeout"]) {
     const r = await run.child(variant);
     await r.scenario("facts-bad-output", { variant });
     const codexCalls = (await r.rows("model_calls")).filter((c) => c.provider === "codex" && c.accession === A3);
@@ -104,6 +111,8 @@ test("facts:rate 场景利率五种写法：直接披露、发行价和费用、
   for (const [accession, rate] of Object.entries(expected)) {
     const got = one(list, "financing_effective_rate_pct", accession).filter((x) => x.status === "confirmed");
     expect(got.map((x) => Number(x.value).toFixed(2)), accession).toEqual(rate === null ? [] : [rate]);
+    // 地基返修 a5 F30：这些利率都由 facts.extract 写入，不是场景预置或别的任务写的。
+    expect(one(list, "financing_effective_rate_pct", accession).filter((x) => x.produced_by !== "facts.extract"), accession).toEqual([]);
   }
 });
 
@@ -127,18 +136,34 @@ test("facts:escalate 场景 48 小时未解决：超过 48 小时通知发起人
 test("facts:budget 场景达到限额：预留后会超限的调用不发出，外呼次数不再增加，通知一次；超时的调用仍占额度；并发两份不会一起超限；Codex 第 4 次不发出", async ({ run }) => {
   await run.scenario("facts-budget", { step: "first" });
   await run.scenario("facts-budget", { step: "again" });
+  // 地基返修 a5 F27：两步都真的跑过取数（不是空跑），Mock 日志里两步都在，所以"没有启动 Codex"不是空数组上的 every。
+  for (const step of ["first", "again"]) expect((await run.jobIn(step, "facts.extract")).status, step).not.toBe("crashed");
+  const log = (await run.read()).mockLog;
+  expect(log.map((s) => s.step)).toEqual(expect.arrayContaining(["facts-budget:first", "facts-budget:again"]));
   expect(await run.requests("claude")).toEqual([]);
-  expect((await run.read()).mockLog.every((s) => s.codex === 0)).toBe(true);
+  expect(log.every((s) => s.codex === 0)).toBe(true);
   expect((await run.rows("notifications")).filter((n) => n.template === "budget-reached")).toHaveLength(1);
-  expect((await run.rows("model_calls")).filter((c) => c.provider === "codex" && c.accession === A3)).toHaveLength(3);
+  const codexCalls = (await run.rows("model_calls")).filter((c) => c.provider === "codex" && c.accession === A3);
+  expect(codexCalls).toHaveLength(3);
+  // 那 3 次是场景预置的；第 4 次既没发出、也没记成一次调用。
+  expect(codexCalls.filter((c) => c.produced_by !== "fixture")).toEqual([]);
 
   const timeout = await run.child("timeout");
   await timeout.scenario("facts-budget-timeout");
   expect(await timeout.requests("claude")).toEqual([]);
 
   const concurrent = await run.child("concurrent");
-  await concurrent.scenario("facts-budget-concurrent");
+  // 地基返修 a5 F27：两轮取数同时跑，真的争抢同一份额度（plan 4.3"并发两份披露不会一起超限"）。
+  await Promise.all([concurrent.scenario("facts-budget-concurrent"), concurrent.scenario("facts-budget-concurrent", { attempt: 2 })]);
   const month = (await concurrent.rows("model_calls")).filter((c) => c.provider === "claude");
   const reserved = month.reduce((sum, c) => sum + Number(c.cost_usd ?? c.reserve_usd ?? 0), 0);
   expect(reserved).toBeLessThanOrEqual(10);
+  // 预留和实际费用取大的那个也不超限；真的发出过调用（不是两份都跳过），而且每一次发出的调用都记了账（预留了才发）。
+  const worst = month.reduce((sum, c) => sum + Math.max(Number(c.cost_usd ?? 0), Number(c.reserve_usd ?? 0)), 0);
+  expect(worst).toBeLessThanOrEqual(10);
+  const sent = await concurrent.requests("claude");
+  expect(sent.length).toBeGreaterThan(0);
+  expect(month.filter((c) => c.produced_by === "facts.extract")).toHaveLength(sent.length);
+  // 剩下的额度只够一份：另一份到上限停读并通知一次。
+  expect((await concurrent.rows("notifications")).filter((n) => n.template === "budget-reached")).toHaveLength(1);
 });

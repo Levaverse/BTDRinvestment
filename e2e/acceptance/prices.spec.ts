@@ -47,7 +47,7 @@ test("prices:signals 场景周线突破：第一周不确认，第二周站稳�
   const rows = (await run.rows("price_readings")) as Reading[];
   expect(rows.find((x) => dayOf(x) === "2027-01-15")).toMatchObject({ weekly_signal: false, produced_by: "prices.daily" });
   const confirmed = rows.find((x) => dayOf(x) === "2027-01-22");
-  expect(confirmed).toMatchObject({ weekly_signal: true });
+  expect(confirmed).toMatchObject({ weekly_signal: true, produced_by: "prices.daily" });
   expect(num(confirmed?.breakout)).toBeCloseTo(3.0, 2);
 
   const fallback = await run.child("fallback");

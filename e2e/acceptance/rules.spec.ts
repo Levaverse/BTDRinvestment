@@ -112,6 +112,8 @@ test("rules:red-flag-ack 恢复后，同一依据第二天不再触发；出现�
 test("rules:once-a-day 同一天重复运行只有一条结论", async ({ run }) => {
   await run.scenario("rules-once-a-day");
   expect((await run.rows("decisions")).filter((d) => day(d.decision_date) === "2027-01-05")).toHaveLength(1);
+  // 地基返修 a5 F30：这唯一的一条结论由 rules.decide 写入（decisionOn 同时核对 produced_by 和规则版本）。
+  await decisionOn(run, "2027-01-05");
 });
 
 test("rules:current-no-buy 场景 2026-12 真实读数：结论不买，逐条列出原因", async ({ run }) => {
