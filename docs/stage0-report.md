@@ -686,3 +686,23 @@ suggest 项这一轮没做。
 1. 给计划 4.8 `follow:payout-verify` 补一张变更单：把"收款地址或链不对、时间早于付款单生成，变'金额不符'"改成与接线表 W-29 一致的"不核销、付款单回到待付"（F1）。
 2. 上一节 B 组第 11 条（`trading:follow-chain` 延后）已由 F2 在地基完成，不再等 `trading` 开工前勘误。
 3. `follow`、`console` 交付时按 W-35 到 W-37 实现三个入口（替换占位路由），指令和赎回的提交时刻用 `webSubmittedAt`。
+
+## 第六轮审查返修
+
+第六轮审查（`local/review/stage-0/r6/receipt.json`，被审提交 `b1c09fc`，结论 `human`）还剩 3 条必修（F1–F3），这一轮全部修掉。F1 是审查请你定的那一条，协调者按"计划为准"定了：照计划 4.8 改回去。从 `b1c09fc` 起只往后追加提交，没有改写已有提交。每条都先跑审查给的复现命令确认问题还在（三条都复现了），再改，再补用例；锁定验收、夹具、场景只改正或追加，没有删断言、没有放松期望值，改正的地方在文件里写了理由。小决定和撤回办法记在 `docs/decisions/foundation.md`"第六轮审查返修"；上一节 F1 的两条旧决定在原处标了作废。
+
+| # | 事项 | 结论 | 改动文件 | 用例 | 提交 |
+|---|---|---|---|---|---|
+| F1 | `follow:payout-verify`：错链、错地址、早于付款单的凭证，第五轮照 W-29 改成"不核销、回到待付"，跟计划 4.8 原文相反 | 已修，以计划 4.8 为准。这三种情况付款单记"金额不符"（`mismatch`），不生成补付单，交易编号不算核销；只有少付按差额生成补付单。① 迁移（引导迁移，按"只有一份引导迁移"的决定改在原文件里，它还没在任何库上应用过）：`payouts` 加 `mismatch_reason`（`short`、`wrong-address`、`wrong-chain`、`wrong-token`、`before-sheet`、`unreadable`）和两条检查——`mismatch` 必须带原因、其余状态为 null；原因不是 `short` 时 `tx_hash` 必须为 null，所以不核销的凭证不占 `payouts_tx_applied_once`（索引本身不变，只改正了注释）。② `src/lib/database.types.ts` 补了这一列，跟可信生成脚本 `schema-types.mjs` 在内存库上的输出逐字节一致。③ `src/lib/contracts/payout.ts`：`Payout` 加 `mismatchReason`，契约里也校验这两条。④ `src/lib/adapters/chain/parse.ts`：`judgePayout` 改回只返回 `paid`、`mismatch`、`overpaid`（去掉第五轮的 `rejected`），新增 `judgePayoutDetail`，给出 `reason`、`applies`（算不算核销）、`topup`（少付的差额）。⑤ 接线表"契约补充·W-29"重写，开头写明"这一条以计划 4.8 为准"，第五轮那句作废。⑥ 锁定用例改正：标题改回计划原文"地址不对、链不对或早于付款单：金额不符"；三张都断言 `mismatch` 和各自的原因；原有的"没记上各自的交易编号"保留；"`mismatch` 只有 `@short`"改正为这四张；追加：`@short` 的原因是 `short` 且记上了 f002，补付单只有一张、属于 `@short`。场景 `follow-payout-verify` 只是输入，不用改；夹具 `console-payouts` 预置的少付付款单补上 `mismatch_reason: "short"`（新检查要求这一列），期望不变。审查的复现命令现在通过。 | `db/migrations/20261228170000_foundation_schema.sql`、`src/lib/database.types.ts`、`src/lib/contracts/payout.ts`、`src/lib/contracts/samples.ts`、`src/lib/adapters/chain/parse.ts`、`src/lib/adapters/variants.test.ts`、`src/lib/db/rls.test.ts`、`src/lib/contracts/contracts.test.ts`、`e2e/fixtures/scenarios/console-payouts.json`、`e2e/acceptance/follow.spec.ts`、`docs/wiring.md`、`docs/decisions/foundation.md` | `follow:payout-verify`（锁定，改正并追加）；`variants.test.ts` 的 `CH-06`（改正：早于付款单、错地址、错链、错币种、读不出都是 `mismatch`，追加原因、`applies`、`topup` 和审查复现那一例）；`rls.test.ts`"a4-F4 …没核销的凭证不占用"（少付行补 `short`，断言不变）和"第六轮审查 F1：收款地址或链不对、早于付款单也记金额不符…"（新）；`contracts.test.ts`"第六轮审查 F1：金额不符的付款单读回时带原因…"（新） | `0440f3f`、`cb8f7ff` |
+| F2 | W-21 `createProposal` 只查指令已核验，已执行的主动卖出指令还能再生成一条已确认的建议 | 已修，照计划 2.6 第 4 项"确认已核验、没用过"和 2.7 第 1 步。写 `confirmed` 时，指令还要没执行过（`exec_status = 'pending'`；`done`、`failed`、`skipped` 都算用过），也不能已被别的建议引用过；两个请求同时用同一条指令时，引导迁移里新加的唯一索引 `sell_proposals_command_once`（`scope`、`command_id`）挡下后一个，`createProposal` 把这个冲突也报成 `not-confirmed`。拒绝码沿用 `not-confirmed`，说明改为"没有经动态码核验、还没用过的卖出指令"。接线表"契约补充·W-21"补了这一句。审查的复现命令现在通过。 | `src/lib/contracts/sell-proposal.ts`、`db/migrations/20261228170000_foundation_schema.sql`、`src/lib/contracts/contracts.test.ts`、`docs/wiring.md` | `contracts.test.ts`"第六轮审查 F2：一条卖出指令只能确认一次…"（新：已执行、失败、跳过都拒绝且不写入；没执行的第一次能确认，第二次被拒；直接写第二行撞索引；模拟并发时后写的报 `not-confirmed`）；原有"地基返修 a3 F17"一条不变，照样通过 | `24a5704` |
+| F3 | `stage0/github/workflows/e2e.yml`：脱敏出错时忽略删除失败，上传步骤照样无条件运行 | 已修。脱敏那一步加 `id: redact`；出错时逐个删 `playwright-report/`、`test-results/`，不再 `ignore_errors=True`，删不掉的写明哪个目录还在；删完不管成不成都以退出码 1 失败，整个作业失败。绑定记录和上传两步的条件由 `always()` 改为 `always() && steps.redact.outcome == 'success'`，脱敏失败或清理失败时都不运行。形状说明写进第 3.1 节第 1 条（"脱敏失败时的形状"），第 2 节"`stage0/github/workflows/e2e.yml`"那一条也补了一句；E2 时随工作流一起移进 `.github/`。模板的 `workflow-shape-cases.mjs` 只读模拟过：改前改后失败的都是原来"e2e.yml 的新步骤"那三条，没有多出新的失败。审查的复现命令现在通过。 | `stage0/github/workflows/e2e.yml`、`src/lib/testing/stage0-workflows.test.ts`、`docs/stage0-report.md` | `stage0-workflows.test.ts`"脱敏失败或清理失败时作业失败、不上传（第六轮审查 F3）"四条（新：形状；脱敏出错时两个目录都删掉且退出码非 0；删不掉时退出码非 0 并写明残留目录；脱敏正常时退出码 0）；原有 a4-F9 三条不变 | `9683003` |
+
+本节、决策文件和接线表 W-21 那句的措辞修正，在本节所在的提交里。审查里的建议项（R1-F20 到 R5-F5）照旧延后，这一轮没动。
+
+**跑过的检查**（本机，不启动开发服务器，不跑 e2e）：`corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（typecheck、lint、62 个测试文件 1168 条、`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=31 findings=0`）；`node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=488 gaps=0 todo=0 unresolved=0`；`corepack pnpm secrets` 没有发现；F1、F2、F3 的审查复现命令都通过。
+
+**需要你做的**
+1. 上一节"需要你做的"第 1 条（给计划 4.8 补变更单）不用做了：这一轮已按计划 4.8 改回，计划和接线表现在一致。
+2. 迁移和类型这一轮改了（F1 加列和检查，F2 加索引）：按第 3.1 节第 6 条，用新的头提交号重跑 `bootstrap-test`，`REVIEWED_MIGRATION_SHA` 同步改。
+3. E2 移入工作流时照第 3.1 节第 1 条的"脱敏失败时的形状"核对（F3）。
+4. `follow` 交付时按"契约补充·W-29"写 `mismatch_reason`，可用 `judgePayoutDetail`；`console` 交付时，建好已确认的主动卖出建议之后，W-21 已保证同一条指令不能再用一次。

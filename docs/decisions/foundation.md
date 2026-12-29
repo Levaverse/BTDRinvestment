@@ -73,7 +73,7 @@
 
 **权限与登录（a4）**
 - Privy 范围：生产固定 `live`，其余（manual-test、本机设 Privy）都是 `e2e-manual-test`。
-- 付款凭证核对没通过时付款单回到 `pending`；`mismatch` 只表示少付，它的交易编号算已核销（`payouts_tx_applied_once`）。
+- ~~付款凭证核对没通过时付款单回到 `pending`；`mismatch` 只表示少付，它的交易编号算已核销（`payouts_tx_applied_once`）。~~ 第六轮审查 F1 作废，照计划 4.8 改，见文末"第六轮审查返修"。
 - 场景种子的 `id` 只许写 `"@名字"`，按范围推导；主键含不含 scope 见"需要你决定"。
 - 非 Mock 的场景适配器只放行计划批准的 EDGAR 样板，且部署要同时是预览、开了真实链路、`ADAPTER_MODE=sandbox`。
 
@@ -117,6 +117,17 @@
 ## 第五轮审查返修（2026-12-29，可撤回）
 
 - **F3 `follow-claim` 的固定时间线**：15 分钟一块时，计划 4.8 与 CR-005 锁定的"登记前 25 分钟、登记后 50 分钟、登记后 2 小时"三个时刻相差 75、145 分钟，落不到同一条时间线上；所以 Mock 公链的固定时间线加可选的 `"blockMinutes"`（1 到 60 的整数，没写仍是 15 分钟，`src/lib/adapters/transport.ts`），`follow-claim` 用 5 分钟一块。时间线（创世 06:40Z，块 n = 06:40Z + 5n 分钟，0x64 = 15:00 = 登记时刻）：0x5f 14:35（登记前 25 分钟的 e101，以及 `none` 变体里指定归属用的 e1aa）、0x64 15:00（`two` 的 e1f1）、0x67 15:15（非原生 e103、`two` 的 e1f2）、0x6a 15:30（别的地址 e104）、0x6e 15:50（登记后 50 分钟、正确的 e1ff）、0x7c 17:00（登记后 2 小时的 e102）；认领窗口 14:40–16:00 = 0x60–0x70。步骤：`seen` 15:55（链头 0x6f、确认到 0x69，e1ff 已看到未确认）、`final` 17:35（链头 0x83、确认到 0x7d）；`none` 的 `after-window` 17:35、`after-window-2` 17:45、`assigned` 18:00（指令 17:55 提交、17:56 核验）、`assigned-again` 18:05；`two` 的 `after-window` 17:35。做判断的步骤都挪到 e102 已出块且已最终确认之后，它只能靠窗口排除，不能靠"还没出块"。锁定用例的期望不变（照计划：只有登记后 50 分钟的 e1ff 算）。撤回：去掉 `blockMinutes`、改回原来的块号与步骤时钟。
-- **F1 付款凭证核对没通过**：错链、错地址、早于付款单（以及金额、时间读不出）的凭证不核销、付款单回到 `pending`，`mismatch` 只留给少付，照接线表 W-29 与迁移里的 `payouts_tx_applied_once`。`src/lib/adapters/chain/parse.ts#judgePayout` 对这些情况改为返回 `rejected`（原来是 `mismatch`），并可核对链和币种（两边都给时必须相同，只给一边算对不上）；锁定用例 `follow:payout-verify` 改正为断言 `@wrong-address`、`@wrong-chain`、`@before-sheet` 是 `pending`、没记上各自的交易编号，`mismatch` 只有 `@short`。场景 `follow-payout-verify` 只是输入（付款单和凭证），没有写状态，不用改。**与计划原文不一致，要发起人补一张变更单**：计划 4.8 `follow:payout-verify` 写的是"收款地址或链不对、时间早于付款单生成，变'金额不符'"，而计划 2.9 只说"少付：显示'金额不符'"；这次按发起人的指示与接线契约改，`docs/plan.md`、`docs/changes.md` 本线不能改。撤回：`judgePayout` 改回返回 `mismatch`，锁定用例改回原断言。
+- **F1 付款凭证核对没通过**（第六轮审查 F1 作废：协调者按"计划为准"定，改回计划 4.8，见文末"第六轮审查返修"）：错链、错地址、早于付款单（以及金额、时间读不出）的凭证不核销、付款单回到 `pending`，`mismatch` 只留给少付，照接线表 W-29 与迁移里的 `payouts_tx_applied_once`。`src/lib/adapters/chain/parse.ts#judgePayout` 对这些情况改为返回 `rejected`（原来是 `mismatch`），并可核对链和币种（两边都给时必须相同，只给一边算对不上）；锁定用例 `follow:payout-verify` 改正为断言 `@wrong-address`、`@wrong-chain`、`@before-sheet` 是 `pending`、没记上各自的交易编号，`mismatch` 只有 `@short`。场景 `follow-payout-verify` 只是输入（付款单和凭证），没有写状态，不用改。**与计划原文不一致，要发起人补一张变更单**：计划 4.8 `follow:payout-verify` 写的是"收款地址或链不对、时间早于付款单生成，变'金额不符'"，而计划 2.9 只说"少付：显示'金额不符'"；这次按发起人的指示与接线契约改，`docs/plan.md`、`docs/changes.md` 本线不能改。撤回：`judgePayout` 改回返回 `mismatch`，锁定用例改回原断言。
 - **F2 `trading:follow-chain` 经业务入口**：见上一节改过的那一条。提交时刻：跟投登记照旧取场景时钟（`claimRegisteredAt`）；指令和赎回按新加的 `src/lib/contracts/web-clock.ts#webSubmittedAt`——固定时钟的场景取最近跑完那一步的时钟（`src/lib/debug/run.ts` 每步写 `e2e_runs.refs` 的 `"~step-clock"`），时钟写 `"now"` 的场景不写、并清掉旧的，由数据库 `now()` 写，所以 `console`、`follow` 现有锁定用例的动态码仍按真实时间核验。场景加了两步不跑任务的 `start`（场景时钟 16:00，用例在这一步之后提交登记）和 `redeem-open`（2027-03-01 15:00:30，赎回的提交时刻）；"已转入子账户"在 `claim` 步（16:30）之后提交，动态码按 16:30 算，`moved-in` 步（17:05）核验和执行。三条占位路由（`src/app/api/follow/claims/route.ts`、`src/app/api/commands/route.ts`、`src/app/api/follow/redemptions/route.ts`）照跟投页占位页的做法放在提供者板块的可写路径里，一律返回 501，由 `follow`、`console` 按契约实现。撤回：恢复场景里的预置、锁定用例改回整条场景一次跑完，删掉 W-35 到 W-37 与占位路由。
 - **F4 写入前预检**：槽位模式（非 `integration`）的 PR 预览，健康探针的 `sharedDatabaseVars` 报了任何名称、或者没报这一项，`e2e/support/preflight.ts#healthProblems` 都中止（附录 B.4：槽位模式不带共享库凭据）；`integration` 照旧放行。`preflight.test.ts` 原有槽位样例补上探针必报的 `sharedDatabaseVars: []`，期望值不变。撤回：去掉这两条检查。
+
+## 第六轮审查返修（2026-12-29，可撤回）
+
+- **F1 付款凭证核对以计划 4.8 为准**（协调者定，推翻上一节的 F1）：收款地址或链不对、转账早于付款单生成，付款单变"金额不符"（`mismatch`），不生成补付单；只有少付按差额生成补付单；这几种的交易编号不算核销。
+  - 小决定：用一列 `payouts.mismatch_reason`（`short`、`wrong-address`、`wrong-chain`、`wrong-token`、`before-sheet`、`unreadable`）区分"少付"和"核对没通过"，没有另加状态值。这样计划 2.9 的三种显示（已付、金额不符、多付）不变，`console` 照旧按 `status` 显示，原因作为附加信息。迁移里的检查：`mismatch` 必须带原因、其余为 null；原因不是 `short` 时 `tx_hash` 为 null，所以唯一索引 `payouts_tx_applied_once` 不用改。凭证里的交易编号留在那条付款凭证指令的 `payload`。补付单 `kind = 'topup'`，三个来源编号同原付款单。
+  - 改在引导迁移里：照发起人 2026-12-29 定的"只有一份引导迁移"（`rls.test.ts` 有一条用例核对），这份迁移还没在任何库上应用过；类型文件与可信生成脚本在内存库上的输出逐字节一致。
+  - 判定函数：`judgePayout` 改回只返回 `paid`、`mismatch`、`overpaid`（第五轮加的 `rejected` 去掉），新增 `judgePayoutDetail` 给出 `reason`、`applies`、`topup`。检查顺序跟原来一样：地址、链、币种、时间读不读得出、是否早于付款单、金额格式、金额。
+  - 锁定用例 `follow:payout-verify`：标题改回计划原文"地址不对、链不对或早于付款单：金额不符"；三张都断言 `mismatch` 和各自的原因；原有的"没记上各自的交易编号"保留；"`mismatch` 只有 `@short`"改正为这四张；追加 `@short` 的原因是 `short`、记上了 f002，补付单只有一张且属于 `@short`。场景 `follow-payout-verify` 只是输入，不用改；`console-payouts` 预置的少付付款单补上 `mismatch_reason: "short"`（新检查要求），期望不变。
+  - 撤回：去掉 `mismatch_reason` 列和两条检查，`judgePayout` 改回第五轮的样子，锁定用例改回第五轮的断言。上一节"要发起人补一张变更单"那一条不用再做了。
+- **F2 卖出指令只能确认一次**（plan 2.6 第 4 项、2.7 第 1 步）：`createProposal` 写 `confirmed` 时，指令还要 `exec_status = 'pending'`，也不能已被别的建议引用（`sell_proposals.command_id`）；并发的后一个由新加的唯一索引 `sell_proposals_command_once`（`scope`、`command_id`，`command_id` 非空时）挡下，同样报 `not-confirmed`。小决定：不新加拒绝码，沿用 `not-confirmed`（审查复现命令也按这个码断言），只改拒绝说明为"没有经动态码核验、还没用过的卖出指令"。指令有效期（`payload.expiresAt`）不在这里查：`createProposal` 没有当前时刻参数，有效期照旧由 `verifiedCommands` 和下单前检查第 4 项管。撤回：去掉两条查询和索引。
+- **F3 脱敏失败时不上传**：脱敏那一步加 `id: redact`；出错时逐个删报告目录（不再忽略删除错误），删完不管成不成都 `sys.exit(1)`，整个作业失败；绑定记录和上传两步的条件改为 `always() && steps.redact.outcome == 'success'`。小决定：脱敏失败时连绑定记录也不写（没有可证明的报告，写了也对不上）。模板的 `workflow-shape-cases.mjs` 只读模拟过，失败的仍是原来"e2e.yml 的新步骤"那三条，没有新的失败。撤回：去掉 `id`、`sys.exit(1)`，两步条件改回 `always()`。
