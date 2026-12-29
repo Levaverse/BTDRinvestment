@@ -225,6 +225,8 @@ describe("提示词", () => {
     assert.ok(s3);
     assert.ok(s3.includes("spec_suspect"));
     assert.ok(s3.includes("本板块把自己的开关从 `false` 改成 `true` 不算被改"));
+    // 初次地基不用 diff（附录 B.4"四种入口"表）：E1 实测，没有这句时审查者照 S3 跑 diff，新增的开关报 20，地基永远过不了
+    assert.ok(s3.includes("初次地基（`stage-0` 进 `main`") && s3.includes("不运行 `diff`") && s3.includes("都是 `{\"delivered\": false}`"));
     assert.ok(text.split("\n").some((line) => line.startsWith("S7 【破坏性迁移】")));
     const s8 = text.split("\n").find((line) => line.startsWith("S8 【豁免核对】"));
     assert.ok(s8 && s8.includes("高保障档审查通过后由你点"));
