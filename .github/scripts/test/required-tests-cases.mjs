@@ -694,9 +694,10 @@ function proofsFixture() {
   const wiring = parseWiring(wiringText({
     links: [
       linkRow("W-01", "foundation", "checkout", "checkout:cn-address", "/a", "foundation:table-rw"),
-      linkRow("W-03", "payments", "checkout", "checkout:cn-address", "/b", "payments:reject"),
-      linkRow("W-04", "payments", "checkout", "checkout:cn-address", "/c", "payments:dup"),
-      linkRow("W-05", "checkout", "admin", "admin:list-orders", "/d", "checkout:cn-address"),
+      // runProofs 只读"提供者"和"证明用例"两格：W-03～W-05 写成 foundation 提供，好在样例报告上覆盖 flaky、duplicate、timeout；W-06 是业务板块提供的
+      linkRow("W-03", "foundation", "checkout", "checkout:cn-address", "/b", "payments:reject"),
+      linkRow("W-04", "foundation", "checkout", "checkout:cn-address", "/c", "payments:dup"),
+      linkRow("W-05", "foundation", "admin", "admin:list-orders", "/d", "checkout:cn-address"),
       linkRow("W-06", "admin", "checkout", "checkout:cn-address", "/e", "admin:list-orders"),
     ],
     server: [serverRow("S-01", "夹具授权", "foundation:fixture-auth"), serverRow("S-02", "清理", "foundation:cleanup"), serverRow("S-03", "删除授权", "foundation:delete-grant"), serverRow("S-04", "表读写", "foundation:table-rw")],
@@ -716,6 +717,9 @@ test("RT-25 proofs：逐条 ok / fail:failed / skipped / flaky / duplicate / tim
   assert.equal(line("payments:reject", "desktop"), "PROOF payments:reject@desktop fail:flaky");
   assert.equal(line("payments:dup", "desktop"), "PROOF payments:dup@desktop fail:duplicate");
   assert.equal(line("checkout:cn-address", "desktop"), "PROOF checkout:cn-address@desktop fail:timeout");
+  // 业务板块提供的证明（W-06 admin:list-orders）不在地基的证明门禁里：交付开关关着，它在 admin 交付时随它的验收一起跑
+  assert.equal(line("admin:list-orders", "desktop"), undefined);
+  assert.equal(line("admin:list-orders", "mobile"), undefined);
   const fails = r.out.filter((l) => / fail:/.test(l)).length;
   const last = r.out.at(-1);
   assert.match(last, /^PROOFS cases=\d+ pass=\d+ fail=\d+ missing=0$/);
@@ -735,6 +739,11 @@ test("RT-25 proofs：逐条 ok / fail:failed / skipped / flaky / duplicate / tim
   const ok = runProofs({ reportJson: { suites: [{ title: "f", suites: [{ title: "g", specs }] }] }, records, wiring });
   assert.equal(ok.code, 0, ok.out.join("\n"));
   assert.match(ok.out.at(-1), /fail=0 missing=0$/);
+  // 报告里只有地基提供的证明（业务板块的证明还跑不了）：照样全过
+  const foundationOnly = [...new Set([...wiring.links.filter((l) => l.provider === "foundation").flatMap((l) => l.proof), ...wiring.server.flatMap((x) => x.proof)])];
+  const onlyFoundation = runProofs({ reportJson: { suites: [{ title: "f", suites: [{ title: "g", specs: specs.filter((sp) => foundationOnly.some((id) => sp.title.startsWith(id + " "))) }] }] }, records, wiring });
+  assert.equal(onlyFoundation.code, 0, onlyFoundation.out.join("\n"));
+  assert.ok(!onlyFoundation.out.some((l) => l.startsWith("PROOF admin:list-orders@")));
 });
 
 // ---- M4B 批2 审查修复 ⑤：proofs 的证据要与运行、候选提交绑定；空证据按失败 ----
