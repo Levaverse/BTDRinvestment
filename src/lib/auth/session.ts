@@ -23,6 +23,15 @@ export function mockLoginAvailable(env: Record<string, string | undefined> = pro
   return !isProduction(env) && authAdapter(env) === "mock" && (env.MOCK_SESSION_SECRET ?? "").length >= 32;
 }
 
+/**
+ * 登录页显示哪一种登录（plan 3.1：由 AUTH_ADAPTER 选，生产固定 Privy）。选了 Mock 却缺 MOCK_SESSION_SECRET（或太短）时
+ * 显示"登录暂不可用"，不退到 Privy：自动预览不挂真实的 Privy 客户端，登录页也和后端选的适配器一致（a4 审计 F17，plan 3.1、第 12 节）。
+ */
+export function loginMode(env: Record<string, string | undefined> = process.env): "privy" | "mock" | "unavailable" {
+  if (authAdapter(env) === "privy") return env.NEXT_PUBLIC_PRIVY_APP_ID ? "privy" : "unavailable";
+  return mockLoginAvailable(env) ? "mock" : "unavailable";
+}
+
 type MockPayload = { v: 1; via: "mock"; userId: string; scope: string; debug: boolean; exp: number };
 
 function parseMock(value: unknown): MockPayload | null {
@@ -41,6 +50,43 @@ export function mockSessionValue(userId: string, scope: string, debug: boolean):
   return signPayload(payload, secret);
 }
 
+/**
+ * Privy 登录的账号读写哪个范围（plan 3.1"页面读哪个 scope"、第 6 节）：生产固定 live；
+ * 其余环境（manual-test、本机设 AUTH_ADAPTER=privy）一律用固定的测试范围，不碰共享测试库的 live 行（a4 审计 F1、第三次审查 F10）。
+ */
+export const PRIVY_TEST_SCOPE = "e2e-manual-test";
+
+export function privyScope(env: Record<string, string | undefined> = process.env): string {
+  return isProduction(env) ? LIVE_SCOPE : PRIVY_TEST_SCOPE;
+}
+
+export type AdmissionCheck = (scope: string, userId: string) => Promise<boolean>;
+
+/**
+ * 从 Privy 访问令牌得出身份：核验签发方、应用编号、过期时间之后，还要核对这个账号已经在这个范围登记过（privy_accounts）。
+ * 登录 POST 因 400 人上限拒绝的账号没有登记，拿着同一个有效令牌访问页面和接口也不算登录（plan 2.9 Q10，a4 审计 F2）。
+ */
+export async function privyViewerFrom(token: string | undefined, env: Record<string, string | undefined>, admitted: AdmissionCheck): Promise<Viewer | null> {
+  if (authAdapter(env) !== "privy") return null;
+  const key = loadVerificationKey(env.PRIVY_VERIFICATION_KEY);
+  if (!key.ok) return null;
+  const result = verifyAccessToken(token, { key: key.key, appId: env.NEXT_PUBLIC_PRIVY_APP_ID });
+  if (!result.ok) return null;
+  const scope = privyScope(env);
+  if (!(await admitted(scope, result.claims.userId))) return null;
+  return { userId: result.claims.userId, scope, via: "privy", debug: false };
+}
+
+/** 这个账号在这个范围里登记过没有（只读，不登记新账号）。 */
+export async function accountAdmittedTx(db: Queryable, scope: string, userId: string): Promise<boolean> {
+  const seen = await db.query("select 1 from privy_accounts where scope = $1 and privy_user_id = $2", [scope, userId]);
+  return seen.rows.length > 0;
+}
+
+export async function accountAdmitted(scope: string, userId: string): Promise<boolean> {
+  return withViewer({ kind: "system" }, (db) => accountAdmittedTx(db, scope, userId), { readOnly: true });
+}
+
 export async function currentViewer(): Promise<Viewer | null> {
   const { cookies } = await import("next/headers");
   const jar = await cookies();
@@ -48,13 +94,7 @@ export async function currentViewer(): Promise<Viewer | null> {
     const mock = parseMock(verifyPayload(jar.get(SESSION_COOKIE)?.value, process.env.MOCK_SESSION_SECRET));
     if (mock) return { userId: mock.userId, scope: mock.scope, via: "mock", debug: mock.debug };
   }
-  if (authAdapter() === "privy") {
-    const key = loadVerificationKey(process.env.PRIVY_VERIFICATION_KEY);
-    if (!key.ok) return null;
-    const result = verifyAccessToken(jar.get(PRIVY_COOKIE)?.value, { key: key.key, appId: process.env.NEXT_PUBLIC_PRIVY_APP_ID });
-    if (result.ok) return { userId: result.claims.userId, scope: LIVE_SCOPE, via: "privy", debug: false };
-  }
-  return null;
+  return privyViewerFrom(jar.get(PRIVY_COOKIE)?.value, process.env, accountAdmitted);
 }
 
 export function isOwner(viewer: Viewer): boolean {
@@ -142,12 +182,27 @@ export async function admitAccount(scope: string, userId: string): Promise<boole
   return withViewer({ kind: "system" }, (db) => admitAccountTx(db, scope, userId));
 }
 
+/** 这个 e2e- 范围已在 e2e_runs 登记、且已在清理或清理完：不再接受新写入（a4 审计 F10）。 */
+export class RunClosedError extends Error {
+  constructor() {
+    super("run-not-active");
+    this.name = "RunClosedError";
+  }
+}
+
 /**
  * 在调用方的事务里判断并登记（plan 2.9、Q10）：先按范围取事务级咨询锁，计数和新增串行进行，
  * 两个新账号同时到也不会一起读到 399 而突破 400 的上限（第三次审查 F11）。已有账号不受上限影响。
+ * e2e- 范围若已登记为运行，要求它仍是 active，并以 for share 锁住登记行，清理开始（改成 cleaning）要等这个事务结束；
+ * 已在清理或清理完的运行抛 RunClosedError，不往已清理的范围里写 privy_accounts（a4 审计 F10，plan 3.1、6.1 S-03）。
  */
 export async function admitAccountTx(db: Queryable, scope: string, userId: string): Promise<boolean> {
   await db.query("select pg_advisory_xact_lock(hashtextextended('privy-accounts:' || $1, 0))", [scope]);
+  if (isE2eScope(scope)) {
+    const run = await db.query<{ status: string }>("select status from e2e_runs where scope = $1 for share", [scope]);
+    const status = run.rows[0]?.status;
+    if (status !== undefined && status !== "active") throw new RunClosedError();
+  }
   const seen = await db.query("select 1 from privy_accounts where scope = $1 and privy_user_id = $2", [scope, userId]);
   if (seen.rows.length > 0) return true;
   const count = await db.query<{ n: string }>("select count(*)::text as n from privy_accounts where scope = $1", [scope]);
