@@ -295,6 +295,38 @@ describe("a6 trading 门禁场景", () => {
     expect(scanFresh(settle)).toBe(true);
   });
 
+  // 第 11 轮审查 F2（plan 2.7 第 6 项"停在预留且交易所查不到的，等 10 分钟再查一次，仍查不到才作废"）：
+  // after-intent 在第一次查不到（restart）和满 10 分钟复查（settle）之间加一步 wait；restart 与 wait 两步的报价、扫描、决策都放行，
+  // 只剩"还没等满 10 分钟"这一道门——立即作废重下（或直接把第 1 号发出去）的实现会在这两步下单，被锁定用例的 restartMustNot、waitMustNot 抓住。
+  // wait 离第一次查不到、离写意向都不满 10 分钟（两种起算都还在等待期内），settle 离两者都满 10 分钟。
+  it("第 11 轮 F2 trading-crash-restart：after-intent 的步骤是 crash、restart、wait、settle；restart、wait 只剩等 10 分钟这一道门", () => {
+    const s = load("trading-crash-restart", "after-intent");
+    expect(s.steps.map((t) => t.name)).toEqual(["crash", "restart", "wait", "settle"]);
+    const crash = view(s, "crash");
+    const restart = view(s, "restart");
+    const wait = view(s, "wait");
+    const settle = view(s, "settle");
+    for (const [name, v] of [["restart", restart], ["wait", wait]] as const) {
+      expect(quoteFresh(v), `${name} 报价新鲜`).toBe(true);
+      expect(scanFresh(v), `${name} 扫描新鲜`).toBe(true);
+      expect(validBuys(v), `${name} 有有效的买入决策`).toHaveLength(1);
+      for (const r of answer(v.mocks.exchange?.[DETAIL], "clientOrderId=scout-1-1-x")) expect((r.body as Row).status, `${name} 查第 1 号查不到`).toBeUndefined();
+    }
+    expect(wait.at - restart.at, "wait 离第一次查不到不满 10 分钟").toBeLessThan(600_000);
+    expect(wait.at - crash.at, "wait 离写意向也不满 10 分钟").toBeLessThan(600_000);
+    expect(wait.at).toBeGreaterThan(restart.at);
+    expect(settle.at - restart.at).toBeGreaterThanOrEqual(600_000);
+  });
+
+  it("第 11 轮 F2 举一反三 trading-crash-restart：其余三个变体的 restart 一步报价、扫描、决策都放行，'重启不再发单'不是被过期报价挡住的", () => {
+    for (const variant of ["after-accepted", "during-cancel", "after-partial-fill"]) {
+      const v = view(load("trading-crash-restart", variant), "restart");
+      expect(quoteFresh(v), variant).toBe(true);
+      expect(scanFresh(v), variant).toBe(true);
+      expect(validBuys(v), variant).toHaveLength(1);
+    }
+  });
+
   it("F13 trading-timeout-filled、trading-duplicate-id：查单 Mock 只对原编号（scout-1 第 1 号）回成交，查别的编号查不到", () => {
     for (const name of ["trading-timeout-filled", "trading-duplicate-id"]) {
       const s = load(name);

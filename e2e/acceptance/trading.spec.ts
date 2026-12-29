@@ -86,6 +86,11 @@ async function stepKeys(r: Run, scenario: string, step: string): Promise<string[
   const s = (await r.read()).mockLog.find((x) => x.step === `${scenario}:${step}`);
   return (s?.requests ?? []).filter((x) => x.adapter === "exchange").map((x) => x.key);
 }
+/** 某一步里交易所 Mock 收到的请求（键和请求体），按先后。 */
+async function stepRequests(r: Run, scenario: string, step: string): Promise<Array<{ key: string; body: string }>> {
+  const s = (await r.read()).mockLog.find((x) => x.step === `${scenario}:${step}`);
+  return (s?.requests ?? []).filter((x) => x.adapter === "exchange").map((x) => ({ key: x.key, body: x.body ?? "" }));
+}
 /** 重启那一步先查单：查单请求出现在任何下单请求之前。 */
 const queriedFirst = (keys: string[]) => keys.includes(DETAIL) && (!keys.includes(PLACE) || keys.indexOf(DETAIL) < keys.indexOf(PLACE));
 /** 一个被拦下的运行：没有这个方向的下单，返回任务写下的原因。 */
@@ -141,11 +146,14 @@ test("trading:crash-restart 分别在写完意向后、交易所受理后、撤�
   // 每个变体在 crash 那一步交易所必须收到、不许收到的请求，以及重启那一步不许再收到的请求（地基返修 a5 F18）：
   //   写完意向后：还没发单；交易所受理后：中断前已发单，重启不再发；撤单途中：中断前发过撤单；写入部分成交后：中断前已发单（才有成交），重启不再发。
   const cases: Array<[string, number, string, { must: string[]; mustNot: string[]; restartMustNot: string[] }]> = [
-    ["after-intent", 32, "902.23", { must: [], mustNot: [PLACE], restartMustNot: [] }],
+    // 第 11 轮审查 F2 改正（plan 2.7 第 6 项"停在预留且交易所查不到的，等 10 分钟再查一次，仍查不到才作废"）：原来这里是 restartMustNot: []，
+    // 允许重启第一次查不到就立即发单。改为重启那一步不许发单；另见下面 after-intent 专门的断言（等待期里的 wait 一步也不许发单、满 10 分钟复查第 1 号后才作废并换第 2 号）。
+    ["after-intent", 32, "902.23", { must: [], mustNot: [PLACE], restartMustNot: [PLACE] }],
     ["after-accepted", 32, "902.23", { must: [PLACE], mustNot: [], restartMustNot: [PLACE] }],
     ["during-cancel", 20, "938.89", { must: [CANCEL], mustNot: [], restartMustNot: [PLACE] }],
     ["after-partial-fill", 20, "938.89", { must: [PLACE], mustNot: [], restartMustNot: [PLACE] }],
   ];
+  const seen = new Map<string, { r: Run; buys: URLSearchParams[]; fills: Row[] }>();
   for (const [variant, shares, available, at] of cases) {
     const r = await run.child(variant);
     await r.scenario("trading-crash-restart", { variant });
@@ -167,7 +175,31 @@ test("trading:crash-restart 分别在写完意向后、交易所受理后、撤�
     const owner = await ledger(r, "owner");
     expect(n(owner.shares), variant).toBe(shares);
     expect(usd(owner.available), variant).toBe(available);
+    seen.set(variant, { r, buys, fills });
   }
+  // 第 11 轮审查 F2：停在预留、交易所查不到的第 1 号（after-intent）——
+  const afterIntent = seen.get("after-intent");
+  expect(afterIntent, "after-intent 跑过").toBeDefined();
+  const { r, buys, fills } = afterIntent as NonNullable<typeof afterIntent>;
+  // 等待期里（wait 一步，离第一次查不到不满 10 分钟）不发单；
+  // 满 10 分钟的 settle 一步先按第 1 号的编号再查一次，之后才下单，下的是第 2 个尝试号；第 1 号作废（到了终态，不是成交，没有成交行）。
+  const wait = await stepKeys(r, "trading-crash-restart", "wait");
+  expect(wait.filter((k) => k === PLACE), "after-intent：等待期里不该发单").toEqual([]);
+  const settle = await stepRequests(r, "trading-crash-restart", "settle");
+  const firstId = (await tradingRows(r, "order_intents", BUY_OR_RECOVER)).find((i) => n(i.attempt) === 1)?.client_order_id;
+  expect(firstId, "after-intent：有第 1 号意向").toBeTruthy();
+  const requery = settle.findIndex((x) => x.key === DETAIL && x.body.includes(`clientOrderId=${String(firstId)}`));
+  const place = settle.findIndex((x) => x.key === PLACE);
+  expect(requery, "after-intent：满 10 分钟后按第 1 号再查一次").toBeGreaterThanOrEqual(0);
+  expect(place, "after-intent：settle 才下单").toBeGreaterThan(requery);
+  expect(buys[0]?.get("clientOrderId"), "after-intent：下的不是第 1 号").not.toBe(firstId);
+  const intents = await tradingRows(r, "order_intents", BUY_OR_RECOVER);
+  expect(intents.map((i) => n(i.attempt)).sort(), "after-intent：两个尝试号").toEqual([1, 2]);
+  const first = intents.find((i) => n(i.attempt) === 1);
+  const second = intents.find((i) => n(i.attempt) === 2);
+  expect(["reserved", "sent", "accepted", "unknown", "filled", "partial_canceled"], "after-intent：第 1 号作废（终态、没有成交）").not.toContain(String(first?.status));
+  expect(fills.filter((f) => f.order_intent_id === first?.id), "after-intent：第 1 号没有成交行").toEqual([]);
+  expect(second, "after-intent：第 2 号成交").toMatchObject({ status: "filled", client_order_id: buys[0]?.get("clientOrderId") });
 });
 
 test("trading:duplicate-id 交易所返回重复编号：按那个编号去查单，不换号重下", async ({ run }) => {
