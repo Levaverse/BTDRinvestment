@@ -129,5 +129,23 @@
   - 判定函数：`judgePayout` 改回只返回 `paid`、`mismatch`、`overpaid`（第五轮加的 `rejected` 去掉），新增 `judgePayoutDetail` 给出 `reason`、`applies`、`topup`。检查顺序跟原来一样：地址、链、币种、时间读不读得出、是否早于付款单、金额格式、金额。
   - 锁定用例 `follow:payout-verify`：标题改回计划原文"地址不对、链不对或早于付款单：金额不符"；三张都断言 `mismatch` 和各自的原因；原有的"没记上各自的交易编号"保留；"`mismatch` 只有 `@short`"改正为这四张；追加 `@short` 的原因是 `short`、记上了 f002，补付单只有一张且属于 `@short`。场景 `follow-payout-verify` 只是输入，不用改；`console-payouts` 预置的少付付款单补上 `mismatch_reason: "short"`（新检查要求），期望不变。
   - 撤回：去掉 `mismatch_reason` 列和两条检查，`judgePayout` 改回第五轮的样子，锁定用例改回第五轮的断言。上一节"要发起人补一张变更单"那一条不用再做了。
-- **F2 卖出指令只能确认一次**（plan 2.6 第 4 项、2.7 第 1 步）：`createProposal` 写 `confirmed` 时，指令还要 `exec_status = 'pending'`，也不能已被别的建议引用（`sell_proposals.command_id`）；并发的后一个由新加的唯一索引 `sell_proposals_command_once`（`scope`、`command_id`，`command_id` 非空时）挡下，同样报 `not-confirmed`。小决定：不新加拒绝码，沿用 `not-confirmed`（审查复现命令也按这个码断言），只改拒绝说明为"没有经动态码核验、还没用过的卖出指令"。指令有效期（`payload.expiresAt`）不在这里查：`createProposal` 没有当前时刻参数，有效期照旧由 `verifiedCommands` 和下单前检查第 4 项管。撤回：去掉两条查询和索引。
+- **F2 卖出指令只能确认一次**（plan 2.6 第 4 项、2.7 第 1 步）：`createProposal` 写 `confirmed` 时，指令还要 `exec_status = 'pending'`，也不能已被别的建议引用（`sell_proposals.command_id`）；并发的后一个由新加的唯一索引 `sell_proposals_command_once`（`scope`、`command_id`，`command_id` 非空时）挡下，同样报 `not-confirmed`。小决定：不新加拒绝码，沿用 `not-confirmed`（审查复现命令也按这个码断言），只改拒绝说明为"没有经动态码核验、还没用过的卖出指令"。~~指令有效期（`payload.expiresAt`）不在这里查：`createProposal` 没有当前时刻参数，有效期照旧由 `verifiedCommands` 和下单前检查第 4 项管。~~（第七轮审查 F1 作废：`createProposal` 加了 `now` 参数，有效期和授权内容都在这里查，见文末"第七轮审查返修"。）撤回：去掉两条查询和索引。
 - **F3 脱敏失败时不上传**：脱敏那一步加 `id: redact`；出错时逐个删报告目录（不再忽略删除错误），删完不管成不成都 `sys.exit(1)`，整个作业失败；绑定记录和上传两步的条件改为 `always() && steps.redact.outcome == 'success'`。小决定：脱敏失败时连绑定记录也不写（没有可证明的报告，写了也对不上）。模板的 `workflow-shape-cases.mjs` 只读模拟过，失败的仍是原来"e2e.yml 的新步骤"那三条，没有新的失败。撤回：去掉 `id`、`sys.exit(1)`，两步条件改回 `always()`。
+
+## 第七轮审查返修（2026-12-29，可撤回）
+
+- **F1 `createProposal` 的已确认建议**（W-21，plan 2.5、2.6、2.7、4.6）：条件逐条写在接线表"契约补充·W-21"①～⑦。小决定：
+  - 加第三个参数 `now`（默认当前时间），和 `verifiedCommands`、`openProposal` 一致；没有改用数据库时间，因为场景用假时钟，审查给的复现也是不带数据库时钟的模拟库。撤回：去掉参数和有效期检查。
+  - 新加两个拒绝码：`expired`（建议的有效期不晚于 now，不论来源）和 `blocked`（模式不是 `live` 或实际生效的暂停是全停）。指令本身的问题（过期、档位股数价格不符、种类不对）仍报 `not-confirmed`（审查复现按这个码断言）。撤回：两个码并回 `not-confirmed`。
+  - 只认 `manual-sell`，不再认 `sell`：`sell` 指令的 `payload.proposalId` 指向它确认的那一条建议，console:bound 写明"确认只对那一条建议有效"，拿它新建另一条就是一次确认用两回。地基没有别的调用方（只有样板和单测）。撤回：种类条件改回 `in ('sell', 'manual-sell')`。
+  - 确认时价格：输入加可选的 `confirmedPrice`，已确认的建议必填、和指令 `payload.confirmedPrice` 相等，写进已有的列 `sell_proposals.confirmed_price`（迁移本来就有这一列，不改迁移）。理由：plan 2.6"参考价低于确认时价格的 98%，这次确认作废"、2.7 第 8 项"价格下限 = 确认时价格 × 0.98"——没有它 `trading` 做不了卖出的价格检查。`SellProposal` 的读出形状没有加这一项（`trading` 直接读这一列），以免改动 W-11 的读出契约。撤回：去掉这一项和对应检查。
+  - 价格下限是否等于确认时价格 × 0.98 不在这里算：计划没定舍入方式（2.7 只定了限价向上舍入到分），只要求和指令里发起人确认过的值一致、且为正。
+  - 同一档已确认、还没用掉的卖出要占持仓（条件 ⑥）：不然两条主动卖出各自不超过持仓、合起来超过，`trading` 会卖第二次时才失败。只算没过期的（过期的确认不会再执行）。撤回：去掉那句求和。
+  - 模式与暂停（条件 ⑦）照 plan 2.6 第 1、2 项"确认过的卖出"一列：要 `live`，只有全停拦；暂停读法与下单入口相同（`effectivePause`：还没处理的暂停指令也算全停，没有状态行按全停）。下单前 `trading` 仍要再查一次，这里只是不写出一条执行不了的确认。撤回：去掉这两句查询。
+  - 整股（2.7 第 2 项）不在这里查：属于下单前检查第 9 项"股数符合交易规则"，由 `trading` 在发单前查；这里加了会和 `console:manual-sell` 的页面提示（只定了"超过持仓"）对不上。
+- **F2 `judgePayoutDetail` 缺字段**（plan 2.9 Q8）：收款地址、链编号、USDC 合约、金额、时间任何一项缺或读不出，记 `unreadable`。小决定：计划没有"核实不了"这一种显示，沿用第六轮定的 `mismatch` + `unreadable`（"金额不符"、不核销、不生成补付单、交易编号不记在付款单上），不新加付款单状态，不改迁移。原来"两边都不给链编号和合约算相同"、"只一边给算 `wrong-chain`/`wrong-token`"都改为 `unreadable`；`PayoutSide` 的 `chainId`、`usdc` 由可选改为必填。撤回：恢复可选与原来的比较。
+  - 举一反三：同一文件的 `checkReceipt`，候选那条日志缺合约地址、`topics` 或 `data`（或读不出）原来判 `mismatch`（这一笔跳过、查询照常成功），改为 `unverifiable`（整次不可用），和"回执本身读不清"一致；不然可能藏掉一笔同额候选。撤回：去掉那条 `readable` 检查。
+- **F3 `console:totp-late` 的明确拒绝**：核验状态认 `failed` 或 `expired` 两种（plan 4.6 只写"无效"，没定是哪一个）。页面一侧：计划第 14 节名称表没有"核验没通过"或"动态码无效"这样的名称，锁定用例只能断言过期那条不再显示"已提交，等待核验"、也不显示"已核验"，有效那条显示"已核验"。
+  - **需要地基变更（由发起人定）**：要页面给出明确的拒绝文字，需要在计划第 14 节加一个名称（建议 `sell.rejected` | 卖出确认页 | text | 动态码无效，请重新输入），再按附录 B.4 生成冻结副本，锁定用例追加一句 `await expect(ui(main, "sell.rejected")).toBeVisible()`。`docs/plan.md` 本线不能改，先搁置。
+- **F4 地基 spec 的交付开关**：`skipUnlessDelivered("foundation")` 放在 `foundation.spec.ts` 顶层；首页健康的例外名单写死在 `e2e/support/delivered-gate.ts`（只有 `foundation: ["foundation:home-health"]`），地基开关关着时其余地基用例在 `beforeEach` 里跳过、首页健康照跑；业务板块照旧在文件这一层整份跳过。不另开一份首页健康的 spec：锁定 spec 只能是 `e2e/acceptance/<板块ID>.spec.ts`，`e2e/features/foundation/` 只在地基自己的 PR 里跑。附录 B.4 写的是"每份非地基的 spec 顶部只调用一次"，更严清单 S3 写的是"每份锁定 spec"；照更严的做，`required-tests.mjs` 对地基不查这一条，不冲突。撤回：删掉那一行调用，`delivered.ts` 改回只有 `test.skip`。
+
