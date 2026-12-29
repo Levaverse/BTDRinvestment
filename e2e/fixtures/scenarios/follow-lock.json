@@ -3,6 +3,15 @@
   "label": "截止与冻结",
   "module": "follow",
   "clock": "2027-02-02T01:31:00.000Z",
+  "data": {
+    "rulesOverride": {
+      "v13": {
+        "completedOn": "2027-01-20",
+        "accession": "0001899123-27-000021",
+        "fieldNote": "合成"
+      }
+    }
+  },
   "seed": {
     "system_state": [
       {
@@ -959,28 +968,6 @@
         "status": "approved"
       }
     ],
-    "decisions": [
-      {
-        "id": "@first-met",
-        "decision_date": "2027-02-01",
-        "rule_version": "rules.v1",
-        "results": [
-          {
-            "tier": "scout-1",
-            "key": "phase1-delivered",
-            "state": "met",
-            "basis": "0001899123-27-000021"
-          }
-        ],
-        "condition_states": [],
-        "conclusion": "buy",
-        "tier": "scout-1",
-        "tranche": 1,
-        "ratio": "0.10",
-        "valid_until": "2027-02-12",
-        "created_at": "2027-02-02T01:30:00Z"
-      }
-    ],
     "follow_claims": [
       {
         "id": "@claim-a",
@@ -989,7 +976,7 @@
         "amount": "500.000000",
         "payout_address": "0x00000000000000000000000000000000000000c3",
         "registered_at": "2027-02-02T01:20:00.000Z",
-        "status": "moved_in",
+        "status": "confirmed",
         "tx_hash": "0x000000000000000000000000000000000000000000000000000000000000e301",
         "block_time": "2027-02-02T01:29:59.000Z"
       },
@@ -1016,31 +1003,98 @@
         "block_time": "2027-02-02T01:21:40.000Z"
       }
     ],
-    "follow_deposits": [
-      {
-        "claim_id": "@claim-a",
-        "follower_id": "@follower-a",
-        "binance_deposit_id": "dep-a",
-        "credited_amount": "500.000000",
-        "credited_at": "2027-02-02T15:00:00Z",
-        "status": "credited"
-      }
-    ],
     "holder_ledger": [
       {
-        "holder": "@follower-a",
-        "available": "500.000000"
+        "holder": "@follower-a"
+      },
+      {
+        "holder": "@follower-b"
       },
       {
         "holder": "owner",
         "available": "1000.000000"
       }
+    ],
+    "disclosures": [
+      {
+        "accession": "0001899123-27-000021",
+        "form": "6-K",
+        "filed_at": "2027-02-01T13:00:00.000Z",
+        "complete": true,
+        "source_hash": "2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ],
+    "facts": [
+      {
+        "fact_key": "phase1_delivered",
+        "value": "true",
+        "unit": "bool",
+        "period": "2027-Q1",
+        "accession": "0001899123-27-000021",
+        "quote": "synthetic quote 0",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "financing_effective_rate_pct",
+        "value": "8.20",
+        "unit": "pct",
+        "period": "2027-Q1",
+        "accession": "0001899123-27-000021",
+        "quote": "synthetic quote 1",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "large_low_offering",
+        "value": "false",
+        "unit": "bool",
+        "period": "2027-Q1",
+        "accession": "0001899123-27-000021",
+        "quote": "synthetic quote 2",
+        "method": "code+models",
+        "status": "confirmed"
+      }
     ]
+  },
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/capital/deposit/hisrec": {
+        "body": [
+          {
+            "id": "dep-a",
+            "amount": "500",
+            "coin": "USDC",
+            "network": "BASE",
+            "status": 1,
+            "address": "0x00000000000000000000000000000000000000b2",
+            "txId": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "insertTime": 1801537200000,
+            "travelRuleStatus": 0,
+            "transferType": 0
+          },
+          {
+            "id": "dep-b",
+            "amount": "300",
+            "coin": "USDC",
+            "network": "BASE",
+            "status": 1,
+            "address": "0x00000000000000000000000000000000000000b2",
+            "txId": "0xb1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+            "insertTime": 1801537500000,
+            "travelRuleStatus": 0,
+            "transferType": 0
+          }
+        ]
+      }
+    }
   },
   "steps": [
     {
       "name": "close",
+      "clock": "2027-02-02T01:30:00.000Z",
       "jobs": [
+        "rules.decide",
         "follow.lock"
       ]
     },
@@ -1048,8 +1102,37 @@
       "name": "waiting",
       "clock": "2027-02-02T03:30:00.000Z",
       "jobs": [
+        "follow.commands",
         "follow.lock"
-      ]
+      ],
+      "seed": {
+        "commands": [
+          {
+            "id": "@moved-in-a",
+            "kind": "moved-in",
+            "target": "@claim-a",
+            "payload": {
+              "claimId": "@claim-a",
+              "binanceTxId": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+            },
+            "submitted_at": "2027-02-02T03:10:00.000Z",
+            "verify_status": "verified",
+            "verified_at": "2027-02-02T03:15:00.000Z"
+          },
+          {
+            "id": "@moved-in-b",
+            "kind": "moved-in",
+            "target": "@claim-b",
+            "payload": {
+              "claimId": "@claim-b",
+              "binanceTxId": "0xb1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1"
+            },
+            "submitted_at": "2027-02-02T03:12:00.000Z",
+            "verify_status": "verified",
+            "verified_at": "2027-02-02T03:16:00.000Z"
+          }
+        ]
+      }
     },
     {
       "name": "restart",

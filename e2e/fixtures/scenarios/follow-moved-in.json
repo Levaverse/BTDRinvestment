@@ -1037,6 +1037,19 @@
     },
     "used": {
       "seed": {
+        "follow_claims": [
+          {
+            "id": "@other-claim",
+            "follower_id": "@follower-b",
+            "chain_id": 8453,
+            "amount": "100.000000",
+            "payout_address": "0x00000000000000000000000000000000000000c4",
+            "registered_at": "~clock-2d",
+            "status": "moved_in",
+            "tx_hash": "0x000000000000000000000000000000000000000000000000000000000000e4f0",
+            "block_time": "~clock-2d"
+          }
+        ],
         "follow_deposits": [
           {
             "claim_id": "@other-claim",
