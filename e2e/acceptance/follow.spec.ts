@@ -412,7 +412,7 @@ test("follow:payout-sheet 卖出款还没交割、不能提现时没有付款单
   expect((await run.rows("payouts"))[0]).toMatchObject({ amount: p?.amount, payout_address: p?.payout_address });
 });
 
-test("follow:payout-verify 链上转账正好等于应付、地址和链都对、晚于付款单生成：已付；少 0.01 金额不符并生成补付单；多 0.01 多付；地址不对、链不对或早于付款单：金额不符；同一个交易编号再核销被拒；登记新收款地址后旧版本作废，新版本用新地址", async ({ run }) => {
+test("follow:payout-verify 链上转账正好等于应付、地址和链都对、晚于付款单生成：已付；少 0.01 金额不符并生成补付单；多 0.01 多付；地址不对、链不对或早于付款单：不核销、付款单回到待付；同一个交易编号再核销被拒；登记新收款地址后旧版本作废，新版本用新地址", async ({ run }) => {
   await run.scenario("follow-payout-verify");
   const back = await run.read();
   const rows = back.tables.payouts ?? [];
@@ -421,12 +421,23 @@ test("follow:payout-verify 链上转账正好等于应付、地址和链都对�
   expect(byRef("@short")).toMatchObject({ status: "mismatch" });
   expect(rows.filter((p) => p.kind === "topup").map((p) => Number(p.amount))).toEqual([0.01]);
   expect(byRef("@over")).toMatchObject({ status: "overpaid" });
-  expect(byRef("@wrong-address")).toMatchObject({ status: "mismatch" });
-  expect(byRef("@before-sheet")).toMatchObject({ status: "mismatch" });
+  // 第五轮审查 F1 改正：地址不对、早于付款单原来断言 mismatch，与 docs/wiring.md W-29 和迁移（payouts_tx_applied_once）不一致——
+  // 核对没通过的凭证不核销，付款单回到 pending，交易编号不记上、不被占用；mismatch 只留给少付（上面的 @short）。
+  const NOT_APPLIED: Record<string, string> = {
+    "@wrong-address": "0x000000000000000000000000000000000000000000000000000000000000f004",
+    "@before-sheet": "0x000000000000000000000000000000000000000000000000000000000000f005",
+    "@wrong-chain": "0x000000000000000000000000000000000000000000000000000000000000f008",
+  };
+  for (const [ref, tx] of Object.entries(NOT_APPLIED)) {
+    expect(byRef(ref), ref).toMatchObject({ status: "pending" });
+    expect(byRef(ref)?.tx_hash ?? null, ref).not.toBe(tx);
+  }
+  expect(rows.filter((p) => p.status === "mismatch").map((p) => p.id)).toEqual([back.refs["@short"]]);
   expect(byRef("@reused")?.status).not.toBe("paid");
-  // 第一轮审查返修 R2-F17：链不对（付款单在 Base，转账在 Arbitrum）也是金额不符；复用的交易编号要真的被拒——
+  // 第一轮审查返修 R2-F17：链不对（付款单在 Base，转账在 Arbitrum）；复用的交易编号要真的被拒——
   // 付款单还在、没记上这个交易编号，那条付款凭证指令被处理成失败并写明原因（docs/wiring.md"场景约定"）。
-  expect(byRef("@wrong-chain")).toMatchObject({ status: "mismatch" });
+  // 第五轮审查 F1 改正：链不对原来断言 mismatch，改为与地址不对同样不核销、回到 pending（见上面 NOT_APPLIED）。
+  expect(byRef("@wrong-chain")).toMatchObject({ status: "pending" });
   expect(byRef("@reused")).toBeDefined();
   expect(byRef("@reused")?.tx_hash ?? null).not.toBe("0x000000000000000000000000000000000000000000000000000000000000f001");
   const reusedProof = (back.tables.commands ?? []).find((c) => c.id === back.refs["@reused-proof"]);

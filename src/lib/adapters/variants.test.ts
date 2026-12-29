@@ -652,14 +652,26 @@ const cases: Array<[string, string, () => unknown]> = [
     expect(judgePayout(exact.payout, exact.transfer)).toBe("paid");
     const short = asAdapter(S<Sample>("ch-payout-short"));
     expect(judgePayout(short.payout, short.transfer)).toBe("mismatch");
+    // 第五轮审查 F1 改正：早于付款单、地址或链或币种不符、金额或时间读不出，原来判"金额不符"（mismatch），
+    // 与 docs/wiring.md W-29 和迁移（payouts_tx_applied_once）不一致；改为 rejected（不核销、付款单回到 pending），mismatch 只留给少付。
     const before = asAdapter(S<Sample>("ch-payout-before-sheet"));
-    expect(judgePayout(before.payout, before.transfer)).toBe("mismatch");
+    expect(judgePayout(before.payout, before.transfer)).toBe("rejected");
     expect(judgePayout(exact.payout, { ...exact.transfer, value: "619.010000" })).toBe("overpaid");
-    // 原始整数不当作金额；时间读不出不当作晚于付款单（审查返修 R1-F5、R2-F11）。
-    expect(judgePayout(exact.payout, { ...exact.transfer, value: "619000000" })).toBe("mismatch");
-    expect(judgePayout(exact.payout, { ...exact.transfer, value: "619" })).toBe("mismatch");
-    expect(judgePayout(exact.payout, { ...exact.transfer, blockTime: "invalid" })).toBe("mismatch");
-    expect(judgePayout({ ...exact.payout, createdAt: "invalid" }, exact.transfer)).toBe("mismatch");
+    // 原始整数不当作金额；时间读不出不当作晚于付款单（审查返修 R1-F5、R2-F11）：都不核销。
+    expect(judgePayout(exact.payout, { ...exact.transfer, value: "619000000" })).toBe("rejected");
+    expect(judgePayout(exact.payout, { ...exact.transfer, value: "619" })).toBe("rejected");
+    expect(judgePayout(exact.payout, { ...exact.transfer, blockTime: "invalid" })).toBe("rejected");
+    expect(judgePayout({ ...exact.payout, createdAt: "invalid" }, exact.transfer)).toBe("rejected");
+    // 收款地址不对、链不对、币种不对：不核销。
+    expect(judgePayout(exact.payout, { ...exact.transfer, to: "0x00000000000000000000000000000000000000cf" })).toBe("rejected");
+    const base = { chainId: 8453, usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" };
+    expect(judgePayout({ ...exact.payout, ...base }, { ...exact.transfer, ...base })).toBe("paid");
+    expect(judgePayout({ ...exact.payout, ...base }, { ...exact.transfer, ...base, usdc: base.usdc.toLowerCase() })).toBe("paid");
+    expect(judgePayout({ ...exact.payout, ...base }, { ...exact.transfer, ...base, chainId: 42161 })).toBe("rejected");
+    expect(judgePayout({ ...exact.payout, ...base }, { ...exact.transfer, ...base, usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" })).toBe("rejected");
+    expect(judgePayout({ ...exact.payout, ...base }, exact.transfer)).toBe("rejected");
+    // 少付仍是 mismatch（金额读得清、地址链币种都对、晚于付款单）。
+    expect(judgePayout({ ...short.payout, ...base }, { ...short.transfer, ...base })).toBe("mismatch");
   }],
 ];
 
