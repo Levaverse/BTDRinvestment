@@ -12,7 +12,7 @@ skipUnlessDelivered("console");
 
 // console 的锁定验收（docs/plan.md 4.6）。网页只写指令（commands，produced_by 为 console.web），动态码另存 command_secrets；
 // 由任务 console.commands 按数据库生成的提交时间核验（前后各容许一个 30 秒周期）。e2e 范围的动态码密钥是场景里的合成值（e2e/support/totp.ts）。
-// 核验途中的中断点叫 console.commands.after-claim。页面都在 console 自己的路由里：/、/sell、/sell/<建议编号>、/controls、/followers、/payouts、/api/commands。
+// 核验途中的中断点叫 console.commands.after-claim（领到指令后、核验前）和 console.commands.after-verify-writes（核验事务里写完、提交前）。页面都在 console 自己的路由里：/、/sell、/sell/<建议编号>、/controls、/followers、/payouts、/api/commands。
 type Row = Record<string, unknown>;
 const commandsFor = async (r: Run, target: string) => (await r.rows("commands")).filter((c) => c.target === target);
 /** 状态页的一块：包住名称表里这块标题的最内层 section（docs/wiring.md 场景约定"状态页的块"）。 */
@@ -56,8 +56,24 @@ test("console:status 首页看到模式、暂停状态、三档逐条条件（�
   await expect(main).toContainText("32");
   // 地基返修 a5 F20：三档逐条状态在"三档条件"那一块里，按场景预置的四条结果各一条，并带着各自的依据（静态图例不会有这些依据）。
   const tiers = block(main, "status.tiers");
-  for (const key of ["condition.met", "condition.unmet", "condition.pending", "condition.unknown"] as const) await expect(ui(tiers, key), key).toHaveCount(1);
+  // 收尾返修（a7 F20 与 a5 F20 统一）：场景改为按规则文件列全三档的全部 12 条条件（先锋仓 3、确认仓 4、升级仓 5），
+  // a5 写的"四种状态各恰好一条"是按改前只有 4 条结果的场景写的。改正为按场景预置的条数逐种精确核对（满足 3、不满足 4、待核实 2、无法判断 3），同样精确。
+  const expectedStates = { "condition.met": 3, "condition.unmet": 4, "condition.pending": 2, "condition.unknown": 3 } as const;
+  for (const [key, count] of Object.entries(expectedStates) as Array<[keyof typeof expectedStates, number]>) await expect(ui(tiers, key), key).toHaveCount(count);
   for (const basis of ["0001899123-27-000021", "V-13 未完成", "两家模型不一致"]) await expect(tiers, basis).toContainText(basis);
+  // 按档核对（a7 F20）：每档的逐条状态出现在这一档自己的容器里（docs/wiring.md 场景约定"状态页的块"：三档条件块里每档一个带 data-tier 的容器）。
+  // 升级仓那一档四种状态都有；只把某一档的条件画对的实现过不了。
+  const perTier: Record<string, Record<keyof typeof expectedStates, number>> = {
+    "scout-1": { "condition.met": 1, "condition.unmet": 2, "condition.pending": 0, "condition.unknown": 0 },
+    confirm: { "condition.met": 1, "condition.unmet": 1, "condition.pending": 1, "condition.unknown": 1 },
+    upgrade: { "condition.met": 1, "condition.unmet": 1, "condition.pending": 1, "condition.unknown": 2 },
+  };
+  for (const [tier, counts] of Object.entries(perTier)) {
+    const box = tiers.locator(`[data-tier="${tier}"]`);
+    await expect(box, tier).toHaveCount(1);
+    for (const [key, count] of Object.entries(counts) as Array<[keyof typeof expectedStates, number]>) await expect(ui(box, key), `${tier} ${key}`).toHaveCount(count);
+  }
+  await expect(tiers.locator('[data-tier="upgrade"]')).toContainText("披露没读全");
   // CR-008：心跳失败"在状态页可见"由这里证明（notify:heartbeat-body 只证明记为失败并写入通知）。
   // 地基返修 a5 F20：要在"异常"那一块里，而且确实来自场景预置的那条通知：换一个没有这条通知的场景，异常里就没有"送达失败"。
   await expect(ui(block(main, "status.issues"), "status.deliveryFailed")).toBeVisible();
@@ -126,6 +142,14 @@ test("console:totp-replay 同一个动态码再用一次被拒；两条指令同
   expect((await both()).map((c) => c?.verify_status)).toEqual(["pending", "pending"]);
   expect(await run.rows("totp_uses")).toEqual([]);
   expect(await run.rows("command_secrets")).toHaveLength(2);
+  // 收尾返修（a7 F22）：再在核验事务里、写完之后提交之前中断一次（已占用周期、改了连错次数和指令状态、删了码，还没提交）：
+  // 同样整体回滚，结果和没跑过一样（plan 4.6"核验途中中断再跑结果不变"）。
+  await run.scenario("console-sell", { step: "crash-in-verify" });
+  expect((await run.jobIn("crash-in-verify", "console.commands")).status).toBe("crashed");
+  expect((await both()).map((c) => c?.verify_status)).toEqual(["pending", "pending"]);
+  expect(await run.rows("totp_uses")).toEqual([]);
+  expect(await run.rows("command_secrets")).toHaveLength(2);
+  expect((await run.rows("totp_locks")).filter((l) => Number(l.failures) > 0)).toEqual([]);
   // 两轮核验同时跑、抢同一个周期：只有一条有效，另一条明确被拒并写明原因；占用记录指向有效的那条。
   await Promise.all([run.scenario("console-sell", { step: "rerun" }), run.scenario("console-sell", { step: "rerun", attempt: 2 })]);
   const after = await both();

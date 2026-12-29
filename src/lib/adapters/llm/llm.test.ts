@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { spawnLauncher } from "./index";
+import { applyVariant, loadScenario } from "@/lib/debug/scenario";
+import { createLlm, mockCodexRunner, spawnLauncher } from "./index";
 import { parseClaudeMessage } from "./parse";
 
 // 第四次审查 F21（CL-01、W-17）、F22（plan 1.6、CR-006）。
@@ -63,5 +64,17 @@ describe("Codex 启动器（F22）", () => {
     const r = await spawnLauncher(launcher, [], "", out, dir);
     expect(r).toEqual({ exitCode: 0, events: [{ type: "turn.completed" }], lastMessage: '{"x":"a"}\n' });
     expect(existsSync(out)).toBe(true);
+  });
+});
+
+// 收尾返修（a5 F28 #7、a7 F11）：场景 facts-bad-output#codex-error 的 Mock Codex 真的把 `error` 事件交给取数，
+// 经 createLlm 走一遍就是"没读成"（error-event，可重读），不是读成或抛异常（plan 4.3、CR-006）。
+describe("Mock Codex 能模拟 --json 里的 error 事件", () => {
+  it("facts-bad-output#codex-error：退出码 0、有 turn.completed 和合格输出，只多一个 error 事件，结果算没读成", async () => {
+    const runs = applyVariant(loadScenario("facts-bad-output"), "codex-error").mocks.codex as Parameters<typeof mockCodexRunner>[0];
+    expect(runs.some((r) => r.events.some((e) => e.type === "error"))).toBe(true);
+    const llm = createLlm({ real: false, claude: async () => ({ status: 500, headers: {}, text: "" }), codex: mockCodexRunner(runs) });
+    const r = await llm.extract({ provider: "codex", accession: "0001899123-26-000101", prompt: { system: "s", user: "230,000,000" }, schema: z.object({ fields: z.array(z.unknown()) }), callsSoFar: 0 });
+    expect(r).toMatchObject({ ok: false, reason: "error-event", retryable: true });
   });
 });

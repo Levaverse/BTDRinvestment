@@ -83,8 +83,16 @@ test("disclosures:incomplete 场景附件缺失：标没读全，下一轮重试
   await run.scenario("disclosures-attachment-missing", { step: "first" });
   expect((await run.rows("disclosures")).find((d) => d.accession === A1)).toMatchObject({ complete: false });
   expect((await run.job("disclosures.scan")).status).not.toBe("crashed");
+  // 收尾返修（a7 F4）：扫描回执是交给下游的门槛（plan 2.6 第 5 项、4.2），没读全的那一轮回执必须记 complete: false，读全之后才是 true。
+  const latestReceipt = async () =>
+    (await run.rows("scan_receipts"))
+      .filter((r) => r.produced_by === "disclosures.scan")
+      .sort((x, y) => Date.parse(String(x.scanned_at)) - Date.parse(String(y.scanned_at)) || Date.parse(String(x.created_at)) - Date.parse(String(y.created_at)))
+      .at(-1);
+  expect(await latestReceipt()).toMatchObject({ complete: false });
   await run.scenario("disclosures-attachment-missing", { step: "retry" });
   const filing = (await run.rows("disclosures")).find((d) => d.accession === A1);
   expect(filing).toMatchObject({ complete: true, produced_by: "disclosures.scan" });
   expect((await run.rows("disclosure_documents")).filter((d) => d.accession === A1 && d.complete === true)).toHaveLength(2);
+  expect(await latestReceipt()).toMatchObject({ complete: true });
 });

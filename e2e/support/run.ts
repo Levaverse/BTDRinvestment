@@ -10,7 +10,7 @@ export function makeScope(info: TestInfo): string {
 }
 
 export type JobRow = { job: string; status: string; reason: string | null; details: Record<string, unknown>; cycle_id: string; produced_by: string; finished_at: string | null };
-export type ReadBack = { scope: string; status: string; refs: Record<string, string>; mockLog: Array<{ step: string; requests: Array<{ adapter: string; key: string; body: string | null }>; codex: number; mail: Array<{ to: string; subject: string }> }>; tables: Record<string, Array<Record<string, unknown>>> };
+export type ReadBack = { scope: string; status: string; refs: Record<string, string>; mockLog: Array<{ step: string; requests: Array<{ adapter: string; key: string; body: string | null }>; codex: number; mail: Array<{ to: string; subject: string; events: string[] }> }>; tables: Record<string, Array<Record<string, unknown>>> };
 export type CycleReport = { cycleId: string; jobs: Array<{ job: string; status: string; reason: string | null }> };
 export type RunResult = { scope: string; scenario: string; refs: Record<string, string>; cycles: CycleReport[] };
 export type Identity = "owner" | "follower" | "followerB" | "other";

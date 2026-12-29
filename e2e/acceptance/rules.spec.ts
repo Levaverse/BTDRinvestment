@@ -171,7 +171,7 @@ test("rules:chase-cap 收盘价恰好等于上限可以买，高出 0.01 不买"
 });
 
 test("rules:sell-scout 浮亏 49.9% 不建议，50% 建议；红线出现建议；跌破均线不建议", async ({ run }) => {
-  // 先锋仓 32 股、每股成本 3.05：收 1.53 浮亏约 49.8%，收 1.52 浮亏约 50.2%。
+  // 先锋仓 32 股、每股成本 3.05：收 1.528 浮亏 49.90%，收 1.525 恰好 50.00%（收尾返修 a7 F16：场景改成边界值，原注释的 1.53 / 1.52 已过时）。
   const proposals = async (variant: string) => {
     const r = await run.child(variant);
     await r.scenario("rules-sell-scout", { variant });
@@ -203,6 +203,14 @@ test("rules:expiry 2030-01-01 之后条件齐备也不买，卖出建议照常",
   const d = await decisionOn(run, "2030-01-02");
   expect(d.conclusion).not.toBe("buy");
   expect((await run.rows("sell_proposals")).filter((p) => p.produced_by === "rules.decide" && p.tier === "scout-1")).toHaveLength(1);
+  // 收尾返修（a7 F15）：上面这个场景同时有 R4 增发这条独立的禁买理由，证明不了"只因到期而不买"。
+  // rules-expiry-ready 没有持仓、没有增发，先锋仓第一笔三条齐备：2030-01-02 不买；同样的输入在 2029-12-28（最后一个可买日之前）就买（plan 2.2、4.4）。
+  const ready = await run.child("ready");
+  await ready.scenario("rules-expiry-ready");
+  expect((await decisionOn(ready, "2030-01-02")).conclusion).not.toBe("buy");
+  const before = await run.child("before-expiry");
+  await before.scenario("rules-expiry-ready", { variant: "before-expiry" });
+  expect(await decisionOn(before, "2029-12-28")).toMatchObject({ conclusion: "buy", tier: "scout-1" });
 });
 
 test("rules:replay 历史回放输出每个触发日；同样输入两次结果完全一致", async ({ run }) => {

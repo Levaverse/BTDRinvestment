@@ -152,9 +152,26 @@ test("facts:budget 场景达到限额：预留后会超限的调用不发出，�
   await timeout.scenario("facts-budget-timeout");
   expect(await timeout.requests("claude")).toEqual([]);
 
+  // 收尾返修（a7 F12）：真的超时一次（facts-budget-timeout-call 没有预置调用记录，Claude 每次都超时），
+  // 费用不明的那几行只能由取数自己写，预留要留着：status 为 unknown、预留大于 0、没有实际费用；单份每家最多 3 次（plan 4.3）。
+  const timeoutCall = await run.child("timeout-call");
+  await timeoutCall.scenario("facts-budget-timeout-call");
+  const unknown = (await timeoutCall.rows("model_calls")).filter((c) => c.provider === "claude" && c.accession === A3);
+  expect(unknown.length).toBeGreaterThan(0);
+  expect(unknown.length).toBeLessThanOrEqual(3);
+  for (const c of unknown) {
+    expect(c).toMatchObject({ status: "unknown", produced_by: "facts.extract" });
+    expect(Number(c.reserve_usd)).toBeGreaterThan(0);
+    expect(c.cost_usd ?? null).toBeNull();
+  }
+
   const concurrent = await run.child("concurrent");
   // 地基返修 a5 F27：两轮取数同时跑，真的争抢同一份额度（plan 4.3"并发两份披露不会一起超限"）。
-  await Promise.all([concurrent.scenario("facts-budget-concurrent"), concurrent.scenario("facts-budget-concurrent", { attempt: 2 })]);
+  // 收尾返修（a7 F13）：场景拆成 seed（只灌种子）、a、b 三步。先单独灌种子，再同时跑 a、b 两个取数周期，
+  // 不让两个并发请求抢着灌同一份种子（种子只在第一次灌，查重与写入不在一把锁里）。
+  await concurrent.scenario("facts-budget-concurrent", { step: "seed" });
+  await Promise.all([concurrent.scenario("facts-budget-concurrent", { step: "a" }), concurrent.scenario("facts-budget-concurrent", { step: "b" })]);
+  for (const step of ["a", "b"]) expect((await concurrent.jobIn(step, "facts.extract")).status, step).not.toBe("crashed");
   const month = (await concurrent.rows("model_calls")).filter((c) => c.provider === "claude");
   const reserved = month.reduce((sum, c) => sum + Number(c.cost_usd ?? c.reserve_usd ?? 0), 0);
   expect(reserved).toBeLessThanOrEqual(10);

@@ -27,15 +27,31 @@ test("notify:once 正常情况下同一事件只发一次；发送后、记录�
 });
 
 test("notify:fallback 跨三个不同事件各明确失败一次：这一轮不发成功心跳，记送达失败；结果不明不算次数；之后发送成功一次，下一轮恢复心跳；重启后计数不丢", async ({ run }) => {
+  // 收尾返修（a7 F23）：场景把 e1–e5 的产生时间写死后，每一轮投递谁、按什么顺序都确定了，按投递记录逐次核对（plan 4.7：
+  // 明确失败下一轮再试；结果不明只再发一次、标题注明"可能重复"；同一事件最多 2 次）。每个事件的结果按尝试号排好。
+  const attemptsBy = async (): Promise<Record<string, string[]>> => {
+    const keyOf = new Map((await run.rows("notifications")).map((x) => [String(x.id), String(x.event_key)]));
+    const out: Record<string, string[]> = {};
+    const rows = (await run.rows("delivery_attempts")).filter((a) => a.produced_by === "notify.deliver" && a.outcome !== "started");
+    for (const a of rows.sort((x, y) => Number(x.attempt) - Number(y.attempt))) (out[keyOf.get(String(a.notification_id)) ?? "?"] ??= []).push(String(a.outcome));
+    return out;
+  };
   await run.scenario("notify-fallback", { step: "s1" });
   expect(await beatsIn(run, "s1")).toHaveLength(1);
+  expect(await attemptsBy()).toEqual({ e1: ["failed"], e2: ["unknown"], e3: ["failed"] });
   await run.scenario("notify-fallback", { step: "s2" });
   expect(await beatsIn(run, "s2")).toEqual([]);
   const failed = (await run.rows("notifications")).filter((x) => x.status === "failed");
   expect(failed.map((x) => x.event_key).sort()).toEqual(["e1", "e3", "e4"]);
+  expect(await attemptsBy()).toEqual({ e1: ["failed", "failed"], e2: ["unknown", "failed"], e3: ["failed", "failed"], e4: ["failed"] });
+  // 只有结果不明后重发的那一封（e2）标题注明"可能重复"（邮件带的事件键见 docs/wiring.md"邮件带的事件键"）。
+  const s2 = await mailsIn(run, "s2");
+  expect(s2.filter((m) => m.subject.includes("可能重复")).map((m) => m.events)).toEqual([["e2"]]);
   await run.scenario("notify-fallback", { step: "restart" });
   expect(await beatsIn(run, "restart")).toEqual([]);
   await run.scenario("notify-fallback", { step: "s4" });
+  // 用满 2 次的 e1、e2、e3 不再发；e4 第二次、e5 第一次都发成功。
+  expect(await attemptsBy()).toEqual({ e1: ["failed", "failed"], e2: ["unknown", "failed"], e3: ["failed", "failed"], e4: ["failed", "sent"], e5: ["sent"] });
   await run.scenario("notify-fallback", { step: "s5" });
   expect(await beatsIn(run, "s5")).toHaveLength(1);
 });
@@ -70,6 +86,10 @@ test("notify:quiet-month 没有任何动作的一个月只有一封月报，写�
   const reports = (await run.rows("notifications")).filter((x) => x.template === "monthly-report");
   expect(reports).toHaveLength(1);
   expect(reports[0]?.produced_by).toBe("notify.monthly");
+  // 收尾返修（a7 F25）：不只是通知行只有一条，Mock 发信也只真的收到一封月报（两步都跑了 notify.deliver）。
+  const sentMonthly = [...(await mailsIn(run, "monthly")), ...(await mailsIn(run, "again"))];
+  expect(sentMonthly).toHaveLength(1);
+  expect(sentMonthly[0]?.events).toEqual([reports[0]?.event_key]);
   const conditions = ((reports[0]?.params as Row).conditions ?? []) as string[];
   for (const key of ["phase1-delivered", "financing-rate", "rent-collected", "current-ratio", "share-growth", "trend-confirmed"]) expect(conditions.join("\n")).toContain(key);
   expect(conditions.length).toBeGreaterThanOrEqual(12);
@@ -95,6 +115,10 @@ test("notify:merge-day 同一天两件一般事项合成一封；同一天的成
   expect(general.every((x) => x.status === "merged" || x.status === "sent")).toBe(true);
   // 到账邮件单独发：它的通知是"已发"，不在汇总里。
   expect(notes.filter((x) => x.recipient === "follower_a@example.com").map((x) => x.status)).toEqual(["sent"]);
+  // 收尾返修（a5 F29）：晚间汇总那一封正好包含两件一般事项，没有到账那封（follower-1）、成交（fill-1）和被拒的 bad-1。
+  expect([...(night[0]?.events ?? [])].sort()).toEqual(["digest-1", "digest-2"]);
+  // 到账那封单独发给跟投人，只含它自己。
+  expect(day.filter((m) => m.to === "follower_a@example.com").map((m) => m.events)).toEqual([["follower-1"]]);
 });
 
 test("notify:monthly-shares 有持仓且 POSITION_SOURCE 为 fills 时，月报写出账本股数，请发起人与 App 核对", async ({ run }) => {
@@ -127,7 +151,14 @@ test("notify:heartbeat-body 返回 200 但正文是 OK (not found)，当作没�
 });
 
 test("notify:waiting-owner 场景等你处理：一张付款单 48 小时没处理，只再提醒一次；同时邮件发不出去，送达失败和处理已超期两种状态分别记着", async ({ run }) => {
-  for (const step of ["first", "night", "next-day"]) await run.scenario("notify-waiting-owner", { step });
+  // 收尾返修（a7 F26）：按步核对。first 时付款单才 47 小时，不提醒也不记处理已超期（不到 48 小时不催）；
+  // night 那一步邮件发不出去也不在夜里反复重试：Mock 发信最多只收到一次。
+  const ownerFlags = async () => (await run.rows("notifications")).filter((x) => (x.template === "reminder" || x.template === "overdue-issue") && x.produced_by === "notify.reminders");
+  await run.scenario("notify-waiting-owner", { step: "first" });
+  expect(await ownerFlags()).toEqual([]);
+  await run.scenario("notify-waiting-owner", { step: "night" });
+  expect((await mailsIn(run, "night")).length).toBeLessThanOrEqual(1);
+  await run.scenario("notify-waiting-owner", { step: "next-day" });
   const notes = await run.rows("notifications");
   const reminders = notes.filter((x) => x.template === "reminder" && x.produced_by === "notify.reminders");
   expect(reminders).toHaveLength(1);
@@ -150,4 +181,7 @@ test("notify:daily-budget 同一天 26 件要发的事：前 20 封照发；之�
   // 地基返修 a5 F29：超额的两件其余类都在，都并进了 21:30 的汇总。
   const merged = (await run.rows("notifications")).filter((x) => ["other-a", "other-b"].includes(String(x.event_key)));
   expect(merged.map((x) => [x.event_key, x.status]).sort()).toEqual([["other-a", "merged"], ["other-b", "merged"]]);
+  // 收尾返修（a5 F29）：21:30 那一封汇总正好包含这两件其余类，没有已经照发的例外类。
+  const digest = await mailsIn(run, "digest");
+  expect([...(digest[0]?.events ?? [])].sort()).toEqual(["other-a", "other-b"]);
 });

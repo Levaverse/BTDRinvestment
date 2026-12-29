@@ -1,7 +1,11 @@
 import { assertEgressAllowed, countEgress } from "../http";
 
 // 发信适配器（W-18、GM-01 到 GM-04）：结果只分三种——已发出（250 只代表服务器收下，不等于送到）、明确失败、结果不明。
-export type MailMessage = { to: string; subject: string; text: string };
+/**
+ * events：这封邮件包含的通知事件键（notifications.event_key；汇总邮件列出并进去的全部事件）。
+ * 只给调试读回核对"汇总里有谁"用（收尾返修，a5 F29）：真实发信不发送它，Mock 发信原样记下，不写正文。
+ */
+export type MailMessage = { to: string; subject: string; text: string; events?: string[] };
 export type MailOutcome = { outcome: "sent" | "failed" | "unknown"; detail: string };
 export type MailerAdapter = { readonly real: boolean; send(message: MailMessage): Promise<MailOutcome> };
 
