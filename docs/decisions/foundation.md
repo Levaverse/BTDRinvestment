@@ -88,3 +88,8 @@
 - 跟投截止由 `rules.decide` 在决策事务里调 `closeLockOnFirstMet`，不写新版本；场景 `follow-lock` 的 `close` 步只跑 `rules.decide`。
 - 场景步骤可以写 `transitions` 真的切换模式（操作者 `foundation.scenario`），状态事件记场景时刻。
 - 状态页三档条件按 `data-tier` 容器逐档放；邮件带事件键 `MailMessage.events`，只给调试读回。
+
+## 发起人决定后的返修（2026-12-29，发起人对报告"分块通查与七线返修 / 需要你决定"13 条与第四轮审查 7 条必修回复"全部照推荐"）
+
+**已定、照做**
+- 规则修订号（报告第 1 条，a3 F19）：不动锁定用例；`src/lib/policy/rules.ts#ruleRevision` 派生修订号，`loadRules()` 带 `revision`；`rules` 写决策时在 `results` 每一条写附加字段 `ruleRevision`，`activeDecision` 第四个参数改为修订号并按它比对。没写修订号的旧行按 `rule_version` 算。撤回：`activeDecision` 改回比对 `rule_version`。

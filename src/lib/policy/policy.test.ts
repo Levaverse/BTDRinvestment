@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadRules } from "./rules";
+import { loadRules, ruleRevision } from "./rules";
 import { CIRCLE_NATIVE_USDC, enabledChains, enabledChainsFor, judgeChains, receiveConfig, receiveConfigFor } from "./receive";
 
 describe("交易规则文件", () => {
@@ -13,6 +13,15 @@ describe("交易规则文件", () => {
   it("V-13 记录要有完成日期、披露编号和 field-notes 的条目", () => {
     expect(() => loadRules({ v13: { completedOn: "2027-05-01", accession: "x", fieldNote: "" } })).toThrow();
     expect(loadRules({ v13: { completedOn: "2027-05-01", accession: "0000000000-27-000009", fieldNote: "第五节 V-13" } }).v13).not.toBeNull();
+  });
+  it("发起人决定（2026-12-29，报告第 1 条）：修订号从 V-13 记录派生，版本号仍是 rules.v1；覆盖值写不进修订号", () => {
+    expect(loadRules().revision).toBe("rules.v1");
+    const v13 = { completedOn: "2027-05-01", accession: "0001899123-27-000021", fieldNote: "第五节 V-13" };
+    const withV13 = loadRules({ v13 });
+    expect(withV13.version).toBe("rules.v1");
+    expect(withV13.revision).toBe("rules.v1+v13-0001899123-27-000021");
+    expect(ruleRevision({ version: "rules.v1", v13: null })).toBe("rules.v1");
+    expect(loadRules({ revision: "rules.v9" } as never).revision).toBe("rules.v1");
   });
 });
 

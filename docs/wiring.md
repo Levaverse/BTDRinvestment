@@ -231,6 +231,7 @@ Claude 一方把 `POST /v1/messages` 返回的文字段拼起来读（`stop_reas
 
 上面的接线表从计划第 6 节原样搬来，不在格子里改；七线返修和收尾改了的接口形状、拒绝原因，按编号记在这里，消费方实现时照这里写。
 
+- **W-08**（`activeDecision`，发起人 2026-12-29 定，报告第 1 条）：第四个参数改为规则修订号，传 `ctx.rules.revision`（`src/lib/policy/rules.ts#ruleRevision`：无 V-13 记录为 `rules.v1`，有为 `rules.v1+v13-<披露编号>`），修订号不符的不返回。`decisions.rule_version` 照旧只写 `rules.v1`；`rules` 写决策时在 `results` 的每一条里加附加字段 `ruleRevision`（同一条决策各条一致）。场景预置的旧行不写这个字段，按 `rule_version` 算；只写了一部分、各条不一致、和 `rule_version` 对不上的决策读时抛错。`Decision` 多了 `ruleRevision`。
 - **W-09**（`readPositions`）：`Position` 多了 `lastBoughtOn`（这一档最后一次买入成交的美东交易日；`boughtOn` 仍是第一次）。`rules:tier-gap` 的 28 天从 `lastBoughtOn` 算。成交日一律按美东交易日换算，不看进程时区。赎回卖出的写法见"场景约定·赎回卖出"。
 - **W-10**（`verifiedCommands`）：卖出确认（`sell`、`manual-sell`）缺 `payload.expiresAt`、或它不是带时区的完整 ISO 时刻，也不返回；`console` 写 `manual-sell` 指令时要写 `payload.expiresAt`。
 - **W-15**（`placeOrder`）：第二个参数是 `{ mode, scope, db, ensureRunnerLock }`（形状同 `JobContext`，`trading` 传 `{ mode, scope: ctx.scope, db: ctx.db, ensureRunnerLock: ctx.ensureRunnerLock }`）。发请求前一刻再查一次暂停（`effectivePause`，读不到按全停）和 runner 锁；买入在停买、全停时拦，卖出只在全停时拦；拦下时抛 `OrderBlockedError`（`reason` 为 `paused-all`、`paused-buy`、`runner-lock-lost`），一个请求都不发，`trading` 要捕获。下单前检查用 `exchange.withPriority("pre-order")`，卖出用 `withPriority("sell")`。

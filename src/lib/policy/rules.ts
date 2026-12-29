@@ -73,12 +73,23 @@ export const RulesSchema = z.object({
   v13: v13.nullable(),
 });
 
-export type Rules = z.infer<typeof RulesSchema>;
+export type Rules = z.infer<typeof RulesSchema> & { /** 派生的规则修订号，见 ruleRevision。 */ revision: string };
 export type TierId = Rules["tiers"][number]["id"];
 
+/**
+ * 规则修订号（plan 4.4 CR-007，地基返修 a3 F19，发起人 2026-12-29 照推荐定）：没有 V-13 记录时等于 version（"rules.v1"），
+ * 有记录时为 "rules.v1+v13-<披露编号>"。决策的 rule_version 照旧只记 version（锁定的 rules:scout-buy 要求 "rules.v1"），
+ * 修订号由 rules 写进 decisions.results 每一条结果的附加字段 ruleRevision，activeDecision 按它比对，所以查得出当时有没有 V-13 记录。
+ */
+export function ruleRevision(rules: Pick<Rules, "version" | "v13">): string {
+  return rules.v13 ? `${rules.version}+v13-${rules.v13.accession}` : rules.version;
+}
+
 /** 读规则；传入的覆盖值只给场景用（例如 rules:scout-buy 的"带 V-13 记录"），生产永远读文件本身。 */
-export function loadRules(override?: Partial<Rules>): Rules {
-  return RulesSchema.parse(override ? { ...raw, ...override } : raw);
+export function loadRules(override?: Partial<z.infer<typeof RulesSchema>>): Rules {
+  // RulesSchema 不是 strict：覆盖值里带的 revision 会被丢掉，修订号永远从 version 与 v13 重新派生。
+  const parsed = RulesSchema.parse(override ? { ...raw, ...override } : raw);
+  return { ...parsed, revision: ruleRevision(parsed) };
 }
 
 export function tierRule(rules: Rules, id: TierId) {

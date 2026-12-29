@@ -61,6 +61,34 @@ describe("读取函数（真实表结构）", () => {
     });
   });
 
+  it("发起人决定（2026-12-29，报告第 1 条）：有效决策按规则修订号比对，V-13 记录前后做的决策互不通用；修订号写得不一致的决策不可信", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-revision";
+      const rev = "rules.v1+v13-0001899123-27-000021";
+      const results = (r: string | null, n = 2) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ tier: "scout-1", key: `k${i}`, state: "met", basis: "b", ...(r ? { ruleRevision: r } : {}) })));
+      const insert = (date: string, res: string) => q.query("insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, tranche, ratio, valid_until) values ($1, 'rules.decide', $2, 'rules.v1', $3::jsonb, '[]', 'buy', 'scout-1', 1, 0.10, '2027-01-19')", [t, date, res]);
+      // 旧行（没写修订号）按 rule_version 算，只对无 V-13 的修订号有效。
+      await insert("2027-01-04", results(null));
+      expect((await activeDecision(q, t, "2027-01-05", "rules.v1"))?.ruleRevision).toBe("rules.v1");
+      expect(await activeDecision(q, t, "2027-01-05", rev)).toBeNull();
+      // 有 V-13 记录时写出的决策：只对同一修订号有效；读回的 ruleRevision 就是写进 results 的那个。
+      await insert("2027-01-05", results(rev));
+      expect((await activeDecision(q, t, "2027-01-06", rev))?.decisionDate).toBe("2027-01-05");
+      expect((await activeDecision(q, t, "2027-01-06", rev))?.results.every((x) => x.ruleRevision === rev)).toBe(true);
+      expect((await activeDecision(q, t, "2027-01-06", "rules.v1"))?.decisionDate).toBe("2027-01-04");
+      expect(await activeDecision(q, t, "2027-01-06", "rules.v1+v13-0001899123-27-000099")).toBeNull();
+      // 同一条决策里修订号不一致、或只有一部分写了：读的时候抛错，不当作有效。
+      await insert("2027-01-06", JSON.stringify([...JSON.parse(results(rev, 1)), ...JSON.parse(results("rules.v1+v13-x", 1))]));
+      await expect(activeDecision(q, t, "2027-01-07", rev)).rejects.toThrow("不一致");
+      await q.query("delete from decisions where scope = $1 and decision_date = '2027-01-06'", [t]);
+      await insert("2027-01-06", JSON.stringify([...JSON.parse(results(rev, 1)), ...JSON.parse(results(null, 1))]));
+      await expect(activeDecision(q, t, "2027-01-07", rev)).rejects.toThrow("没写规则修订号");
+      await q.query("delete from decisions where scope = $1 and decision_date = '2027-01-06'", [t]);
+      await insert("2027-01-06", results("rules.v2+v13-x"));
+      await expect(activeDecision(q, t, "2027-01-07", rev)).rejects.toThrow("对不上");
+    });
+  });
+
   it("持仓从成交算；成交找不到订单时抛错；卖出建议股数超过持仓就拒绝、不写入", async () => {
     await w(async (q) => {
       const o = (await q.query<{ id: string }>("insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status) values ($1, 'trading.buy', 'scout-1', 1, 'scout-1-1-aaaaaaaaaaaaaaaaaaaaaaaaaa', 'BUY', 'buy', 3.06, 32, 'filled') returning id", [s])).rows[0]?.id;
