@@ -799,3 +799,39 @@ suggest 项这一轮没做。
 1. E3 动作 3 照第 4 节那一行的完整命令运行（带 `--allow-secret DEBUG_TOKEN`），先在主副本的 `.env.local` 里备好 `REAL_CHAIN_TOKEN` 和 `DEBUG_TOKEN`（F2）。
 2. 派发 `trading`、`follow`、`console` 时，分段 PR 用 `corepack pnpm e2e --grep '<本段正则>'` 跑本段，正则用 `segmentGrep` 取或照接线表那一条自己写；开关保持 `false`，最后一段才改为 `true`（F1）。
 3. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。
+
+## 第 10 轮审查返修（自动）
+
+第 10 轮审查（`local/review/stage-0/r10/receipt.json`，被审提交 `ea903eb`，结论 `changes`）有 2 条必修：F1、F2，这一轮都修了。其余 13 条是建议项（F3、R1-F20 到 R7-F6），回执里都标为延后，这一轮没动。本轮由服务器上的循环自动发起，协调者不在场。从 `ea903eb` 起只往后追加提交，没有改写已有提交。
+
+两条都先在 `ea903eb` 上跑了回执给的复现命令，都失败，问题确实存在。接着补了在旧代码上失败的用例：F1 的守卫在旧锁定 spec 上报出 2 条，F2 的 8 条新用例在旧实现上全失败。改完后用例和两条复现命令都通过。
+
+以计划为准：F1 按 plan 4.6"占用这个周期（唯一约束）""前后各容许一个 30 秒周期"改正锁定用例的取码，不放宽防重放；F2 按计划"最小真实链路"的 failure"请求一个不存在的文件编号"收紧证据。
+
+| # | 事项 | 结论 | 改动文件 | 用例 | 提交 |
+|---|---|---|---|---|---|
+| F1 | `console:follower-approve` 的批准和撤销各用一次 `code()`，两次提交落在同一个 30 秒周期时码相同。plan 4.6 规定核验时占用这个周期，迁移里 `totp_uses` 是 `unique (scope, period)`，照计划实现的核验会拒掉撤销那条，而用例要求两条都已核验 | 已修。① 新增 `totpSequence()`：每次只发这条用例还没用过、并且比用过的都晚的周期的码，候选只有现在和下一个周期，两个都用过时等到下一个周期开始。都在提交时刻前后一个周期以内。② 锁定用例的批准、撤销两次改从同一个序列取码，断言和期望值都没动（改正处写了理由）。③ 接线表"场景约定"加"用例里的动态码"一条：`console` 照 plan 4.6 实现即可，不要为这两条放宽防重放 | `e2e/support/totp.ts`、`e2e/support/totp.test.ts`、`e2e/acceptance/console.spec.ts`、`docs/wiring.md` | `totp.test.ts` 新增 6 条：`回执里的时刻（2027-01-05 15:00:10Z）连取两个码：周期不同、递增，按提交时刻都能核验通过…`、`跨过周期边界取码：第二个取新周期的码，不往回取…`、`现在和下一个周期都用过了：等到下一个周期开始再取…`、`守卫本身认得出旧写法…`、`每条用例最多直接调用一次 code()；要提交几条核验通过的指令时改用 totpSequence`、`follower-approve（批准、撤销）和 payout-mark（提交付款凭证、人工结清）两条指令的码都从同一个序列取` | `370d4b9`、`03534b1` |
+| F2 | `edgarFailure` 只排除了"请求竟然成功"，其他失败一律当成文件不存在的证据：超时、403 拦截、429、5xx、拦截页都记任务 ok 并写失败记录，E3 没收到上游的不存在答复也能拿到有效的失败证据 | 已修。只认适配器的 `http-404`，也就是上游答复没有这个文件。其余原因都记任务失败：`reason` 为 `not-a-missing-file-response`，`details.observed` 记适配器给的简短原因，`details.recorded` 为 `none`，不写失败记录。这个编号的旧记录改在请求之前删，请求抛错时也不会留下旧证据 | `src/features/foundation/samples.ts`、`src/features/foundation/samples.test.ts` | `samples.test.ts`：`请求没得到文件不存在的答复（%s）：任务记失败，不写失败记录，这个编号以前的记录也删掉`，参数为 timeout、http-403、http-429、http-500、http-503、blocked-page、empty-body、length-mismatch 共 8 条；`请求本身抛错（网络错误、没配联系邮箱）：这个编号以前的失败记录在请求前已删掉，不留旧证据…`；原来的"请求竟然成功""请求失败：记失败和简短原因"（http-404）两条照旧通过 | `91285f6` |
+
+**顺带补的**
+1. F1，同一组锁定用例：逐条核了全部锁定 spec 里一条用例取多个码的情况。`console:payout-mark` 的"提交付款凭证"和"人工结清"两条都要核验通过，原来也各用一次 `code()`，同一周期时后一条会被拒，已一起改为从序列取码（提交 `03534b1`）。历史交易编号那一次由页面直接拒绝、不落指令，照旧用 `code()`。下面几条核过没问题，没改：`console:totp-replay` 是故意重用同一个码；`console:totp-late` 的 `code(-120)` 是故意过期的码，不占周期；`console:totp-lock` 的错码和锁后被拒的码都不占周期；`console:double-submit` 只有一个码；`trading:follow-chain` 按场景时钟只取一次码。守卫用例覆盖全部 `e2e/acceptance/*.spec.ts`，以后再有一条用例取两次现在的码就会失败。
+2. F1，同一个函数的前置条件：序列发出的周期严格递增，按 RFC 6238"不接受不晚于上次的周期"实现的核验也能通过。用例时限 60 秒，两次取码永远不用等。
+3. F2，同一份契约（E3 用的 real-chain 适配器）：`scripts/real-chain-adapter.mjs#triggerFailure` 原来只核失败记录的原因非空。现在交出编号前还要核任务记下的 `details.reason` 和失败记录的 `reason` 都是 `http-404`，不对就抛错。用例新增 `任务记下的原因或失败记录的原因不是 http-404（超时、403、5xx、拦截页）：抛错，不交出编号`，桩里补了 `details.reason`（提交 `09a4790`）。
+4. F2，同一组读回：`src/lib/debug/real-chain.test.ts` 的夹具把失败原因写成 `not-found`，这不是样板会写出的值，夹具和对应断言改为 `http-404`（改正，不放松）。人工验收脚本"真实读取披露"的预期写明失败原因应是 `http-404`，是别的原因时这一步不算通过（提交 `09a4790`）。
+5. F2，核过没改的：`edgarSample`（external）只有在清单读到、并且有最新一份时才记 ok；适配器的 `externalRoundtrip` 还要求 EDGAR 是真实的、披露编号合格式，没有同类缺口。`realChainLookup` 不核原因，因为样板已经不会写出不合格的失败记录了。
+
+本节和决策文件"第 10 轮审查返修"一节都在本节所在的提交里。
+
+**跑过的检查**（本机，不启动开发服务器，不跑 e2e）：
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿：typecheck、lint、64 个测试文件 1211 条、`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=34 findings=0`。
+- `corepack pnpm secrets` 退出码 0。
+- `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=488 gaps=0 todo=0 unresolved=0`。
+- 锁定 spec 这一轮只改了 `e2e/acceptance/console.spec.ts` 的两条用例，`follower-approve` 和 `payout-mark` 的取码方式，断言和期望值不变。
+
+**需要你决定**
+
+无。
+
+**需要你做的**
+1. E3 动作 3 跑 failure 一项时，SEC 对不存在的编号应答 404。答的是别的状态时，real-chain 脚本会报"failure 样板没有得到文件不存在的答复"，这一步不算通过；`/debug` 上看不到那条失败记录，任务记录的 `details.observed` 写着实际原因（F2）。
+2. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。
