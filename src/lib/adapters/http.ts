@@ -142,30 +142,33 @@ export function coolingDown(bucket: string): boolean {
 }
 
 // ---- 统一限速：排队领取发送时刻 ----
+// 间隔按"真正发出"的时刻算：拿到发送时刻的请求发出（或因冷却不发）之后才放下一个，
+// 不按放行的时刻算（放行到发出之间还要读冷却文件，第一下慢时两次发出会挨得比间隔还近）。
 type Waiter = { priority: number; seq: number; go: () => void };
-const queues = new Map<string, { waiters: Waiter[]; timer: ReturnType<typeof setTimeout> | null }>();
+type Queue = { waiters: Waiter[]; timer: ReturnType<typeof setTimeout> | null; busy: boolean };
+const queues = new Map<string, Queue>();
 let seq = 0;
 
 function pump(bucket: string, gap: number): void {
   const q = queues.get(bucket);
-  if (!q || q.timer || q.waiters.length === 0) return;
-  const release = () => {
-    q.timer = null;
-    const next = q.waiters.shift();
-    if (!next) return;
-    lastCall.set(bucket, Date.now());
-    next.go();
-    pump(bucket, gap);
-  };
+  if (!q || q.timer || q.busy || q.waiters.length === 0) return;
   const wait = (lastCall.get(bucket) ?? -Infinity) + gap - Date.now();
-  if (wait > 0) q.timer = setTimeout(release, wait);
-  else release();
+  if (wait > 0) {
+    q.timer = setTimeout(() => {
+      q.timer = null;
+      pump(bucket, gap);
+    }, wait);
+    return;
+  }
+  const next = q.waiters.shift() as Waiter;
+  q.busy = true;
+  next.go();
 }
 
-/** 排队等到这个服务商的下一个发送时刻（同一时刻只放一个，按优先级，同级先来先发）。 */
+/** 排队等到这个服务商的下一个发送时刻（同一时刻只放一个，按优先级，同级先来先发）。拿到以后必须调 releaseSlot。 */
 function takeSlot(bucket: string, gap: number, priority: number): Promise<void> {
-  if (!queues.has(bucket)) queues.set(bucket, { waiters: [], timer: null });
-  const q = queues.get(bucket) as { waiters: Waiter[] };
+  if (!queues.has(bucket)) queues.set(bucket, { waiters: [], timer: null, busy: false });
+  const q = queues.get(bucket) as Queue;
   return new Promise<void>((resolve) => {
     q.waiters.push({ priority, seq: seq++, go: resolve });
     q.waiters.sort((a, b) => a.priority - b.priority || a.seq - b.seq);
@@ -173,14 +176,30 @@ function takeSlot(bucket: string, gap: number, priority: number): Promise<void> 
   });
 }
 
+/** 发出（sent=true，记下这一刻）或决定不发之后，放下一个。 */
+function releaseSlot(bucket: string, gap: number, sent: boolean): void {
+  if (sent) lastCall.set(bucket, Date.now());
+  const q = queues.get(bucket);
+  if (!q) return;
+  q.busy = false;
+  pump(bucket, gap);
+}
+
 export async function request(service: AdapterName, req: HttpRequest): Promise<HttpResponse> {
   const bucket = req.bucket ?? service;
   if (coolingDown(bucket)) throw new Deferred(`${bucket} rate-limited`);
   assertEgressAllowed(service, "http");
-  await takeSlot(bucket, MIN_INTERVAL_MS[service] ?? 0, req.priority ?? 0);
-  // 排队时别的请求收到了 429：醒来重查，不发（第四次审查 F7）。
-  if (coolingDown(bucket)) throw new Deferred(`${bucket} rate-limited`);
-  countEgress(service, "http");
+  const gap = MIN_INTERVAL_MS[service] ?? 0;
+  await takeSlot(bucket, gap, req.priority ?? 0);
+  let sending = false;
+  try {
+    // 排队时别的请求收到了 429：醒来重查，不发（第四次审查 F7）。
+    if (coolingDown(bucket)) throw new Deferred(`${bucket} rate-limited`);
+    countEgress(service, "http");
+    sending = true;
+  } finally {
+    releaseSlot(bucket, gap, sending);
+  }
   let response: Response;
   try {
     response = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body, redirect: "manual", signal: AbortSignal.timeout(req.timeoutMs ?? 15_000) });

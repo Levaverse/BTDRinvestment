@@ -8,7 +8,8 @@ export function testGate(opts: { mode?: string; level?: "none" | "buy" | "all" |
     async query<R>(sql: string) {
       queries.push(sql);
       if (opts.dbDown) throw new Error("synthetic connection terminated");
-      if (/from system_state/.test(sql)) return { rows: (opts.level === null ? [] : [{ pause_level: opts.level ?? "none" }]) as R[], rowCount: 1 };
+      // effectivePause 在同一条语句里读暂停级别和"有没有未处理的暂停指令"（第四次审查 F19，a1 返修）：一行里两列都给。
+      if (/from system_state/.test(sql)) return { rows: (opts.level === null ? [] : [{ pause_level: opts.level ?? "none", pending_pause: opts.pendingPause === true }]) as R[], rowCount: 1 };
       if (/from commands/.test(sql)) return { rows: (opts.pendingPause ? [{ "?column?": 1 }] : []) as R[], rowCount: 0 };
       return { rows: [] as R[], rowCount: 0 };
     },

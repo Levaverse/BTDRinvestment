@@ -41,7 +41,7 @@ describe("F1 链上样板：Mock 只回应按窗口换算出的区块范围，�
   it("区块时间线逐块递增，最新块是场景时钟这一刻", () => {
     const blocks = Object.entries(script).filter(([k]) => /^rpc eth_getBlockByNumber:0x/.test(k)).map(([, v]) => (v as { body: { result: { number: string; timestamp: string } } }).body.result);
     for (let i = 1; i < blocks.length; i++) expect(parseInt(blocks[i]!.timestamp, 16)).toBeGreaterThan(parseInt(blocks[i - 1]!.timestamp, 16));
-    const latest = (script["rpc eth_getBlockByNumber:latest"] as { body: { result: { timestamp: string } } }).body.result;
+    const latest = (script["rpc eth_getBlockByNumber:latest"] as unknown as { body: { result: { timestamp: string } } }).body.result;
     expect(parseInt(latest.timestamp, 16) * 1000).toBe(Date.parse(s.clock));
   });
   it.each(queries.map((q) => [q.name, q] as const))("%s：返回的每笔转账都落在 fromBlock..toBlock 里", async (_n, q) => {
