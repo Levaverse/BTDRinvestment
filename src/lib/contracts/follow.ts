@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
 import type { Queryable } from "@/lib/db/types";
+import { plain } from "@/lib/money";
 import { Address, dec, DecimalString, iso, IsoTime, PrivyUserId, Scope } from "./common";
 
 // 跟投相关契约（CR-002、CR-003）：函数由地基交付，数据分别由 follow、trading 写。
@@ -117,23 +118,28 @@ export async function lockedPrincipal(db: Queryable, scope: string, ownerBudget 
   if (everApproved.rows.length > 0 || state?.follow_ever_on === true) return { kind: "not-tradeable", reason: lock ? "lock-open-with-followers" : "no-snapshot" };
   const trial = (await db.query<{ loss_usdc: string | null }>("select loss_usdc::text as loss_usdc from trial_runs where scope = $1", [scope])).rows[0];
   const loss = trial?.loss_usdc ?? "0";
-  return { kind: "owner-only", ownerPrincipal: new Decimal(ownerBudget).minus(loss).toFixed(2) };
+  // 按原值算（plan 2.2、2.9），不提前取到分：损耗 0.000001 时是 999.999999，不是 1000.00（地基返修 a3：F11）。
+  return { kind: "owner-only", ownerPrincipal: plain(new Decimal(ownerBudget).minus(loss)) };
 }
 
 export class AllocationMismatchError extends Error {}
 
-type FillRow = { quantity: string; price: string; order_intent_id: string; side: string | null; fee: string | null; lock_version: number | null; order_found: boolean };
+type FillRow = { quantity: string; price: string; order_intent_id: string; side: string | null; fee: string | null; lock_version: number | null; order_found: boolean; status: string | null };
+
+/** 订单的终态（plan 2.7）：到了终态才记订单级手续费，所有成交都该分摊完。 */
+const TERMINAL = ["filled", "partial_canceled", "canceled", "rejected", "expired"];
 
 /**
  * 一笔成交在各持有人之间的分摊（W-28）。和成交、订单对不上时抛错：
  * 成交找不到订单；订单用了快照（lock_version 不为空）却一行分摊都没有；分摊用的快照版本和订单不一样；
- * 股数合计不等于成交（卖出记负数）；金额合计不等于股数 × 成交价；这张订单所有成交的分摊手续费合计不等于订单手续费（订单的成交都分摊完之后核对）。
+ * 股数合计不等于成交（卖出记负数）；任何一位持有人的金额不等于他自己的股数 × 成交价（地基返修 a3：F9，合计对上也不行）；
+ * 订单已到终态、记了手续费，却有一笔成交还没分摊（F10）；这张订单所有成交的分摊手续费合计不等于订单手续费。
  * 只有发起人本金的订单（lock_version 为空）不写分摊，返回空数组。
  */
 export async function holderAllocation(db: Queryable, scope: string, fillId: string): Promise<FollowAllocation[]> {
   const rows = (await db.query<Row>("select * from follow_allocations where scope = $1 and fill_id = $2 order by holder", [scope, fillId])).rows;
   const fill = (await db.query<FillRow>(
-    `select f.quantity::text as quantity, f.price::text as price, f.order_intent_id, o.side, o.fee::text as fee, o.lock_version, o.id is not null as order_found
+    `select f.quantity::text as quantity, f.price::text as price, f.order_intent_id, o.side, o.fee::text as fee, o.lock_version, o.status, o.id is not null as order_found
        from fills f left join order_intents o on o.id = f.order_intent_id and o.scope = f.scope where f.scope = $1 and f.execution_id = $2`,
     [scope, fillId],
   )).rows[0];
@@ -155,6 +161,10 @@ export async function holderAllocation(db: Queryable, scope: string, fillId: str
   const amount = out.reduce((acc, a) => acc.plus(a.amount), new Decimal(0));
   const wantAmount = new Decimal(fill.quantity).mul(fill.price);
   if (!amount.toDecimalPlaces(6).eq(wantAmount.toDecimalPlaces(6))) throw new AllocationMismatchError(`成交 ${fillId} 的分摊金额合计 ${amount.toFixed(6)} 不等于 ${wantAmount.toFixed(6)}`);
+  for (const a of out) {
+    const want = new Decimal(a.shares).abs().mul(fill.price).toDecimalPlaces(6);
+    if (!new Decimal(a.amount).toDecimalPlaces(6).eq(want)) throw new AllocationMismatchError(`成交 ${fillId} 分给 ${a.holder} 的金额 ${a.amount} 不等于他的股数 × 成交价 ${want.toFixed(6)}`);
+  }
   if (fill.fee !== null && fill.fee !== undefined) {
     const siblings = (await db.query<{ execution_id: string; allocated: string | null; n: string }>(
       `select f.execution_id, sum(a.fee)::text as allocated, count(a.id)::text as n
@@ -162,7 +172,11 @@ export async function holderAllocation(db: Queryable, scope: string, fillId: str
         where f.scope = $1 and f.order_intent_id = $2 group by f.execution_id`,
       [scope, fill.order_intent_id],
     )).rows;
-    if (siblings.every((x) => Number(x.n) > 0)) {
+    const missing = siblings.filter((x) => Number(x.n) === 0).map((x) => x.execution_id);
+    if (missing.length > 0 && TERMINAL.includes(String(fill.status))) {
+      throw new AllocationMismatchError(`订单已到终态并记了手续费，成交 ${missing.join("、")} 却没有分摊`);
+    }
+    if (missing.length === 0) {
       const fees = siblings.reduce((acc, x) => acc.plus(x.allocated ?? "0"), new Decimal(0));
       if (!fees.eq(fill.fee)) throw new AllocationMismatchError(`订单的分摊手续费合计 ${fees.toFixed(6)} 不等于订单手续费 ${new Decimal(fill.fee).toFixed(6)}`);
     }

@@ -194,6 +194,50 @@ describe("读取函数（真实表结构）", () => {
     });
   });
 
+  it("地基返修 a3 F9、F10：每位持有人的金额要等于自己的股数 × 成交价；订单到终态后有成交没分摊就抛错", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-alloc";
+      const order = async (key: string, status: string, fee: string | null) =>
+        (await q.query<{ id: string }>(
+          "insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status, fee, lock_version) values ($1, 'trading.buy', $2, 1, $3, 'BUY', 'buy', 3.06, 2, $4, $5, 1) returning id",
+          [t, key, `${key}-1-${"c".repeat(36 - key.length - 3)}`, status, fee],
+        )).rows[0]?.id;
+      const fill = (id: string | undefined, exec: string, qty: number) =>
+        q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', $2, $3, 'x', $4, 3, now())", [t, exec, id, qty]);
+      const alloc = (exec: string, rows: Array<[string, number, number, number]>) =>
+        Promise.all(rows.map(([holder, shares, amount, fee]) => q.query("insert into follow_allocations (scope, produced_by, fill_id, holder, shares, amount, fee, lock_version) values ($1, 'trading.buy', $2, $3, $4, $5, $6, 1)", [t, exec, holder, shares, amount, fee])));
+      // F9：两人各 1 股、每股 3：分成 2 和 4 合计仍是 6，但每人都对不上。
+      await fill(await order("scout-1", "filled", null), "f9", 2);
+      await alloc("f9", [["owner", 1, 2, 0], ["A", 1, 4, 0]]);
+      await expect(holderAllocation(q, t, "f9")).rejects.toThrow(/金额/);
+      // F10：已到终态、手续费 0.50；两笔成交只有一笔写了分摊（分到的手续费为 0）。
+      const o = await order("scout-2", "filled", "0.50");
+      await fill(o, "f10-a", 1);
+      await fill(o, "f10-b", 1);
+      await alloc("f10-a", [["owner", 1, 3, 0]]);
+      await expect(holderAllocation(q, t, "f10-a")).rejects.toThrow(/没有分摊/);
+      // 订单还没到终态（还在成交中）时，后一笔没分摊不算错。
+      const open = await order("confirm", "accepted", null);
+      await fill(open, "f10-c", 1);
+      await fill(open, "f10-d", 1);
+      await alloc("f10-c", [["owner", 1, 3, 0]]);
+      expect(await holderAllocation(q, t, "f10-c")).toHaveLength(1);
+      // 两笔都分摊完、手续费合计等于订单手续费时正常返回。
+      await alloc("f10-b", [["owner", 1, 3, 0.5]]);
+      expect(await holderAllocation(q, t, "f10-a")).toHaveLength(1);
+    });
+  });
+
+  it("地基返修 a3 F11：只有发起人时本金按原值算，不提前取到分", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-owner";
+      await q.query("insert into trial_runs (scope, produced_by, status, loss_usdc) values ($1, 'trading.trial', 'passed', 0.000001)", [t]);
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "owner-only", ownerPrincipal: "999.999999" });
+      await q.query("update trial_runs set loss_usdc = 1.2 where scope = $1", [t]);
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "owner-only", ownerPrincipal: "998.80" });
+    });
+  });
+
   it("赎回只返回已核验的；付款单待付列表不含已付和作废，历史含全部版本", async () => {
     await w(async (q) => {
       const t = "e2e-contracts-pay";
