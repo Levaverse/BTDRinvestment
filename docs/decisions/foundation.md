@@ -102,3 +102,14 @@
 - 取数的最坏预留（报告第 10 条，a5 F27）：接线表"契约补充·W-17 的最坏预留"定下算法：单次最坏费用 =（提示词 token 上限 20000 × 输入标价 + `max_tokens` 2000 × 输出标价）= 0.15 美元；提示词按 UTF-8 字节数加 1000 估上界，超过上限不发（`prompt-too-long`）。标价常量（输入 5、输出 25 美元每百万 token）**没有核对过**，D1/F2 按控制台价目表核对，变了就改 `parse.ts` 并照 `llm.test.ts` 重算场景前提。`facts-budget-concurrent` 预置花费 9.40 改为 9.84：剩 0.16，在一次（0.15）到两次（0.30）之间；先发的那份结算后（实际 0.0275）剩 0.1325，也不够第二次预留，所以两份同时跑、先后跑都恰好一份能发。`facts-budget`、`facts-budget-timeout` 剩 0.01，照旧一次都发不出。撤回：改回固定金额预留。
 - 三份初始迁移（审查 F1）：`migrate.yml` 从没运行过（GitHub 上没有运行记录），三份迁移没在任何库上应用过，所以把 `20261229070000_foundation_secrets_delete.sql`（live 动态码只有 `prod_worker` 能删）、`20261229082335_foundation_scope_fixed_payout_tx.sql`（每张表的范围不变限制性策略、少付也算已核销的唯一索引）并进 `20261228170000_foundation_schema.sql`，删掉这两份。并入时：动态码删除直接写进原来那条后台删除策略（`(scope = 'live' and current_user = 'prod_worker') or e2e- 测试角色`，与"放行 + 限制"两条同时满足等价）；`payouts_tx_once` 换成 `payouts_tx_applied_once`（前者是后者的子集）；38 条范围不变策略原样放在文件末尾。列没有变，`src/lib/database.types.ts` 不用改。`rls.test.ts` 的"地基之后追加的迁移"改为"只有一份引导迁移"并核对并进来的三样都在。
 - 生产角色的表级删除授权（审查 F7）：照计划第 18 节第 8 条维持现状——生产角色的限制写在行级权限的角色判断里，授权语句不去掉，因为迁移对各环境是同一份；不改迁移。证明见接线表 S-04 与 `src/lib/db/rls.test.ts`（`prod_web` 什么都删不了、`prod_worker` 只能删 `command_secrets`）。
+
+**已定、延后（只记下来，地基这次不改）**
+- `trading:follow-chain` 经真实入口（报告第 4 条、审查 F5）：`console`、`follow` 交付后、`trading` 开工前，开一次锁定测试勘误，按它们的真实路由（`/api/commands`、`POST /api/follow/claims`、`POST /api/follow/redemptions` 等）重写这条用例，同时删掉场景 `trading-follow-chain` 里中途预置的指令、动态码、赎回和一次性编号。`trading` 依赖这两个板块，那时路由都在。
+- 备份用的只读连接（报告第 11 条，a1 #5）：给 runner 另配一条只读直连串，只给 `scripts/runner/backup.sh` 用，守住 plan 第 9 节"取锁那条只用来取锁"。这是新密钥，上线前由发起人配置；地基现在不改，备份照旧用 `WORKER_LOCK_DATABASE_URL`。
+- 移进 `.github/` 时的配套（报告第 12 条、审查 F3）：E2 时发起人把 `stage0/github/workflows/e2e.yml` 移进 `.github/`，同时更新 `.github/scripts/test/workflow-shape-cases.mjs` 里 e2e.yml 新步骤（槽位步骤、等待循环、作业输出）的断言。`.ai/bin/real-chain.mjs` 不改，保持"只限 EDGAR、只限两个样板、只限开了真实链路的 sandbox 预览"的收窄。
+- 证明门禁时点（报告第 3 条、审查 F2）：协调者正在 `main` 上改 `.ai/bin/required-tests.mjs`，地基合并只核对提供者是 `foundation` 的接线证明、服务端契约表与 `foundation:` 用例；业务板块提供的证明在该板块交付时核对。已由 `main` 上的护栏改动处理，这里不改。
+- E1b 契约缺口清单（审查 F4，`docs/contract-gaps.md`）：E1b 是下一步，由另一家模型只读审计后交给地基返修；这里不做。
+
+**前几节还开着的两条，已定**
+- 计划第 6 节 S-05 起的措辞：CR-009 第 4 条核对后，计划原文没有"靠行级权限"的说法，不改计划；接线表已按实际机制写（别的运行范围靠查询条件 `scope = 运行编号` 隔开）。
+- F17 跳过算不算做完：CR-009 第 2 条，维持计划 1.4，跳过算做完（`src/lib/runner/job-runs.ts#cycleHealthy` 不变）。
