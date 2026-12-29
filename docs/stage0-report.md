@@ -65,7 +65,7 @@
 | 12 | e2e 范围用单独的收款配置 `src/lib/policy/receive-addresses.e2e.json`（合成地址、Base 与 Arbitrum 开放）；生产配置 `receive-addresses.v1.json` 是零地址、全部关闭 | 跟投用例要有开放的链；生产地址要等 V-10 逐条验过再由你填 | 你填生产配置时不动 e2e 那份 |
 | 13 | 内置交易日历从 2026 到 2030（W-14 写"两年样例"） | 授权到期日是 2030-01-01，`trading:expiry`、`follow:passive` 要用到那几天 | — |
 | 14 | 赎回签名用 viem 在我们自己的代码里核验 EIP-712，不依赖 Privy SDK | 服务端核验不需要 Privy 的密钥，单测能覆盖改任一字段都被拒 | — |
-| 15 | 后台连接在本机和预览没设 `WORKER_DATABASE_URL` 时回落到网页连接；生产 runner 必须设 | PR 预览只有 `preview_web` 一个登录（计划 3.1） | — |
+| 15 | 后台连接只有本机没设 `WORKER_DATABASE_URL` 时回落到网页连接（本机复验库靠 `LOCAL_DATABASE_ROLE` 切到 `test_worker`）；槽位模式的 PR 预览用槽位连接（只有 `preview_web` 一个登录）；连共享测试库的预览（`stage-0` 启用槽位之前、`integration`、`manual-test`）与生产 runner 必须设，缺了报错（第 8 轮审查 F2 改正，原为"本机和预览都回落"） | 计划 3.1 连接表与第 6 节角色表：共享测试库的 `test_web` 配 `test_worker` | — |
 | 16 | `scripts/real-chain-adapter.mjs` 要显式加 `--allow-secret DEBUG_TOKEN` 才读这个令牌 | 附录 B.2 的密钥白名单：命令行上看得出它会用哪个密钥 | — |
 | 17 | `price_readings` 按计划由 `prices` 自己的迁移建；地基只在 `src/lib/contracts/price-reading.ts` 写明列；表没建时预置它的场景报"场景要预置的表不存在" | 计划 3.1 的明确写法 | `rules`、`follow`、`trading` 的 `dependsOn` 都已经（直接或间接）含 `prices`，排程上不会先跑 |
 | 18 | 1.3 的门槛里只能由你确认的项（V-2、回放与合成场景、恢复演练、断心跳演练、V-11、生产迁移收据）读 runner 上的 `/etc/btdr-runner/evidence.json`；授权读部署版本里 `docs/ops/authorizations.md` 中编号为 `P16-1`…`P16-4`、撤销日期为空的行 | 这些条件没有机器能读的来源 | 改 `src/runner/gates.ts` 与运行手册第 3 节 |
@@ -91,7 +91,8 @@
 3. **GitHub → Settings → Environments → `db-admin`**（只允许 `main`，不设必需审批人）：确认有 secret `TEST_MIGRATOR_DATABASE_URL`（`test_migrator` 的直连串）。
 4. **Vercel → 测试项目 → Settings → Environment Variables**，环境选 **Preview**（对全部预览分支生效，只给服务端，不加 `NEXT_PUBLIC_` 的除外）：
    - `DATABASE_URL`：`test_web` 的**池化**连接串。
-   - `WORKER_DATABASE_URL`：`test_worker` 的池化连接串（可不设，预览会回落到 `DATABASE_URL`；设了样板任务就用后台角色）。
+   - `WORKER_DATABASE_URL`：`test_worker` 的池化连接串，**必须设**（第 8 轮审查 F2 改正：原来写成可以省略、省略时回落到网页连接，与计划第 6 节不符）。共享测试库的网页角色是 `test_web`，计划第 6 节规定与它成对的后台角色是 `test_worker`；没设时 `stage-0` 预览（启用槽位之前，连共享测试库）的后台任务报错、`/api/health` 的 `workerProject` 为 `null`，写入型验收的预检整轮中止，不会回落到 `test_web`。
+   - 启用槽位时（计划 3.1、第 9 节，附录 B.6）：把 `DATABASE_URL`、`WORKER_DATABASE_URL` 改成只给 `integration`、`manual-test` 的分支级变量并轮换旧密码；`manual-test` 另设分支级 `PREVIEW_SCHEMA_MODE=shared`（其余预览照仓库变量走 `slots`，只用自己的槽位）。
    - `DEBUG_TOKEN`：同第 2 步的值。
    - `MOCK_SESSION_SECRET`：另一个至少 32 字符的随机值。
    - `AUTH_ADAPTER=mock`、`ADAPTER_MODE=mock`、`HEALTH_DEEP_ENABLED=1`。

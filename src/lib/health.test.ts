@@ -32,11 +32,15 @@ describe("项目编号的取法统一：按 pg 实际连接的主机", () => {
     expect(connectionProject(env.DATABASE_URL)).toBe("ep-real");
     expect(databaseProject(env)).toBe("ep-real");
   });
-  it("后台连接：integration、manual-test 报 WORKER_DATABASE_URL 的项目；缺了不回落网页连接，报 null；PR 预览回落网页连接；生产不报", () => {
+  it("后台连接：integration、manual-test 报 WORKER_DATABASE_URL 的项目；缺了不回落网页连接，报 null；槽位模式的 PR 预览报槽位连接；生产不报", () => {
     const shared = { VERCEL_ENV: "preview", PREVIEW_SCHEMA_MODE: "shared", DATABASE_URL: "postgres://test_web:pw@ep-web-pooler.example.tech/db" };
     expect(workerProject({ ...shared, VERCEL_GIT_COMMIT_REF: "integration", WORKER_DATABASE_URL: "postgres://test_worker:pw@ep-worker-pooler.example.tech/db" })).toBe("ep-worker");
     expect(workerProject({ ...shared, VERCEL_GIT_COMMIT_REF: "manual-test" })).toBeNull();
-    expect(workerProject({ ...shared, VERCEL_GIT_COMMIT_REF: "feature-x" })).toBe("ep-web");
+    // 第 8 轮审查 F2：改正原来的期望（共享库模式的 feature-x 回落到网页连接 ep-web）——连共享测试库的预览缺后台连接时不回落，报 null，预检按"后台连接项目不符"中止。
+    expect(workerProject({ ...shared, VERCEL_GIT_COMMIT_REF: "feature-x" })).toBeNull();
+    expect(workerProject({ ...shared, VERCEL_GIT_COMMIT_REF: "stage-0" })).toBeNull();
+    expect(workerProject({ ...shared, VERCEL_GIT_COMMIT_REF: "stage-0", WORKER_DATABASE_URL: "postgres://test_worker:pw@ep-web-pooler.example.tech/db" })).toBe("ep-web");
+    expect(workerProject({ ...shared, PREVIEW_SCHEMA_MODE: "slots", VERCEL_GIT_COMMIT_REF: "feature-x", PREVIEW_SLOT_DATABASE_URL: "postgres://preview_web:pw@ep-slot-pooler.example.tech/db" })).toBe("ep-slot");
     expect(workerProject({ VERCEL_ENV: "production", WORKER_DATABASE_URL: "postgres://u@ep-prod-9.example.tech/db", DATABASE_URL: "postgres://u@ep-prod-9.example.tech/db" })).toBeNull();
   });
   it("和调试接口的身份读回（connectionProjects）给出同样的编号", () => {

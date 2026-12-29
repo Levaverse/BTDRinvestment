@@ -17,7 +17,7 @@ export type EnvVar = {
 
 export const ENV_VARS: readonly EnvVar[] = [
   { name: "DATABASE_URL", who: "网页的数据库连接（test_web 或 prod_web，池化）", where: ["local", "preview", "production"], serverOnly: true, missing: "读写数据库的页面与接口报错；/api/health?deep=1 返回 db_unreachable" },
-  { name: "WORKER_DATABASE_URL", who: "后台任务的数据库连接（test_worker 或 prod_worker，池化）", where: ["local", "preview", "runner"], serverOnly: true, missing: "本机与 PR 预览回落到网页连接；integration、manual-test 报错；runner 拒绝启动" },
+  { name: "WORKER_DATABASE_URL", who: "后台任务的数据库连接（test_worker 或 prod_worker，池化）", where: ["local", "preview", "runner"], serverOnly: true, missing: "本机回落到网页连接；槽位模式的 PR 预览用槽位连接；连共享测试库的预览（stage-0 启用槽位之前、integration、manual-test）报错；runner 拒绝启动" },
   { name: "WORKER_LOCK_DATABASE_URL", who: "runner 取会话级咨询锁的直连（不能是 -pooler 主机）", where: ["runner"], serverOnly: true, missing: "runner 拒绝启动", runnerOnly: true },
   { name: "PREVIEW_SLOT_DATABASE_URL", who: "开启预览槽位后 PR 预览的连接（preview_web，池化）", where: ["preview"], serverOnly: true, missing: "开启槽位时 PR 预览报错，不回落到共享测试库" },
   { name: "PREVIEW_SCHEMA_MODE", who: "预览槽位开关：slots 或不设（integration 照旧走共享库）", where: ["preview", "github"], serverOnly: true, missing: "按 shared 处理" },

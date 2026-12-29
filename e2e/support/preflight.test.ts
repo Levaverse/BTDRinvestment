@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ADAPTERS } from "../../src/lib/adapters/mode";
 import { healthProblems, identityProblems, remoteTarget } from "./preflight";
@@ -146,5 +147,20 @@ describe("槽位模式的 PR 预览不带共享库凭据（附录 B.4，第五�
   it("integration 部署用共享测试库：带 DATABASE_URL 照旧放行", () => {
     expect(healthProblems({ ...slots, sharedDatabaseVars: ["DATABASE_URL", "WORKER_DATABASE_URL"] }, { ...shaEnv, CI: "1", INTEGRATION: "true" })).toEqual([]);
     expect(healthProblems({ ...health, previewSchemaMode: "shared", sharedDatabaseVars: ["DATABASE_URL"] }, shaEnv)).toEqual([]);
+  });
+});
+
+// 第 8 轮审查 F2：交接报告第 3.1 节原来写 WORKER_DATABASE_URL"可不设，预览会回落到 DATABASE_URL"。
+// 共享测试库的预览按这样配，后台连接就是 test_web，下面的预检按角色不符整轮中止；交接说明必须和预检、src/lib/db/admin.ts 一致。
+describe("交接说明与预检一致：连共享测试库的预览必须设 WORKER_DATABASE_URL（第 8 轮审查 F2）", () => {
+  it("F2 后台连接回落成 test_web 时预检中止（共享测试库的预览不能省略后台连接）", () => {
+    expect(identityProblems({ ...ok, workerRole: "test_web" }, env)).toEqual(["后台连接的数据库角色是 test_web"]);
+    expect(identityProblems({ ...ok, workerRole: "test_web" }, { ...env, CI: undefined })).toEqual(["后台连接的数据库角色是 test_web"]);
+  });
+  it("F2 交接报告没有一行让 WORKER_DATABASE_URL 可不设、或说预览会回落到 DATABASE_URL", () => {
+    const lines = readFileSync("docs/stage0-report.md", "utf8").split("\n").filter((l) => l.includes("`WORKER_DATABASE_URL`"));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.filter((l) => /可不设|预览会回落/.test(l))).toEqual([]);
+    expect(lines.some((l) => l.includes("必须设"))).toBe(true);
   });
 });
