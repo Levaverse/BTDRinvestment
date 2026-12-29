@@ -14,6 +14,10 @@ describe("runCycle 记不下结果（F16）", () => {
     const report = await runCycle({ ctx: ctxWith(db), jobs: [job] });
     expect(report.jobs).toEqual([{ job: "prices.daily", status: "failed", reason: "result-not-recorded" }]);
   });
+  it("写回没报错、但一行都没改到：同样记失败（第三次审查 F10）", async () => {
+    const db: Queryable = { query: async (sql: string) => ({ rows: [], rowCount: sql.trim().startsWith("update") ? 0 : 1 }) } as unknown as Queryable;
+    expect((await runCycle({ ctx: ctxWith(db), jobs: [job] })).jobs).toEqual([{ job: "prices.daily", status: "failed", reason: "result-not-recorded" }]);
+  });
   it("写回成功：照常报成功", async () => {
     const db: Queryable = { query: async () => ({ rows: [], rowCount: 1 }) } as unknown as Queryable;
     expect((await runCycle({ ctx: ctxWith(db), jobs: [job] })).jobs[0]?.status).toBe("ok");

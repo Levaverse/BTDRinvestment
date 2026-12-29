@@ -30,11 +30,13 @@ async function markExpected(db: Queryable, ctx: JobContext, names: string[]) {
 }
 
 async function finish(db: Queryable, ctx: JobContext, job: string, status: string, result: JobResult | null, reason: string | null) {
-  await db.query(
+  const updated = await db.query(
     `update job_runs set status = $4, reason = $5, details = $6::jsonb, started_at = coalesce(started_at, $7), finished_at = $8
       where scope = $1 and cycle_id = $2 and job = $3`,
     [ctx.scope, ctx.cycleId, job, status, reason, JSON.stringify(result?.details ?? {}), ctx.now.toISOString(), new Date().toISOString()],
   );
+  // 一行都没改到（应跑记录不见了）也是没记下结果，交给调用方按失败处理（第三次审查 F10）。
+  if ((updated.rowCount ?? 0) !== 1) throw new Error("job_runs 没有改到这个任务的那一行");
 }
 
 export async function runCycle(input: CycleInput): Promise<CycleReport> {

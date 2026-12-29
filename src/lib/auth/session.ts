@@ -139,15 +139,22 @@ export function apiDenied(guard: Guard<unknown>): Response | null {
 
 /** 记一个出现过的账号；到 400 个就拒绝新账号（老账号照常，PV-14）。返回 false 表示暂停注册。 */
 export async function admitAccount(scope: string, userId: string): Promise<boolean> {
-  return withViewer({ kind: "system" }, async (db) => {
-    const seen = await db.query("select 1 from privy_accounts where scope = $1 and privy_user_id = $2", [scope, userId]);
-    if (seen.rows.length > 0) return true;
-    const count = await db.query<{ n: string }>("select count(*)::text as n from privy_accounts where scope = $1", [scope]);
-    if (Number(count.rows[0]?.n ?? "0") >= ACCOUNT_CAP) return false;
-    await db.query(
-      "insert into privy_accounts (scope, produced_by, privy_user_id) values ($1, 'foundation.login', $2) on conflict (scope, privy_user_id) do nothing",
-      [scope, userId],
-    );
-    return true;
-  });
+  return withViewer({ kind: "system" }, (db) => admitAccountTx(db, scope, userId));
+}
+
+/**
+ * 在调用方的事务里判断并登记（plan 2.9、Q10）：先按范围取事务级咨询锁，计数和新增串行进行，
+ * 两个新账号同时到也不会一起读到 399 而突破 400 的上限（第三次审查 F11）。已有账号不受上限影响。
+ */
+export async function admitAccountTx(db: Queryable, scope: string, userId: string): Promise<boolean> {
+  await db.query("select pg_advisory_xact_lock(hashtextextended('privy-accounts:' || $1, 0))", [scope]);
+  const seen = await db.query("select 1 from privy_accounts where scope = $1 and privy_user_id = $2", [scope, userId]);
+  if (seen.rows.length > 0) return true;
+  const count = await db.query<{ n: string }>("select count(*)::text as n from privy_accounts where scope = $1", [scope]);
+  if (Number(count.rows[0]?.n ?? "0") >= ACCOUNT_CAP) return false;
+  await db.query(
+    "insert into privy_accounts (scope, produced_by, privy_user_id) values ($1, 'foundation.login', $2) on conflict (scope, privy_user_id) do nothing",
+    [scope, userId],
+  );
+  return true;
 }
