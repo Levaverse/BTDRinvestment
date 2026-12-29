@@ -4,6 +4,7 @@ import type { Queryable } from "@/lib/db/types";
 import { DecimalString, Scope } from "@/lib/contracts/common";
 
 // 持有人账本（plan 2.8、W-33）：USDC 按持有人记（发起人 owner、每位跟投人的编号），每人分可用、预留、赎回应付、待核实、已付出，另记股数。
+// 待核实只经 holdForReview 记入、resolveReview 了结，调用方不直接改表。
 // trading 与 follow 都只经这里改资金。每个入口都在调用方的事务里用一个保存点完成：数据库约束保证任何一栏不为负；
 // 同一个关联单号（ref）对同一持有人的同一种变动只记一次，所以"预留后中断再跑"不会预留两次。每次变动都记下快照版本。
 export const HolderLedgerSchema = z.object({
@@ -14,7 +15,9 @@ export type HolderLedgerRow = z.infer<typeof HolderLedgerSchema>;
 export type MoveInput = { scope: string; holder: string; ref: string; reason: string; lockVersion: number | null; producedBy: string };
 export type MoveResult = { applied: true } | { applied: false; duplicate: true };
 
-export type LedgerRejectCode = "insufficient" | "no-holder" | "bad-amount" | "no-reservation" | "reservation-mismatch";
+export type LedgerRejectCode =
+  | "insufficient" | "no-holder" | "bad-amount" | "no-reservation" | "reservation-mismatch"
+  | "exceeds-reservation" | "lock-version-mismatch" | "no-review" | "review-mismatch";
 export class LedgerRejected extends Error {
   readonly code: LedgerRejectCode;
   constructor(code: LedgerRejectCode, message: string) {
@@ -74,8 +77,8 @@ export async function reserve(db: Queryable, m: MoveInput & { amount: string }):
  */
 async function closeReservation(db: Queryable, m: MoveInput, kind: "settle" | "release", reserved: string): Promise<MoveResult | null> {
   await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [m.scope, m.holder]);
-  const moves = (await db.query<{ kind: string; amount: string }>(
-    "select kind, amount::text as amount from holder_ledger_moves where scope = $1 and holder = $2 and ref = $3 and kind in ('reserve', 'settle', 'release')",
+  const moves = (await db.query<{ kind: string; amount: string; lock_version: number | null }>(
+    "select kind, amount::text as amount, lock_version from holder_ledger_moves where scope = $1 and holder = $2 and ref = $3 and kind in ('reserve', 'settle', 'release')",
     [m.scope, m.holder, m.ref],
   )).rows;
   if (moves.some((x) => x.kind === kind)) return { applied: false, duplicate: true };
@@ -83,14 +86,21 @@ async function closeReservation(db: Queryable, m: MoveInput, kind: "settle" | "r
   if (!r) throw new LedgerRejected("no-reservation", `关联单号 ${m.ref} 没有预留`);
   if (moves.some((x) => x.kind !== "reserve")) throw new LedgerRejected("no-reservation", `关联单号 ${m.ref} 的预留已经释放或结算过`);
   if (!new Decimal(r.amount).eq(reserved)) throw new LedgerRejected("reservation-mismatch", `关联单号 ${m.ref} 的预留是 ${r.amount}，不是 ${reserved}`);
+  // 一张单从预留到结算用同一个快照版本：新快照只影响之后的单（plan 2.9，地基返修 a3：F7）。
+  const reservedVersion = r.lock_version === null || r.lock_version === undefined ? null : Number(r.lock_version);
+  if (reservedVersion !== m.lockVersion) throw new LedgerRejected("lock-version-mismatch", `关联单号 ${m.ref} 预留时用的快照版本是 ${reservedVersion ?? "空"}，不是 ${m.lockVersion ?? "空"}`);
   return null;
 }
 
-/** 结算：释放这一单的预留，按实际花费扣减，余下的回到可用；股数按成交增减。 */
+/**
+ * 结算：释放这一单的预留，按实际花费扣减，余下的回到可用；股数按成交增减。
+ * 实际花费超过这张单的预留就整笔拒绝（plan 2.1"上限在发单前就挡住"，地基返修 a3：F6），不从可用里补扣，由调用方按异常处理。
+ */
 export async function settle(db: Queryable, m: MoveInput & { reserved: string; spent: string; sharesDelta: string }): Promise<MoveResult> {
   if (!amountOk(m.reserved) || !amountOk(m.spent)) throw new LedgerRejected("bad-amount", "金额要是非负十进制字符串");
   const closed = await closeReservation(db, m, "settle", m.reserved);
   if (closed) return closed;
+  if (new Decimal(m.spent).gt(m.reserved)) throw new LedgerRejected("exceeds-reservation", `关联单号 ${m.ref} 实际花费 ${m.spent} 超过预留 ${m.reserved}`);
   return apply(
     db, "settle", m, m.spent, m.sharesDelta,
     "reserved = reserved - $4::numeric, available = available + $4::numeric - $5::numeric, shares = shares + $6::numeric",
@@ -114,6 +124,38 @@ export async function moveToPayable(db: Queryable, m: MoveInput & { amount: stri
 /** 付出（付款单核销）：应付 → 已付出。 */
 export async function payOut(db: Queryable, m: MoveInput & { amount: string }): Promise<MoveResult> {
   return apply(db, "pay_out", m, m.amount, "0", "payable = payable - $4::numeric, paid_out = paid_out + $4::numeric", [m.amount]);
+}
+
+/**
+ * 待核实（plan 2.8、2.9"入金"）：已到子账户、但还没核对上的款记进"待核实"，不进可用，不能用来买（地基返修 a3：F8）。
+ * ref 用这笔款自己的编号（例如充值记录编号），之后核实或退款都按同一个 ref。
+ */
+export async function holdForReview(db: Queryable, m: MoveInput & { amount: string }): Promise<MoveResult> {
+  await openHolder(db, m.scope, m.holder, m.producedBy);
+  return apply(db, "review", m, m.amount, "0", "pending_review = pending_review + $4::numeric", [m.amount]);
+}
+
+/**
+ * 了结一笔待核实款：核实通过转进可用（outcome = credit，记一笔 credit），或转成赎回应付、之后按退款付款单付出（outcome = refund，记一笔 move_to_payable）。
+ * 这个持有人、这个 ref 必须有一笔还没了结的待核实，金额和它相等；同一种了结重复来按幂等返回"重复"；已经按另一种了结过的拒绝。
+ */
+export async function resolveReview(db: Queryable, m: MoveInput & { amount: string; outcome: "credit" | "refund" }): Promise<MoveResult> {
+  if (!amountOk(m.amount)) throw new LedgerRejected("bad-amount", "金额要是不超过 6 位小数的非负十进制字符串");
+  const kind = m.outcome === "credit" ? "credit" : "move_to_payable";
+  await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [m.scope, m.holder]);
+  const moves = (await db.query<{ kind: string; amount: string }>(
+    "select kind, amount::text as amount from holder_ledger_moves where scope = $1 and holder = $2 and ref = $3 and kind in ('review', 'credit', 'move_to_payable')",
+    [m.scope, m.holder, m.ref],
+  )).rows;
+  const held = moves.find((x) => x.kind === "review");
+  if (!held) throw new LedgerRejected("no-review", `关联单号 ${m.ref} 没有待核实款`);
+  if (moves.some((x) => x.kind === kind)) return { applied: false, duplicate: true };
+  if (moves.some((x) => x.kind !== "review")) throw new LedgerRejected("no-review", `关联单号 ${m.ref} 的待核实款已经了结过`);
+  if (!new Decimal(held.amount).eq(m.amount)) throw new LedgerRejected("review-mismatch", `关联单号 ${m.ref} 的待核实款是 ${held.amount}，不是 ${m.amount}`);
+  const update = m.outcome === "credit"
+    ? "pending_review = pending_review - $4::numeric, available = available + $4::numeric"
+    : "pending_review = pending_review - $4::numeric, payable = payable + $4::numeric";
+  return apply(db, kind, m, m.amount, "0", update, [m.amount]);
 }
 
 export async function readLedger(db: Queryable, scope: string): Promise<HolderLedgerRow[]> {
