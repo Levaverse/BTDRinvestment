@@ -170,7 +170,7 @@ export function parseCorpActions(body: unknown): CorpActions {
 }
 
 /** BD-02：每条网络的充值设置；缺字段按不能存处理。 */
-export type NetworkConfig = { network: string; depositable: boolean; contractAddress: string | null; reason: string | null; depositDust: string | null; withdrawMultiple: string | null };
+export type NetworkConfig = { network: string; depositable: boolean; contractAddress: string | null; reason: string | null; depositDust: string | null; withdrawMultiple: string | null; withdrawFee: string | null };
 export function parseDepositConfig(body: unknown, coin = "USDC"): NetworkConfig[] {
   const list = Array.isArray(body) ? body : [body];
   const entry = list.find((c) => (c as { coin?: unknown })?.coin === coin) as { networkList?: unknown } | undefined;
@@ -184,6 +184,8 @@ export function parseDepositConfig(body: unknown, coin = "USDC"): NetworkConfig[
     return {
       network: String(n.network ?? ""), depositable: reason === null, contractAddress: contract, reason,
       depositDust: typeof n.depositDust === "string" ? n.depositDust : null, withdrawMultiple: typeof n.withdrawIntegerMultiple === "string" ? n.withdrawIntegerMultiple : null,
+      // 各链的提现费（plan 2.9 算应付要用），只认十进制字符串，其余记 null（调用方按"读不到"处理，不自己写死）。
+      withdrawFee: typeof n.withdrawFee === "string" && /^\d+(\.\d+)?$/.test(n.withdrawFee) ? n.withdrawFee : null,
     };
   });
 }

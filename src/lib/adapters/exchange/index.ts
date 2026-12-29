@@ -9,7 +9,8 @@ import {
 // 真实下单只有 placeOrder 一个出口：标的、币种、tokenize=false 写死在里面；没有 ALLOW_MAINNET=true 且模式为 trial、live 时直接抛错（plan 3.1）。
 export type ExchangeAdapter = {
   readonly real: boolean;
-  permissions(): Promise<Parsed<Permissions>>;
+  /** 核对哪一把密钥的权限：默认是实际下单用的交易密钥（plan 2.6 第 11 项）；V-2 只读核对传 "read"。 */
+  permissions(which?: "read" | "trade"): Promise<Parsed<Permissions>>;
   rules(): Promise<Parsed<SymbolRules>>;
   quote(): Promise<Parsed<Quote | null>>;
   balances(): Promise<Parsed<Balances>>;
@@ -68,7 +69,7 @@ export function createExchange(transport: Transport, opts: { real: boolean; keys
   };
   return {
     real: opts.real,
-    permissions: () => json(call("GET", "/sapi/v1/account/apiRestrictions"), parsePermissions),
+    permissions: (which = "trade") => json(call("GET", "/sapi/v1/account/apiRestrictions", {}, which === "trade"), parsePermissions),
     rules: () => json(call("GET", "/sapi/v1/equity/market/exchangeInfo", { symbol: FIXED_ORDER.symbol }), (v) => parseExchangeInfo(v)),
     async quote() {
       const res = await call("GET", "/sapi/v1/equity/market/quote", { symbol: FIXED_ORDER.symbol });

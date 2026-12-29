@@ -31,7 +31,8 @@ describe("持有人账本（W-33）", () => {
       expect(await reserve(q, { ...m(s, "A", "order-1"), amount: "100" })).toEqual({ applied: true });
       expect(await reserve(q, { ...m(s, "A", "order-1"), amount: "100" })).toEqual({ applied: false, duplicate: true });
       expect(await settle(q, { ...m(s, "A", "order-1"), reserved: "100", spent: "97.92", sharesDelta: "32" })).toEqual({ applied: true });
-      expect(await release(q, { ...m(s, "A", "order-2"), amount: "0" })).toEqual({ applied: true });
+      // 第二次审查 F2：没有预留的单不能释放或结算（原来这一行释放了一张没预留过的单，返回成功）。
+      await expect(release(q, { ...m(s, "A", "order-2"), amount: "0" })).rejects.toMatchObject({ code: "no-reservation" });
       const [row] = await readLedger(q, s);
       expect(row).toMatchObject({ available: "402.080000", reserved: "0.000000", shares: "32.00000000", lockVersion: 1 });
       const versions = await q.query<{ lock_version: number }>("select distinct lock_version from holder_ledger_moves where scope = $1", [s]);
@@ -40,6 +41,22 @@ describe("持有人账本（W-33）", () => {
       await payOut(q, { ...m(s, "A", "payout-1"), amount: "402.08" });
       expect((await readLedger(q, s))[0]).toMatchObject({ available: "0.000000", payable: "0.000000", paidOut: "402.080000" });
     });
+  });
+
+  it("释放、结算只认这张单自己的预留：别的单释放不了、金额不符拒绝、释放后不能再结算（第二次审查 F2）", async () => {
+    await db.as("test_worker", async (q) => {
+      const s = "e2e-ledger-f2";
+      await credit(q, { ...m(s, "owner", "cash"), amount: "30" });
+      await reserve(q, { ...m(s, "owner", "order-a"), amount: "30" });
+      await expect(release(q, { ...m(s, "owner", "order-b"), amount: "30" })).rejects.toMatchObject({ code: "no-reservation" });
+      await expect(settle(q, { ...m(s, "owner", "order-b"), reserved: "30", spent: "10", sharesDelta: "3" })).rejects.toMatchObject({ code: "no-reservation" });
+      await expect(release(q, { ...m(s, "owner", "order-a"), amount: "20" })).rejects.toMatchObject({ code: "reservation-mismatch" });
+      expect((await readLedger(q, s))[0]).toMatchObject({ available: "0.000000", reserved: "30.000000" });
+      expect(await release(q, { ...m(s, "owner", "order-a"), amount: "30" })).toEqual({ applied: true });
+      expect(await release(q, { ...m(s, "owner", "order-a"), amount: "30" })).toEqual({ applied: false, duplicate: true });
+      await expect(settle(q, { ...m(s, "owner", "order-a"), reserved: "30", spent: "10", sharesDelta: "3" })).rejects.toMatchObject({ code: "no-reservation" });
+      expect((await readLedger(q, s))[0]).toMatchObject({ available: "30.000000", reserved: "0.000000" });
+    }, { commit: false });
   });
 
   it("没开户的持有人不能预留；金额写法不合规直接拒绝", async () => {

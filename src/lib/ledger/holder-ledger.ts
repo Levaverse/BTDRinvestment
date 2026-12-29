@@ -14,9 +14,10 @@ export type HolderLedgerRow = z.infer<typeof HolderLedgerSchema>;
 export type MoveInput = { scope: string; holder: string; ref: string; reason: string; lockVersion: number | null; producedBy: string };
 export type MoveResult = { applied: true } | { applied: false; duplicate: true };
 
+export type LedgerRejectCode = "insufficient" | "no-holder" | "bad-amount" | "no-reservation" | "reservation-mismatch";
 export class LedgerRejected extends Error {
-  readonly code: "insufficient" | "no-holder" | "bad-amount";
-  constructor(code: "insufficient" | "no-holder" | "bad-amount", message: string) {
+  readonly code: LedgerRejectCode;
+  constructor(code: LedgerRejectCode, message: string) {
     super(message);
     this.code = code;
     this.name = "LedgerRejected";
@@ -67,9 +68,29 @@ export async function reserve(db: Queryable, m: MoveInput & { amount: string }):
   return apply(db, "reserve", m, m.amount, "0", "available = available - $4::numeric, reserved = reserved + $4::numeric", [m.amount]);
 }
 
+/**
+ * 结算和释放只能针对这张单自己的预留（plan 2.1、2.7、2.8）：这个持有人、这个关联单号必须有一笔预留，还没被释放或结算过，
+ * 金额和那笔预留相等；否则整笔拒绝，不会动到别的单的预留。同一种变动重复来按幂等返回"重复"。先锁住持有人这一行，串行判断。
+ */
+async function closeReservation(db: Queryable, m: MoveInput, kind: "settle" | "release", reserved: string): Promise<MoveResult | null> {
+  await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [m.scope, m.holder]);
+  const moves = (await db.query<{ kind: string; amount: string }>(
+    "select kind, amount::text as amount from holder_ledger_moves where scope = $1 and holder = $2 and ref = $3 and kind in ('reserve', 'settle', 'release')",
+    [m.scope, m.holder, m.ref],
+  )).rows;
+  if (moves.some((x) => x.kind === kind)) return { applied: false, duplicate: true };
+  const r = moves.find((x) => x.kind === "reserve");
+  if (!r) throw new LedgerRejected("no-reservation", `关联单号 ${m.ref} 没有预留`);
+  if (moves.some((x) => x.kind !== "reserve")) throw new LedgerRejected("no-reservation", `关联单号 ${m.ref} 的预留已经释放或结算过`);
+  if (!new Decimal(r.amount).eq(reserved)) throw new LedgerRejected("reservation-mismatch", `关联单号 ${m.ref} 的预留是 ${r.amount}，不是 ${reserved}`);
+  return null;
+}
+
 /** 结算：释放这一单的预留，按实际花费扣减，余下的回到可用；股数按成交增减。 */
 export async function settle(db: Queryable, m: MoveInput & { reserved: string; spent: string; sharesDelta: string }): Promise<MoveResult> {
   if (!amountOk(m.reserved) || !amountOk(m.spent)) throw new LedgerRejected("bad-amount", "金额要是非负十进制字符串");
+  const closed = await closeReservation(db, m, "settle", m.reserved);
+  if (closed) return closed;
   return apply(
     db, "settle", m, m.spent, m.sharesDelta,
     "reserved = reserved - $4::numeric, available = available + $4::numeric - $5::numeric, shares = shares + $6::numeric",
@@ -79,6 +100,9 @@ export async function settle(db: Queryable, m: MoveInput & { reserved: string; s
 
 /** 释放预留（订单没成交、被拒或作废）。 */
 export async function release(db: Queryable, m: MoveInput & { amount: string }): Promise<MoveResult> {
+  if (!amountOk(m.amount)) throw new LedgerRejected("bad-amount", "金额要是不超过 6 位小数的非负十进制字符串");
+  const closed = await closeReservation(db, m, "release", m.amount);
+  if (closed) return closed;
   return apply(db, "release", m, m.amount, "0", "reserved = reserved - $4::numeric, available = available + $4::numeric", [m.amount]);
 }
 

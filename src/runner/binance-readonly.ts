@@ -11,7 +11,7 @@ async function main(): Promise<number> {
   const ex = createAdapters({ env: { ...process.env, BINANCE_TRADE_KEY: "", BINANCE_TRADE_SECRET: "" } }).exchange;
   const lines: string[] = [];
   let ok = true;
-  const perms = await ex.permissions();
+  const perms = await ex.permissions("read");
   if (!perms.ok) {
     ok = false;
     lines.push(`权限：读不到（${perms.failure.kind}）`);
