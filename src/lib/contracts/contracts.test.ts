@@ -77,7 +77,7 @@ describe("读取函数（真实表结构）", () => {
     });
   });
 
-  it("赎回卖出按各档股数比例摊；follow-passive 已清仓变体的整仓卖出能读回 0 股（审查返修 R2-F13）", async () => {
+  it("赎回卖出按那位跟投人本人各档的股数扣；follow-passive 已清仓变体的整仓卖出能读回 0 股（审查返修 R2-F13，地基返修 a3：F12）", async () => {
     await w(async (q) => {
       const t = "e2e-contracts-redeem";
       const order = async (key: string, side: string, purpose: string, qty: number) =>
@@ -87,12 +87,18 @@ describe("读取函数（真实表结构）", () => {
         )).rows[0]?.id;
       const fill = async (id: string | undefined, exec: string, qty: number, at: string) =>
         q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', $2, $3, 'x', $4, 3, $5)", [t, exec, id, qty, at]);
+      const alloc = (exec: string, rows: Array<[string, number]>) =>
+        Promise.all(rows.map(([holder, shares]) => q.query("insert into follow_allocations (scope, produced_by, fill_id, holder, shares, amount, fee, lock_version) values ($1, 'trading.buy', $2, $3, $4, $5, 0, 1)", [t, exec, holder, shares, Math.abs(shares) * 3])));
       await fill(await order("scout-1", "BUY", "buy", 99), "e1", 99, "2027-01-06T15:00:00Z");
+      await alloc("e1", [["owner", 66], ["A", 33]]);
       await fill(await order("scout-2", "BUY", "buy", 51), "e2", 51, "2027-02-06T15:00:00Z");
+      await alloc("e2", [["owner", 34], ["A", 17]]);
       await fill(await order("redeem-a", "SELL", "redeem-sell", 50), "e3", 50, "2027-03-06T15:00:00Z");
-      // 150 股里卖 50：scout-1 99 × 1/3 = 33，scout-2 51 × 1/3 = 17。
+      await alloc("e3", [["A", -50]]);
+      // A 名下 scout-1 33 股、scout-2 17 股，卖 50 股就扣这两档各自的 33 与 17。
       expect((await readPositions(q, t)).map((p) => [p.tier, p.shares])).toEqual([["scout-1", "66"], ["scout-2", "34"]]);
       await fill(await order("redeem-b", "SELL", "redeem-sell", 101), "e4", 101, "2027-03-07T15:00:00Z");
+      await alloc("e4", [["B", -101]]);
       await expect(readPositions(q, t)).rejects.toBeInstanceOf(PositionMismatchError);
     });
     const scenario = loadScenario("follow-passive");
@@ -107,14 +113,56 @@ describe("读取函数（真实表结构）", () => {
   });
 
   it("卖出按平均成本减剩余成本；买入条件只收这一档自己的（第三次审查 F5、F6）", async () => {
-    const fake = (rows: Array<Record<string, unknown>>) => ({ query: async () => ({ rows, rowCount: rows.length }) }) as unknown as Parameters<typeof readPositions>[0];
+    const fake = (rows: Array<Record<string, unknown>>, allocs: Array<Record<string, unknown>> = []) =>
+      ({ query: async (sql: string) => (sql.includes("from follow_allocations") ? { rows: allocs, rowCount: allocs.length } : { rows, rowCount: rows.length }) }) as unknown as Parameters<typeof readPositions>[0];
     const buy = { intent_key: "scout-1", purpose: "buy", side: "BUY", quantity: "100", price: "3", filled_at: "2027-01-04T15:00:00Z", execution_id: "b1" };
-    expect((await readPositions(fake([buy, { ...buy, execution_id: "r1", intent_key: "redeem-a", purpose: "redeem-sell", side: "SELL", quantity: "50" }]), "e2e-position"))[0]).toMatchObject({ shares: "50", cost: "150.00" });
+    const pool = [{ fill_id: "b1", holder: "owner", shares: "50" }, { fill_id: "b1", holder: "A", shares: "50" }, { fill_id: "r1", holder: "A", shares: "-50" }];
+    expect((await readPositions(fake([buy, { ...buy, execution_id: "r1", intent_key: "redeem-a", purpose: "redeem-sell", side: "SELL", quantity: "50" }], pool), "e2e-position"))[0]).toMatchObject({ shares: "50", cost: "150.00" });
     expect((await readPositions(fake([buy, { ...buy, execution_id: "s1", intent_key: "scout-1-sell", purpose: "sell", side: "SELL", quantity: "25" }]), "e2e-position"))[0]).toMatchObject({ shares: "75", cost: "225.00" });
     const confirm = { ...buy, intent_key: "confirm", quantity: "1", results: [{ tier: "confirm", key: "rent", state: "met" }, { tier: "upgrade", key: "extra", state: "met" }, { tier: "confirm", key: "gap", state: "unmet" }] };
     expect((await readPositions(fake([confirm]), "e2e-position"))[0]?.conditionsAtBuy).toEqual(["rent"]);
     const scout2 = { ...buy, intent_key: "scout-2", results: [{ tier: "scout-1", key: "phase1", state: "met" }, { tier: "confirm", key: "rent", state: "met" }] };
     expect((await readPositions(fake([scout2]), "e2e-position"))[0]?.conditionsAtBuy).toEqual(["phase1"]);
+  });
+
+  it("地基返修 a3 F12：赎回只卖本人的份额——A 只在确认仓有 1 股时，只扣确认仓", async () => {
+    const rowsOf = (rows: Array<Record<string, unknown>>, allocs: Array<Record<string, unknown>>) =>
+      ({ query: async (sql: string) => ({ rows: sql.includes("from follow_allocations") ? allocs : rows }) }) as unknown as Parameters<typeof readPositions>[0];
+    const b = { intent_key: "scout-1", purpose: "buy", side: "BUY", filled_at: "2027-01-04T15:00:00Z", quantity: "1", price: "3" };
+    const rows = [1, 2, 3].map((i) => ({ ...b, execution_id: "b" + i }))
+      .concat({ ...b, intent_key: "confirm", quantity: "2", price: "5", execution_id: "b4", filled_at: "2027-02-04T15:00:00Z" })
+      .concat({ ...b, intent_key: "redeem-a", purpose: "redeem-sell", side: "SELL", execution_id: "s", filled_at: "2027-03-04T15:00:00Z" });
+    // 发起人 2/3、A 1/3：先锋仓三笔各 1 股按最大余数都归发起人；确认仓 2 股两人各 1 股。
+    const allocs = [
+      ...[1, 2, 3].map((i) => ({ fill_id: "b" + i, holder: "owner", shares: "1" })),
+      { fill_id: "b4", holder: "owner", shares: "1" }, { fill_id: "b4", holder: "A", shares: "1" },
+      { fill_id: "s", holder: "A", shares: "-1" },
+    ];
+    const p = await readPositions(rowsOf(rows, allocs), "e2e-position");
+    expect(p.map((x) => [x.tier, x.shares, x.cost])).toEqual([["scout-1", "3", "9.00"], ["confirm", "1", "5.00"]]);
+    // 赎回成交没有分摊、或卖的超过他本人的股数，都抛错。
+    await expect(readPositions(rowsOf(rows, allocs.slice(0, -1)), "e2e-position")).rejects.toBeInstanceOf(PositionMismatchError);
+    const over = rows.map((r) => (r.execution_id === "s" ? { ...r, quantity: "2" } : r));
+    await expect(readPositions(rowsOf(over, [...allocs.slice(0, -1), { fill_id: "s", holder: "A", shares: "-2" }]), "e2e-position")).rejects.toBeInstanceOf(PositionMismatchError);
+  });
+
+  it("地基返修 a3 F13、F14：分两日成交时记下最后一次买入日；日期按美东交易日，不按进程时区", async () => {
+    const fake = (rows: Array<Record<string, unknown>>) => ({ query: async () => ({ rows }) }) as unknown as Parameters<typeof readPositions>[0];
+    const b = { intent_key: "scout-1", purpose: "buy", side: "BUY", quantity: "1", price: "3", execution_id: "b1", filled_at: "2027-01-04T15:00:00Z" };
+    const [p] = await readPositions(fake([b, { ...b, execution_id: "b2", filled_at: "2027-01-06T15:00:00Z" }]), "e2e-position");
+    expect(p).toMatchObject({ boughtOn: "2027-01-04", lastBoughtOn: "2027-01-06" });
+    // 2027-01-06T03:30Z 是美东 1 月 5 日 22:30。
+    const [late] = await readPositions(fake([{ ...b, filled_at: "2027-01-06T03:30:00Z" }]), "e2e-position");
+    expect(late).toMatchObject({ boughtOn: "2027-01-05", lastBoughtOn: "2027-01-05" });
+    const tz = process.env.TZ;
+    process.env.TZ = "Asia/Tokyo";
+    try {
+      const [tokyo] = await readPositions(fake([{ ...b, filled_at: new Date("2027-01-05T15:00:00Z") }]), "e2e-position");
+      expect(tokyo?.boughtOn).toBe("2027-01-05");
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it("只返回已核验、没执行、没过期的指令；扫描记录过期或不完整时不可用", async () => {

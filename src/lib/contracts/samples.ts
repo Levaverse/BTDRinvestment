@@ -26,7 +26,7 @@ export const samples = {
   command: { scope, id: SAMPLE_UUID, kind: "sell", target: SAMPLE_UUID, payload: { shares: "32" }, submittedAt: "2027-01-06T15:00:00.000Z", verifyStatus: "verified", execStatus: "pending", verifiedAt: "2027-01-06T15:05:00.000Z" } satisfies Command,
   orderIntent: { scope, intentKey: "scout-1", attempt: 1, clientOrderId: "scout-1-1-0123456789abcdef0123456789", side: "BUY", purpose: "buy", limitPrice: "3.06", quantity: "32", status: "filled", fee: "0.17" } satisfies OrderIntent,
   fill: { scope, executionId: "exec_1", clientOrderId: "scout-1-1-0123456789abcdef0123456789", quantity: "32", price: "3.05", filledAt: "2027-01-06T15:02:00.000Z" } satisfies Fill,
-  position: { scope, tier: "scout-1", shares: "32", cost: "97.60", boughtOn: "2027-01-06", conditionsAtBuy: ["phase1-delivered"] } satisfies Position,
+  position: { scope, tier: "scout-1", shares: "32", cost: "97.60", boughtOn: "2027-01-06", lastBoughtOn: "2027-01-06", conditionsAtBuy: ["phase1-delivered"] } satisfies Position,
   systemState: { scope, mode: "live", pauseLevel: "none", pauseReasons: [], acknowledgedFlags: [], followSwitch: "off", followEverOn: false, updatedAt: "2027-01-06T15:00:00.000Z", updatedBy: "set-mode.sh" } satisfies SystemState,
   scanReceipt: { scope, scannedAt: "2027-01-06T14:45:00.000Z", complete: true, latestAccession: "0000000000-27-000001", allJudged: true } satisfies ScanReceipt,
   follower: { scope, id: SAMPLE_UUID, privyUserId: "did:privy:aaaaaaaaaaaaaaaaaaaaaaaaa", signerAddress: "0x00000000000000000000000000000000000000f1", email: "follower_0001@example.com", approvedAt: "2027-01-02T10:00:00.000Z", status: "approved", testAccount: false } satisfies Follower,
