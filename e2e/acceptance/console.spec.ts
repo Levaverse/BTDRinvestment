@@ -127,8 +127,29 @@ test("console:totp-late 指令在 50 分钟后才被处理，提交时正确的�
   await ui(page, "sell.approve").click();
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   await run.scenario("console-sell", { step: "late" });
-  expect((await commandsFor(run, good))[0]).toMatchObject({ verify_status: "verified" });
-  expect((await commandsFor(run, stale))[0]?.verify_status).not.toBe("verified");
+  const [goodCmd] = await commandsFor(run, good);
+  expect(goodCmd).toMatchObject({ verify_status: "verified" });
+  // 第七轮审查 F3：原来只断言"提交时就过期的码没核验通过"——指令还在待核验、或者根本没落库也能过。
+  // 改为要明确拒绝的证据（plan 4.6"提交时就过期的无效"、"成功、失败、过期、锁定，都要删码"）：
+  // 这条指令落了库、只有一条、核验状态是拒绝（failed）或过期（expired）之一（plan 没规定是哪一个，两个都认）并写明原因，没有核验时间；
+  // 没有占用任何周期（totp_uses 里没有它）；存下的码已删；那条建议没被确认。
+  const staleCmds = await commandsFor(run, stale);
+  expect(staleCmds).toHaveLength(1);
+  const [staleCmd] = staleCmds;
+  expect(staleCmd).toMatchObject({ kind: "sell", produced_by: "console.web", verified_at: null });
+  expect(staleCmd?.verify_status, "提交时就过期的码被明确拒绝").toBe(staleCmd?.verify_status === "expired" ? "expired" : "failed");
+  expect(String(staleCmd?.reason ?? "")).not.toBe("");
+  const uses = await run.rows("totp_uses");
+  expect(uses.map((u) => u.command_id)).toEqual([goodCmd?.id]);
+  expect((await run.rows("command_secrets")).filter((c) => c.command_id === staleCmd?.id)).toEqual([]);
+  expect((await run.rows("sell_proposals")).find((p) => p.id === stale)?.status).toBe("open");
+  // 页面上：有效的那条显示"已核验"；过期的那条不再显示"已提交，等待核验"，也不显示"已核验"。
+  // 名称表（plan 第 14 节）没有"核验没通过"这一项，页面上能断言的只有这两样；缺的名称记在 docs/decisions/foundation.md 第七轮 F3。
+  await openProposal(page, run, "@proposal-1");
+  await expect(ui(page.locator("main"), "sell.verified")).toBeVisible();
+  await openProposal(page, run, "@proposal-2");
+  await expect(ui(page.locator("main"), "sell.submitted")).toHaveCount(0);
+  await expect(ui(page.locator("main"), "sell.verified")).toHaveCount(0);
 });
 
 test("console:totp-replay 同一个动态码再用一次被拒；两条指令同时用同一个码只有一条有效；核验途中中断再跑结果不变；处理完后数据库里没有码", async ({ page, run }) => {
@@ -190,6 +211,18 @@ test("console:totp-lock 连错 5 次后，正确的码 1 小时内也被拒，�
   expect(cmds.some((c) => c.verify_status === "locked")).toBe(true);
   expect((await run.rows("totp_locks"))[0]).toMatchObject({ failures: 5 });
   expect((await run.rows("notifications")).filter((n) => n.template === "totp-locked")).toHaveLength(1);
+  // 第七轮审查 F3 举一反三：上面只证明了"没有核验通过""有一条是锁定"。追加明确拒绝的证据（plan 4.6）：
+  // 六条指令都落了库；前四条错码是拒绝（failed），第五条错码是拒绝或锁定（触发锁定的那一次，plan 没规定记哪一个）；
+  // 锁定之后提交的正确码那一条是锁定（locked），也就是被锁拒绝，而不是还在待核验；它提交时锁还没到期；没有占用任何周期，码都已删。
+  const ordered = [...cmds].sort((a, b) => new Date(String(a.submitted_at)).getTime() - new Date(String(b.submitted_at)).getTime());
+  expect(ordered).toHaveLength(6);
+  expect(ordered.slice(0, 4).map((c) => c.verify_status)).toEqual(["failed", "failed", "failed", "failed"]);
+  expect(ordered[4]?.verify_status).toBe(ordered[4]?.verify_status === "locked" ? "locked" : "failed");
+  expect(ordered[5]).toMatchObject({ verify_status: "locked", verified_at: null });
+  const [lock] = await run.rows("totp_locks");
+  expect(new Date(String(lock?.locked_until)).getTime()).toBeGreaterThan(new Date(String(ordered[5]?.submitted_at)).getTime());
+  expect(await run.rows("totp_uses")).toEqual([]);
+  expect(await run.rows("command_secrets")).toEqual([]);
 });
 
 test("console:double-submit 连点两次同意卖出，只有一条有效确认", async ({ page, run }) => {
@@ -201,6 +234,15 @@ test("console:double-submit 连点两次同意卖出，只有一条有效确认"
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   await run.scenario("console-sell", { step: "verify", attempt: 2 });
   expect((await commandsFor(run, id)).filter((c) => c.verify_status === "verified")).toHaveLength(1);
+  // 第七轮审查 F3 举一反三：上面只证明了"核验通过的只有一条"，第二次点击写出的指令停在待核验也能过。
+  // 追加：这条建议的每条指令都已处理——一条核验通过，其余（如果页面发了第二条）同一个码再用被拒（failed，plan 4.6"同一个动态码再用一次被拒"）；
+  // 只占用了一个周期，指向核验通过的那条；码都已删。
+  const cmds = await commandsFor(run, id);
+  expect(cmds.filter((c) => c.verify_status !== "verified").map((c) => c.verify_status)).toEqual(cmds.slice(1).map(() => "failed"));
+  const uses = await run.rows("totp_uses");
+  expect(uses).toHaveLength(1);
+  expect(uses[0]?.command_id).toBe(cmds.find((c) => c.verify_status === "verified")?.id);
+  expect(await run.rows("command_secrets")).toEqual([]);
 });
 
 test("console:bound 确认只对那一条建议有效，绑定股数、价格下限和有效期（到下一个常规时段结束）；过期或已用的显示已失效", async ({ page, run }) => {
