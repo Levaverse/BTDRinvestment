@@ -22,6 +22,9 @@
 | debug.cleanup | 调试页 | button | 清理本次数据 |
 | debug.done | 调试页 | text | 完成 |
 | status.mode | 状态页 | heading | 运行模式 |
+| status.pauseNone | 状态页 | text | 正常 |
+| status.pauseBuy | 状态页 | text | 停买 |
+| status.pauseAll | 状态页 | text | 全停 |
 | status.tiers | 状态页 | heading | 三档条件 |
 | status.positions | 状态页 | heading | 持仓 |
 | status.latest | 状态页 | heading | 最近结论 |

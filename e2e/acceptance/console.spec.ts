@@ -54,6 +54,10 @@ test("console:status 首页看到模式、暂停状态、三档逐条条件（�
   for (const key of ["condition.met", "condition.unmet", "condition.pending", "condition.unknown"] as const) await expect(ui(main, key).first(), key).toBeVisible();
   await expect(main).toContainText("live");
   await expect(main).toContainText("32");
+  // 追加（发起人 2026-12-29 定，报告第 8 条，CR-010）：运行模式那一块显示当前暂停级别，名称取计划第 14 节的 status.pause*；场景是停买。
+  const mode = block(main, "status.mode");
+  await expect(ui(mode, "status.pauseBuy")).toBeVisible();
+  for (const key of ["status.pauseNone", "status.pauseAll"] as const) await expect(ui(mode, key), key).toHaveCount(0);
   // 地基返修 a5 F20：三档逐条状态在"三档条件"那一块里，按场景预置的四条结果各一条，并带着各自的依据（静态图例不会有这些依据）。
   const tiers = block(main, "status.tiers");
   // 收尾返修（a7 F20 与 a5 F20 统一）：场景改为按规则文件列全三档的全部 12 条条件（先锋仓 3、确认仓 4、升级仓 5），
@@ -84,6 +88,10 @@ test("console:status 首页看到模式、暂停状态、三档逐条条件（�
   await page.goto("/");
   await expect(ui(block(main, "status.issues"), "status.issues")).toBeVisible();
   await expect(ui(main, "status.deliveryFailed")).toHaveCount(0);
+  // 追加（报告第 8 条）：没有暂停的场景（console-base），运行模式那一块显示"正常"，不显示停买、全停。
+  const quietMode = block(main, "status.mode");
+  await expect(ui(quietMode, "status.pauseNone")).toBeVisible();
+  for (const key of ["status.pauseBuy", "status.pauseAll"] as const) await expect(ui(quietMode, key), key).toHaveCount(0);
 });
 
 test("console:sell-confirm 打开一条卖出建议看到档、股数、理由、价格下限、有效期；输入正确动态码点同意卖出，显示已提交等待核验，处理后显示已核验", async ({ page, run }) => {
