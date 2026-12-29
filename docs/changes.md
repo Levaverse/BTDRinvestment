@@ -245,3 +245,23 @@
 - 回退方式：2.2、2.3 三行、2.4 `R3` 改回 CR-006 并回后的写法；`facts:rate`、`facts:extract`、`facts:quote-missing`、`rules:scout-buy` 改回；去掉 4.3 的三条、4.4 的 V-13 记录、V-13、SEC-04 新加的一句和样例 `sec-older-lookup`。
 - 批准（你，日期）：发起人 2026-12-26 在对话中同意（原话："登"），待定点 2026-12-26 答复"按推荐"，AI 代记
 - 状态：已并回（904690f）
+
+### CR-008：心跳失败"在状态页可见"改由 `console:status` 证明
+
+- 提出者与日期：AI，2026-12-29（E1 地基返修时发现：两轮 3.2b 审查都把 `notify:heartbeat-body` 没看状态页列为必修，独立仲裁维持；地基返修报告 `docs/stage0-report.md`"第一轮审查返修"里列为要你决定的第 1 项）
+- 原来是什么：4.7 的 `notify:heartbeat-body` 写"记为心跳失败并在状态页可见"。状态页（`/`）归 `console`，而 `notify` 在 `docs/modules.json` 里不依赖 `console`；`notify` 的锁定用例打开状态页，契约矩阵会报跨板块缺口，照现在的依赖写不出来。
+- 改成什么：
+  1. `notify:heartbeat-body` 只证明数据这一层：返回 200 但正文是 `OK (not found)` 时，心跳任务记为失败，并写入一条状态级通知；本用例不打开状态页。
+  2. `console:status` 加一条：场景里经 W-04（`src/lib/notify/outbox.ts#enqueue`）预置一条心跳送达失败的状态级通知时，"异常"里显示"送达失败"（名称表已有的 `status.deliveryFailed`）。它的跨板块条件加 W-04；接线表 W-04 的消费者用例加 `console:status`。
+  3. 板块顺序和依赖不变，`docs/modules.json` 不动，两个板块的锁定用例数不变。
+- 为什么现在改：地基正在按审查返修，锁定用例还没随地基冻结；这一条不改，审查每轮都会报必修，地基过不了 3.2b。发起人 2026-12-29 在三个方案里选了推荐的这一个（另两个是让 `notify` 依赖 `console`，要改板块顺序；或者不改、每轮豁免）。
+- 影响的板块：`notify`（`notify:heartbeat-body` 少一处页面断言）、`console`（`console:status` 多一处页面断言，读 W-04 写入的通知）。其他板块不变。
+- 影响的锁定验收与测试数据：
+  1. `notify:heartbeat-body`：去掉"在状态页可见"的页面断言，保留"心跳记为失败""心跳端点确实被请求过"，加"写入一条状态级通知"。
+  2. `console:status`：场景加一条经 W-04 写入的心跳送达失败通知，断言"异常"里显示 `status.deliveryFailed`。
+  3. 地基按上面两条改 `e2e/acceptance/notify.spec.ts`、`e2e/acceptance/console.spec.ts`、对应场景文件、`e2e/support/required-tests.json` 和 `docs/wiring.md`；用例数不变。
+- 影响的受保护路径、守卫或发布链：无。锁定验收由地基在冻结前改，改动随地基 PR 走 3.2b 审查。
+- 影响的计划小节：文首说明、4.6（`console:status`）、4.7（`notify:heartbeat-body`）、第 6 节跨板块依赖表 W-04 的消费者用例。
+- 回退方式：两条用例和 W-04 那一格改回原写法，去掉文首这一行；地基的用例和场景跟着改回。
+- 批准（你，日期）：发起人 2026-12-29 在对话中同意（原话："按推荐方案处理"），AI 代记
+- 状态：已并回（与本单同一个 PR）
