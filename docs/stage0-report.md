@@ -82,7 +82,7 @@
 
 ### 3.1 合并前（E2 动作 2～5）
 
-1. **把 e2e 工作流的改动移进 `.github/`**（E2 动作 3）：本机检出 `stage-0`，合进 `main` 的最新更新后，对照 `diff .github/workflows/e2e.yml stage0/github/workflows/e2e.yml`（只多三行：一行注释、`DEBUG_TOKEN`、`EXPECTED_DATABASE_HOST`），确认后 `mv stage0/github/workflows/e2e.yml .github/workflows/e2e.yml`，删掉 `stage0/` 目录，用你的账号提交并推回 `stage-0`。
+1. **把工作流的改动移进 `.github/`**（E2 动作 3）：本机检出 `stage-0`，合进 `main` 的最新更新后，逐个对照：`diff .github/workflows/e2e.yml stage0/github/workflows/e2e.yml`（只多三行：一行注释、`DEBUG_TOKEN`、`EXPECTED_DATABASE_HOST`）；`diff .github/workflows/ci.yml stage0/github/workflows/ci.yml`（第一轮审查返修 R1-F18 加的：`verify` 作业挂一个 `postgres:17` 服务容器，`verify` 之后多一步在容器里跑 `src/lib/db/rls.test.ts`，带 `TEST_POSTGRES_URL`，没有密钥）。确认后把两个文件 `mv` 到 `.github/workflows/` 下同名位置，删掉 `stage0/` 目录，用你的账号提交并推回 `stage-0`。
 2. **GitHub → 仓库 → Settings → Secrets and variables → Actions**：
    - **Secrets** 页签 → New repository secret：`DEBUG_TOKEN`，值为一个至少 32 字符的随机值（和下面 Vercel Preview 的 `DEBUG_TOKEN` 同一个值）。`VERCEL_AUTOMATION_BYPASS_SECRET` 按模板已有就不用动。
    - **Variables** 页签 → New repository variable：`EXPECTED_DATABASE_HOST`（Neon 测试项目的**直连**主机名，不含 `-pooler`）、`EXPECTED_DATABASE_NAME`（默认 `neondb`）。`MAINTAINER_GITHUB_LOGIN`、`TEST_VERCEL_DEPLOYMENT_ENV`、`TEST_VERCEL_PROJECT_ID`、`TEST_VERCEL_ACTOR_ID`、`TEST_VERCEL_PROJECT_SLUG`、`TEST_VERCEL_PREVIEW_SUFFIX` 按 D1 已配就不用动。
@@ -249,3 +249,73 @@ review-run: trusted-missing .ai/bin/x 不在固定的 main 提交上，无法确
 2. 回到这个任务，原样重跑工作流的 `review` 节点（`node .ai/bin/review-run.mjs review --local-commit --author anthropic`）。它会重新 fetch、固定新的 `main`，生成 `<git 公共目录>/review-trusted/<新提交号>/` 可信副本，再按 3.2b 审 `stage-0` 的头。
 3. 审查通过以后，工作流照常开草稿 PR，用 `submit-local` 交回执，然后按第 3 节走 E2、E3 两道门。审查要求修改的话，算进"最多修 2 轮"的次数。
 4. 如果 `stage-0` 需要你在 `main` 更新之后合一次 `main`：只有 `node .ai/bin/overlap.mjs <头提交号>` 报 `sync-needed` 时才合；只改一行 `.ai/` 注释，一般不需要合。
+
+## 第一轮审查返修
+
+> 来源：两次 3.2b 审查（Codex gpt-6.3-astra、high），回执被审查脚本拒收，没走到自动返修，由这次会话人工返修。"R1"是第一次（22 条），"R2"是第二次（20 条），编号是各自 REVIEW-FINDINGS 里的 `id`。两次说同一处问题的合成一条。两次审查都跑完了，说明第 8 节那个可信自检卡点已经不挡路，第 7、8 节只作历史记录保留。
+> 做法：每条先用审查给的 repro，或者自己写的用例在旧代码上确认问题存在（把相关文件换回 `75aa149` 的版本跑新用例，看它失败），再修；修完新用例通过。所有提交都是在 `75aa149` 之上追加的，没有改写已有提交。
+
+### 逐条结论
+
+| 来源 | 结论 | 改了哪些文件 | 新增或改动的用例 | 提交 |
+|---|---|---|---|---|
+| R1-F1（交付开关与 required-tests diff 冲突） | 按要求不改 | — | — | — |
+| R1-F2、R2-F1 授权不看生效日与到期日 | 已修。还要求操作、授权对象、资源范围、所需最小权限、上限几格都写了，且不是 `[…]` 模板占位；按美东日期判断，生效日期 ≤ 今天 < 到期日（到期日当天起失效） | `src/runner/gates.ts`、`src/runner/admin.ts` | `gates.test.ts`："授权清单 > 未到生效日、已到或过了到期日、日期不合法、缺内容、仍是模板占位的行都不算"（新）；"只认编号 P16-n 且撤销日期为空的行"改为传入日期 | `80f0410` |
+| R1-F10、R2-F2 `delivered()` 把整个对象和 `true` 比较 | 已修。只认 `{"delivered": true}`，未登记的板块名、坏 JSON 都按没交付；逻辑移到无副作用的 `src/runner/evidence.ts` 以便单测 | `src/runner/evidence.ts`（新）、`src/runner/admin.ts` | `evidence.test.ts`："交付开关"两条 | `80f0410` |
+| R1-F11、R2-F3 停机日也算正常 shadow 交易日 | 已修。每个交易日要有 `prices.daily`、`rules.decide`、`trading.reconcile` 各至少一次 ok，并且没有失败、中断、漏跑（应跑却停在 pending）和自动暂停 | 同上 | `evidence.test.ts`："连续正常的 shadow 交易日"四条（停机三天记 0 天，旧实现记 3 天） | `80f0410` |
+| R1-F3 `lockedPrincipal` 把 ended 当 frozen，缺份额的快照也放行 | 已修。`ended` 返回 `lock-ended`（不可下单）；快照要有发起人一行，分子等于本金，分母等于总本金，本金合计等于总本金，持有人不重复，发起人本金一格和发起人那一行一致 | `src/lib/contracts/follow.ts` | `contracts.test.ts`："锁定本金…"追加 ended 和六种坏快照；`fixture-allocations.test.ts`："场景里的已冻结快照"（锁定场景里写了总本金的快照都可读） | `cb745c1` |
+| R1-F4 `holderAllocation` 有成交没分摊时返回空，也不核对金额和手续费 | 已修。订单带快照版本却没有分摊、快照版本和订单不一致、股数合计不等于成交（卖出记负）、金额合计不等于股数 × 价、订单各笔成交的分摊手续费合计不等于订单手续费（各笔都分摊完以后才核对），都会抛错；只用发起人本金（没有快照版本）的订单返回空 | 同上 | `contracts.test.ts`："分摊合计和成交对不上时抛错"重写并加了四种情况（原来插的成交没有订单，现在补上订单） | `cb745c1` |
+| R2-F13 `readPositions` 遇到赎回卖出就抛错 | 已修。`purpose = redeem-sell` 按当时各档股数的比例，用最大余数法摊到各档；夹具同时改正（见下面的夹具改动 ③） | `src/lib/contracts/position.ts`、`e2e/fixtures/scenarios/follow-passive.json` | `contracts.test.ts`："赎回卖出按各档股数比例摊；follow-passive 已清仓变体的整仓卖出能读回 0 股" | `cb745c1` |
+| R2-F14 分摊手续费不守恒 | 已修，而且问题比审查说的广：普查全部场景后，`allocation-pool`、`follow-passive`、`follow-redeem-cash`、`redemption-verified`、`follow-view` 五个场景的买入分摊手续费都是 0；`trading-*` 场景是对的 | 五个夹具、`e2e/acceptance/follow.spec.ts` | `fixture-allocations.test.ts`（新，按场景加变体逐个核对股数、手续费、金额是否符合最大余数法；在旧夹具上 8 个组合失败）；`follow:redeem-cash` 的期望改正 | `cb745c1` |
+| R2-F15 `follow-view` 的 33 股与 1800 的快照不符 | 已修。成交从 99 股改成 119 股，按 1000/500/300 用最大余数法分，正好是 A 33、B 20、发起人 66，所以锁定用例断言的 33 股、99.00 不用动 | `e2e/fixtures/scenarios/follow-view.json` | 同上 | `cb745c1` |
+| R1-F5 `judgePayout` 又除了一次一百万 | 已修。`transfer.value` 统一用适配器的格式（6 位小数的 USDC，如 `619.000000`），不是这个格式的一律判"金额不符" | `src/lib/adapters/chain/parse.ts`、`src/lib/adapters/variants.test.ts` | `variants.test.ts` CH-06：样例的原始整数先像适配器那样换成金额再核对，另加原始整数、`"619"` 两条反例 | `e1de92b` |
+| R2-F11 区块时间不合法时仍可能判为已付 | 已修。任一方时间读不出就判"金额不符" | 同上 | CH-06 加了两条时间不合法的反例 | `e1de92b` |
+| R1-F6、R2-F10 翻到 50 页还有 `pageKey` 也返回成功 | **部分修**。翻到上限还有下一页时返回"不可用"，不再认领。`fromBlock` 仍从 `0x0` 开始，原因：把认领窗口换算成区块号，要么按每条链的出块时间估（估错就漏），要么用 `eth_getBlockByNumber` 二分查找（每轮几十个请求，锁定场景的 Mock 也要跟着改）。从 `0x0` 查不会漏，查不完时判不可用已经挡住了错误认领。要不要加区块窗口由你决定（见下面"需要你决定"） | `src/lib/adapters/chain/index.ts` | `chain/chain.test.ts`（新）："usdcTransfersTo 翻页"三条 | `e1de92b` |
+| R1-F7、R2-F12 扫描时间在未来也算有效 | 已修。返回 `scan-future`（不可用） | `src/lib/contracts/scan-receipt.ts` | `contracts.test.ts`："只返回已核验、没执行、没过期的指令；扫描记录过期或不完整时不可用"追加两条 | `e1de92b` |
+| R1-F12、R2-F4 发布目录是 root 独占的 700 | 已修。`lib.sh` 新增 `release_perms`（目录 755、文件 644、原来可执行的保持可执行，谁都不能写），`deploy.sh` 在 chown 之后调用 | `scripts/runner/lib.sh`、`scripts/runner/deploy.sh` | `scripts/runner/runner-scripts.test.ts`（新）："deploy.sh 的发布目录权限"两条 | `18a778d` |
+| R1-F13 Codex 子进程在只读挂载里建不了工作目录 | 已修。`ReadWritePaths` 加上 `/var/lib/btdr-codex`；这个目录归 btdr-codex、权限 700，runner 用户仍然进不去 | `scripts/runner/systemd/btdr-runner.service` | `runner-scripts.test.ts`："systemd 单元" | `18a778d` |
+| R1-F14、R2-F5 隔离恢复只比主机名 | 已修。不再比主机名，改成两边都读一个标记：目标库必须是 `btdr.restore_target = 'isolated'`，正式库要读得到、而且不带这个标记，任一边读不到就拒绝。正式库的标记在 runner 的环境里读，连接串不经过 root 的 shell。运行手册第 5 节加了设标记的一步 | `scripts/runner/restore.sh`、`scripts/runner/lib.sh`、`docs/ops/runner-runbook.md` | `runner-scripts.test.ts`："restore.sh 的隔离库判断"两条 | `18a778d` |
+| R1-F15 runner 没登记 Privy 应用编号 | 已修。`NEXT_PUBLIC_PRIVY_APP_ID` 的环境加上 runner（它不是密钥），`.env.example` 重新生成，运行手册第 6 节列出 | `src/lib/env/spec.ts`、`.env.example`、`docs/ops/runner-runbook.md` | `runner-scripts.test.ts`："runner.env 的变量清单"（spec 里给 runner 的变量，手册第 6 节都要列出） | `18a778d` |
+| R1-F8、R2-F6 Mock 的 EDGAR 也能通过真实往返 | 已修。样板在 `details.edgar` 里写明是 `real` 还是 `mock`；`externalRoundtrip` 跑完以后按范围读回，必须是 `real`，而且这次运行写了一条带披露编号的记录。第 3.1 节第 4 步补了 `manual-test` 要覆盖的变量：`ADAPTER_MODE=sandbox`、`SEC_CONTACT_EMAIL`、Privy 那几项 | `scripts/real-chain-adapter.mjs`、`src/features/foundation/samples.ts`、本文件第 3.1 节 | `scripts/real-chain-adapter.test.ts`（新）："externalRoundtrip"三条；`samples.test.ts`（新）："edgarSample" | `d411904` |
+| R1-F9 用 Privy 登录的发起人在 `/debug` 看不到记录 | 已修。访问判断移到 `src/lib/debug/access.ts`：`manual-test`（预览环境、`REAL_CHAIN_ENABLED=1`）上用 Privy 登录的发起人，可以只读查看各 `e2e-` 范围的真实链路记录，不能跑场景。列表里也显示状态和简短原因，对应验收脚本"失败的那条写着'失败'和简短原因"。`isOwner` 改为导出 | `src/app/debug/page.tsx`、`src/lib/debug/access.ts`（新）、`src/lib/auth/session.ts` | `src/lib/debug/access.test.ts`（新）三条 | `d411904` |
+| R2-F7 `readBack` 依赖 Mock 登录 | 已修。本项目 callback、upload 都不适用，real-chain 脚本根本不会调用 `readBack`（只有 persistence 一项会用）。它现在和 `sendCallback`、`upload` 一样直接抛"不适用"；`/debug` 上的读回由你按 `docs/acceptance-script.md`"真实读取披露"一步，用 Privy 登录后人工核对 | `scripts/real-chain-adapter.mjs` | `real-chain-adapter.test.ts`："readBack" | `d411904` |
+| R2-F8 `edgarFailure` 请求意外成功也算合格的失败证据 | 已修。意外成功时不写记录（这个编号以前的记录也删掉），任务记失败 | `src/features/foundation/samples.ts` | `samples.test.ts`："edgarFailure"两条 | `d411904` |
+| R2-F9 lookup 的 count 用的是上游清单长度 | 已修。样板只写一条记录，`record_count` 为 1；lookup 的 `count` 改成按这个运行编号、这一类数出来的记录条数 | `samples.ts`、`src/app/api/debug/real-chain/route.ts` | `samples.test.ts`："上游有两条，这次只写一条记录…" | `d411904` |
+| R1-F16 浏览器外呼护栏只监听，不阻止 | 已修。`context.route` 和 `routeWebSocket` 在请求发出前就中止（`blockedbyclient`），命中的主机记进本轮共用的标记文件；之后每个用例开始前读这个标记，有记录就直接失败，等于整轮中止。`global-setup` 开跑前清掉上一轮的标记 | `e2e/support/egress.ts`（新）、`e2e/support/fixtures.ts`、`e2e/support/global-setup.ts` | `e2e/support/egress.test.ts`（新）三条 | `c023af3` |
+| R1-F17、R2-F19 W-19 的证明用例没有调用 `expectedVersusActual` | 已修。新增样板任务 `foundation.jobs-sample`，`jobs-missed` 场景跑它；`foundation:run-scenario` 追加断言：停在 pending 的 `prices.daily` 和完全没有记录的 `rules.decide` 都判为漏跑，这一轮不健康，pending 那一行仍留在表里 | `src/features/foundation/{samples,jobs}.ts`、`e2e/fixtures/scenarios/jobs-missed.json`、`e2e/acceptance/foundation.spec.ts` | `foundation:run-scenario`（追加）；`samples.test.ts`："jobsSample" | `bcfea47` |
+| R1-F19 账本并发样板没有断言恰好一个成功 | 已修 | `e2e/acceptance/foundation.spec.ts` | `foundation:holder-ledger` 追加 `raceWinners` 为 1 | `bcfea47` |
+| R2-F16 `follow:settlement` 先 toFixed(2) 再比，619.005 也能过 | 已修。另按 6 位小数的原始单位比付款金额和发起人所得；亏损和舍入两个变体还核对发起人账本余额不变（零头没有归发起人）。原来的断言都保留 | `e2e/acceptance/follow.spec.ts` | `follow:settlement` | `bcfea47` |
+| R2-F17 `follow:payout-verify` 缺链不对的情况，复用交易编号只断言"不是已付" | 已修。夹具加了 `@wrong-chain`（付款单在 Base，转账在 Arbitrum，Base 上回执为空）；断言它是"金额不符"。复用的交易编号要求：付款单还在、没记上这个交易编号、那条付款凭证指令 `exec_status = failed` 且有原因。`docs/wiring.md` 场景约定补了"指令被拒"一条 | `e2e/fixtures/scenarios/follow-payout-verify.json`、`e2e/acceptance/follow.spec.ts`、`docs/wiring.md` | `follow:payout-verify`（标题补"链不对"） | `bcfea47` |
+| R2-F18 `notify:heartbeat-body` 不看状态页，也不确认心跳失败 | **部分修**。已经追加：心跳任务记为 `failed`，心跳端点确实被请求过。没做的是状态页那一半：状态页（`/`）归 `console`，而 `notify` 在 `docs/modules.json` 里不依赖 `console`，所以在 notify 的用例里打开状态页会被契约矩阵报跨板块缺口；按"console 交付了才看页面"写条件断言，又会被 lint 的 `no-conditional-expect` 拦下。见下面"需要你决定" | `e2e/acceptance/notify.spec.ts` | `notify:heartbeat-body`（追加两条） | `bcfea47` |
+| R1-F18 权限测试没在 CI 的 PostgreSQL 容器里跑 | 已修（CI 那一步待你移进 `.github/`）。`createTestDb` 设了 `TEST_POSTGRES_URL` 就连真正的 PostgreSQL 服务端：只许 localhost，每次先清掉测试用的 schema 和角色再重建；没设时照旧用 PGlite。暂存的 `stage0/github/workflows/ci.yml` 给 `verify` 作业挂了 `postgres:17` 服务容器，`verify` 之后用 `--no-file-parallelism` 跑 `rls.test.ts`。本机没有 PostgreSQL 服务端，也没有 Docker 守护进程，所以用 `pglite-socket`（走 PostgreSQL 线协议）代替服务端，把 `pg` 客户端这条路径跑通了：`rls.test.ts` 加 `contracts.test.ts` 共 42 条通过，连错端口会失败，指向非本机地址会被拒。**真正的 `postgres:17` 容器还没跑过**，第一次要在 CI 上看结果 | `src/lib/testing/pglite.ts`、`src/lib/env/spec.ts`、`.env.example`、`stage0/github/workflows/ci.yml`（新）、本文件第 3.1 节第 1 步 | `src/lib/testing/pglite.test.ts`（新）两条 | `c6e8481` |
+| R2-F20 `rls.test.ts` 把总表数写死为 38 | 已修。改成地基迁移建的 38 张表必须都在，其余各板块以后追加的表逐张按同样的规则核对（有 `scope`、`produced_by`，唯一键含 `scope`） | `src/lib/db/rls.test.ts`、`src/lib/testing/pglite.ts`（`extraMigrations`） | "板块追加迁移之后"两条：追加一张合规的表照样通过（旧实现会红，已用临时迁移在旧测试上复现），唯一键不含 `scope` 的照样拦下 | `c6e8481` |
+
+suggest 项（R1-F20、R1-F21、R1-F22）这次没做。
+
+### 锁定验收、夹具、场景的改动与理由（只追加或改正）
+
+1. `follow.spec.ts` 的 `follow:redeem-cash`：期望 399.35 **改正**为 399.18。理由：500.00 − 33 × 3.05 − A 分摊的手续费 0.17 = 399.18（plan 2.9"舍入"的例子：0.50 按 1/3、2/3 分，A 得 0.17）。原来的 399.35 没有扣手续费，和计划的守恒要求相矛盾。
+2. 五个夹具的买入分摊手续费由 0 改正为最大余数法的结果（1000/500：A 0.17，发起人 0.33；1000/500/300：发起人 0.28，A 0.14，B 0.08）；持有人账本的可用余额相应扣掉手续费（A 399.35→399.18，发起人 798.70→798.37，follow-view 里 A 为 399.21、B 为 238.92）。
+3. `follow-passive` 的 `cleared` 变体：卖单原来是 `redeem-a`、`purpose = sell`、99 股，却只给 A 分了 −33 股。改正为整仓确认卖出（`scout-1-sell`，99 股，手续费 0.50），A −33、发起人 −66 各自分摊。理由：如果这一笔是 A 的赎回卖出，A 就已经有一条处理中的赎回，计划规定被动赎回这时要直接跳过，用例要求的"生成一条被动赎回"就不可能成立；只有整仓卖光、A 名下变成 0 股，才是"已清仓"。
+4. `follow-view`：成交由 99 股改为 119 股，让 1800 的快照下 A 正好分到 33 股，用例断言的 33 股和 99.00 不用动。
+5. `follow-payout-verify`：追加 `@wrong-chain` 付款单、对应的付款凭证指令，以及 Base 的空回执和 Arbitrum（42161）的 Mock。已有的行一行没改。
+6. `jobs-missed`：原来是 W-19 的占位（步骤里没有任务）。现在补上 `data`（要看的轮次、应跑的任务），步骤跑 `foundation.jobs-sample`；原来预置的那一行没动。
+7. `follow:settlement`、`follow:payout-verify`、`notify:heartbeat-body`、`foundation:run-scenario`、`foundation:holder-ledger`：只追加断言，原有断言一条没删、期望值一个没放松；`follow:payout-verify` 的标题按计划 4.8 补上"链不对"。
+8. `e2e/support/fixtures.ts`、`global-setup.ts`：外呼护栏从"事后断言"改为"发出前中止 + 整轮中止"，比原来严。
+
+另外加了两项常驻核对，以后改夹具都要过：`src/lib/debug/scenario-seeds.test.ts`（全部 282 个场景加变体的组合都要能灌进真实表结构，约 23 秒）和 `src/lib/debug/fixture-allocations.test.ts`。
+
+### 验证
+
+- `corepack pnpm verify`：`Test Files 27 passed`、`Tests 550 passed`；`LABELS ok rows=89`；`REQUIRED-TESTS ok cases=134 unverified=134`；`SPEC-LINT files=22 findings=0`。`node .ai/bin/contract-matrix.mjs`：`gaps=0`。`corepack pnpm secrets`、`node scripts/check-stage0.mjs`（`problems=0`）都通过。
+- 本机 e2e（开发服务器加 PGlite 套接字库，`LOCAL_DATABASE_ROLE=on`，测试值只放在进程环境里，没有写进文件）：`foundation.spec.ts` 两个视口共 36 条，第一遍 34 条通过；没过的 2 条是桌面视口最先跑的 `login-owner`、`debug-guard`，都卡在开发服务器第一次编译页面时超时（第 4 节记过同样的现象），单独重跑两个视口 4/4 通过。预览上的 e2e 仍然要你跑。
+- 业务板块的 spec 因为交付开关是 `false` 都跳过了，改过的 follow、notify 用例只核对了能写出来、场景灌得进、lint 和登记对得上，没有实现可以跑（第 5 节）。
+
+### 需要你决定（`need_decision`）
+
+1. **R2-F18 状态页那一半**。可选：
+   - (a) 在接线表加一行（提供者 `console`、消费者 `notify`、入口 `/`），并把 `console` 加进 `notify` 的 `dependsOn`。这会改板块顺序，是计划层面的改动。
+   - (b) **推荐**：放到 `console:status`，场景预置一条 `level = status` 的心跳失败通知，断言"异常"里显示"送达失败"（`status.deliveryFailed`）。板块顺序不变，但要在计划 4.6 的 `console:status` 里写明这一条，并把 W-04 加进它的跨板块条件。
+   - 不做的话：`notify:heartbeat-body` 现在只证明数据那一层。
+2. **R1-F6/R2-F10 区块窗口**。推荐维持现状（从 `0x0` 查、查不完判不可用）：不会漏，也不会错认。要按计划 3.1 的字面意思加区块范围，需要先定换算办法（按出块时间估，还是二分查找），并改锁定场景的 Mock。
+3. **R1-F18**：请按第 3.1 节第 1 步把 `stage0/github/workflows/ci.yml` 移进 `.github/`；第一次在 CI 上跑真正的 `postgres:17` 时请看一眼"权限测试（PostgreSQL 服务容器）"这一步。

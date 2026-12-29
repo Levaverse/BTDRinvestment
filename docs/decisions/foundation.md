@@ -7,3 +7,16 @@
 - 为什么不在本分支修：自检读的是 `main` 上的文本；`.ai/` 是受保护路径。设 `REVIEW_RUN_TRUSTED` 跳过自检等于绕过守卫，没做。
 - 最小补丁（只改注释，不改行为）与重跑步骤：见 `docs/stage0-report.md` 第 8.4、8.5 节。
 - 状态：搁置，等维护者把补丁合进 `main`。
+
+## 第一轮审查返修里的小决定（2026-12-29，可撤回）
+
+- 授权到期日当天起算失效（生效日期 ≤ 今天 < 到期日，美东日期）。撤回：改 `src/runner/gates.ts#activeAuthorizations`。
+- shadow 交易日的"正常运行"证据：`prices.daily`、`rules.decide`、`trading.reconcile` 当天各至少一次 ok（`src/runner/evidence.ts#SHADOW_DAY_JOBS`）。撤回：改这个列表。
+- 隔离恢复改认数据库标记 `btdr.restore_target = 'isolated'`，不比主机名（运行手册第 5 节）。
+- 赎回卖出在持仓里按各档股数比例摊（`readPositions`）。
+- 指令执行时被拒：`exec_status = failed`、`reason` 非空（`docs/wiring.md`"场景约定"）。
+- manual-test 上 Privy 登录的发起人在 `/debug` 只读看真实链路记录（`src/lib/debug/access.ts`）。
+- 权限测试可以连本机的 PostgreSQL 服务端（`TEST_POSTGRES_URL`，只许 localhost），CI 的容器步骤暂存在 `stage0/github/workflows/ci.yml`。
+- need_decision：R2-F18 状态页那一半、转账查询的区块窗口，见 `docs/stage0-report.md`"第一轮审查返修"。
+- 上一节的 `review-run.mjs` 卡点：两次审查都已经跑完，不再挡路。
+
