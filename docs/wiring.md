@@ -262,3 +262,4 @@ Claude 一方把 `POST /v1/messages` 返回的文字段拼起来读（`stop_reas
   - W-25：`foundation.receive-sample` 的 `details.deposits`（缺字段的一条为 `review`）。
   - W-34：`foundation:login-owner` 另开子运行跑 `privy-sample#sample`（`foundation.privy-sample`）。
   - S-05 起的拒绝一半：同一个 `tables-roundtrip` 场景里的 `foundation.tables-reject`，每张表各试两种不合契约的写入，`details.rejections` 全是 `rejected`、没有残留。
+- **分段板块跑本段锁定用例**（计划第 7 节，第 9 轮审查 F1）：`trading`、`follow`、`console` 的每段 PR 交付开关保持 `false`，用 `corepack pnpm e2e --grep '<这一段的正则>'` 跑本段并把结果贴进 PR；开关为 `false` 时，只有运行器命令行显式给了非空的 `--grep`（或 `-g`），这三份 spec 里被选中的用例才照跑，没给就整份跳过（CI 的全量 e2e 照旧跳过）。各段的编号照计划 4.5、4.6 与 console 节抄在 `e2e/support/delivered-gate.ts#SEGMENTS`；本段的正则用 `segmentGrep(<板块ID>, <段号，从 1 起>)` 取，它按编号整段匹配（`trading:trial` 不会带上 `trading:trial-gate`）。其余业务板块不分段，开关为 `false` 时加 `--grep` 也整份跳过。最后一段的 PR 才把开关改为 `true`，之后由 `check-delivered.ts` 按两个视口核对全部编号。
