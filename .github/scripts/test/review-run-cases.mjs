@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { arbitrationEntries, findingKey, statusOf } from "../review-record.mjs";
 import {
-  ARG_SAFE, CLI_ARGS, carriedSuggestions, fitReceipt, judgeRun, parseArbitration, parseArgs, priorRounds, reproShape, resolveAuthor, run, taskOf,
+  ARG_SAFE, CLI_ARGS, carriedSuggestions, dependencyClosure, fitReceipt, judgeRun, localImports, parseArbitration, parseArgs, priorRounds, reproShape, resolveAuthor, run, taskOf,
 } from "../../../.ai/bin/review-run.mjs";
 import { gitBlobId } from "../../../.ai/bin/trusted-export.mjs";
 import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
@@ -352,6 +352,15 @@ describe("review：流程与退出码", () => {
     assert.equal(await fallback.go("review", "12", "--author", "google"), 0, fallback.printed.join("\n"));
     assert.equal(fallback.readRound("shop", 1, "receipt.json").reviewerFamily, "openai");
   });
+  test("第一次意见超长（回执校验会拒收）→ 按格式重问一次，提示里写明字数上限；第二次合格就照常出回执", async () => {
+    const long = answer("changes", [must({ repro: "corepack pnpm vitest run " + "x".repeat(1000) })]);
+    const world = makeWorld(named("toolong"), { cli: { claude: [long, answer("approve")] } });
+    assert.equal(await world.go("review", "12", "--author", "openai"), 0, world.printed.join("\n"));
+    const prompts = world.state.spawns.filter((call) => call.command === "claude" && call.input).map((call) => call.input);
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1], /上一次的回复没有按格式收尾（too-long），意见至多 30 项，repro 至多 1000 字，其余字符串各至多 300 字，都不含换行等控制字符，只按最后的格式收尾。\n$/);
+    assert.equal(world.readRound("shop", 1, "receipt.json").verdict, "approve");
+  });
   test("两次调用都失败且没有别的候选 → 20（cli-failed）；两次格式都不对 → 20（format）", async () => {
     const dead = makeWorld(named("dead"), { available: ["claude"], cli: { claude: [null, null] } });
     assert.equal(await dead.go("review", "12", "--author", "openai"), 20);
@@ -477,6 +486,29 @@ describe("review：流程与退出码", () => {
     const marked = makeWorld(named("marked"), { pr: { body: "<!-- author-family: openai -->\n正文" }, cli: { claude: [answer("approve")] } });
     assert.equal(await marked.go("review", "12"), 0);
     assert.equal(marked.readRound("shop", 1, "receipt.json").authorSource, "pr-body");
+  });
+});
+
+// 上面的假世界里 main 上的脚本是假文本，测不到真文件自己的写法；这里用仓库里真实的文件跑一遍可信自检的依赖闭包。
+// E1 实测：真文件第 236 行注释里举例写了带引号的 ./x，被当成依赖，main 上找不到，审查在开始前就以 trusted-missing 退出。
+describe("可信自检的依赖闭包（仓库里的真文件）", () => {
+  const ROOT = new URL("../../../", import.meta.url);
+  const readReal = (file) => {
+    try {
+      return readFileSync(new URL(file, ROOT), "utf8");
+    } catch {
+      return null;
+    }
+  };
+  test("从 .ai/bin/review-run.mjs 出发能走完，算进来的每个依赖都是仓库里真有的文件", () => {
+    const files = dependencyClosure(readReal, [".ai/bin/review-run.mjs"]);
+    for (const file of [".ai/bin/review-run.mjs", ".ai/bin/trusted-export.mjs", ".github/scripts/review-record.mjs", ".github/scripts/change-classes.mjs", ".github/scripts/tier.mjs"]) {
+      assert.ok(files.includes(file), "闭包漏了 " + file);
+    }
+    for (const file of files) assert.ok(existsSync(new URL(file, ROOT)), "闭包里有仓库里不存在的文件：" + file);
+  });
+  test("扫描不分注释：注释里带引号的相对路径也会被算成依赖（所以注释里不要这样写）", () => {
+    assert.deepEqual(localImports('// 例如 import "./x"\nimport { a } from "./a.mjs";\n'), ["./a.mjs", "./x"]);
   });
 });
 

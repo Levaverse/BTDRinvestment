@@ -233,7 +233,8 @@ export function ensureTrustedCopy(io, mainSha) {
   return exportTrustedCopy({ git: (args) => io.git(args), base: trustedBase(io), mainSha, randomHex: (length) => io.randomHex(length) });
 }
 
-// 文本里的本地 import（相对路径）：import … from "./x"、export … from "./x"、import "./x"、import("./x")。
+// 文本里的本地 import（相对路径，以 ./ 或 ../ 开头）：import … from、export … from、只写路径的 import，以及动态 import()。
+// 扫的是全文，不分注释和代码（宁可多算、不能漏算）：注释里不要写带引号的相对路径示例，否则会被当成依赖，main 上找不到时可信自检就停在 trusted-missing。
 export function localImports(text) {
   const found = new Set();
   for (const pattern of [/\b(?:import|export)\s[^"'`;]*?\bfrom\s*["']([^"']+)["']/g, /\bimport\s*["']([^"']+)["']/g, /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g]) {
@@ -596,7 +597,8 @@ function invokeReviewer(io, cli, prompt, cwd, resultPath, parser = parseReviewer
     const parsed = parser(result.stdout);
     if (parsed.errors.length === 0) return { cli, parsed, text: result.stdout };
     failed = "format";
-    hint = `上一次的回复没有按格式收尾（${parsed.errors.join("、")}），只按最后的格式收尾。`;
+    const size = parsed.errors.includes("too-long") ? "意见至多 30 项，repro 至多 1000 字，其余字符串各至多 300 字，都不含换行等控制字符，" : "";
+    hint = `上一次的回复没有按格式收尾（${parsed.errors.join("、")}），${size}只按最后的格式收尾。`;
   }
   return { cli, failed };
 }
