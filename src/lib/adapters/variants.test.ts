@@ -15,6 +15,7 @@ import { hexToUsdc, judgePayout, parseChainId, parseTransfersPage, receiptConfir
 import { createEdgar } from "./edgar";
 import { expectJson, isDisclosureForm, parseColumns, parseSubmissions, pickShareCount, planDocuments, secHeaders } from "./edgar/parse";
 import { createExchange, signQuery } from "./exchange";
+import { testGate } from "./exchange/test-gate";
 import {
   collectTrades, parseBalances, parseBinance, parseDepositConfig, parseDepositHistory, parseExchangeInfo, parseOrderDetail, parsePermissions, parsePlace, parseQuote, validateOrderRequest, KNOWN_STATUSES,
 } from "./exchange/parse";
@@ -93,7 +94,7 @@ const cases: Array<[string, string, () => unknown]> = [
     expect(validateOrderRequest(S("bn-order-with-notional"))).toContain("notional-not-allowed");
     const calls: Array<{ key: string; body?: string }> = [];
     const ex = mockExchange({ "POST /sapi/v1/equity/order/place": { body: S("bn-place-accepted") } }, calls);
-    await ex.placeOrder({ side: "BUY", price: "3.06", quantity: "32", clientOrderId: String(order.clientOrderId) }, { mode: "live" });
+    await ex.placeOrder({ side: "BUY", price: "3.06", quantity: "32", clientOrderId: String(order.clientOrderId) }, testGate({ mode: "live" }));
     const sent = Object.fromEntries(new URLSearchParams(calls[0]?.body ?? ""));
     expect(sent).toEqual(Object.fromEntries(Object.entries(order).map(([k, v]) => [k, String(v)])));
   }],
@@ -134,17 +135,30 @@ const cases: Array<[string, string, () => unknown]> = [
     const all = collectTrades([s.page1, s.page2]);
     expect(all.complete).toBe(true);
     expect(all.trades.reduce((n, t) => n + Number(t.qty), 0)).toBe(32);
-    const ex = mockExchange({ "GET /sapi/v1/equity/trade/history": [{ body: s.page1 }, { body: s.page2 }] });
+    // 按发出的页号应答（第四次审查 F29）：不带 page=2 就拿不到第二页，删掉页号的实现过不了。
+    const sent: string[] = [];
+    const t = mockTransport({ "GET /sapi/v1/equity/trade/history": [{ match: "page=1&", body: s.page1 }, { match: "page=2&", body: s.page2 }] }, at("2027-01-05T15:00:00Z"));
+    const ex = createExchange((r) => { sent.push(new URL(r.url).searchParams.get("page") ?? ""); return t(r); }, { real: false });
     expect(await ex.tradeHistory(0, 1)).toMatchObject({ ok: true, value: { complete: true } });
+    expect(sent).toEqual(["1", "2"]);
+    const stripped = createExchange((r) => t({ ...r, url: r.url.replace(/page=\d+&/, "") }), { real: false });
+    // 删掉页号：Mock 不应答（抛错）或拿不全，都不能是"完整"。
+    const r2 = await stripped.tradeHistory(0, 1).catch(() => null);
+    expect(r2?.ok === true && r2.value.complete).toBe(false);
   }],
   ["BN-16", "余额 USDC 902.23、持仓 32 股；读不到持仓不当 0 股", () => {
     expect(parseBalances(S("bn-balance-with-shares"))).toMatchObject({ usdcFree: "902.23", shares: "32", tokens: [] });
     expect(parseBalances(S("bn-balance-no-shares")).shares).toBeNull();
   }],
   ["BN-17", "公司行动按 nextTime、nextId 翻页", async () => {
-    const ex = mockExchange({ "GET /sapi/v1/equity/corp-action/history": [{ body: S("bn-corp-action-next-page") }, { body: { rows: [{ symbol: "BTDR", type: "SYNTHETIC_DIVIDEND" }] } }] });
+    // 第二页只回应带上一页 nextTime、nextId 的请求（第四次审查 F29），并核对发出的游标。
+    const first = S<{ nextTime: number; nextId: string }>("bn-corp-action-next-page");
+    const sent: Array<string | null> = [];
+    const t = mockTransport({ "GET /sapi/v1/equity/corp-action/history": [{ body: first }, { match: `nextTime=${first.nextTime}&nextId=${first.nextId}`, body: { rows: [{ symbol: "BTDR", type: "SYNTHETIC_DIVIDEND" }] } }] }, at("2027-01-05T15:00:00Z"));
+    const ex = createExchange((r) => { const q = new URL(r.url).searchParams; sent.push(q.get("nextId") === null ? null : `${q.get("nextTime")}/${q.get("nextId")}`); return t(r); }, { real: false });
     const r = await ex.corpActions();
     expect(r.ok && r.value).toHaveLength(2);
+    expect(sent).toEqual([null, `${first.nextTime}/${first.nextId}`]);
   }],
   ["BN-18", "451 立即停，正文不是 JSON 也认得", () => {
     expect(parseBinance(res(S("bn-region-451")))).toEqual({ ok: false, failure: { kind: "region-restricted" } });
@@ -269,8 +283,16 @@ const cases: Array<[string, string, () => unknown]> = [
     expect(parseAlpacaBarsPage(ok(S("al-bars-by-symbol")))).toMatchObject({ ok: true, value: { bars: [{ close: "3" }] } });
     expect(parseAlpacaBarsPage(ok(S("al-bars-array")))).toEqual({ ok: false, reason: "single-symbol-shape" });
     const s = S<{ page1: unknown; page2: unknown }>("al-bars-next-page");
-    const m = createMarket(mockTransport({ "GET tiingo /daily/prices": { body: [] }, "GET alpaca /v2/stocks/bars": [{ body: s.page1 }, { body: s.page2 }] }, at("2027-01-06T01:30:00Z")), { real: false });
+    // 第二页只回应带 page_token=page_2 的请求（第四次审查 F29）：删掉游标的实现拿不到第二页。
+    const token = (s.page1 as { next_page_token: string }).next_page_token;
+    const sent: Array<string | null> = [];
+    const t = mockTransport({ "GET tiingo /daily/prices": { body: [] }, "GET alpaca /v2/stocks/bars": [{ body: s.page1 }, { match: `page_token=${token}`, body: s.page2 }] }, at("2027-01-06T01:30:00Z"));
+    const m = createMarket((r) => { if (r.key.includes("alpaca")) sent.push(new URL(r.url).searchParams.get("page_token")); return t(r); }, { real: false });
     expect((await m.readDailyBars("BTDR", "2027-01-01", "2027-01-05")).secondary).toMatchObject({ ok: true, value: [{ close: "2.9" }, { close: "3" }] });
+    expect(sent).toEqual([null, token]);
+    const stripped = createMarket((r) => t({ ...r, url: r.url.split("&page_token=")[0] as string }), { real: false });
+    const r2 = (await stripped.readDailyBars("BTDR", "2027-01-01", "2027-01-05")).secondary;
+    expect(!r2.ok || r2.value.length !== 2).toBe(true);
   }],
   ["AL-03", "每次都写明 feed", () => {
     expect(alpacaBarsQuery(S<{ query: Record<string, string> }>("al-feed-explicit").query)).toMatchObject({ ok: true });
@@ -514,9 +536,15 @@ const cases: Array<[string, string, () => unknown]> = [
     expect(parseDepositHistory(S("bd-history-wrong"))[0]?.verdict).toBe("review");
   }],
   ["BD-04", "有 sourceAddress 也不拿来判断归属", () => {
-    const d = parseDepositHistory(S("bd-history-source"))[0];
+    // 文档样例没写充值地址（BD-03 要求地址也要核对，缺地址记待核实，第四次审查 F6）：补上地址再看 sourceAddress 改不改结论。
+    const sample = S<J[]>("bd-history-source")[0] as J;
+    const withAddress = { ...sample, address: "0x00000000000000000000000000000000000000b2" };
+    const d = parseDepositHistory([withAddress])[0];
     expect(d?.verdict).toBe("credit");
     expect(Object.keys(d ?? {})).not.toContain("sourceAddress");
+    const noSource: J = { ...withAddress };
+    delete noSource.sourceAddress;
+    expect(parseDepositHistory([noSource])[0]).toEqual(d);
   }],
   ["BD-05", "要补填汇款人信息：不计入并通知", () => {
     expect(parseDepositHistory(S("bd-history-travel-rule"))[0]).toMatchObject({ verdict: "review", reason: "travel-rule" });
@@ -551,15 +579,25 @@ const cases: Array<[string, string, () => unknown]> = [
     paged.pages[1]?.result.transfers.push(failed.transfer);
     const script: Script = {
       "rpc eth_chainId": { body: { jsonrpc: "2.0", id: 1, result: "0x2105" } },
-      "rpc alchemy_getAssetTransfers": paged.pages.map((p) => ({ body: { jsonrpc: "2.0", id: 1, ...p } })),
+      // 第 n 页只回应带上一页 pageKey 的请求（第四次审查 F29）：不带游标就一直拿到第一页。
+      "rpc alchemy_getAssetTransfers": paged.pages.map((p, i) => {
+        const prev = (paged.pages[i - 1]?.result as { pageKey?: string } | undefined)?.pageKey;
+        return { ...(prev ? { match: `"pageKey":"${prev}"` } : {}), body: { jsonrpc: "2.0", id: 1, ...p } };
+      }),
       "rpc eth_getBlockByNumber": { body: { jsonrpc: "2.0", id: 1, result: { number: "0x20" } } },
       ...Object.fromEntries(hashes.map((h) => [`rpc eth_getTransactionReceipt:${h}`, receipt(h)])),
       [`rpc eth_getTransactionReceipt:${String(failed.transfer.hash)}`]: { body: { jsonrpc: "2.0", id: 1, result: failed.receipt } },
     };
-    const chain = createChain(() => mockTransport(script, at("2027-01-05T16:00:00Z")), { real: false });
+    const sentKeys: Array<string | null> = [];
+    const base = mockTransport(script, at("2027-01-05T16:00:00Z"));
+    const chain = createChain(() => (req) => {
+      if (req.key === "rpc alchemy_getAssetTransfers") sentKeys.push(((JSON.parse(req.body ?? "{}") as { params: Array<{ pageKey?: string }> }).params[0]?.pageKey) ?? null);
+      return base(req);
+    }, { real: false });
     const r = await chain.usdcTransfersTo({ chainId: 8453, to, usdc, windowStart: "2027-01-05T14:40:00Z", windowEnd: "2027-01-05T16:00:00Z", amount: "500.000000" });
     expect(r.ok && r.value.transfers.map((t) => t.txHash)).toEqual(hashes);
     expect(r.ok && r.value.transfers.length).toBe(paged.expectCount);
+    expect(sentKeys).toEqual([null, ...paged.pages.slice(0, -1).map((p) => (p.result as { pageKey?: string }).pageKey ?? null)]);
   }],
   ["CH-02", "链编号 0x2105 即 8453；不对就拒绝", async () => {
     expect(parseChainId(S<{ result: string }>("ch-chainid-ok").result)).toBe(8453);

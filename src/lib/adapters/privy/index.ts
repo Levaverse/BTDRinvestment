@@ -1,3 +1,4 @@
+import { isAddress } from "viem";
 import type { Transport } from "../transport";
 import { parseJson } from "../transport";
 import { checkClaims, loadVerificationKey, verifyAccessToken, type TokenResult } from "./token";
@@ -7,14 +8,20 @@ import { checkClaims, loadVerificationKey, verifyAccessToken, type TokenResult }
 export type PrivyUser = { userId: string; signerAddress: string | null; email: string | null; mfa: string[] };
 export type LookupResult = { ok: true; user: PrivyUser; approvable: true } | { ok: false; reason: "not-found" | "no-signer-wallet" | "sms-only" | "no-mfa" | "no-email" | "lookup-failed" | "wrong-user"; user: PrivyUser | null };
 
-/** PV-02、PV-08：签名专用钱包在 linked_accounts 里（type wallet、wallet_client_type privy、chain_type ethereum）；要通行密钥或验证器，不接受短信；没有登录邮箱不批准。 */
+/** 登录邮箱要能收信：一个 @、两边不含空白，域名里有点（plan 2.9 CR-005 的到账通知发到这里）。 */
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s.]{2,}$/;
+
+/**
+ * PV-02、PV-08：签名专用钱包在 linked_accounts 里（type wallet、wallet_client_type privy、chain_type ethereum）；要通行密钥或验证器，不接受短信；没有登录邮箱不批准。
+ * 钱包地址必须是合法的 EVM 地址（之后要用它核验赎回签名），邮箱必须是能收信的地址；只是非空字符串不算（第四次审查 F23）。
+ */
 export function parseUser(body: unknown): PrivyUser | null {
   const b = body as { id?: unknown; linked_accounts?: unknown; mfa_methods?: unknown };
   if (typeof b?.id !== "string") return null;
-  const linked = Array.isArray(b.linked_accounts) ? (b.linked_accounts as Array<Record<string, unknown>>) : [];
-  const wallet = linked.find((a) => a.type === "wallet" && a.wallet_client_type === "privy" && a.chain_type === "ethereum" && typeof a.address === "string");
-  const email = linked.find((a) => a.type === "email" && typeof a.address === "string");
-  const mfa = Array.isArray(b.mfa_methods) ? (b.mfa_methods as Array<{ type?: unknown }>).map((m) => String(m.type ?? "")).filter(Boolean) : [];
+  const linked = Array.isArray(b.linked_accounts) ? (b.linked_accounts as unknown[]).filter((a): a is Record<string, unknown> => !!a && typeof a === "object") : [];
+  const wallet = linked.find((a) => a.type === "wallet" && a.wallet_client_type === "privy" && a.chain_type === "ethereum" && typeof a.address === "string" && isAddress(a.address, { strict: false }));
+  const email = linked.find((a) => a.type === "email" && typeof a.address === "string" && EMAIL.test(a.address));
+  const mfa = Array.isArray(b.mfa_methods) ? (b.mfa_methods as unknown[]).map((m) => (m && typeof m === "object" && typeof (m as { type?: unknown }).type === "string" ? (m as { type: string }).type : "")).filter(Boolean) : [];
   return { userId: b.id, signerAddress: (wallet?.address as string | undefined) ?? null, email: (email?.address as string | undefined) ?? null, mfa };
 }
 

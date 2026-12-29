@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 type Ctx = ReturnType<typeof ctx>;
 type Adapter = {
   externalRoundtrip: (c: Ctx, a: { runId: string }) => Promise<{ ok: boolean; ref: string }>;
+  triggerFailure: (c: FailCtx, a: { runId: string }) => Promise<{ id: string }>;
   readBack: (c: Ctx, a: { kind: string; id: string }) => Promise<{ found: boolean }>;
 };
 const ADAPTER = "./real-chain-adapter.mjs";
@@ -64,5 +65,53 @@ describe("readBack", () => {
     const c = ctx({});
     await expect(adapter.readBack(c, { kind: "external", id: RUN })).rejects.toThrow(/不适用/);
     expect(c.calls).toEqual([]);
+  });
+});
+
+// 第四次审查 F30：failure 一项交出编号前，要核对注册、任务结果，以及任务确实用了真实 EDGAR、记下了失败。
+type FailBack = { register?: number; run?: number; job?: string; status?: string; edgar?: string; recorded?: string; record?: { status: string; reason: string } | null };
+type FailCtx = ReturnType<typeof failCtx>;
+function failCtx(b: FailBack = {}) {
+  const calls: string[] = [];
+  const id = `${RUN}-f`;
+  return {
+    calls,
+    secret: async () => "token-for-test",
+    request: async (path: string, init: Init = {}) => {
+      calls.push(`${init.method ?? "GET"} ${path}`);
+      const json = (status: number, body: unknown) => ({ status, json: async () => body, text: async () => JSON.stringify(body) });
+      if (init.method === "POST") {
+        const body = JSON.parse(init.body ?? "{}") as { action: string; scenario?: string };
+        if (body.action === "register") return json(b.register ?? 201, { ok: true });
+        if (body.action === "run") return json(b.run ?? 200, { cycles: [{ jobs: [{ job: b.job ?? "foundation.edgar-failure", status: b.status ?? "ok", reason: null }] }] });
+      }
+      if (path.startsWith("/api/debug/run?scope=")) {
+        const record = b.record === undefined ? { run_id: id, kind: "failure", status: "failed", reason: "http-404" } : b.record === null ? null : { run_id: id, kind: "failure", ...b.record };
+        return json(200, {
+          tables: {
+            job_runs: [{ job: b.job ?? "foundation.edgar-failure", status: b.status ?? "ok", details: { edgar: b.edgar ?? "real", recorded: b.recorded ?? "failed" } }],
+            real_chain_records: record ? [record] : [],
+          },
+        });
+      }
+      return json(404, null);
+    },
+  };
+}
+
+describe("triggerFailure", () => {
+  it("真实 EDGAR、任务记下了失败、记录状态为失败并带原因：交出编号", async () => {
+    const c = failCtx();
+    expect(await adapter.triggerFailure(c, { runId: RUN })).toEqual({ id: `${RUN}-f` });
+    expect(c.calls).toEqual(["POST /api/debug/run", "POST /api/debug/run", "GET /api/debug/run?scope=e2e-abc-123-f"]);
+  });
+  it("注册返回 500、运行返回 500：抛错，不交出编号（旧实现照样交出）", async () => {
+    await expect(adapter.triggerFailure(failCtx({ register: 500 }), { runId: RUN })).rejects.toThrow(/register/);
+    await expect(adapter.triggerFailure(failCtx({ run: 500 }), { runId: RUN })).rejects.toThrow(/run/);
+  });
+  it("EDGAR 是 Mock、任务没记下失败、任务名或状态不对、没有失败记录：都抛错", async () => {
+    for (const b of [{ edgar: "mock" }, { recorded: "none" }, { job: "foundation.edgar-sample" }, { status: "failed" }, { record: null }, { record: { status: "ok", reason: "x" } }, { record: { status: "failed", reason: "" } }] as FailBack[]) {
+      await expect(adapter.triggerFailure(failCtx(b), { runId: RUN }), JSON.stringify(b)).rejects.toThrow();
+    }
   });
 });

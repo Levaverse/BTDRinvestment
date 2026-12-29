@@ -23,10 +23,10 @@ async function debugCall(ctx, body) {
 async function runSample(ctx, id, scenario) {
   const scope = scopeOf(id);
   const reg = await debugCall(ctx, { action: "register", scope });
-  if (reg.status !== 201) return { ok: false, scope };
+  if (reg.status !== 201) return { ok: false, scope, step: "register" };
   const run = await debugCall(ctx, { action: "run", scope, scenario, data: { runId: id } });
   const job = run.data?.cycles?.[0]?.jobs?.[0];
-  return { ok: run.status === 200 && !!job, status: job?.status ?? null, job: job?.job ?? null, scope };
+  return { ok: run.status === 200 && !!job, status: job?.status ?? null, job: job?.job ?? null, scope, step: run.status === 200 ? "job" : "run" };
 }
 
 /** 按运行范围读回（GET /api/debug/run?scope=…）：任务记录与这次写入的真实链路记录。 */
@@ -49,10 +49,26 @@ export async function upload() {
   throw new Error("upload 不适用：本项目没有上传入口");
 }
 
-/** 只影响测试数据的失败：请求一个不存在的文件编号，记录状态为失败和简短原因。 */
+/**
+ * 只影响测试数据的失败：请求一个不存在的文件编号，记录状态为失败和简短原因。
+ * 交出编号之前先核对（第四次审查 F30）：登记成功、样板任务跑完（任务本身记 ok，表示它按计划记下了失败）、
+ * 读回的任务记录里 details.edgar 是 "real"、details.recorded 是 "failed"，并且这次运行写了一条状态为失败、带原因的 failure 记录。
+ * 任何一步不对就抛错：Mock 的 EDGAR、注册返回 500、任务没跑，都不能当成"这次真的请求了不存在的文件"。
+ */
 export async function triggerFailure(ctx, { runId }) {
   const id = `${runId}-f`;
-  await runSample(ctx, id, "edgar-failure");
+  const r = await runSample(ctx, id, "edgar-failure");
+  if (!r.ok) throw new Error(`failure 样板没有跑成：${r.step}`);
+  if (r.job !== "foundation.edgar-failure" || r.status !== "ok") throw new Error("failure 样板的任务结果不对");
+  const back = await readScope(ctx, r.scope);
+  if (!back) throw new Error("failure 样板读不回");
+  const jobs = Array.isArray(back?.tables?.job_runs) ? back.tables.job_runs : [];
+  const job = jobs.find((j) => j?.job === "foundation.edgar-failure" && j?.status === "ok");
+  if (job?.details?.edgar !== "real") throw new Error("failure 样板没有用真实 EDGAR");
+  if (job?.details?.recorded !== "failed") throw new Error("failure 样板没有记下失败");
+  const records = Array.isArray(back?.tables?.real_chain_records) ? back.tables.real_chain_records : [];
+  const record = records.find((x) => x?.run_id === id && x?.kind === "failure");
+  if (record?.status !== "failed" || typeof record?.reason !== "string" || record.reason === "") throw new Error("failure 记录不对");
   return { id };
 }
 

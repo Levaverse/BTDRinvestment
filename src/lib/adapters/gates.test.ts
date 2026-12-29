@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAdapters } from "./index";
 import { createExchange, MainnetBlockedError } from "./exchange";
+import { testGate } from "./exchange/test-gate";
 import { egressAttemptsSince, egressSnapshot, EgressBlockedError, guardEgress, request } from "./http";
 import { createChain } from "./chain";
 import { mockTransport } from "./transport";
@@ -14,12 +15,12 @@ describe("交易闸 ALLOW_MAINNET（plan 3.2）", () => {
     let called = 0;
     const ex = createExchange(async () => { called += 1; return { status: 200, headers: {}, text: "{}" }; }, { real: true, keys: { tradeKey: "k", tradeSecret: "s" } });
     vi.stubEnv("ALLOW_MAINNET", "");
-    await expect(ex.placeOrder(order, { mode: "live" })).rejects.toBeInstanceOf(MainnetBlockedError);
+    await expect(ex.placeOrder(order, testGate({ mode: "live" }))).rejects.toBeInstanceOf(MainnetBlockedError);
     vi.stubEnv("ALLOW_MAINNET", "true");
     vi.stubEnv("TRADING_MODE", "shadow");
-    await expect(ex.placeOrder(order, { mode: "shadow" })).rejects.toBeInstanceOf(MainnetBlockedError);
+    await expect(ex.placeOrder(order, testGate({ mode: "shadow" }))).rejects.toBeInstanceOf(MainnetBlockedError);
     vi.stubEnv("TRADING_MODE", "trial");
-    await expect(ex.placeOrder(order, { mode: "live" })).rejects.toThrow(/不一致/);
+    await expect(ex.placeOrder(order, testGate({ mode: "live" }))).rejects.toThrow(/不一致/);
     expect(called).toBe(0);
   });
   it("ALLOW_MAINNET=true、模式 live 且与 runner 配置一致才发出", async () => {
@@ -27,7 +28,7 @@ describe("交易闸 ALLOW_MAINNET（plan 3.2）", () => {
     vi.stubEnv("TRADING_MODE", "live");
     let body = "";
     const ex = createExchange(async (r) => { body = r.body ?? ""; return { status: 200, headers: {}, text: JSON.stringify({ status: "S", orderId: "o1" }) }; }, { real: true, keys: { tradeKey: "k", tradeSecret: "s" } });
-    expect(await ex.placeOrder(order, { mode: "live" })).toEqual({ ok: true, value: { status: "accepted", orderId: "o1" } });
+    expect(await ex.placeOrder(order, testGate({ mode: "live" }))).toEqual({ ok: true, value: { status: "accepted", orderId: "o1" } });
     expect(body).toMatch(/symbol=BTDR&type=LIMIT&timeInForce=DAY&tradingSession=RTH&quoteAsset=USDC&walletType=CARD&tokenize=false/);
   });
 });
@@ -57,7 +58,7 @@ describe("Mock 交易所能模拟的情形（plan 3.1）", () => {
   const ex = (script: Parameters<typeof mockTransport>[0]) => createExchange(mockTransport(script, () => new Date("2027-01-05T15:00:00Z")), { real: false });
   it("超时但其实成交：下单结果不明，按同一编号查单得到成交", async () => {
     const e = ex({ "POST /sapi/v1/equity/order/place": { timeout: true }, "GET /sapi/v1/equity/order/detail": { body: { orderId: "o", status: "FILLED", filledQty: "32", avgFilledPrice: "3.05", fee: "0.17" } } });
-    expect(await e.placeOrder(order, { mode: "live" })).toMatchObject({ ok: false, failure: { kind: "unknown" } });
+    expect(await e.placeOrder(order, testGate({ mode: "live" }))).toMatchObject({ ok: false, failure: { kind: "unknown" } });
     expect(await e.orderDetail(order.clientOrderId)).toMatchObject({ ok: true, value: { status: "FILLED", terminal: true } });
   });
   it("部分成交、拒单、查不到订单、返回代币、余额与账本不符", async () => {
