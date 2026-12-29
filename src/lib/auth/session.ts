@@ -94,6 +94,7 @@ export async function currentViewer(): Promise<Viewer | null> {
     const mock = parseMock(verifyPayload(jar.get(SESSION_COOKIE)?.value, process.env.MOCK_SESSION_SECRET));
     if (mock) return { userId: mock.userId, scope: mock.scope, via: "mock", debug: mock.debug };
   }
+  // Privy：令牌有效、且账号在这个范围的 privy_accounts 里登记过，才算登录。
   return privyViewerFrom(jar.get(PRIVY_COOKIE)?.value, process.env, accountAdmitted);
 }
 
