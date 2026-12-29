@@ -1,12 +1,12 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAdapters } from "@/lib/adapters";
-import { addTradingDays, easternDate } from "@/lib/calendar";
+import { easternDate } from "@/lib/calendar";
 import type { Queryable } from "@/lib/db/types";
 import { loadState, transition } from "@/lib/state/system-state";
-import type { ModuleId } from "@/lib/runner/types";
 import { shortReason } from "@/lib/runner/run-cycle";
 import { LIVE, system } from "./context";
+import { cleanShadowDays, readDelivered } from "./evidence";
 import { activeAuthorizations, FOLLOW_SWITCHES, followGate, modeGate, MODES, type Attestations, type FollowSwitch, type GateEvidence, type Mode } from "./gates";
 
 // 发起人在服务器上用的管理命令（由 scripts/runner/set-mode.sh、set-follow.sh、set-pause.sh、deploy.sh 以 runner 用户调用）。
@@ -26,37 +26,8 @@ async function stdinJson(): Promise<Attestations & { migration?: string }> {
   return out;
 }
 
-function delivered(): Partial<Record<ModuleId, boolean>> {
-  const dir = join(ROOT, "e2e/acceptance/delivered");
-  const out: Partial<Record<ModuleId, boolean>> = {};
-  for (const f of readdirSync(dir).filter((x) => x.endsWith(".json"))) out[f.slice(0, -5) as ModuleId] = JSON.parse(readFileSync(join(dir, f), "utf8")) === true;
-  return out;
-}
-
 async function latestJob(db: Queryable, job: string): Promise<{ status: string; finished_at: Date | null } | undefined> {
   return (await db.query<{ status: string; finished_at: Date | null }>("select status, finished_at from job_runs where scope = $1 and job = $2 and finished_at is not null order by finished_at desc limit 1", [LIVE, job])).rows[0];
-}
-
-/** 从最近一次切到 shadow 起，往回数连续几个交易日没有失败的任务、没有自动暂停。 */
-async function cleanShadowDays(db: Queryable, now: Date): Promise<number> {
-  const since = (await db.query<{ at: Date }>("select at from state_events where scope = $1 and kind = 'mode' and to_value = 'shadow' order by at desc limit 1", [LIVE])).rows[0]?.at;
-  if (!since) return 0;
-  const bad = new Set(
-    (await db.query<{ day: string }>(
-      `select to_char(coalesce(finished_at, created_at) at time zone 'America/New_York', 'YYYY-MM-DD') as day from job_runs where scope = $1 and created_at >= $2 and status in ('failed', 'crashed')
-       union select to_char(at at time zone 'America/New_York', 'YYYY-MM-DD') from state_events where scope = $1 and at >= $2 and kind = 'pause' and actor = 'auto'`,
-      [LIVE, since],
-    )).rows.map((r) => r.day),
-  );
-  const first = easternDate(since);
-  // 今天还没过完，从上一个交易日往回数。
-  let day = addTradingDays(easternDate(now), -1);
-  let n = 0;
-  while (day > first && !bad.has(day) && n < 30) {
-    n++;
-    day = addTradingDays(day, -1);
-  }
-  return n;
 }
 
 async function evidence(opts: { firstStart: boolean; isolationOk: boolean; attest: Attestations & { migration?: string }; heartbeatNow: boolean }): Promise<GateEvidence> {
@@ -69,7 +40,7 @@ async function evidence(opts: { firstStart: boolean; isolationOk: boolean; attes
     return {
       mode: state.mode as Mode,
       heartbeatGreen: !!hb && hb.status === "ok" && !!hb.finished_at && now.getTime() - new Date(hb.finished_at).getTime() < 2 * 3600_000,
-      shadowDays: await cleanShadowDays(db, now),
+      shadowDays: await cleanShadowDays(db, LIVE, now),
       trial: { status: trial?.status ?? null, ledgerMatches: reconcile?.status === "ok" },
     };
   });
@@ -77,13 +48,13 @@ async function evidence(opts: { firstStart: boolean; isolationOk: boolean; attes
   if (!heartbeatGreen && opts.heartbeatNow) heartbeatGreen = (await createAdapters({ env: process.env }).heartbeat.ping("ok")).delivered;
   let auth = { "P16-1": false, "P16-2": false, "P16-3": false, "P16-4": false };
   try {
-    auth = activeAuthorizations(readFileSync(join(ROOT, "docs/ops/authorizations.md"), "utf8"));
+    auth = activeAuthorizations(readFileSync(join(ROOT, "docs/ops/authorizations.md"), "utf8"), easternDate(now));
   } catch {
     // 读不到授权清单就当作没有授权（AGENTS.md 第 5 节）。
   }
   return {
     currentMode: opts.firstStart ? "none" : fromDb.mode,
-    delivered: delivered(),
+    delivered: readDelivered(join(ROOT, "e2e/acceptance/delivered")),
     productionMigrated: !!process.env.RUNNER_REVISION && opts.attest.migration === process.env.RUNNER_REVISION,
     heartbeatGreen,
     cleanShadowDays: fromDb.shadowDays,

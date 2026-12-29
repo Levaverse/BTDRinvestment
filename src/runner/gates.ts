@@ -83,16 +83,28 @@ export function followGate(target: FollowSwitch, e: GateEvidence): string[] {
   return unmet;
 }
 
-/** 从授权清单里找编号为 P16-n、"撤销日期"一格为空的表格行。 */
-export function activeAuthorizations(markdown: string): GateEvidence["authorizations"] {
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const validDay = (v: string): boolean => DAY.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
+
+/**
+ * 从授权清单里找编号为 P16-n 的有效行（授权清单"预授权"判断顺序第 3、4 步）：
+ * 操作、授权对象、资源范围、所需最小权限、上限几格都写了；生效日期、到期日是合法日期；
+ * 生效日期 ≤ 今天 < 到期日（到期日当天起算失效）；"撤销日期"一格为空。任一条不满足就当作没有这一行。
+ * today 是美东日期（YYYY-MM-DD），由调用方传入，不在这里读时钟。
+ */
+export function activeAuthorizations(markdown: string, today: string): GateEvidence["authorizations"] {
   const found = { "P16-1": false, "P16-2": false, "P16-3": false, "P16-4": false };
+  if (!validDay(today)) return found;
   for (const line of markdown.split(/\r?\n/)) {
     const cells = line.split("|").map((c) => c.trim());
     const id = cells[1] as keyof typeof found | undefined;
     if (!id || !(id in found)) continue;
     // 授权表的列：编号、操作、授权对象、资源范围、所需最小权限、上限、生效日期、到期日、撤销日期、写入人与日期。
-    const revoked = (cells[9] ?? "") !== "";
-    if (!revoked) found[id] = true;
+    if (cells.length < 12) continue;
+    const [operation = "", actor = "", resource = "", permission = "", limit = "", from = "", until = "", revoked = ""] = cells.slice(2, 10);
+    if (![operation, actor, resource, permission, limit].every((c) => c !== "" && !/^\[.*\]$/.test(c))) continue;
+    if (!validDay(from) || !validDay(until) || revoked !== "") continue;
+    if (from <= today && today < until) found[id] = true;
   }
   return found;
 }

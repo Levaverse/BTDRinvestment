@@ -82,7 +82,22 @@ describe("授权清单", () => {
       "| P16-2 | 试单 | runner | BTDR | 交易密钥 | 30 | 2027-01-01 | 2030-01-01 | 2027-02-01 | 发起人 |",
       "| 例 1 | 真实资金 | x | x | x | x | x | x | | x |",
     ].join("\n");
-    expect(activeAuthorizations(md)).toEqual({ "P16-1": true, "P16-2": false, "P16-3": false, "P16-4": false });
+    expect(activeAuthorizations(md, "2027-03-01")).toEqual({ "P16-1": true, "P16-2": false, "P16-3": false, "P16-4": false });
+  });
+  it("未到生效日、已到或过了到期日、日期不合法、缺内容、仍是模板占位的行都不算（审查返修 R1-F2/R2-F1）", () => {
+    const row = (id: string, from: string, until: string, over: Partial<Record<"op" | "limit", string>> = {}) =>
+      `| ${id} | ${over.op ?? "买入"} | runner | BTDR | 交易密钥 | ${over.limit ?? "1000"} | ${from} | ${until} | | 发起人 |`;
+    const md = [
+      row("P16-1", "2020-01-01", "2021-01-01"),
+      row("P16-2", "2027-06-01", "2030-01-01"),
+      row("P16-3", "2027-01-01", "2027-03-01"),
+      row("P16-4", "2027-01-01", "2030-13-01"),
+    ].join("\n");
+    expect(activeAuthorizations(md, "2027-03-01")).toEqual({ "P16-1": false, "P16-2": false, "P16-3": false, "P16-4": false });
+    expect(activeAuthorizations(row("P16-1", "2027-01-01", "2030-01-01", { op: "" }), "2027-03-01")["P16-1"]).toBe(false);
+    expect(activeAuthorizations(row("P16-1", "2027-01-01", "2030-01-01", { limit: "[金额]" }), "2027-03-01")["P16-1"]).toBe(false);
+    expect(activeAuthorizations(row("P16-1", "2027-01-01", "2030-01-01"), "2029-12-31")["P16-1"]).toBe(true);
+    expect(activeAuthorizations(row("P16-1", "2027-01-01", "2030-01-01"), "bad")["P16-1"]).toBe(false);
   });
 });
 
