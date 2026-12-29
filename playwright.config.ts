@@ -22,8 +22,14 @@ export default defineConfig({
   ],
   use: {
     baseURL,
-    trace: "retain-on-failure",
+    // 地基返修（a5 F2）：不录 trace。trace 会记下每次调用的参数和网络活动：调试接口请求头里的 DEBUG_TOKEN、填进页面的动态码都会进去，
+    // 而 e2e 工作流会上传报告目录；plan 3.1"口令不进网址和日志"、4.6"测试报告里只出现状态，不出现码"。
+    // 这与手册 B.4"trace 只在失败时保留"冲突，取计划（偏差写在 docs/stage0-fixes/a5.md）。失败时靠截图、报告里的错误和 /debug 读回排查。
+    trace: "off",
     screenshot: "on",
+    // 地基返修（a5 F5）：BrowserContext.route 看不到 Service Worker 接管的请求（Playwright 文档），
+    // 不让页面注册 Service Worker，浏览器外呼护栏（./e2e/support/egress.ts）才拦得全。
+    serviceWorkers: "block",
     extraHTTPHeaders: bypass ? { "x-vercel-protection-bypass": bypass, "x-vercel-set-bypass-cookie": "true" } : {},
   },
   projects: [

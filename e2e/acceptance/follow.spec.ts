@@ -4,7 +4,7 @@ import { MOCK_PRIVY_APP_ID } from "../../src/lib/follow/mock-wallet";
 import { skipUnlessDelivered } from "../support/delivered";
 import { expect, expectHealthyPage, test } from "../support/fixtures";
 import { expectedEta } from "../support/follow";
-import type { Run } from "../support/run";
+import type { JobRow, Run } from "../support/run";
 import { nameOf, ui } from "../support/ui";
 
 skipUnlessDelivered("follow");
@@ -221,9 +221,17 @@ test("follow:claim-once 同一笔链上转账两条跟投登记都来认领：�
 
 test("follow:lock 先锋仓条件首次满足的决策写入后改为已截止；截止前 1 秒到达并在 1 个交易日内转入的算进快照；截止后才到的、等待期满没转入的都不算并各生成退款付款单；等待期间重启接着等；冻结后快照为发起人 1000.00、A 500.00", async ({ run }) => {
   await run.scenario("follow-lock", { step: "close" });
+  // 地基返修 a5 F24：截止要和"先锋仓条件第一次全部满足的决策"在同一个事务里写（plan 2.9）：这一步只跑 rules.decide、不跑 follow.lock，
+  // 决策由 rules.decide 当场写出（不是场景预置），锁定状态随之改为已截止，指向这条决策，截止时间就是它的写入时间。
+  const closeJobs = ((await run.rows("job_runs")) as JobRow[]).filter((j) => j.cycle_id.split(":")[1] === "close").map((j) => j.job);
+  expect(closeJobs).toContain("rules.decide");
+  expect(closeJobs).not.toContain("follow.lock");
+  const decided = (await run.rows("decisions")).filter((d) => d.produced_by === "rules.decide");
+  expect(decided.map((d) => [d.conclusion, d.tier])).toEqual([["buy", "scout-1"]]);
   const closed = (await run.rows("follow_locks")).find((l) => l.is_current === true);
-  expect(closed).toMatchObject({ state: "closed" });
+  expect(closed).toMatchObject({ state: "closed", decision_id: decided[0]?.id });
   expect(new Date(String(closed?.closed_at)).toISOString()).toBe("2027-02-02T01:30:00.000Z");
+  expect(new Date(String(closed?.closed_at)).toISOString()).toBe(new Date(String(decided[0]?.created_at)).toISOString());
   for (const step of ["waiting", "restart"]) await run.scenario("follow-lock", { step });
   expect((await run.rows("follow_locks")).filter((l) => l.state === "frozen")).toEqual([]);
   await run.scenario("follow-lock", { step: "freeze" });
@@ -288,9 +296,21 @@ test("follow:redeem-sign 跟投人点赎回、确认赎回并签名：显示已�
   }
   const reused = (await run.rows("redeem_nonces"))[0]?.nonce;
   expect(typeof reused).toBe("string");
+  // 地基返修 a5 F25：这时已有一条处理中的赎回，"已在处理"那道门禁本身就会拒。先用一个没用过的一次性编号做对照，记下这道门禁的原因；
+  // 重放那个用过的编号必须另有自己的拒绝原因（是 4xx、不是服务端出错），证明一次性编号确实被核对过，而不是靠"已在处理"顺带挡下。
+  const reasonOf = async (res: Awaited<ReturnType<typeof post>>) => String(((await res.json()) as Row).reason ?? "");
+  const control = await post(await signed("nonce-fresh-control-0001"));
+  expect(control.status()).toBeGreaterThanOrEqual(400);
+  expect(control.status()).toBeLessThan(500);
+  const busy = await reasonOf(control);
   const replay = await post(await signed(String(reused)));
   expect(replay.status()).toBeGreaterThanOrEqual(400);
+  expect(replay.status()).toBeLessThan(500);
+  const replayReason = await reasonOf(replay);
+  expect(replayReason).not.toBe("");
+  expect(replayReason).not.toBe(busy);
   expect(await run.rows("redemptions")).toHaveLength(1);
+  expect((await run.rows("redeem_nonces")).map((x) => x.nonce)).toEqual([reused]);
 });
 
 test("follow:redeem-once 已有一条处理中的赎回，再提交显示已在处理，仍只有一条", async ({ page, run }) => {
@@ -345,15 +365,21 @@ test("follow:settlement A 本金 500.00、所得 650.00、提现费 1.00：盈�
     const ownerTake = (await r.rows("holder_ledger_moves")).filter((m) => m.holder === "owner" && m.produced_by === "follow.redemptions").reduce((s, m) => s + Number(m.amount), 0);
     // 第一轮审查返修 R2-F16：按 USDC 的 6 位小数比原始值（先 toFixed(2) 会让存成 619.005 的也过），发起人的账本余额也要核对。
     const micro = (v: unknown) => Math.round(Number(v) * 1_000_000);
-    const owner = (await r.rows("holder_ledger")).find((h) => h.holder === "owner");
-    return { amount: Number(p[0]?.amount).toFixed(2), ownerTake: ownerTake.toFixed(2), amountMicro: micro(p[0]?.amount), ownerTakeMicro: micro(ownerTake), ownerAvailableMicro: micro(owner?.available) };
+    const ledgerRows = await r.rows("holder_ledger");
+    const owner = ledgerRows.find((h) => h.holder === "owner");
+    // 地基返修 a5 F26：A 名下 6 位账本的合计（可用、预留、应付、待核实、已付出）：分成从这里转给发起人，零头留在这里，不能凭空少掉。
+    const aId = await ref(r, "@follower-a");
+    const a = ledgerRows.find((h) => h.holder === aId);
+    const aTotalMicro = ["available", "reserved", "payable", "pending_review", "paid_out"].reduce((sum, k) => sum + micro(a?.[k] ?? 0), 0);
+    return { amount: Number(p[0]?.amount).toFixed(2), ownerTake: ownerTake.toFixed(2), amountMicro: micro(p[0]?.amount), ownerTakeMicro: micro(ownerTake), ownerAvailableMicro: micro(owner?.available), aTotalMicro, aFound: a !== undefined };
   };
-  expect(await payable("profit")).toMatchObject({ amount: "619.00", ownerTake: "30.00", amountMicro: 619_000_000, ownerTakeMicro: 30_000_000 });
-  expect(await payable("loss")).toMatchObject({ amount: "449.00", ownerTake: "0.00", amountMicro: 449_000_000, ownerTakeMicro: 0, ownerAvailableMicro: 1_000_000_000 });
+  // 盈利：A 名下 650.00，发起人得 30.00，账本上真的到了发起人名下（1000.00 → 1030.00），A 名下剩 620.00（应付 619.00 加提现费 1.00）。
+  expect(await payable("profit")).toMatchObject({ amount: "619.00", ownerTake: "30.00", amountMicro: 619_000_000, ownerTakeMicro: 30_000_000, ownerAvailableMicro: 1_030_000_000, aTotalMicro: 620_000_000, aFound: true });
+  expect(await payable("loss")).toMatchObject({ amount: "449.00", ownerTake: "0.00", amountMicro: 449_000_000, ownerTakeMicro: 0, ownerAvailableMicro: 1_000_000_000, aTotalMicro: 450_000_000, aFound: true });
   const rounding = await payable("rounding");
   expect(rounding.amount).toBe("619.00");
-  // 619.005 只付 619.00；零头 0.005 归 A：发起人一分不得、账本余额不变。
-  expect(rounding).toMatchObject({ amountMicro: 619_000_000, ownerTakeMicro: 0, ownerAvailableMicro: 1_000_000_000 });
+  // 619.005 只付 619.00；零头 0.005 归 A：发起人一分不得、账本余额不变；A 名下按 6 位仍是 620.005000（应付 619.00 + 提现费 1.00 + 零头 0.005），零头没被丢掉。
+  expect(rounding).toMatchObject({ amountMicro: 619_000_000, ownerTakeMicro: 0, ownerAvailableMicro: 1_000_000_000, aTotalMicro: 620_005_000, aFound: true });
 });
 
 test("follow:payout-sheet 卖出款还没交割、不能提现时没有付款单；能提现后生成，写明收款地址、链、USDC 合约、应付金额；用接口修改付款单返回 409，内容不变", async ({ page, run }) => {

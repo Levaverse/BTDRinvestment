@@ -94,3 +94,31 @@ export class Run {
     return this.page.request.delete(`/api/debug/run?scope=${encodeURIComponent(this.scope)}${q}`, { headers: this.headers(), failOnStatusCode: false });
   }
 }
+
+type Cleanable = { readonly scope: string; cleanup(): Promise<Pick<APIResponse, "status">>; read(): Promise<Pick<ReadBack, "status" | "tables">> };
+
+/**
+ * 用例结束时按运行编号清理（plan 3.1"清理按登记的编号删除……最后才把登记标为已清理"、S-03）：
+ * 每个运行都清一遍（前一个失败或抛错，后面的照样清），清理接口必须返回 200，再读回确认登记已标 cleaned、每张表都是空的；
+ * 有一处不对就让用例失败，不让测试库里的残留悄悄留下（地基返修 a5 F6）。
+ */
+export async function cleanupAll(runs: readonly Cleanable[]): Promise<void> {
+  const problems: string[] = [];
+  for (const r of runs) {
+    try {
+      const res = await r.cleanup();
+      if (res.status() !== 200) {
+        problems.push(`${r.scope}：清理接口返回 ${res.status()}`);
+        continue;
+      }
+      const back = await r.read();
+      if (back.status !== "cleaned") problems.push(`${r.scope}：清理后登记状态是 ${back.status}`);
+      const left = Object.entries(back.tables).filter(([, rows]) => rows.length > 0).map(([table]) => table);
+      if (left.length) problems.push(`${r.scope}：清理后还有数据：${left.join("、")}`);
+    } catch (e) {
+      problems.push(`${r.scope}：清理时出错（${String(e instanceof Error ? e.message : e).slice(0, 120)}）`);
+    }
+  }
+  if (problems.length) throw new Error(`按运行编号清理没有完成，测试库里可能留了数据：${problems.join("；")}`);
+}
+

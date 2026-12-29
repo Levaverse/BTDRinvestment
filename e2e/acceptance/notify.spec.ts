@@ -89,7 +89,12 @@ test("notify:merge-day 同一天两件一般事项合成一封；同一天的成
   const notes = await run.rows("notifications");
   expect(notes.find((x) => x.event_key === "bad-1")).toMatchObject({ status: "refused" });
   expect(String(notes.find((x) => x.event_key === "bad-1")?.status_reason ?? "")).not.toBe("");
-  expect(notes.filter((x) => ["digest-1", "digest-2"].includes(String(x.event_key))).every((x) => x.status === "merged" || x.status === "sent")).toBe(true);
+  // 地基返修 a5 F29：两件一般事项的记录都在（不是删光了让 every 白过），而且都并进了这封汇总。
+  const general = notes.filter((x) => ["digest-1", "digest-2"].includes(String(x.event_key)));
+  expect(general.map((x) => x.event_key).sort()).toEqual(["digest-1", "digest-2"]);
+  expect(general.every((x) => x.status === "merged" || x.status === "sent")).toBe(true);
+  // 到账邮件单独发：它的通知是"已发"，不在汇总里。
+  expect(notes.filter((x) => x.recipient === "follower_a@example.com").map((x) => x.status)).toEqual(["sent"]);
 });
 
 test("notify:monthly-shares 有持仓且 POSITION_SOURCE 为 fills 时，月报写出账本股数，请发起人与 App 核对", async ({ run }) => {
@@ -142,5 +147,7 @@ test("notify:daily-budget 同一天 26 件要发的事：前 20 封照发；之�
   for (const k of ["other-a", "other-b"]) expect(notes.find((x) => x.event_key === k)?.status, k).not.toBe("sent");
   await run.scenario("notify-daily-budget", { step: "digest" });
   expect(await mailsIn(run, "digest")).toHaveLength(1);
-  expect((await run.rows("notifications")).filter((x) => ["other-a", "other-b"].includes(String(x.event_key))).every((x) => x.status === "merged")).toBe(true);
+  // 地基返修 a5 F29：超额的两件其余类都在，都并进了 21:30 的汇总。
+  const merged = (await run.rows("notifications")).filter((x) => ["other-a", "other-b"].includes(String(x.event_key)));
+  expect(merged.map((x) => [x.event_key, x.status]).sort()).toEqual([["other-a", "merged"], ["other-b", "merged"]]);
 });

@@ -2,10 +2,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
 import "./env";
 import { egressMarker, forbiddenHost, forbiddenSocketHost, guardRoute, recordedHits, recordHit } from "./egress";
-import { makeScope, Run } from "./run";
+import { cleanupAll, makeScope, Run } from "./run";
 
 // 锁定 spec 的公共夹具：
-//   run：每个用例一个登记过的运行编号，结束后按编号清理（多个 PR 共用测试库）；
+//   run：每个用例一个登记过的运行编号，结束后按编号清理并读回确认为空（多个 PR 共用测试库）；
 //   pageErrors：收集未捕获的页面错误；
 //   egressGuard：浏览器里发往 Privy、公链服务商等真实服务商的请求在发出前就中止，用例失败，并让本轮之后的用例都失败（整轮中止，plan 3.1，./egress.ts）。
 type Fixtures = { run: Run; pageErrors: string[]; egressGuard: void };
@@ -41,8 +41,8 @@ export const test = base.extend<Fixtures>({
     const run = new Run(page, makeScope(info));
     await run.register();
     await provide(run);
-    for (const child of run.children) await child.cleanup();
-    await run.cleanup();
+    // 子运行先清、本运行最后清；清理接口不是 200、读回不空都让用例失败（./run.ts#cleanupAll）。
+    await cleanupAll([...run.children, run]);
   },
 });
 

@@ -2,6 +2,10 @@
 // 网页连接和场景真正写入用的后台连接都要核对：角色是测试角色、项目是登记的测试项目（第二次审查 F19）。
 // 开了预览槽位（非 integration）时，槽位和代际要和 CI 从 preview-schema 状态里取出的预期值（EXPECTED_PREVIEW_SLOT、EXPECTED_PREVIEW_GENERATION）一致；
 // CI 里开了槽位却没给预期值，同样中止。
+// 地基返修（a5）：plan 3.1 要"每个适配器都是 Mock"，所以按完整名单核对，缺一个也中止（R3 F14）；
+// 目标是远程部署（CI，或 BASE_URL 指向本机以外）时提交号必须给、必须相符；测试项目的预期主机任何时候都必须给（.env.example：缺了整轮中止）。
+import { ADAPTERS } from "../../src/lib/adapters/mode";
+
 export type Health = Record<string, unknown>;
 export type Identity = { databaseRole?: string; databaseProject?: string | null; workerRole?: string; workerProject?: string | null };
 export type PreflightEnv = Record<string, string | undefined>;
@@ -9,19 +13,38 @@ export type PreflightEnv = Record<string, string | undefined>;
 const WEB_ROLES = ["test_web", "preview_web"];
 // 预览没设 WORKER_DATABASE_URL 时后台事务回落到网页连接（docs/stage0-report.md 第 2 节第 15 条），所以网页角色也认。
 const WORKER_ROLES = ["test_worker", "preview_worker", "test_web", "preview_web"];
+/** plan 3.1 列的全部适配器：/api/health 的 adapters 要逐个报 mock。 */
+export const REQUIRED_ADAPTERS: readonly string[] = ADAPTERS;
 
 const slotNumber = (v: unknown): number | null => {
   const m = /^(?:pr_slot_)?0*(\d+)$/.exec(String(v ?? ""));
   return m ? Number(m[1]) : null;
 };
 
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+/** 这一轮打的是不是远程部署：CI 里一律算；本机只有 BASE_URL 指向本机以外的主机才算（没设 BASE_URL 时 Playwright 自己起本机开发服务器）。 */
+export function remoteTarget(env: PreflightEnv): boolean {
+  if (env.CI) return true;
+  if (!env.BASE_URL) return false;
+  try {
+    return !LOOPBACK.has(new URL(env.BASE_URL).hostname);
+  } catch {
+    return true;
+  }
+}
+
 export function healthProblems(health: Health, env: PreflightEnv): string[] {
   const out: string[] = [];
   if (!["preview", "local"].includes(String(health.environment))) out.push(`环境是 ${String(health.environment)}`);
-  if (env.DEPLOYMENT_SHA && health.revision !== env.DEPLOYMENT_SHA) out.push("部署的提交号与 DEPLOYMENT_SHA 不一致");
-  const adapters = (health.adapters ?? {}) as Record<string, string>;
+  if (env.DEPLOYMENT_SHA) {
+    if (health.revision !== env.DEPLOYMENT_SHA) out.push("部署的提交号与 DEPLOYMENT_SHA 不一致");
+  } else if (remoteTarget(env) || health.environment === "preview") out.push("目标是远程部署却没有 DEPLOYMENT_SHA，核对不了部署的提交号");
+  const adapters = (health.adapters && typeof health.adapters === "object" ? health.adapters : {}) as Record<string, unknown>;
   const real = Object.entries(adapters).filter(([, mode]) => mode !== "mock").map(([name]) => name);
-  if (Object.keys(adapters).length === 0 || real.length) out.push(`有适配器不是 Mock：${real.join("、") || "读不到适配器"}`);
+  const missing = REQUIRED_ADAPTERS.filter((name) => !(name in adapters));
+  if (real.length) out.push(`有适配器不是 Mock：${real.join("、")}`);
+  if (missing.length) out.push(`健康探针没报这些适配器，确认不了是 Mock：${missing.join("、")}`);
   if (health.auth !== "mock") out.push("登录适配器不是 mock");
   // 要不要核对槽位，以可信工作流给的预期为准：CI 给了预期槽位或代际，部署却自报不是槽位模式，同样中止（第三次审查 F8）。
   const expectsSlot = Boolean(env.EXPECTED_PREVIEW_SLOT || env.EXPECTED_PREVIEW_GENERATION) && env.INTEGRATION !== "true";
@@ -44,6 +67,6 @@ export function identityProblems(identity: Identity, env: PreflightEnv): string[
   if (expected) {
     if (identity.databaseProject !== expected) out.push("网页连接的数据库不是仓库变量登记的测试项目");
     if (identity.workerProject !== expected) out.push("后台连接的数据库不是仓库变量登记的测试项目");
-  } else if (env.CI) out.push("CI 里没有 EXPECTED_DATABASE_HOST，核对不了测试项目");
+  } else out.push("没有 EXPECTED_DATABASE_HOST，核对不了测试项目（CI 取仓库变量，本机写进 .env.local）");
   return out;
 }

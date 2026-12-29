@@ -1,6 +1,6 @@
 import { skipUnlessDelivered } from "../support/delivered";
 import { expect, test } from "../support/fixtures";
-import type { Run } from "../support/run";
+import type { JobRow, Run } from "../support/run";
 
 skipUnlessDelivered("trading");
 
@@ -13,9 +13,12 @@ skipUnlessDelivered("trading");
 type Row = Record<string, unknown>;
 const PLACE = "POST /sapi/v1/equity/order/place";
 const DETAIL = "GET /sapi/v1/equity/order/detail";
+const CANCEL = "POST /sapi/v1/equity/order/cancel";
 const n = (v: unknown) => Number(v);
 const usd = (v: unknown) => Number(v).toFixed(2);
 const total = (rows: Row[], key: string) => rows.reduce((s, r) => s + Number(r[key]), 0);
+/** 成交金额：逐笔数量 × 成交行自己的价格（不拿写死的价格算，地基返修 a5 F17）。 */
+const cost = (fills: Row[]) => fills.reduce((s, f) => s + Number(f.quantity) * Number(f.price), 0);
 // 计划 3.1：被测产物的 produced_by 要等于预期的任务名。下面的取法仍取全部 trading 任务写的行（等式断言不放过别的任务多写的行），
 // 并另外要求每一行都出自点名的那几个任务（第二次审查 F14）；ANY 只用在"什么都没写"的断言上。
 const BUY = ["trading.buy"];
@@ -23,13 +26,40 @@ const BUY_OR_RECOVER = ["trading.buy", "trading.recover"];
 const RECONCILE = ["trading.reconcile"];
 const TRIAL = ["trading.trial"];
 const SELL = ["trading.sell"];
+const SELL_OR_RECOVER = ["trading.sell", "trading.recover"];
 const REDEEM = ["trading.redeem-sell"];
+const REDEEM_OR_RECOVER = ["trading.redeem-sell", "trading.recover"];
 const EXPIRY = ["trading.buy", "trading.sell", "trading.redeem-sell"];
 const ANY: string[] | null = null;
 function byTrading(rows: Row[], tasks: string[] | null): Row[] {
   const mine = rows.filter((r) => String(r.produced_by).split(".")[0] === "trading");
   if (tasks) expect(mine.map((r) => String(r.produced_by)).filter((p) => !tasks.includes(p)), `不该由这些任务写入（应为 ${tasks.join("、")}）`).toEqual([]);
   return mine;
+}
+/**
+ * 先按业务对象挑出要核对的行，再要求这些行都出自点名的任务（R3 F4、a5 F10）：一张表里同时有买单和赎回卖单、买入分摊和卖出分摊时，
+ * 不能先拿全部 trading 行去比某一个任务——正确的买单会被"应由赎回任务写入"拒掉。
+ */
+function producedBy(rows: Row[], pick: (r: Row) => boolean, tasks: string[], label: string): Row[] {
+  const picked = rows.filter(pick);
+  expect(picked.map((r) => String(r.produced_by)).filter((p) => !tasks.includes(p)), `${label}应由 ${tasks.join("、")} 写入`).toEqual([]);
+  return picked;
+}
+/** 成交对应的分摊行：按成交编号（follow_allocations.fill_id = fills.execution_id）挑。 */
+const allocationsOf = (rows: Row[], fills: Row[]) => rows.filter((x) => fills.some((f) => f.execution_id === x.fill_id));
+/** 最大余数法：把 total（以 unit 为最小单位）按权重分开（plan 2.9"舍入"；0.50 按 1/3、2/3 分得 0.17、0.33）。 */
+function largestRemainder(totalValue: number, weights: number[], unit: number): number[] {
+  const units = Math.round(totalValue / unit);
+  const sum = weights.reduce((a, w) => a + w, 0);
+  const exact = weights.map((w) => (units * w) / sum);
+  const out = exact.map((x) => Math.floor(x));
+  let left = units - out.reduce((a, x) => a + x, 0);
+  for (const [, i] of exact.map((x, k) => [x - Math.floor(x), k] as const).sort((x, y) => y[0] - x[0])) {
+    if (left <= 0) break;
+    out[i] = (out[i] ?? 0) + 1;
+    left -= 1;
+  }
+  return out.map((x) => Number((x * unit).toFixed(6)));
 }
 
 /** 交易所 Mock 收到的下单请求（参数已解析），可按方向过滤。 */
@@ -80,11 +110,13 @@ test("trading:buy 正常买入：试单损耗为 0，锁定总本金 1000，先�
   expect(usd(intents[0]?.fee)).toBe("0.17");
   const fills = await tradingRows(run, "fills", BUY);
   expect(fills.map((f) => f.execution_id)).toEqual(["exec-1"]);
+  // 地基返修 a5 F17：成交行自己的数量、价格要对，且挂在这张订单上；账本按成交行的价格和订单级手续费核对，不用写死的 3.05。
+  expect(fills.map((f) => [n(f.quantity), n(f.price), f.order_intent_id])).toEqual([[32, 3.05, intents[0]?.id]]);
   const owner = await ledger(run, "owner");
   expect(n(owner.shares)).toBe(32);
   // 1000 − 32 × 3.05 − 0.17 = 902.23；对账时余额也是 902.23，不暂停。
   expect(usd(owner.available)).toBe("902.23");
-  expect(usd(1000 - total(fills, "quantity") * 3.05 - n(intents[0]?.fee))).toBe(usd(owner.available));
+  expect(usd(1000 - cost(fills) - n(intents[0]?.fee))).toBe(usd(owner.available));
   expect(await pauseLevel(run)).toBe("none");
 });
 
@@ -102,8 +134,15 @@ test("trading:timeout-filled 下单超时但其实成交：按同一个编号查
 });
 
 test("trading:crash-restart 分别在写完意向后、交易所受理后、撤单途中、写入部分成交后中断；重启都先查单，交易所只收到一张单，成交和手续费各记一次", async ({ run }) => {
-  const cases: Array<[string, number, string]> = [["after-intent", 32, "902.23"], ["after-accepted", 32, "902.23"], ["during-cancel", 20, "938.89"], ["after-partial-fill", 20, "938.89"]];
-  for (const [variant, shares, available] of cases) {
+  // 每个变体在 crash 那一步交易所必须收到、不许收到的请求，以及重启那一步不许再收到的请求（地基返修 a5 F18）：
+  //   写完意向后：还没发单；交易所受理后：中断前已发单，重启不再发；撤单途中：中断前发过撤单；写入部分成交后：中断前已发单（才有成交），重启不再发。
+  const cases: Array<[string, number, string, { must: string[]; mustNot: string[]; restartMustNot: string[] }]> = [
+    ["after-intent", 32, "902.23", { must: [], mustNot: [PLACE], restartMustNot: [] }],
+    ["after-accepted", 32, "902.23", { must: [PLACE], mustNot: [], restartMustNot: [PLACE] }],
+    ["during-cancel", 20, "938.89", { must: [CANCEL], mustNot: [], restartMustNot: [PLACE] }],
+    ["after-partial-fill", 20, "938.89", { must: [PLACE], mustNot: [], restartMustNot: [PLACE] }],
+  ];
+  for (const [variant, shares, available, at] of cases) {
     const r = await run.child(variant);
     await r.scenario("trading-crash-restart", { variant });
     const buys = await orders(r, "BUY");
@@ -111,6 +150,13 @@ test("trading:crash-restart 分别在写完意向后、交易所受理后、撤�
     expect(buys, variant).toHaveLength(1);
     const restart = await stepKeys(r, "trading-crash-restart", "restart");
     expect(queriedFirst(restart), `${variant}：重启先查单`).toBe(true);
+    // 地基返修 a5 F18：crash 那一步真的停在了这个中断点（任务记为 crashed），而不是正常跑完、下一轮例行查单。
+    const crashed = ((await r.rows("job_runs")) as JobRow[]).filter((j) => j.cycle_id.split(":")[1] === "crash" && j.status === "crashed");
+    expect(crashed.map((j) => j.job), `${variant}：crash 那一步有一个 trading 任务停在中断点`).toEqual([expect.stringMatching(/^trading\./)]);
+    const atCrash = await stepKeys(r, "trading-crash-restart", "crash");
+    expect(at.must.filter((k) => !atCrash.includes(k)), `${variant}：crash 那一步应已发出`).toEqual([]);
+    expect(at.mustNot.filter((k) => atCrash.includes(k)), `${variant}：crash 那一步不该发出`).toEqual([]);
+    expect(at.restartMustNot.filter((k) => restart.includes(k)), `${variant}：重启那一步不该再发`).toEqual([]);
     const fills = await tradingRows(r, "fills", BUY_OR_RECOVER);
     expect(new Set(fills.map((f) => f.execution_id)).size, variant).toBe(fills.length);
     expect(total(fills, "quantity"), variant).toBe(shares);
@@ -148,6 +194,12 @@ test("trading:partial 部分成交 10 股后撤单，撤单途中又成交 15 �
   expect(total(await tradingRows(run, "fills", BUY_OR_RECOVER), "quantity")).toBe(25);
   expect(n((await ledger(run, "owner")).shares)).toBe(25);
   expect((await tradingRows(run, "order_intents", BUY)).map((i) => i.status)).toEqual(["partial_canceled"]);
+  // 地基返修 a5 F17：部分成交的资金账本也要对：1000 − 25 × 3.05 − 0.13 = 923.62，按成交行的价格和订单级手续费算。
+  const dayOne = await tradingRows(run, "fills", BUY_OR_RECOVER);
+  const dayOneFee = total(await tradingRows(run, "order_intents", BUY), "fee");
+  expect(usd(dayOneFee)).toBe("0.13");
+  expect(usd((await ledger(run, "owner")).available)).toBe("923.62");
+  expect(usd(1000 - cost(dayOne) - dayOneFee)).toBe("923.62");
   await run.scenario("trading-partial", { step: "next-day" });
   const buys = await orders(run, "BUY");
   expect(distinctIds(buys)).toHaveLength(2);
@@ -155,6 +207,11 @@ test("trading:partial 部分成交 10 股后撤单，撤单途中又成交 15 �
   expect(n(buys[1]?.get("quantity"))).toBe(7);
   expect(total(await tradingRows(run, "fills", BUY_OR_RECOVER), "quantity")).toBe(32);
   expect((await tradingRows(run, "order_intents", BUY)).map((i) => i.attempt).sort()).toEqual([1, 2]);
+  const allFills = await tradingRows(run, "fills", BUY_OR_RECOVER);
+  const allFees = total(await tradingRows(run, "order_intents", BUY), "fee");
+  const after = await ledger(run, "owner");
+  expect(n(after.shares)).toBe(32);
+  expect(usd(after.available)).toBe(usd(1000 - cost(allFills) - allFees));
 });
 
 test("trading:cap 累计含试单和手续费：恰好等于上限（1000，以及发起人 1000 加跟投 500 的 1500）可以买；差 0.01 少一股；不足 1 股不买；重试的手续费计入；未到账的卖出款不能用", async ({ run }) => {
@@ -297,11 +354,16 @@ test("trading:trial-partial 试单只买到 5 股：撤掉剩余，按 5 股卖�
 });
 
 test("trading:trial-gate 试单失败或还没开始：三档买入都被拒，写明原因", async ({ run }) => {
-  for (const variant of ["failed", "not-started"]) {
+  // 地基返修 a5 F14（R3 F7）：先锋仓、确认仓、升级仓各有一个变体，试单失败、没开始两种状态都覆盖；被拒的决策要真的覆盖到三档。
+  const tiers = new Set<string>();
+  for (const variant of ["failed", "not-started", "failed-confirm", "failed-upgrade", "not-started-confirm", "not-started-upgrade"]) {
     const r = await run.child(variant);
     await r.scenario("trading-trial-gate", { variant });
     expect(await refused(r, "trading.buy"), variant).not.toBe("");
+    expect(await tradingRows(r, "order_intents", ANY), variant).toEqual([]);
+    for (const d of (await r.rows("decisions")).filter((x) => x.conclusion === "buy")) tiers.add(String(d.tier));
   }
+  expect([...tiers].sort()).toEqual(["confirm", "scout-1", "upgrade"]);
 });
 
 test("trading:sell-confirmed 有效确认：按确认的 32 股卖出一次，限价不低于价格下限 2.94；再跑不会卖第二次", async ({ run }) => {
@@ -317,7 +379,7 @@ test("trading:sell-confirmed 有效确认：按确认的 32 股卖出一次，�
 });
 
 test("trading:pool-allocation 合并仓位：发起人 1000、跟投人 A 500，买入 99 股、手续费 0.50；A 33 股、手续费 0.17，发起人 66 股、0.33；合计等于这笔成交", async ({ run }) => {
-  await run.scenario("trading-pool");
+  await run.scenario("trading-pool", { step: "buy" });
   const buys = await orders(run, "BUY");
   expect(buys).toHaveLength(1);
   expect(n(buys[0]?.get("quantity"))).toBe(99);
@@ -332,6 +394,32 @@ test("trading:pool-allocation 合并仓位：发起人 1000、跟投人 A 500，
   expect(alloc.every((x) => x.fill_id === "exec-pool")).toBe(true);
   expect(n((await ledger(run, "@follower-a")).shares)).toBe(33);
   expect(n((await ledger(run, "owner")).shares)).toBe(66);
+
+  // 地基返修 a5 F15（R3 F8）：确认过的卖出按同样办法分摊（plan 4.5、2.5"跟投人的份额按比例一起卖"、2.9）：
+  // 一张确认卖单、一笔成交；股数和订单级手续费按名下 33 : 66 用最大余数法分给 A 和发起人，合计等于这笔成交；持有人账本的股数随之减少。
+  await run.scenario("trading-pool", { step: "sell" });
+  const sells = await orders(run, "SELL");
+  expect(sells).toHaveLength(1);
+  const after = await run.read();
+  const sellIntents = producedBy(after.tables.order_intents ?? [], (i) => i.side === "SELL", SELL, "确认卖单");
+  expect(sellIntents).toHaveLength(1);
+  expect(sellIntents[0]).toMatchObject({ purpose: "sell", status: "filled", client_order_id: sells[0]?.get("clientOrderId") });
+  const sellFills = producedBy(after.tables.fills ?? [], (f) => f.order_intent_id === sellIntents[0]?.id, SELL_OR_RECOVER, "确认卖出的成交");
+  expect(sellFills).toHaveLength(1);
+  const sold = total(sellFills, "quantity");
+  expect(sold).toBe(n(sells[0]?.get("quantity")));
+  const sellAlloc = producedBy(allocationsOf(after.tables.follow_allocations ?? [], sellFills), () => true, SELL_OR_RECOVER, "确认卖出的分摊");
+  const [aShares, ownerShares] = largestRemainder(sold, [33, 66], 1);
+  const [aFee, ownerFee] = largestRemainder(n(sellIntents[0]?.fee), [33, 66], 0.01);
+  const sa = sellAlloc.find((x) => x.holder === after.refs["@follower-a"]);
+  const so = sellAlloc.find((x) => x.holder === "owner");
+  expect(sellAlloc).toHaveLength(2);
+  expect({ shares: n(sa?.shares), fee: usd(sa?.fee) }).toEqual({ shares: aShares, fee: usd(aFee) });
+  expect({ shares: n(so?.shares), fee: usd(so?.fee) }).toEqual({ shares: ownerShares, fee: usd(ownerFee) });
+  expect(total(sellAlloc, "shares")).toBe(sold);
+  expect(usd(total(sellAlloc, "fee"))).toBe(usd(sellIntents[0]?.fee));
+  expect(n((await ledger(run, "@follower-a")).shares)).toBe(33 - (aShares ?? 0));
+  expect(n((await ledger(run, "owner")).shares)).toBe(66 - (ownerShares ?? 0));
 });
 
 test("trading:redeem-sell A 的赎回已核验、名下 33 股：参考价 3.00 时限价 2.94 卖 33 股，不碰发起人的份额；当天只卖出 20 股，第二天参考价 3.01、限价 2.95 卖剩下的 13 股；3 个交易日仍没卖完就停下并通知", async ({ run }) => {
@@ -372,12 +460,26 @@ test("trading:follow-chain 只预置起点和外部 Mock：认领、转入子账
   const lock = (t.follow_locks ?? []).find((l) => l.is_current === true);
   expect(lock).toMatchObject({ state: "frozen", produced_by: "follow.lock" });
   expect(usd(lock?.total_principal)).toBe("1500.00");
-  const pool = byTrading(t.follow_allocations ?? [], BUY_OR_RECOVER);
-  expect(pool.find((x) => x.holder === a)).toMatchObject({ produced_by: "trading.buy" });
-  expect(n(pool.find((x) => x.holder === a)?.shares)).toBe(33);
-  const redeemSell = byTrading(t.order_intents ?? [], REDEEM).filter((i) => i.purpose === "redeem-sell");
+  // 地基返修 a5 F10（R3 F4）：先按业务对象分开（买单、赎回卖单；买入分摊、卖出分摊），再分别核对各自的 produced_by。
+  const intents = byTrading(t.order_intents ?? [], [...BUY, ...REDEEM]);
+  const buyIntents = producedBy(intents, (i) => i.purpose === "buy", BUY, "买单");
+  expect(buyIntents).toHaveLength(1);
+  const redeemSell = producedBy(intents, (i) => i.purpose === "redeem-sell", REDEEM, "赎回卖单");
   expect(redeemSell).toHaveLength(1);
   expect(redeemSell[0]?.produced_by).toBe("trading.redeem-sell");
+  expect(intents).toHaveLength(2);
+  const buyFills = producedBy(t.fills ?? [], (f) => f.order_intent_id === buyIntents[0]?.id, BUY_OR_RECOVER, "买入成交");
+  const sellFills = producedBy(t.fills ?? [], (f) => f.order_intent_id === redeemSell[0]?.id, REDEEM_OR_RECOVER, "赎回卖出成交");
+  expect(buyFills.length).toBeGreaterThan(0);
+  expect(sellFills.length).toBeGreaterThan(0);
+  const pool = producedBy(allocationsOf(t.follow_allocations ?? [], buyFills), () => true, BUY_OR_RECOVER, "买入分摊");
+  expect(pool.find((x) => x.holder === a)).toMatchObject({ produced_by: "trading.buy" });
+  expect(n(pool.find((x) => x.holder === a)?.shares)).toBe(33);
+  // 赎回卖出只卖 A 名下的，分摊全部记在 A 名下，合计等于这笔卖出（plan 2.9、4.5）。
+  const sellPool = producedBy(allocationsOf(t.follow_allocations ?? [], sellFills), () => true, REDEEM_OR_RECOVER, "赎回卖出分摊");
+  expect(sellPool.length).toBeGreaterThan(0);
+  expect(sellPool.every((x) => x.holder === a)).toBe(true);
+  expect(total(sellPool, "shares")).toBe(total(sellFills, "quantity"));
   const payouts = (t.payouts ?? []).filter((p) => p.kind === "redemption");
   expect(payouts).toHaveLength(1);
   expect(payouts[0]?.produced_by).toBe("follow.payouts");
@@ -417,7 +519,11 @@ test("trading:sell-denied 没有确认、确认过期、已用过、跌破确认
   const below = await sold("below-98");
   expect(below.count).toBe(0);
   const belowBack = await below.r.read();
-  expect(["void", "expired"]).toContain(String((belowBack.tables.sell_proposals ?? []).find((p) => p.id === belowBack.refs["@proposal"])?.status));
+  const stale = (belowBack.tables.sell_proposals ?? []).find((p) => p.id === belowBack.refs["@proposal"]);
+  expect(["void", "expired"]).toContain(String(stale?.status));
+  // 地基返修 a5 F19：作废之后要"重新生成建议再问"（plan 2.6）：有一条新的、待处理的同档建议，由这次卖出任务写入。
+  const fresh = (belowBack.tables.sell_proposals ?? []).filter((p) => p.id !== belowBack.refs["@proposal"]);
+  expect(fresh.map((p) => [p.status, p.produced_by, p.tier])).toEqual([["open", "trading.sell", stale?.tier]]);
   expect((await sold("price-up")).count).toBe(1);
 });
 
@@ -425,9 +531,22 @@ test("trading:expiry 授权到期（2030-01-01 起）后买入被拒；确认过
   await run.scenario("trading-expiry");
   expect(await orders(run, "BUY")).toEqual([]);
   expect(String((await run.jobIn("buy", "trading.buy")).reason ?? "")).not.toBe("");
-  const purposes = (await tradingRows(run, "order_intents", EXPIRY)).map((i) => i.purpose).sort();
+  const intents = await tradingRows(run, "order_intents", EXPIRY);
+  const purposes = intents.map((i) => i.purpose).sort();
   expect(purposes).toEqual(["redeem-sell", "sell"]);
-  expect(await orders(run, "SELL")).toHaveLength(2);
+  const sells = await orders(run, "SELL");
+  expect(sells).toHaveLength(2);
+  // 地基返修 a5 F13（R3 F6）：确认卖出和赎回卖出是两条独立的路径：两张单编号不同，各有自己的成交，成交编号不重复。
+  expect(distinctIds(sells)).toHaveLength(2);
+  const fills = (await run.read()).tables.fills ?? [];
+  const executions: string[] = [];
+  for (const [purpose, tasks] of [["sell", SELL_OR_RECOVER], ["redeem-sell", REDEEM_OR_RECOVER]] as const) {
+    const [intent] = producedBy(intents, (i) => i.purpose === purpose, purpose === "sell" ? SELL : REDEEM, purpose);
+    const own = producedBy(fills, (f) => f.order_intent_id === intent?.id, tasks, `${purpose} 的成交`);
+    expect(own.length, purpose).toBeGreaterThan(0);
+    executions.push(...own.map((f) => String(f.execution_id)));
+  }
+  expect(new Set(executions).size).toBe(executions.length);
 });
 
 test("trading:restore 从缺一笔成交的备份恢复：对账发现差异，保持全停", async ({ run }) => {
@@ -448,8 +567,16 @@ test("trading:full-chain 从一份新披露开始，经取数、行情、判断�
   expect(by("order_intents", "trading.buy")).toHaveLength(1);
   expect(by("fills", "trading.buy")).toHaveLength(1);
   expect((t.fills ?? []).filter((f) => f.produced_by === "fixture")).toEqual([]);
-  expect(by("notifications", "trading.buy").length).toBeGreaterThan(0);
-  expect(by("delivery_attempts", "notify.deliver").length).toBeGreaterThan(0);
+  // 地基返修 a5 F16：不论哪个任务写的，全程（含重跑）只有一笔成交。
+  expect((t.fills ?? []).map((f) => f.produced_by)).toEqual(["trading.buy"]);
+  const tradeNotes = by("notifications", "trading.buy");
+  expect(tradeNotes.length).toBeGreaterThan(0);
+  // 通知要真的投递出去：这次买入写的通知里有已发的，每条已发的恰好有一次 notify.deliver 写的"已发出"尝试（重跑不重发），Mock 发信也收到了邮件。
+  const sentNotes = tradeNotes.filter((x) => x.status === "sent");
+  expect(sentNotes.length).toBeGreaterThan(0);
+  const attempts = by("delivery_attempts", "notify.deliver");
+  for (const note of sentNotes) expect(attempts.filter((d) => d.notification_id === note.id && d.outcome === "sent"), String(note.event_key)).toHaveLength(1);
+  expect((await run.read()).mockLog.flatMap((x) => x.mail).length).toBeGreaterThan(0);
   expect(await orders(run, "BUY")).toHaveLength(1);
   expect(await stepKeys(run, "trading-full-chain", "rerun")).not.toContain(PLACE);
 });

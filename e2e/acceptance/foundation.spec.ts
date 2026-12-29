@@ -1,6 +1,7 @@
 import { debugToken } from "../support/env";
 import { expect, expectHealthyPage, test } from "../support/fixtures";
 import { Run } from "../support/run";
+import { fillSecret } from "../support/secret";
 import { nameOf, ui } from "../support/ui";
 
 // 地基的锁定验收（docs/plan.md 3.3）。地基用例不看交付开关，始终运行；首页健康始终运行。
@@ -52,7 +53,7 @@ test("foundation:debug-guard 不带令牌访问 /debug 和 /api/debug/run 都是
   const loginWith = async (code: string) => {
     await page.context().clearCookies();
     await page.goto(`/login?run=${run.scope}`);
-    await ui(page, "login.debugToken").fill(code);
+    await fillSecret(ui(page, "login.debugToken"), code);
     await ui(page, "login.owner").click();
     await page.waitForURL((url) => url.pathname === "/");
   };
@@ -67,7 +68,7 @@ test("foundation:debug-guard 不带令牌访问 /debug 和 /api/debug/run 都是
 
 test("foundation:run-scenario 在 /debug 选场景地基自检并运行，任务状态为完成；刷新后仍在", async ({ page, run }) => {
   await page.goto(`/login?run=${run.scope}`);
-  await ui(page, "login.debugToken").fill(debugToken());
+  await fillSecret(ui(page, "login.debugToken"), debugToken());
   await ui(page, "login.owner").click();
   await page.waitForURL((url) => url.pathname === "/");
   await page.goto("/debug");
@@ -106,15 +107,31 @@ test("foundation:run-scope-denied 用调试接口请求 live 范围返回 400，
   expect(await run.liveCounts()).toEqual(before);
 });
 
+// plan 3.1 的地基表（不含 e2e_runs 登记表本身）：读回必须逐张列出，空的 tables 对象不能让"读回为空"白过（地基返修 a5 F6）。
+const FOUNDATION_TABLES = [
+  "disclosures", "disclosure_documents", "facts", "model_calls", "decisions", "buy_rounds", "red_flags", "sell_proposals", "commands", "order_intents",
+  "fills", "account_snapshots", "corp_actions", "system_state", "state_events", "notifications", "delivery_attempts", "command_secrets", "totp_uses", "totp_locks",
+  "job_runs", "scan_receipts", "trial_runs", "trade_reviews", "real_chain_records", "followers", "follow_deposits", "follow_locks", "follow_allocations", "redemptions",
+  "redeem_nonces", "payouts", "chain_checks", "follow_claims", "holder_ledger", "holder_ledger_moves", "privy_accounts",
+];
+const expectAllEmpty = (tables: Record<string, unknown[]>, label: string) => {
+  expect(Object.keys(tables), `${label}：读回要列出每张地基表`).toEqual(expect.arrayContaining(FOUNDATION_TABLES));
+  for (const [table, rows] of Object.entries(tables)) expect(rows, `${label} ${table}`).toEqual([]);
+};
+
 test("foundation:cleanup 两个运行同时存在，清理其中一个：它读回为空，另一个还在；清理到一半失败再清理能续完；没登记的编号被拒", async ({ page, run }) => {
   const other = new Run(page, `${run.scope}-b`);
   await other.register();
   await run.scenario("foundation-self-check");
   await other.scenario("foundation-self-check");
-  expect((await run.cleanup()).status()).toBe(200);
+  // 清理前两个运行都真有数据，清理后的"为空"才有意义。
+  expect(await run.rows("job_runs")).toHaveLength(1);
+  const cleanedRes = await run.cleanup();
+  expect(cleanedRes.status()).toBe(200);
+  expect(((await cleanedRes.json()) as { tables: number }).tables).toBeGreaterThanOrEqual(FOUNDATION_TABLES.length);
   const cleaned = await run.read();
   expect(cleaned.status).toBe("cleaned");
-  for (const [table, rows] of Object.entries(cleaned.tables)) expect(rows, table).toEqual([]);
+  expectAllEmpty(cleaned.tables, "清理后");
   expect(await other.rows("job_runs")).toHaveLength(1);
 
   const interrupted = await other.cleanup({ failAfter: 2 });
@@ -124,7 +141,7 @@ test("foundation:cleanup 两个运行同时存在，清理其中一个：它读�
   expect((await other.cleanup()).status()).toBe(200);
   const resumed = await other.read();
   expect(resumed.status).toBe("cleaned");
-  for (const [table, rows] of Object.entries(resumed.tables)) expect(rows, table).toEqual([]);
+  expectAllEmpty(resumed.tables, "续清后");
   expect((await run.cleanup()).status()).toBe(200);
   expect((await new Run(page, `${run.scope}-ghost`).cleanup()).status()).toBe(400);
 });

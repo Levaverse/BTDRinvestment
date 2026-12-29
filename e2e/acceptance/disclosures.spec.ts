@@ -52,6 +52,8 @@ test("disclosures:resume 场景中断后重跑：补齐漏掉的，不重复", a
   expect(filings.every((d) => d.complete === true && d.produced_by === "disclosures.scan")).toBe(true);
   const docs = await run.rows("disclosure_documents");
   expect(docs).toHaveLength(4);
+  // 地基返修 a5 F30：四个附件产物都由 disclosures.scan 写入、都读全了。
+  expect(docs.every((d) => d.produced_by === "disclosures.scan" && d.complete === true)).toBe(true);
   expect(new Set(docs.map((d) => `${String(d.accession)}/${String(d.name)}`)).size).toBe(4);
 });
 
