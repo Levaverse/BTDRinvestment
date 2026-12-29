@@ -1,10 +1,15 @@
+import { skipUnlessDelivered } from "../support/delivered";
 import { debugToken } from "../support/env";
 import { expect, expectHealthyPage, test } from "../support/fixtures";
 import { Run } from "../support/run";
 import { fillSecret } from "../support/secret";
 import { nameOf, ui } from "../support/ui";
 
-// 地基的锁定验收（docs/plan.md 3.3）。地基用例不看交付开关，始终运行；首页健康始终运行。
+skipUnlessDelivered("foundation");
+
+// 地基的锁定验收（docs/plan.md 3.3）。和每份锁定 spec 一样在顶层调用一次 skipUnlessDelivered（更严清单 S3 初次地基，第七轮审查 F4），
+// 读 e2e/acceptance/delivered/foundation.json。首页健康（foundation:home-health）不受这道开关影响、始终运行（附录 B.4）：
+// 例外名单在 e2e/support/delivered-gate.ts，只有地基能列、只列这一条；放在那里而不是另开 spec 的理由也写在那里。
 // 数据都按运行编号写在 e2e- 范围里，用例结束后按编号清理。
 
 test("foundation:home-health 以发起人身份登录后打开预览首页，状态 200，看得到导航，没有页面错误，手机宽度不横向滚动", async ({ page, run, pageErrors }, info) => {
