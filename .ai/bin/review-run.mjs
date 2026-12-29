@@ -597,7 +597,7 @@ function invokeReviewer(io, cli, prompt, cwd, resultPath, parser = parseReviewer
     const parsed = parser(result.stdout);
     if (parsed.errors.length === 0) return { cli, parsed, text: result.stdout };
     failed = "format";
-    const size = parsed.errors.includes("too-long") ? "意见至多 30 项，每项的字符串各至多 300 字、不含换行等控制字符，" : "";
+    const size = parsed.errors.includes("too-long") ? "意见至多 30 项，repro 至多 1000 字，其余字符串各至多 300 字，都不含换行等控制字符，" : "";
     hint = `上一次的回复没有按格式收尾（${parsed.errors.join("、")}），${size}只按最后的格式收尾。`;
   }
   return { cli, failed };

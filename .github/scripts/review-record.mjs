@@ -244,9 +244,9 @@ export function parseReviewerOutput(text) {
     } else {
       findings = parsed.findings;
       closes = parsed.closes ?? [];
-      // 回执校验（V1）会拒收的大小问题在这里先报出来，让审查者按格式重答一次，不要白跑一轮：意见太多、字符串里有控制字符、path/summary/repro 超长。
+      // 回执校验（V1）会拒收的大小问题在这里先报出来，让审查者按格式重答一次，不要白跑一轮：意见太多、字符串里有控制字符、path/summary 超过 300 字或 repro 超过 1000 字。
       if (findings.length > MAX_FINDINGS || findings.some((item) => isPlain(item) &&
-          (stringProblems(item) || [item.path, item.summary, item.repro].some((value) => typeof value === "string" && value.length > MAX_TEXT)))) errors.push("too-long");
+          (stringProblems(item) || textTooLong(item)))) errors.push("too-long");
     }
   }
 
@@ -267,6 +267,13 @@ const RECEIPT_KEYS = Object.freeze([
 const FINDING_KEYS = Object.freeze(["id", "kind", "severity", "risk", "path", "summary", "repro", "gate", "disposition"]);
 const MAX_FINDINGS = 40;
 const MAX_TEXT = 300;
+// repro 是一条照抄执行的命令，常比一句话长（E1 实测 22 条里 7 条在 250～300 字、一条 315 字），单独放到 1000 字；path、summary 仍是 300 字。
+// 整份回执另有总量上限（review-run.mjs 的 MAX_PAYLOAD），每项按 UTF-8 算，最坏情形与原来中文写满 300 字的 repro 相当。
+const MAX_REPRO = 1000;
+function textTooLong(item) {
+  return [item.path, item.summary].some((value) => typeof value === "string" && value.length > MAX_TEXT) ||
+    (typeof item.repro === "string" && item.repro.length > MAX_REPRO);
+}
 
 const login = (value) => (typeof value === "string" && value !== "" ? value.toLowerCase() : null);
 
@@ -304,7 +311,7 @@ export function validateReceipt(receipt, ctx = {}) {
       typeof receipt.createdAt !== "string" || !CREATED_AT.test(receipt.createdAt) || !Array.isArray(receipt.findings)) add("schema");
   const findings = Array.isArray(receipt.findings) ? receipt.findings : [];
   if (findings.length > MAX_FINDINGS || stringProblems(receipt) ||
-      findings.some((item) => isPlain(item) && [item.path, item.summary, item.repro].some((value) => typeof value === "string" && value.length > MAX_TEXT))) add("size");
+      findings.some((item) => isPlain(item) && textTooLong(item))) add("size");
 
   // V2、V3：被审对象与目标
   if (mode === "pr") {

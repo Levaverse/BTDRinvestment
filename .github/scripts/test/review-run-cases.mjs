@@ -353,12 +353,12 @@ describe("review：流程与退出码", () => {
     assert.equal(fallback.readRound("shop", 1, "receipt.json").reviewerFamily, "openai");
   });
   test("第一次意见超长（回执校验会拒收）→ 按格式重问一次，提示里写明字数上限；第二次合格就照常出回执", async () => {
-    const long = answer("changes", [must({ repro: "corepack pnpm vitest run " + "x".repeat(300) })]);
+    const long = answer("changes", [must({ repro: "corepack pnpm vitest run " + "x".repeat(1000) })]);
     const world = makeWorld(named("toolong"), { cli: { claude: [long, answer("approve")] } });
     assert.equal(await world.go("review", "12", "--author", "openai"), 0, world.printed.join("\n"));
     const prompts = world.state.spawns.filter((call) => call.command === "claude" && call.input).map((call) => call.input);
     assert.equal(prompts.length, 2);
-    assert.match(prompts[1], /上一次的回复没有按格式收尾（too-long），意见至多 30 项，每项的字符串各至多 300 字、不含换行等控制字符，只按最后的格式收尾。\n$/);
+    assert.match(prompts[1], /上一次的回复没有按格式收尾（too-long），意见至多 30 项，repro 至多 1000 字，其余字符串各至多 300 字，都不含换行等控制字符，只按最后的格式收尾。\n$/);
     assert.equal(world.readRound("shop", 1, "receipt.json").verdict, "approve");
   });
   test("两次调用都失败且没有别的候选 → 20（cli-failed）；两次格式都不对 → 20（format）", async () => {
