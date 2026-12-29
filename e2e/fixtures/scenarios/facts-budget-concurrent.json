@@ -110,7 +110,17 @@
   },
   "steps": [
     {
-      "name": "main",
+      "name": "seed",
+      "jobs": []
+    },
+    {
+      "name": "a",
+      "jobs": [
+        "facts.extract"
+      ]
+    },
+    {
+      "name": "b",
       "jobs": [
         "facts.extract"
       ]

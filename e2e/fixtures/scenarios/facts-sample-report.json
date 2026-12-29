@@ -40,6 +40,15 @@
         "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         "complete": true,
         "fetched_at": "2025-11-20T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-25-000204",
+        "form": "424B3",
+        "filed_at": "2025-11-05T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912325000204/synthetic424b3.htm",
+        "source_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "complete": false,
+        "fetched_at": "2025-11-05T21:05:00.000Z"
       }
     ],
     "disclosure_documents": [
@@ -78,6 +87,24 @@
         "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
         "body": "<html><body><p>Synthetic IFRS results for the third quarter of 2025. Share counts are not presented in this release.</p></body></html>",
         "complete": true
+      },
+      {
+        "accession": "0001899123-25-000204",
+        "name": "synthetic424b3.htm",
+        "content_type": "text/html",
+        "bytes": 130,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "body": "<html><body><p>As of September 30, 2025, there were 198,000,000 Class A and Class V ordinary shares outstanding.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-25-000204",
+        "name": "ex5-1.htm",
+        "content_type": null,
+        "bytes": null,
+        "sha256": null,
+        "body": null,
+        "complete": false
       }
     ]
   },
@@ -140,6 +167,22 @@
               {
                 "type": "text",
                 "text": "{\"fields\":[{\"key\":\"shares_outstanding\",\"value\":null,\"unit\":null,\"period\":null,\"asOf\":null,\"quote\":null}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "198,000,000",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"shares_outstanding\",\"value\":\"198000000\",\"unit\":\"shares\",\"period\":null,\"asOf\":\"2025-09-30\",\"quote\":\"As of September 30, 2025, there were 198,000,000 Class A and Class V ordinary shares outstanding\"}]}"
               }
             ],
             "usage": {
@@ -254,6 +297,32 @@
           }
         ],
         "lastMessage": "{\"fields\":[{\"key\":\"shares_outstanding\",\"value\":null,\"unit\":null,\"period\":null,\"asOf\":null,\"quote\":null}]}"
+      },
+      {
+        "match": "198,000,000",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"shares_outstanding\",\"value\":\"198000000\",\"unit\":\"shares\",\"period\":null,\"asOf\":\"2025-09-30\",\"quote\":\"As of September 30, 2025, there were 198,000,000 Class A and Class V ordinary shares outstanding\"}]}"
       }
     ]
   },
