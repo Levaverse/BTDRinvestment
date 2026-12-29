@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadRules } from "./rules";
-import { CIRCLE_NATIVE_USDC, enabledChains, enabledChainsFor, judgeChains, receiveConfig } from "./receive";
+import { CIRCLE_NATIVE_USDC, enabledChains, enabledChainsFor, judgeChains, receiveConfig, receiveConfigFor } from "./receive";
 
 describe("交易规则文件", () => {
   it("能读，版本为 rules.v1，没有 V-13 记录，授权到 2030-01-01", () => {
@@ -46,5 +46,23 @@ describe("收款配置（W-25）", () => {
   it("预计最终确认时间不是 1 到 120 的整数，整份配置拒绝", () => {
     expect(enabledChains(ok, { ...good, chains: [{ ...good.chains[0], finalityMinutes: 0 }] })).toEqual([]);
     expect(enabledChains(ok, { ...good, chains: [{ ...good.chains[0], finalityMinutes: 1.5 }] })).toEqual([]);
+  });
+});
+
+describe("地基返修 a3：收款配置与 V-13 记录", () => {
+  it("F1 同一个链编号写了两条：整份配置拒绝，不会把关掉的、合约不对的那条列进开放列表", () => {
+    const c = good.chains[0] as (typeof good.chains)[number];
+    const dup = { ...good, chains: [c, { ...c, usdc: "0x" + "2".repeat(40), open: false }] };
+    expect(enabledChains(ok, dup)).toEqual([]);
+    expect(judgeChains(dup, ok)).toEqual([]);
+    expect(() => receiveConfigFor("e2e-x-001")).not.toThrow();
+  });
+  it("F20 V-13 完成日期要是真实的日历日，披露编号要是 EDGAR 编号的写法", () => {
+    const fieldNote = "docs/field-notes.md 第五节 V-13";
+    expect(() => loadRules({ v13: { completedOn: "2027-02-31", accession: "0000000001-27-000001", fieldNote } })).toThrow();
+    expect(() => loadRules({ v13: { completedOn: "2027-02-29", accession: "0000000001-27-000001", fieldNote } })).toThrow();
+    expect(() => loadRules({ v13: { completedOn: "2027-01-04", accession: "x", fieldNote } })).toThrow();
+    expect(() => loadRules({ v13: { completedOn: "2027-01-04", accession: "0000000001-27-000001", fieldNote: "  " } })).toThrow();
+    expect(loadRules({ v13: { completedOn: "2028-02-29", accession: "0001899123-27-000021", fieldNote } }).v13).not.toBeNull();
   });
 });
