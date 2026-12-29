@@ -43,10 +43,16 @@ export function toDecision(scope: string, r: Row): Decision {
   });
 }
 
-/** 有效的买入决策：结论为买、在有效期内、规则版本等于当前版本；过期、版本不符的不返回。 */
+/**
+ * 有效的买入决策：结论为买、在有效期内、规则版本等于当前版本；过期、版本不符的不返回。
+ * 还要看它所属的那一轮（buy_rounds.decision_id）：那一轮已作废、过期或买完，就不返回（plan 2.2、W-08，地基返修 a3：F15）。
+ */
 export async function activeDecision(db: Queryable, scope: string, today: string, ruleVersion: string): Promise<Decision | null> {
   const found = await db.query<Row>(
-    "select * from decisions where scope = $1 and conclusion = 'buy' and rule_version = $3 and decision_date <= $2::date and valid_until >= $2::date order by decision_date desc limit 1",
+    `select d.* from decisions d
+      where d.scope = $1 and d.conclusion = 'buy' and d.rule_version = $3 and d.decision_date <= $2::date and d.valid_until >= $2::date
+        and not exists (select 1 from buy_rounds r where r.scope = d.scope and r.decision_id = d.id and r.status <> 'open')
+      order by d.decision_date desc limit 1`,
     [scope, today, ruleVersion],
   );
   const row = found.rows[0];

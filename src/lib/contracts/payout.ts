@@ -13,6 +13,8 @@ export const PayoutSchema = z.object({
   kind: z.enum(["redemption", "refund", "topup"]),
   redemptionId: z.string().uuid().nullable(),
   refundDepositId: z.string().uuid().nullable(),
+  /** 退款单对应的跟投登记（还没转进子账户的款只有登记、没有充值记录，地基返修 a3：F21）。 */
+  refundClaimId: z.string().uuid().nullable(),
   payoutAddress: Address,
   chainId: z.number().int(),
   usdcContract: Address,
@@ -27,7 +29,7 @@ type Row = Record<string, unknown>;
 const toPayout = (scope: string, r: Row): Payout =>
   PayoutSchema.parse({
     scope, id: r.id, version: Number(r.version), previousId: r.previous_id ?? null, voidReason: r.void_reason ?? null, kind: r.kind, redemptionId: r.redemption_id ?? null,
-    refundDepositId: r.refund_deposit_id ?? null, payoutAddress: r.payout_address, chainId: Number(r.chain_id), usdcContract: r.usdc_contract, amount: dec(r.amount), status: r.status,
+    refundDepositId: r.refund_deposit_id ?? null, refundClaimId: r.refund_claim_id ?? null, payoutAddress: r.payout_address, chainId: Number(r.chain_id), usdcContract: r.usdc_contract, amount: dec(r.amount), status: r.status,
     txHash: r.tx_hash ?? null, createdAt: iso(r.created_at),
   });
 

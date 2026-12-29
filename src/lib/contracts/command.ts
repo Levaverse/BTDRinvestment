@@ -27,7 +27,20 @@ export function toCommand(scope: string, r: Row): Command {
   });
 }
 
-/** 已核验、还没执行、没过期（payload.expiresAt）的指令；未核验、过期、已用的不返回。 */
+/** 卖出确认（plan 2.6 第 4 项"确认已核验、没用过、没过期"、4.6 console:bound）必须带有效期。 */
+const NEEDS_EXPIRY: ReadonlyArray<z.infer<typeof CommandKind>> = ["sell", "manual-sell"];
+
+/** 有效期要是完整的 ISO 时刻（带时区）、而且是真实的日历日；"2099"、"2027-02-30T21:00:00Z" 都读不出（地基返修 a3：F16）。 */
+function expiryOf(v: unknown): number | null {
+  if (typeof v !== "string" || !IsoTime.safeParse(v).success) return null;
+  const [y, m, d] = v.slice(0, 10).split("-").map(Number);
+  const cal = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 0));
+  if (cal.getUTCFullYear() !== y || cal.getUTCMonth() + 1 !== m || cal.getUTCDate() !== d) return null;
+  const t = new Date(v).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
+/** 已核验、还没执行、没过期（payload.expiresAt）的指令；未核验、过期、已用的不返回。卖出确认缺有效期也不返回。 */
 export async function verifiedCommands(db: Queryable, scope: string, now: Date, kinds?: Array<z.infer<typeof CommandKind>>): Promise<Command[]> {
   const found = await db.query<Row>(
     "select * from commands where scope = $1 and verify_status = 'verified' and exec_status = 'pending' and ($2::text[] is null or kind = any($2::text[])) order by submitted_at, id",
@@ -36,11 +49,9 @@ export async function verifiedCommands(db: Queryable, scope: string, now: Date, 
   return found.rows
     .map((r) => toCommand(scope, r))
     .filter((c) => {
-      // 没写有效期才算不限期；写了就必须是读得出的时间且没过期（W-10、plan 2.6，第二次审查 F9）。
-      if (!("expiresAt" in c.payload) || c.payload.expiresAt === undefined) return true;
-      const exp = c.payload.expiresAt;
-      if (typeof exp !== "string") return false;
-      const t = new Date(exp).getTime();
-      return Number.isFinite(t) && t >= now.getTime();
+      // 卖出确认必须写有效期；别的指令没写才算不限期。写了就必须是读得出的完整时刻且没过期（W-10、plan 2.6，第二次审查 F9，地基返修 a3：F16）。
+      if (!("expiresAt" in c.payload) || c.payload.expiresAt === undefined) return !NEEDS_EXPIRY.includes(c.kind);
+      const t = expiryOf(c.payload.expiresAt);
+      return t !== null && t >= now.getTime();
     });
 }

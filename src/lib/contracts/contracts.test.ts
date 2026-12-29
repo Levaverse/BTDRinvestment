@@ -167,7 +167,8 @@ describe("读取函数（真实表结构）", () => {
 
   it("只返回已核验、没执行、没过期的指令；扫描记录过期或不完整时不可用", async () => {
     await w(async (q) => {
-      await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{}'), ($1, 'f', 'sell', 'pending', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-01T00:00:00Z\"}')", [s]);
+      // 地基返修 a3 F16：卖出确认必须带有效期，原来这里的"已核验、没写有效期的 sell"改成不需要有效期的 pause。
+      await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'pause', 'verified', '{}'), ($1, 'f', 'sell', 'pending', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-01T00:00:00Z\"}')", [s]);
       expect(await verifiedCommands(q, s, new Date("2027-01-05T00:00:00Z"))).toHaveLength(1);
       // 第二次审查 F9：有效期写成数字、空值、读不出的字符串，都不当作"不限期"。
       await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{\"expiresAt\":0}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":null}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"later\"}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-02-01T00:00:00Z\"}')", [s]);
@@ -178,6 +179,32 @@ describe("读取函数（真实表结构）", () => {
       // 审查返修 R1-F7/R2-F12：扫描时间晚于现在的不算有效凭证。
       expect(await latestScan(q, s, new Date("2027-01-06T14:44:59Z"))).toEqual({ status: "unavailable", reason: "scan-future" });
       expect(await latestScan(q, s, new Date("2027-01-06T14:45:00Z"))).toMatchObject({ complete: true });
+    });
+  });
+
+  it("地基返修 a3 F16：卖出确认缺有效期、或有效期不是完整的 ISO 时刻，都不返回", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-cmd";
+      await q.query(
+        "insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{}'), ($1, 'f', 'manual-sell', 'verified', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2099\"}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-02-30T21:00:00Z\"}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-02T21:00:00Z\"}'), ($1, 'f', 'pause', 'verified', '{\"expiresAt\":\"2099\"}')",
+        [t],
+      );
+      const out = await verifiedCommands(q, t, new Date("2027-01-02T00:00:00Z"));
+      expect(out.map((c) => [c.kind, c.payload.expiresAt ?? null])).toEqual([["sell", "2027-01-02T21:00:00Z"]]);
+      expect(await verifiedCommands(q, t, new Date("2027-01-02T00:00:00Z"), ["sell"])).toHaveLength(1);
+    });
+  });
+
+  it("地基返修 a3 F15：买入决策所属的那一轮已作废、过期或买完，就不再返回", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-round";
+      const id = (await q.query<{ id: string }>("insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, valid_until) values ($1, 'rules.decide', '2027-01-04', 'rules.v1', '[]', '[]', 'buy', 'scout-1', '2027-01-19') returning id", [t])).rows[0]?.id;
+      await q.query("insert into buy_rounds (scope, produced_by, tier, opened_on, expires_on, status, decision_id) values ($1, 'rules.decide', 'scout-1', '2027-01-04', '2027-01-19', 'open', $2)", [t, id]);
+      expect((await activeDecision(q, t, "2027-01-05", "rules.v1"))?.id).toBe(id);
+      for (const status of ["void", "expired", "filled"]) {
+        await q.query("update buy_rounds set status = $2 where scope = $1", [t, status]);
+        expect(await activeDecision(q, t, "2027-01-05", "rules.v1"), status).toBeNull();
+      }
     });
   });
 
@@ -299,6 +326,35 @@ describe("读取函数（真实表结构）", () => {
       await q.query("insert into payouts (scope, produced_by, version, payout_address, chain_id, usdc_contract, amount, status, redemption_id) values ($1, 'follow.payout', 1, $2, 8453, $3, 619, 'void', $4), ($1, 'follow.payout', 2, $2, 8453, $3, 619, 'pending', $4)", [t, addr, usdc, f]);
       expect((await openPayouts(q, t)).map((p) => p.version)).toEqual([2]);
       expect((await payoutHistory(q, t)).map((p) => p.version)).toEqual([1, 2]);
+    });
+  });
+
+  it("地基返修 a3 F17：规则建议不能直接写成已确认；只有主动卖出、带一条已核验的卖出指令时才能", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-proposal";
+      const o = (await q.query<{ id: string }>("insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status) values ($1, 'trading.buy', 'scout-1', 1, 'scout-1-1-dddddddddddddddddddddddddd', 'BUY', 'buy', 3.06, 32, 'filled') returning id", [t])).rows[0]?.id;
+      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', 'exec_p', $2, 'x', 32, 3.05, '2027-01-06T15:02:00Z')", [t, o]);
+      const base = { scope: t, tier: "scout-1" as const, shares: "10", reason: "manual", priceFloor: null, validUntil: "2027-01-07T21:00:00Z" };
+      await expect(createProposal(q, { ...base, producedBy: "rules.sell", source: "rules", reasonKey: "r:1", status: "confirmed" })).rejects.toMatchObject({ code: "not-confirmed" });
+      await expect(createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:1", status: "confirmed" })).rejects.toMatchObject({ code: "not-confirmed" });
+      const pending = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'manual-sell', 'pending', '{}') returning id", [t])).rows[0]?.id;
+      await expect(createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:2", status: "confirmed", commandId: pending })).rejects.toMatchObject({ code: "not-confirmed" });
+      const other = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'pause', 'verified', '{}') returning id", [t])).rows[0]?.id;
+      await expect(createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:3", status: "confirmed", commandId: other })).rejects.toMatchObject({ code: "not-confirmed" });
+      expect((await q.query("select 1 from sell_proposals where scope = $1", [t])).rows).toHaveLength(0);
+      const ok = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'manual-sell', 'verified', '{}') returning id", [t])).rows[0]?.id;
+      expect(await createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:4", status: "confirmed", commandId: ok })).toMatchObject({ status: "confirmed", source: "manual" });
+      expect(await createProposal(q, { ...base, producedBy: "rules.sell", source: "rules", reasonKey: "r:2" })).toMatchObject({ status: "open" });
+    });
+  });
+
+  it("地基返修 a3 F21：退款付款单读回时带着原始跟投登记编号", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-refund";
+      const claim = "11111111-1111-4111-8111-111111111111";
+      const addr = "0x00000000000000000000000000000000000000c3";
+      await q.query("insert into payouts (scope, produced_by, version, payout_address, chain_id, usdc_contract, amount, status, kind, refund_claim_id) values ($1, 'follow.refund', 1, $2, 8453, $3, 1, 'pending', 'refund', $4)", [t, addr, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", claim]);
+      for (const read of [openPayouts, payoutHistory]) expect((await read(q, t))[0]).toMatchObject({ kind: "refund", refundClaimId: claim, refundDepositId: null });
     });
   });
 
