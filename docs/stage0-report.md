@@ -602,3 +602,67 @@ suggest 项这一轮没做。
     - (a) 把 `stage0/github/workflows/e2e.yml` 移进 `.github/` 时，`.github/scripts/test/workflow-shape-cases.mjs` 里"e2e.yml 的新步骤"几条要跟着更新（a4 #6）。
     - (b) 场景里的真实适配器改成凭真实链路令牌放行要改 `.ai/bin/real-chain.mjs`（a4 F8）。推荐不改，保持现在"只限 EDGAR、只限两个样板、只限开了真实链路的 sandbox 预览"的收窄。
 13. **前几节还开着的：** "第一轮审查返修"下各小节的"需要你决定"里，第 6 节 S-05 起的措辞、F17 的跳过算不算做完仍等你定。计划 4.7 的"25 件"改"26 件"已由 CR-009 并进计划（`docs/plan.md` 第 674 行），不再需要决定。
+
+## 发起人决定后的返修
+
+发起人 2026-12-29 对上一节"需要你决定"的 13 条和第四轮审查（`local/review/stage-0/r4/receipt.json`）的 7 条必修回复"全部照推荐"。这一轮从合进 `origin/main`（带进 CR-010）的 `abc4ed4` 起只追加提交，没有改写已有提交，也没有撤销那个合并。每件都是先确认问题还在、再改、再补用例。锁定验收、夹具、场景只追加或改正，没有删断言、没有放松期望值，改正的地方都在旁边写了理由。小决定和撤回办法记在 `docs/decisions/foundation.md`"发起人决定后的返修"。
+
+### 照推荐改了的（A 组）
+
+| # | 事项 | 结论 | 改动文件 | 用例 | 提交 |
+|---|---|---|---|---|---|
+| 1 | 规则版本区分 V-13 前后（第 1 条，a3 F19） | 不动锁定用例。`ruleRevision` 派生修订号：无 V-13 为 `rules.v1`，有为 `rules.v1+v13-<披露编号>`；`loadRules()` 带 `revision`。`rules` 写决策时在 `results` 每一条写附加字段 `ruleRevision`，`decisions.rule_version` 照旧是 `rules.v1`。`activeDecision` 第四个参数改为修订号，按它比对；没写修订号的旧行按 `rule_version` 算；各条不一致、只写一部分、和版本对不上的读时抛错。`Decision` 多了 `ruleRevision`；接线表"契约补充·W-08"写明 | `src/lib/policy/rules.ts`、`src/lib/contracts/decision.ts`、`src/lib/contracts/samples.ts`、`docs/wiring.md` | `policy.test.ts`"修订号从 V-13 记录派生……"；`contracts.test.ts`"有效决策按规则修订号比对……" | `2fa11cd` |
+| 2 | 地基表主键不含 scope（第 2 条，a4 F5） | 维持现状，不改 | — | — | 记在决策文件（`0c34d23`） |
+| 3 | `follow:moved-in` 的 `used` 变体（第 5 条，a6 F23） | 改正锁定用例：`used` 从三变体循环里拿出来单独核对。登记 `@claim-a` 变为 `pending_review`；`dep_0101` 只有原来那一行（别人的登记、`fixture` 写的、100.000000、`credited`）；没有入账流水；`follow.commands` 写了恰好一条通知。不改迁移。理由：`follow_deposits` 的 `unique (scope, binance_deposit_id)` 不许为同一笔充值再写一行，原断言"本任务写的充值记录非空且都是待核实"对正确实现不可能成立；改正后"待核实"落在登记上，通知数从"大于 0"收紧为"恰好 1" | `e2e/acceptance/follow.spec.ts`、`src/lib/debug/scenarios-a6-follow.test.ts` | `follow:moved-in`；前提单测"锁定用例核对 @claim-a 变为 pending_review……" | `0c34d23` |
+| 4 | `follow:claim` 的常规时段与 `follow-*` 的公链时间线（第 6 条，a6 F25、a7 #14 后半） | `e2e-` 范围的登记时间取场景时钟：`src/lib/debug/run.ts` 每次跑场景把时钟记进 `e2e_runs.refs` 的 `"~clock"`，`src/lib/contracts/follow.ts#claimRegisteredAt` 读出，`follow` 的登记接口写 `coalesce(它, now())`；`live` 仍由数据库 `now()` 写。不加列、不改迁移。`follow-claim` 时钟改为 2027-02-03T15:00:00Z（周三美东 10:00）。锁定用例改用 `expectedEta(30, CLAIM_AT)`，并追加核对登记时间等于这一刻。Mock 公链加"固定时间线"（`"mock timeline"` 键）：块 n 的时间 = 创世 + n × 15 分钟，不随步骤时钟漂移；按请求的块范围回应转账；转账时间必须等于所在块的时间。`follow-claim` 各块与转账：0x2b 14:30（窗口前）、0x2d、0x2e（同额两笔、非原生）、0x2f（别的地址）、0x30 15:45（正确的那笔）、0x32 16:15（窗口后）。各步时钟按"最终确认要追上窗口结束（16:00）+ 约 30 分钟"往后挪，明细见决策文件。`follow-claim-once`、`follow-payout-verify` 同样改成固定时间线。没写这个键的场景行为不变 | `src/lib/adapters/transport.ts`、`src/lib/contracts/follow.ts`、`src/lib/debug/run.ts`、`e2e/acceptance/follow.spec.ts`、`e2e/fixtures/scenarios/follow-claim.json`、`follow-claim-once.json`、`follow-payout-verify.json`、`docs/wiring.md` | `follow:claim`；`transport.test.ts`"Mock 公链：固定时间线"四条；`run.test.ts`"e2e- 范围的跟投登记时间取场景时钟"；`scenarios-a6-follow.test.ts`"follow-claim：固定时钟上的公链时间线"六条 | `d46db2b` |
+| 5 | `trading:cap` 的 `unsettled` 变体（第 7 条、审查 F6） | 保留锁定的 16 股。变体改为发起人只入金 350（CR-010：少于授权上限属正常），时钟 2027-01-08T16:00:00Z。确认仓这一轮 01-07 已买 98 股，花 300.00（成交 3.05，手续费 1.10）；01-08 15:10Z 主动卖出，所得 300.00（成交 3.07，手续费 0.86），当天未到账。账本 350.00 = 交易所可用 50.00 + 未到账 300.00，账实一致。本笔剩余 100、授权剩余 700、可用现金 50：只有现金这一条最紧，买 16 股；把未到账的也算进去会买 32 股。这一单是确认仓的第 2 次 | `e2e/fixtures/scenarios/trading-cap.json`、`src/lib/debug/scenarios-a6-trading-gates.test.ts` | `trading:cap`（不动）；前提单测"trading-cap#unsettled：发起人只入金 350……"；F8 那条的尝试号改为 2 | `3a27cb9` |
+| 6 | 暂停级别的显示名（第 8 条，CR-010） | 冻结副本按计划第 14 节补 `status.pauseNone`"正常"、`status.pauseBuy`"停买"、`status.pauseAll`"全停"，用 `node .ai/bin/gen-labels.mjs` 重新生成 `labels.ts`（92 行；计划与冻结副本的差异提示消失，默认模式重跑结果逐字相同）。`console:status` 追加两处：停买的场景里，运行模式那一块显示停买、不显示正常和全停；没有暂停的 `console-base` 里显示正常。登记 `console:status` 本来就引用 W-03（读暂停），`required-tests check` 通过，内容不用改。接线表"状态页的块"写明按 `pause_level` 选名称 | `e2e/support/labels.md`、`e2e/support/labels.ts`、`e2e/acceptance/console.spec.ts`、`docs/wiring.md` | `console:status` | `e8ae439` |
+| 7 | `notify:fallback` 的状态一行（第 9 条，a7 #13） | 改正锁定用例：`failed` 只有 e4，`given_up` 是 e1、e2、e3。理由：事件时刻写死后，e1–e3 在 s2 都用满了 2 次，原来的"`failed` 恰好是 e1、e3、e4"按哪种读法都过不了正确实现。接线表"场景约定"新增"送达状态"：同一事件用满 2 次记 `given_up`（按投递次数算；计划"结果不明的不算"说的是跨事件的连续失败计数） | `e2e/acceptance/notify.spec.ts`、`docs/wiring.md` | `notify:fallback` | `dbc6e7e` |
+| 8 | 取数的最坏预留（第 10 条，a5 F27） | 接线表"契约补充·W-17 的最坏预留"定下算法：单次最坏费用 =（提示词 token 上限 20000 × 输入标价 + `max_tokens` 2000 × 输出标价），按每百万 token 输入 5、输出 25 美元算是 0.15 美元。提示词按 UTF-8 字节数加 1000 估上界，超过上限 `extract` 不发出，返回 `prompt-too-long`；`claudeCostUsd` 按用量结算。`facts-budget-concurrent` 的预置花费 9.40 改为 9.84：剩 0.16，在一次到两次最坏预留之间；先发的那份结算后（0.0275）剩 0.1325，也不够第二次，所以并发跑、先后跑都恰好一份能发。**标价常量没有核对过**，见下面"需要你决定" | `src/lib/adapters/llm/parse.ts`、`src/lib/adapters/llm/index.ts`、`e2e/fixtures/scenarios/facts-budget-concurrent.json`、`docs/wiring.md` | `llm.test.ts`"Claude 单次调用的最坏费用"四条（含场景前提按常量重算）；`facts:budget` 不动 | `028a7fc` |
+| 9 | 三份初始迁移（审查 F1） | `migrate.yml` 从没运行过，三份迁移没在任何库上应用过。后两份并进 `20261228170000_foundation_schema.sql`，删掉。动态码删除直接写进原来的后台删除策略（与"放行 + 限制"两条同时满足等价）；`payouts_tx_once` 换成范围更大的 `payouts_tx_applied_once`；38 条范围不变策略放在文件末尾。列没变，类型文件不用改。核对：审查的 F1 repro 通过；`collectBatches` 对新头只得到第 0 批一份 `20261228170000_foundation_schema.sql`（`bootstrap: true`）；E2 预演的 `migrationProblem(bootstrap)` 在新树上返回 null（合并前的树返回该文件名，即不通过）；按生产角色以引导方式应用成功 | `db/migrations/`、`src/lib/db/rls.test.ts` | `rls.test.ts`"只有一份引导迁移"两条（取代"地基之后追加的迁移"） | `842b533` |
+| 10 | 生产角色的表级删除授权（审查 F7） | 照计划第 18 节第 8 条维持现状：生产角色的限制写进行级权限的角色判断，授权语句不去掉，因为迁移对各环境是同一份。不改迁移。行级权限的证明：接线表 S-04；`src/lib/db/rls.test.ts` 用 `prod_web`、`prod_worker` 实跑（`prod_web` 什么都删不了，`prod_worker` 只能删 `command_secrets`，两者碰不到 `e2e-` 行）。审查的 F7 repro 仍会报两者有表级 DELETE，这是计划允许的 | — | 既有 `rls.test.ts` 用例 | 记在决策文件（`842b533`） |
+
+### 已定、延后（B 组，只记下来，见决策文件）
+
+11. `trading:follow-chain` 经真实入口（第 4 条、审查 F5）：等 `console`、`follow` 交付后、`trading` 开工前，开一次锁定测试勘误。按它们的真实路由重写这条用例，同时删掉场景里的中途预置。
+12. 备份用的只读连接（第 11 条）：给 runner 另配一条只读直连串，只给 `backup.sh` 用。这是新密钥，上线前由你配置；地基现在不改。
+13. 移进 `.github/` 时的配套（第 12 条、审查 F3）：E2 时你把 `stage0/github/workflows/e2e.yml` 移进 `.github/`，同时更新 `.github/scripts/test/workflow-shape-cases.mjs` 里 e2e.yml 新步骤的断言。`.ai/bin/real-chain.mjs` 不改，保持现在的收窄。
+14. 证明门禁时点（第 3 条、审查 F2）：已由 `main` 上的护栏改动处理（协调者在改 `.ai/bin/required-tests.mjs`）。地基合并只核对提供者是 `foundation` 的接线证明、服务端契约表与 `foundation:` 用例；这里不改。
+15. E1b 契约缺口清单（审查 F4）：E1b 是下一步，由另一家模型只读审计后交给地基返修；这里不做。
+
+提交：`09f0a61`（决策文件）。
+
+### 前几节还开着的，改为已定（C 组）
+
+- 计划第 6 节 S-05 起的措辞：**已定，不改计划**（CR-009 第 4 条）。核对后计划原文没有"靠行级权限"的说法，接线表已按实际机制写。
+- F17 的跳过算不算做完：**已定，跳过算做完**（CR-009 第 2 条，维持计划 1.4）。
+
+"第一轮审查返修"以下各小节、第 9 节、"分块通查与七线返修 / 需要你决定"里列的这些事项，以本节为准。
+
+### 这一轮对锁定验收、夹具、场景的改动与理由（只追加或改正）
+
+- `e2e/acceptance/follow.spec.ts`：
+  - `follow:moved-in` 的 `used` 改正，理由见上表第 3 件。
+  - `follow:claim` 改用固定时刻算预计时间，并追加登记时间的核对，理由见第 4 件。
+- `e2e/acceptance/console.spec.ts`：`console:status` 追加两处暂停级别的核对。
+- `e2e/acceptance/notify.spec.ts`：`notify:fallback` 改正状态一行，并追加 `given_up` 的核对。
+- 场景：
+  - `follow-claim`、`follow-claim-once`、`follow-payout-verify` 改成固定时间线。转账的块号和时间按真实节奏对齐；`follow-claim` 各步的时钟往后挪到最终确认追上窗口结束之后。
+  - `trading-cap#unsettled` 换成一份自洽的历史。
+  - `facts-budget-concurrent` 的预置花费改为 9.84。
+- 名称表冻结副本：照计划补三行。
+- `node .ai/bin/required-tests.mjs diff abc4ed4 HEAD`：`weakening=0`，改过的三份 spec 合计 `expect=318->330`。
+
+### 验证
+
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify`（在 `09f0a61` 上）：全绿。`Test Files 62 passed`、`Tests 1151 passed`；`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=31 findings=0`。
+- `corepack pnpm secrets`：退出码 0。`node scripts/check-stage0.mjs`：`problems=0`。`node .ai/bin/contract-matrix.mjs`：`gaps=0 todo=0 unresolved=0`。`corepack pnpm build`：通过。
+- 审查的 F1 repro 通过；E2 预演迁移预检与发布链第 0 批的核对见上表第 9 件。
+- 没做的：
+  - 没起开发服务器，没跑 e2e。业务板块的 spec 照旧按交付开关跳过，这一轮改的锁定断言要等各板块交付后由 CI 实跑。
+  - 没按 3.2b 重跑审查。
+  - 没有推送，没用 GitHub 写命令，没做生产操作或真实外呼。
+
+### 需要你决定
+
+1. **Claude 的标价常量（第 8 件）没有核对过。** `src/lib/adapters/llm/parse.ts` 的 `CLAUDE_PRICE_USD_PER_MTOK`（输入 5、输出 25 美元每百万 token）是这次定算法时填的假设，没有对照控制台价目表。请在 D1/F2 核对 `claude-opus-5-6` 的标价。不一样就改这个常量，`llm.test.ts` 会按新常量重算 `facts-budget-concurrent` 的前提；前提不成立时，把场景的预置花费改到"剩余额度在一次到两次最坏预留之间，且减去一次实际费用后小于一次最坏预留"。算法本身是照推荐定的，不用再决定。
