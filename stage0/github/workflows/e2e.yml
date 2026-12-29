@@ -152,13 +152,16 @@ jobs:
       # 预览保护的放行头也在每个请求里；Playwright 的跟踪（trace.zip，HTML 报告的 data/ 里也有一份）原样留着动作参数和请求头。
       # 所以：删掉全部跟踪和其他 zip；其余文件里出现的口令换成 [redacted]；HTML 报告内嵌的报告数据里有口令就不上传 index.html。
       # 处理出错时整份报告都不上传（宁缺勿漏）。放在绑定记录之前：记录里的哈希对应脱敏后的文件。
-      - if: ${{ always() }}
+      # 第六轮审查 F3：脱敏出错时删掉两个报告目录，然后这一步失败（整个作业失败）；删不掉也失败。绑定记录和上传只在这一步成功时运行，
+      # 所以可能没脱敏的报告不会被当作产物上传。
+      - id: redact
+        if: ${{ always() }}
         env:
           DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           python3 -I - <<'PY'
-          import base64, io, os, re, shutil, zipfile
+          import base64, io, os, re, shutil, sys, zipfile
           secrets = [s.encode() for s in (os.environ.get("DEBUG_TOKEN", ""), os.environ.get("VERCEL_AUTOMATION_BYPASS_SECRET", "")) if len(s) >= 8]
           roots = [r for r in ("playwright-report", "test-results") if os.path.isdir(r)]
           def has_secret(data):
@@ -194,11 +197,18 @@ jobs:
           except Exception as error:
               print("::error::report redaction failed (" + type(error).__name__ + "); the report is withheld")
               for root in roots:
-                  shutil.rmtree(root, ignore_errors=True)
+                  try:
+                      shutil.rmtree(root)
+                  except Exception as cleanup:
+                      print("::error::could not remove " + root + " (" + type(cleanup).__name__ + ")")
+              left = [r for r in roots if os.path.exists(r)]
+              if left:
+                  print("::error::unredacted report directories remain: " + ", ".join(left))
+              sys.exit(1)
           PY
       # 绑定记录（E2 动作 8b 用）：把这一次运行的提交号、运行编号、仓库和报告文件的哈希写进产物，
       # 维护者本机再用 gh api 取同一次运行的记录，由 main 上固定提交的 required-tests.mjs proofs 逐项核对。
-      - if: ${{ always() }}
+      - if: ${{ always() && steps.redact.outcome == 'success' }}
         env:
           DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}
         run: |
@@ -213,7 +223,7 @@ jobs:
             printf ']}\n'
           } > e2e-binding.json
       - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
+        if: ${{ always() && steps.redact.outcome == 'success' }}
         with:
           name: playwright-${{ needs.deploy.outputs.sha }}
           path: |

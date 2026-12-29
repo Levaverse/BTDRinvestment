@@ -89,6 +89,69 @@ describe("上传 Playwright 产物之前脱敏（a4 审计 F9）", () => {
   });
 });
 
+describe("脱敏失败或清理失败时作业失败、不上传（第六轮审查 F3）", () => {
+  const TOKEN = "dbg-" + "6".repeat(28);
+  const script = () => blockAt(YAML.lastIndexOf("        run: |", YAML.indexOf("python3 -I - <<'PY'")), 10);
+  const stepOf = (marker: string) => {
+    const at = YAML.indexOf(marker);
+    expect(at, marker).toBeGreaterThanOrEqual(0);
+    return YAML.slice(YAML.lastIndexOf("      - ", at), at);
+  };
+  // 内嵌报告不是合法的 zip：解析时抛错，走"脱敏失败"那条路。
+  const broken = (dir: string) => {
+    mkdirSync(join(dir, "playwright-report"), { recursive: true });
+    writeFileSync(join(dir, "playwright-report/index.html"), '<script>window.playwrightReportBase64 = "data:application/zip;base64,AAAA";</script>');
+    mkdirSync(join(dir, "test-results/case"), { recursive: true });
+    writeFileSync(join(dir, "test-results/case/results.json"), JSON.stringify({ step: `Fill "${TOKEN}"` }));
+  };
+  const runIn = (dir: string) => spawnSync("bash", ["-c", script()], { cwd: dir, encoding: "utf8", env: { ...process.env, DEBUG_TOKEN: TOKEN, VERCEL_AUTOMATION_BYPASS_SECRET: "" } });
+
+  it("F3 清理不再忽略错误；脱敏步骤有 id，绑定记录和上传只在它成功时运行", () => {
+    expect(YAML).not.toMatch(/ignore_errors=True/);
+    expect(stepOf("python3 -I - <<'PY'")).toMatch(/- id: redact\n\s+if: \$\{\{ always\(\) \}\}/);
+    expect(stepOf("DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}\n        run: |")).toContain("if: ${{ always() && steps.redact.outcome == 'success' }}");
+    const upload = YAML.slice(YAML.indexOf("- uses: actions/upload-artifact@v4\n        if:", YAML.indexOf("python3 -I - <<'PY'")));
+    expect(upload).toMatch(/^- uses: actions\/upload-artifact@v4\n\s+if: \$\{\{ always\(\) && steps\.redact\.outcome == 'success' \}\}\n\s+with:\n\s+name: playwright-/);
+    // 脱敏之后再没有无条件（只写 always()）的步骤。
+    expect(YAML.slice(YAML.indexOf("python3 -I - <<'PY'"))).not.toMatch(/if: \$\{\{ always\(\) \}\}/);
+  });
+
+  it.runIf(has("python3"))("F3 脱敏出错：两个报告目录都删掉，这一步失败", () => {
+    const dir = scratch();
+    broken(dir);
+    const r = runIn(dir);
+    expect(r.status, r.stdout + r.stderr).not.toBe(0);
+    expect(r.stdout).toContain("report redaction failed");
+    expect(existsSync(join(dir, "playwright-report"))).toBe(false);
+    expect(existsSync(join(dir, "test-results"))).toBe(false);
+  });
+
+  it.runIf(has("python3") && process.getuid?.() !== 0)("F3 脱敏出错而且删不掉残留目录：这一步失败，写明哪个目录还在", () => {
+    const dir = scratch();
+    broken(dir);
+    const locked = join(dir, "test-results/case");
+    chmodSync(locked, 0o555);
+    try {
+      const r = runIn(dir);
+      expect(r.status, r.stdout + r.stderr).not.toBe(0);
+      expect(r.stdout).toContain("could not remove test-results");
+      expect(r.stdout).toContain("unredacted report directories remain: test-results");
+      expect(existsSync(join(dir, "playwright-report"))).toBe(false);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
+  it.runIf(has("python3"))("F3 脱敏正常：这一步成功（退出码 0），之后照常绑定、上传", () => {
+    const dir = scratch();
+    mkdirSync(join(dir, "test-results"), { recursive: true });
+    writeFileSync(join(dir, "test-results/results.json"), JSON.stringify({ step: `Fill "${TOKEN}"` }));
+    const r = runIn(dir);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(readFileSync(join(dir, "test-results/results.json"), "utf8")).not.toContain(TOKEN);
+  });
+});
+
 describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 F12）", () => {
   const SHA = "a".repeat(40);
   const REPO = "o/r";
