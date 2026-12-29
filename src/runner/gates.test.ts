@@ -16,6 +16,7 @@ const ready = (over: Partial<GateEvidence> = {}): GateEvidence => ({
   authorizations: { "P16-1": true, "P16-2": true, "P16-3": true, "P16-4": true },
   attestations: { "V-2": "2027-01-04", "replay-and-scenarios": "2027-01-05", "restore-drill": "2027-01-05", "heartbeat-drill": "2027-01-05", "V-11": "2027-02-01" },
   trial: { status: "passed", ledgerMatches: true },
+  followTestAccount: true,
   ...over,
 });
 
@@ -66,6 +67,11 @@ describe("set-follow 的门槛（plan 1.3，CR-002）", () => {
     expect(followGate("on", ready({ currentMode: "trial" }))).toEqual(["模式是 trial，不是 live"]);
     expect(followGate("on", ready({ currentMode: "live", attestations: {} }))).toEqual(["跟投主网全链路（V-11）没有通过记录"]);
     expect(followGate("on", ready({ currentMode: "live", authorizations: { "P16-1": true, "P16-2": true, "P16-3": false, "P16-4": true } }))).toHaveLength(1);
+  });
+  it("test 要登记了唯一的测试账号；没登记就拒绝（第二次审查 F10）", () => {
+    expect(followGate("test", ready({ currentMode: "live", followTestAccount: false }))).toEqual(["runner.env 里没有登记跟投测试账号（FOLLOW_TEST_PRIVY_USER_ID）"]);
+    expect(followGate("test", { ...ready({ currentMode: "live" }), followTestAccount: undefined })).toHaveLength(1);
+    expect(followGate("on", ready({ currentMode: "live", followTestAccount: false }))).toEqual([]);
   });
   it("test 只为 V-11：要 live 和授权第 4 行，不要求 V-11 已通过", () => {
     expect(followGate("test", ready({ currentMode: "live", attestations: {} }))).toEqual([]);

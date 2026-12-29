@@ -67,7 +67,9 @@ export async function runCycle(input: CycleInput): Promise<CycleReport> {
     try {
       await ctx.db((db) => finish(db, ctx, job.name, status, result, reason));
     } catch {
-      // 记不下结果时保留 pending：心跳按"漏跑"处理，不发成功心跳。
+      // 记不下结果：库里保留 pending（心跳按"漏跑"处理），这一轮的报告也记失败，生产入口以非零退出（第二次审查 F16）。
+      status = "failed";
+      reason = "result-not-recorded";
     }
     report.jobs.push({ job: job.name, status, reason });
     if (status === "crashed") break;

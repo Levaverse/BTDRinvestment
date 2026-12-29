@@ -110,6 +110,9 @@ describe("读取函数（真实表结构）", () => {
     await w(async (q) => {
       await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{}'), ($1, 'f', 'sell', 'pending', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-01T00:00:00Z\"}')", [s]);
       expect(await verifiedCommands(q, s, new Date("2027-01-05T00:00:00Z"))).toHaveLength(1);
+      // 第二次审查 F9：有效期写成数字、空值、读不出的字符串，都不当作"不限期"。
+      await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{\"expiresAt\":0}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":null}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"later\"}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-02-01T00:00:00Z\"}')", [s]);
+      expect(await verifiedCommands(q, s, new Date("2027-01-05T00:00:00Z"))).toHaveLength(2);
       await q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, all_judged) values ($1, 'disclosures.scan', '2027-01-06T14:45:00Z', true, true)", [s]);
       expect(await latestScan(q, s, new Date("2027-01-06T15:00:00Z"))).toMatchObject({ complete: true });
       expect(await latestScan(q, s, new Date("2027-01-06T15:16:00Z"))).toEqual({ status: "unavailable", reason: "scan-stale" });

@@ -33,6 +33,8 @@ export type GateEvidence = {
   authorizations: { "P16-1": boolean; "P16-2": boolean; "P16-3": boolean; "P16-4": boolean };
   attestations: Attestations;
   trial: { status: string | null; ledgerMatches: boolean };
+  /** runner.env 里登记了唯一的跟投测试账号（FOLLOW_TEST_PRIVY_USER_ID，格式是 Privy 账号编号）。 */
+  followTestAccount?: boolean;
 };
 
 const WATCH_MODULES: ModuleId[] = ["prices", "disclosures", "facts", "rules", "notify", "console"];
@@ -76,6 +78,8 @@ export function followGate(target: FollowSwitch, e: GateEvidence): string[] {
   if (!e.delivered.follow) unmet.push("follow 还没交付");
   if (target === "test") {
     if (!e.authorizations["P16-4"]) unmet.push("授权清单里没有第 16 节第 4 行（V-11）");
+    // test 只对配置里登记的那一个测试账号开放（plan 1.3、Q6）；没登记就不能开（第二次审查 F10）。
+    if (e.followTestAccount !== true) unmet.push("runner.env 里没有登记跟投测试账号（FOLLOW_TEST_PRIVY_USER_ID）");
     return unmet;
   }
   if (!e.attestations["V-11"]) unmet.push("跟投主网全链路（V-11）没有通过记录");

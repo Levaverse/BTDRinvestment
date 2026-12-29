@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAdapters } from "@/lib/adapters";
 import { easternDate } from "@/lib/calendar";
+import { PrivyUserId } from "@/lib/contracts/common";
 import type { Queryable } from "@/lib/db/types";
 import { loadState, transition } from "@/lib/state/system-state";
 import { shortReason } from "@/lib/runner/run-cycle";
@@ -63,6 +64,7 @@ async function evidence(opts: { firstStart: boolean; isolationOk: boolean; attes
     authorizations: auth,
     attestations: opts.attest,
     trial: fromDb.trial,
+    followTestAccount: PrivyUserId.safeParse(process.env.FOLLOW_TEST_PRIVY_USER_ID ?? "").success,
   };
 }
 

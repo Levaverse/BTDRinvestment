@@ -36,7 +36,11 @@ export async function verifiedCommands(db: Queryable, scope: string, now: Date, 
   return found.rows
     .map((r) => toCommand(scope, r))
     .filter((c) => {
+      // 没写有效期才算不限期；写了就必须是读得出的时间且没过期（W-10、plan 2.6，第二次审查 F9）。
+      if (!("expiresAt" in c.payload) || c.payload.expiresAt === undefined) return true;
       const exp = c.payload.expiresAt;
-      return typeof exp !== "string" || new Date(exp) >= now;
+      if (typeof exp !== "string") return false;
+      const t = new Date(exp).getTime();
+      return Number.isFinite(t) && t >= now.getTime();
     });
 }

@@ -26,5 +26,12 @@ export async function expectedVersusActual(db: Queryable, scope: string, cycleId
   return out.sort((a, b) => (a.job < b.job ? -1 : 1));
 }
 
-/** 本轮该做的都成功了吗（推迟、跳过不算失败；漏跑、失败、中断都算）。 */
-export const cycleHealthy = (runs: JobRun[]): boolean => runs.length > 0 && runs.every((r) => !r.expected || ["ok", "skipped", "deferred"].includes(r.status));
+/**
+ * 本轮该做的都做完了吗（plan 1.4"心跳只在本轮该做的任务都做完后才发"、4.7）：每个应跑的任务要么成功（ok），
+ * 要么查过、这一轮没有要做的事（skipped，plan 1.4"没有待处理项就跳过"）。推迟（deferred）没做完，漏跑、失败、中断都不算；
+ * 至少要有一个应跑的任务。（第二次审查 F17）
+ */
+export const cycleHealthy = (runs: JobRun[]): boolean => {
+  const expected = runs.filter((r) => r.expected);
+  return expected.length > 0 && expected.every((r) => r.status === "ok" || r.status === "skipped");
+};

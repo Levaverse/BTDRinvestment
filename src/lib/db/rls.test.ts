@@ -215,7 +215,8 @@ describe("板块追加迁移之后（审查返修 R2-F20）", () => {
 describe("地基之后追加的迁移（第二次审查 F3）", () => {
   it("过得了模板的加法白名单（不改已有迁移，只追加）", async () => {
     type Safe = (source: string, name: string, scope: string) => string;
-    const mod = (await import(/* @vite-ignore */ "../../../.github/scripts/migration-sql.mjs")) as { safeMigration: Safe };
+    const path = "../../../.github/scripts/migration-sql.mjs";
+    const mod = (await import(/* @vite-ignore */ path)) as { safeMigration: Safe };
     const later = migrationFiles().filter((f) => f !== "20261228170000_foundation_schema.sql");
     expect(later.length).toBeGreaterThan(0);
     for (const f of later) expect(() => mod.safeMigration(readFileSync(join(process.cwd(), "db/migrations", f), "utf8"), f, "test"), f).not.toThrow();
