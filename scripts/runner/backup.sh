@@ -13,8 +13,12 @@ out="$BACKUP_DIR/btdr-$stamp.dump.age"
 tmp="$(mktemp "$BACKUP_DIR/.partial.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 
-# 连接串只在 runner 的环境里展开，不出现在命令行上；以后台角色导出，行级权限只放出 live 范围。
-as_runner bash -c 'pg_dump --dbname="$WORKER_LOCK_DATABASE_URL" --format=custom --data-only --enable-row-security --no-owner --no-privileges' \
+# 以后台角色导出（行级权限只放出 live 范围）。连接串留在 runner 的环境里，经 pg-env.mjs 拆成 PG* 变量交给 pg_dump，
+# 不出现在任何命令行上（第四次审查 F16）。只导出业务 schema（$PROD_SCHEMA）里的业务表：迁移工具的两张账本只授权给迁移角色，
+# 后台角色读不到，整库导出会因此失败（第四次审查 F14）；破坏性迁移的备份 schema 也不授给后台角色。
+as_runner node "$CURRENT_LINK/scripts/runner/pg-env.mjs" WORKER_LOCK_DATABASE_URL -- \
+  pg_dump --format=custom --data-only --enable-row-security --no-owner --no-privileges \
+    --schema="$PROD_SCHEMA" --exclude-table="$PROD_SCHEMA._business_migrations" --exclude-table="$PROD_SCHEMA._business_releases" \
   | age -r "$pub" > "$tmp"
 [ -s "$tmp" ] || die "备份是空的"
 mv "$tmp" "$out"

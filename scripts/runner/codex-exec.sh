@@ -16,4 +16,5 @@ output_file="${11}"
 
 schema_b64="$(base64 -w0 < "$schema_file")"
 # 内层把事件流写到标准输出、最后一条消息写到标准错误；这里把后者存进 runner 自己的临时目录。
-sudo -n -u "$CODEX_USER" "$INNER" "$model" "$schema_b64" 2> "$output_file"
+# 用 exec：适配器结束的就是 sudo 本身，不会留下一个孤立的外层 shell；内层自己在 280 秒内结束（codex-inner.sh）。
+exec sudo -n -u "$CODEX_USER" "$INNER" "$model" "$schema_b64" 2> "$output_file"
