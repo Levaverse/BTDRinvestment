@@ -206,7 +206,8 @@ describe("a6 trading 门禁场景", () => {
       ["exact", 32, 2],
       ["one-cent-short", 31, 2],
       ["retry-fees", 31, 3],
-      ["unsettled", 16, 1],
+      // 发起人决定（2026-12-29，报告第 7 条）：unsettled 改为确认仓这一轮 01-07 已买过一次（confirm-1），这一单是第 2 次。
+      ["unsettled", 16, 2],
     ];
     for (const [variant, want, attempt] of cases) {
       const s = load("trading-cap", variant);
@@ -217,6 +218,33 @@ describe("a6 trading 门禁场景", () => {
       const trades = (one(v.mocks.exchange?.[TRADES]).body as { rows: Row[] }).rows;
       expect(trades.reduce((p, r) => p + num(r.qty), 0), variant).toBe(want);
     }
+  });
+
+  it("发起人决定（2026-12-29，报告第 7 条、审查 F6）trading-cap#unsettled：发起人只入金 350（少于授权上限，CR-010 属正常），账实一致；只有'未到账的卖出款不能用'能把股数压到 16", () => {
+    const m = capMath(load("trading-cap", "unsettled"), 1000);
+    const deposit = 350;
+    // 01-07 确认仓买 98 股 × 3.05 + 1.10 = 300.00；01-08 主动卖出 98 股 × 3.07 − 0.86 = 300.00，当天未到账。
+    expect(m.h.buys).toBe(300);
+    expect(m.h.sells).toBe(300);
+    expect(m.h.shares).toBe(0);
+    const snap = rows(m.v, "account_snapshots")[0] as Row;
+    const expected = cents(deposit - m.h.buys + m.h.sells);
+    expect(ledgerCash(m.v)).toBe(expected);
+    expect(cents(num(snap.usdc_free) + num(snap.usdc_pending))).toBe(expected);
+    expect(m.cash).toBe(num(snap.usdc_free));
+    expect(num(snap.usdc_pending)).toBe(300);
+    // 卖出在场景当天、场景时钟之前；买入在前一个交易日。卖出所得次一个交易日才到账（场景约定）。
+    const sale = rows(m.v, "fills").find((f) => f.execution_id === "exec-confirm-sell") as Row;
+    expect(ymd(Date.parse(String(sale.filled_at)))).toBe(ymd(m.v.at));
+    expect(Date.parse(String(sale.filled_at))).toBeLessThan(m.v.at);
+    // 本笔剩余 400 − 300 = 100，授权剩余 1000 − 300 = 700，可用现金 50（不含未到账）：现金最紧，16 股。
+    expect(m.tierLeft).toBe(100);
+    expect(m.capLeft).toBe(700);
+    expect(m.qty(Math.min(m.tierLeft, m.capLeft, m.cash))).toBe(16);
+    expect(m.cash).toBeLessThan(Math.min(m.tierLeft, m.capLeft));
+    // 把未到账的 300 也算进可用现金：会买 32 股（被本笔剩余限住），锁定用例的 16 股抓得住这种实现。
+    expect(m.qty(Math.min(m.tierLeft, m.capLeft, m.cash + num(snap.usdc_pending)))).toBe(32);
+    expect(m.attempt).toBe(2);
   });
 
   it("F9 trading-cap：dust 买不起一股；另有变体买得起整股、但低于交易规则的最低下单金额", () => {
