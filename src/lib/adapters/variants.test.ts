@@ -15,6 +15,7 @@ import { hexToUsdc, judgePayout, parseChainId, parseTransfersPage, receiptConfir
 import { createEdgar } from "./edgar";
 import { expectJson, isDisclosureForm, parseColumns, parseSubmissions, pickShareCount, planDocuments, secHeaders } from "./edgar/parse";
 import { createExchange, signQuery } from "./exchange";
+import { testGate } from "./exchange/test-gate";
 import {
   collectTrades, parseBalances, parseBinance, parseDepositConfig, parseDepositHistory, parseExchangeInfo, parseOrderDetail, parsePermissions, parsePlace, parseQuote, validateOrderRequest, KNOWN_STATUSES,
 } from "./exchange/parse";
@@ -93,7 +94,7 @@ const cases: Array<[string, string, () => unknown]> = [
     expect(validateOrderRequest(S("bn-order-with-notional"))).toContain("notional-not-allowed");
     const calls: Array<{ key: string; body?: string }> = [];
     const ex = mockExchange({ "POST /sapi/v1/equity/order/place": { body: S("bn-place-accepted") } }, calls);
-    await ex.placeOrder({ side: "BUY", price: "3.06", quantity: "32", clientOrderId: String(order.clientOrderId) }, { mode: "live" });
+    await ex.placeOrder({ side: "BUY", price: "3.06", quantity: "32", clientOrderId: String(order.clientOrderId) }, testGate({ mode: "live" }));
     const sent = Object.fromEntries(new URLSearchParams(calls[0]?.body ?? ""));
     expect(sent).toEqual(Object.fromEntries(Object.entries(order).map(([k, v]) => [k, String(v)])));
   }],
@@ -514,9 +515,15 @@ const cases: Array<[string, string, () => unknown]> = [
     expect(parseDepositHistory(S("bd-history-wrong"))[0]?.verdict).toBe("review");
   }],
   ["BD-04", "有 sourceAddress 也不拿来判断归属", () => {
-    const d = parseDepositHistory(S("bd-history-source"))[0];
+    // 文档样例没写充值地址（BD-03 要求地址也要核对，缺地址记待核实，第四次审查 F6）：补上地址再看 sourceAddress 改不改结论。
+    const sample = S<J[]>("bd-history-source")[0] as J;
+    const withAddress = { ...sample, address: "0x00000000000000000000000000000000000000b2" };
+    const d = parseDepositHistory([withAddress])[0];
     expect(d?.verdict).toBe("credit");
     expect(Object.keys(d ?? {})).not.toContain("sourceAddress");
+    const noSource: J = { ...withAddress };
+    delete noSource.sourceAddress;
+    expect(parseDepositHistory([noSource])[0]).toEqual(d);
   }],
   ["BD-05", "要补填汇款人信息：不计入并通知", () => {
     expect(parseDepositHistory(S("bd-history-travel-rule"))[0]).toMatchObject({ verdict: "review", reason: "travel-rule" });
