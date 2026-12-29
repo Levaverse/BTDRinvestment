@@ -219,5 +219,6 @@ Claude 一方把 `POST /v1/messages` 返回的文字段拼起来读（`stop_reas
 - **watch 与 shadow**：本来会下的单记在 `trading.buy` 那条 `job_runs.details.wouldPlace`：`{"side":"BUY","limitPrice":"3.06","quantity":"32"}`。
 - **合并仓位分摊**：每笔成交按持有人写 `follow_allocations`（`fill_id` 为成交的 `executionId`），股数与手续费都用最大余数法（`src/lib/money/index.ts#allocateLargestRemainder`），合计等于这笔成交。
 - **赎回卖出**：`order_intents.purpose` 为 `redeem-sell`，`redemption_id` 指向那条赎回。
+- **指令被拒**：已核验的指令执行时被拒（例如付款凭证的交易编号已经核销过另一张付款单），那条指令的 `exec_status` 记 `failed`，`reason` 写简短原因（非空）；指令要改的数据保持不变。
 - **网页路由**：`console` 的页面是 `/`、`/sell`、`/sell/<建议编号>`、`/controls`、`/followers`、`/payouts`，提交指令走 `/api/commands`；`follow` 的是 `/strategy`、`/invest` 和 `/api/follow/**`（`GET /api/follow/me`、`GET /api/follow/followers/<编号>`、`POST /api/follow/redemptions`、`PUT /api/follow/payouts/<编号>`）。
 - **price_readings**：由 `prices` 自己的迁移建（plan 3.1）；列至少有 `src/lib/contracts/price-reading.ts` 开头写的那些。表建好之前，预置了 `price_readings` 的场景运行时返回"场景要预置的表不存在"。

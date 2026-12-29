@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { JobContext } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
-import { edgarFailure, edgarSample } from "./samples";
+import { edgarFailure, edgarSample, jobsSample } from "./samples";
 
 // EDGAR 样板（审查返修 R2-F8、R2-F9、R1-F8）：只在 PGlite 上跑，EDGAR 用桩。
 let db: TestDb;
@@ -39,5 +39,16 @@ describe("edgarSample", () => {
     expect(await records(s)).toEqual([{ kind: "external", status: "ok", reason: null, record_count: 1, external_ref: "0001899123-27-000004" }]);
     const real = await edgarSample(ctxFor("e2e-edgar-real", { real: true, submissions: async () => ({ ok: true, value: { filings } }) }));
     expect(real.details).toMatchObject({ edgar: "real" });
+  });
+});
+
+describe("jobsSample（W-19，审查返修 R1-F17/R2-F19）", () => {
+  it("应跑停在 pending 的、连记录都没有的都判为漏跑，这一轮不健康", async () => {
+    const s = "e2e-jobs-missed";
+    const cycleId = "jobs-missed:main:2027-01-05T15:00:00.000Z:1";
+    await db.as("test_migrator", (q) => q.query("insert into job_runs (scope, produced_by, cycle_id, job, expected, status) values ($1, 'fixture', $2, 'prices.daily', true, 'pending'), ($1, 'fixture', $2, 'foundation.jobs-sample', true, 'pending')", [s, cycleId]));
+    const ctx = { ...ctxFor(s, { real: false }), cycleId, scenario: { name: "jobs-missed", step: "main", data: { cycleId, expected: ["prices.daily", "rules.decide"] } } } as unknown as JobContext;
+    const r = await jobsSample(ctx);
+    expect(r).toEqual({ status: "ok", details: { cycleId, runs: [{ job: "prices.daily", status: "missed", reason: null }, { job: "rules.decide", status: "missed", reason: "no-record" }], healthy: false } });
   });
 });

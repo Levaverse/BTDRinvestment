@@ -19,4 +19,5 @@ export const jobs: JobDefinition[] = [
   sample("tables-roundtrip", s.tablesRoundtrip),
   sample("web-role-probe", s.webRoleProbe),
   sample("no-egress", s.noEgress),
+  sample("jobs-sample", s.jobsSample),
 ];

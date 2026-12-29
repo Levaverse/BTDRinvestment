@@ -115,6 +115,9 @@ test("notify:heartbeat-body 返回 200 但正文是 OK (not found)，当作没�
   const flagged = (await run.rows("notifications")).filter((x) => x.template === "heartbeat-failed" && x.produced_by === "notify.heartbeat");
   expect(flagged).toHaveLength(1);
   expect(flagged[0]).toMatchObject({ level: "status" });
+  // 第一轮审查返修 R2-F18：心跳任务这一轮确实记为失败（不是成功、也不是跳过），心跳端点确实被请求过。
+  expect((await run.job("notify.heartbeat")).status).toBe("failed");
+  expect((await run.read()).mockLog.flatMap((x) => x.requests).some((q) => q.adapter === "heartbeat")).toBe(true);
 });
 
 test("notify:waiting-owner 场景等你处理：一张付款单 48 小时没处理，只再提醒一次；同时邮件发不出去，送达失败和处理已超期两种状态分别记着", async ({ run }) => {

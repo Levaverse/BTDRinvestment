@@ -121,6 +121,19 @@
         "created_at": "~clock-2h"
       },
       {
+        "id": "@wrong-chain",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c8",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "awaiting_chain",
+        "kind": "redemption",
+        "redemption_id": "@wrong-chain-r",
+        "created_at": "~clock-2h"
+      },
+      {
         "id": "@frozen",
         "version": 1,
         "follower_id": "@follower-a",
@@ -202,6 +215,18 @@
         "payload": {
           "payoutId": "@reused",
           "txHash": "0x000000000000000000000000000000000000000000000000000000000000f001"
+        },
+        "submitted_at": "~clock-30m",
+        "verify_status": "verified",
+        "verified_at": "~clock-29m"
+      },
+      {
+        "id": "@wrong-chain-proof",
+        "kind": "payout-proof",
+        "target": "@wrong-chain",
+        "payload": {
+          "payoutId": "@wrong-chain",
+          "txHash": "0x000000000000000000000000000000000000000000000000000000000000f008"
         },
         "submitted_at": "~clock-30m",
         "verify_status": "verified",
@@ -413,6 +438,75 @@
                     "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
                     "0x00000000000000000000000000000000000000000000000000000000000000e9",
                     "0x00000000000000000000000000000000000000000000000000000000000000c5"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000024e530c0"
+                }
+              ]
+            }
+          }
+        },
+        "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000f008": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": null
+          }
+        }
+      },
+      "42161": {
+        "rpc eth_chainId": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": "0xa4b1"
+          }
+        },
+        "rpc alchemy_getAssetTransfers": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "transfers": [
+                {
+                  "blockNum": "0x11",
+                  "hash": "0x000000000000000000000000000000000000000000000000000000000000f008",
+                  "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000f008:log:0",
+                  "to": "0x00000000000000000000000000000000000000c8",
+                  "rawContract": {
+                    "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+                    "value": "0x24e530c0",
+                    "decimal": "0x6"
+                  },
+                  "metadata": {
+                    "blockTimestamp": "~clock-1h"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "rpc eth_getBlockByNumber": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "number": "0x40"
+            }
+          }
+        },
+        "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000f008": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "status": "0x1",
+              "logs": [
+                {
+                  "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                    "0x00000000000000000000000000000000000000000000000000000000000000c8"
                   ],
                   "data": "0x0000000000000000000000000000000000000000000000000000000024e530c0"
                 }

@@ -1,8 +1,15 @@
 {
   "name": "jobs-missed",
-  "label": "漏跑的任务（notify 占位）",
+  "label": "漏跑的任务（W-19 样板）",
   "module": "foundation",
   "clock": "2027-01-05T15:00:00.000Z",
+  "data": {
+    "cycleId": "jobs-missed:main:2027-01-05T15:00:00.000Z:1",
+    "expected": [
+      "prices.daily",
+      "rules.decide"
+    ]
+  },
   "seed": {
     "job_runs": [
       {
@@ -16,7 +23,9 @@
   "steps": [
     {
       "name": "main",
-      "jobs": []
+      "jobs": [
+        "foundation.jobs-sample"
+      ]
     }
   ]
 }

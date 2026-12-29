@@ -80,6 +80,21 @@ test("foundation:run-scenario 在 /debug 选场景地基自检并运行，任务
   const job = await run.job("foundation.self-check");
   expect(job.status).toBe("ok");
   expect(job.produced_by).toBe("foundation.run-cycle");
+  // W-19 的证明（第一轮审查返修 R1-F17/R2-F19）：expectedVersusActual 把应跑却停在 pending 的、连记录都没有的都判为漏跑，这一轮不健康；
+  // 漏跑的那一行仍以 pending 留在 job_runs 里。
+  const missed = await run.child("missed");
+  await missed.scenario("jobs-missed");
+  const check = await missed.job("foundation.jobs-sample");
+  expect(check.status).toBe("ok");
+  expect(check.details).toEqual({
+    cycleId: "jobs-missed:main:2027-01-05T15:00:00.000Z:1",
+    runs: [
+      { job: "prices.daily", status: "missed", reason: null },
+      { job: "rules.decide", status: "missed", reason: "no-record" },
+    ],
+    healthy: false,
+  });
+  expect((await missed.rows("job_runs")).find((r) => r.job === "prices.daily")).toMatchObject({ status: "pending", expected: true });
 });
 
 test("foundation:run-scope-denied 用调试接口请求 live 范围返回 400，不写入任何数据", async ({ run }) => {
@@ -233,6 +248,8 @@ test("foundation:holder-ledger 运行场景账本样板：两笔预留抢同一�
   expect((await run.jobIn("interrupted", "foundation.ledger-sample")).status).toBe("crashed");
   const rerun = await run.jobIn("rerun", "foundation.ledger-sample");
   expect(rerun.details).toMatchObject({ negative: "rejected", rerunApplied: false, available: "20.000000", reserved: "80.000000", lockVersions: [1] });
+  // 两笔预留抢同一笔现金，恰好一笔拿到成功返回（第一轮审查返修 R1-F19）。
+  expect(rerun.details.raceWinners).toBe(1);
   const moves = await run.rows("holder_ledger_moves");
   expect(moves.map((m) => m.kind).sort()).toEqual(["credit", "reserve"]);
   expect(moves.every((m) => m.produced_by === "foundation.ledger-sample" && m.lock_version === 1)).toBe(true);

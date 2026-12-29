@@ -341,11 +341,17 @@ test("follow:settlement A 本金 500.00、所得 650.00、提现费 1.00：盈�
     const p = (await r.rows("payouts")).filter((x) => x.kind === "redemption" && x.produced_by === "follow.payouts");
     expect(p, variant).toHaveLength(1);
     const ownerTake = (await r.rows("holder_ledger_moves")).filter((m) => m.holder === "owner" && m.produced_by === "follow.redemptions").reduce((s, m) => s + Number(m.amount), 0);
-    return { amount: Number(p[0]?.amount).toFixed(2), ownerTake: ownerTake.toFixed(2) };
+    // 第一轮审查返修 R2-F16：按 USDC 的 6 位小数比原始值（先 toFixed(2) 会让存成 619.005 的也过），发起人的账本余额也要核对。
+    const micro = (v: unknown) => Math.round(Number(v) * 1_000_000);
+    const owner = (await r.rows("holder_ledger")).find((h) => h.holder === "owner");
+    return { amount: Number(p[0]?.amount).toFixed(2), ownerTake: ownerTake.toFixed(2), amountMicro: micro(p[0]?.amount), ownerTakeMicro: micro(ownerTake), ownerAvailableMicro: micro(owner?.available) };
   };
-  expect(await payable("profit")).toEqual({ amount: "619.00", ownerTake: "30.00" });
-  expect(await payable("loss")).toEqual({ amount: "449.00", ownerTake: "0.00" });
-  expect((await payable("rounding")).amount).toBe("619.00");
+  expect(await payable("profit")).toMatchObject({ amount: "619.00", ownerTake: "30.00", amountMicro: 619_000_000, ownerTakeMicro: 30_000_000 });
+  expect(await payable("loss")).toMatchObject({ amount: "449.00", ownerTake: "0.00", amountMicro: 449_000_000, ownerTakeMicro: 0, ownerAvailableMicro: 1_000_000_000 });
+  const rounding = await payable("rounding");
+  expect(rounding.amount).toBe("619.00");
+  // 619.005 只付 619.00；零头 0.005 归 A：发起人一分不得、账本余额不变。
+  expect(rounding).toMatchObject({ amountMicro: 619_000_000, ownerTakeMicro: 0, ownerAvailableMicro: 1_000_000_000 });
 });
 
 test("follow:payout-sheet 卖出款还没交割、不能提现时没有付款单；能提现后生成，写明收款地址、链、USDC 合约、应付金额；用接口修改付款单返回 409，内容不变", async ({ page, run }) => {
@@ -361,7 +367,7 @@ test("follow:payout-sheet 卖出款还没交割、不能提现时没有付款单
   expect((await run.rows("payouts"))[0]).toMatchObject({ amount: p?.amount, payout_address: p?.payout_address });
 });
 
-test("follow:payout-verify 链上转账正好等于应付、地址和链都对、晚于付款单生成：已付；少 0.01 金额不符并生成补付单；多 0.01 多付；地址不对或早于付款单：金额不符；同一个交易编号再核销被拒；登记新收款地址后旧版本作废，新版本用新地址", async ({ run }) => {
+test("follow:payout-verify 链上转账正好等于应付、地址和链都对、晚于付款单生成：已付；少 0.01 金额不符并生成补付单；多 0.01 多付；地址不对、链不对或早于付款单：金额不符；同一个交易编号再核销被拒；登记新收款地址后旧版本作废，新版本用新地址", async ({ run }) => {
   await run.scenario("follow-payout-verify");
   const back = await run.read();
   const rows = back.tables.payouts ?? [];
@@ -373,6 +379,14 @@ test("follow:payout-verify 链上转账正好等于应付、地址和链都对�
   expect(byRef("@wrong-address")).toMatchObject({ status: "mismatch" });
   expect(byRef("@before-sheet")).toMatchObject({ status: "mismatch" });
   expect(byRef("@reused")?.status).not.toBe("paid");
+  // 第一轮审查返修 R2-F17：链不对（付款单在 Base，转账在 Arbitrum）也是金额不符；复用的交易编号要真的被拒——
+  // 付款单还在、没记上这个交易编号，那条付款凭证指令被处理成失败并写明原因（docs/wiring.md"场景约定"）。
+  expect(byRef("@wrong-chain")).toMatchObject({ status: "mismatch" });
+  expect(byRef("@reused")).toBeDefined();
+  expect(byRef("@reused")?.tx_hash ?? null).not.toBe("0x000000000000000000000000000000000000000000000000000000000000f001");
+  const reusedProof = (back.tables.commands ?? []).find((c) => c.id === back.refs["@reused-proof"]);
+  expect(reusedProof).toMatchObject({ exec_status: "failed" });
+  expect(String(reusedProof?.reason ?? "")).not.toBe("");
   expect(byRef("@frozen")).toMatchObject({ status: "void" });
   const replacement = rows.find((p) => p.previous_id === back.refs["@frozen"]);
   expect(replacement).toMatchObject({ version: 2, payout_address: "0x00000000000000000000000000000000000000c7", produced_by: "follow.commands" });

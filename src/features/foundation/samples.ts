@@ -11,6 +11,7 @@ import type { JobContext, JobResult, JsonValue } from "@/lib/runner/types";
 import { transition } from "@/lib/state/system-state";
 import { day } from "@/lib/contracts/common";
 import { insertRow } from "@/lib/debug/seed";
+import { cycleHealthy, expectedVersusActual } from "@/lib/runner/job-runs";
 
 // 地基样板任务的实现（只在 e2e 场景里跑）。每个任务把检查结果写进 job_runs.details，锁定用例按运行编号读回断言。
 type Sample = (ctx: JobContext) => Promise<JobResult>;
@@ -180,6 +181,18 @@ export const ledgerSample: Sample = async (ctx) => {
     status: "ok",
     details: { raceWinners: winners, negative, rerunApplied: again.applied, available: row?.available ?? null, reserved: row?.reserved ?? null, lockVersions: versions },
   };
+};
+
+/**
+ * 漏跑样板（W-19）：读某一轮的应跑与实跑对照（expectedVersusActual），应跑却停在 pending 的、连一行记录都没有的都算"漏跑"，
+ * 这一轮就不健康（cycleHealthy 为假，心跳不该发成功）。场景 data 给要看的轮次和应跑的任务；结果去掉本任务自己那一行。
+ */
+export const jobsSample: Sample = async (ctx) => {
+  const d = data(ctx);
+  const cycleId = str(d.cycleId, ctx.cycleId);
+  const expected = Array.isArray(d.expected) ? d.expected.filter((x): x is string => typeof x === "string") : [];
+  const runs = (await ctx.db((db) => expectedVersusActual(db, ctx.scope, cycleId, expected))).filter((r) => r.job !== "foundation.jobs-sample");
+  return { status: "ok", details: { cycleId, runs: runs.map((r) => ({ job: r.job, status: r.status, reason: r.reason })), healthy: cycleHealthy(runs) } };
 };
 
 /** 状态样板（W-03、W-22）：停买可以升级为全停；自动任务不能解除；带核验过的恢复指令才能解除。 */
