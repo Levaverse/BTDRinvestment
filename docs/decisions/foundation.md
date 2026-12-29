@@ -157,3 +157,10 @@
 - **F3 漏读提醒认哪一封**：新增场景约定"漏读提醒"（`docs/wiring.md`）：`disclosures.inbox` 的 `disclosure-missed` 提醒在 `params.messageId` 记 IR 邮件的 `Message-ID` 原样。选 `Message-ID` 而不是标题：它不是原文内容，且唯一；事件键的字符集（小写、数字、`:._-`）放不下 `<`、`@`，所以放在 `params`。场景 `disclosures-ir-first` 原来就分 `early`、`main` 两步，没改。撤回：删这条约定和用例里按 `messageId` 的两句（只剩"只有一条"，会放过提醒错一封的实现）。
   - 举一反三：`follow-move-in-reminder` 原来没有 24 小时之前的一步，追加 `early`（时钟 −3h：到账 22 小时、登记 23 小时，两种读法都不满 24 小时），整份跑时它排在最前、不影响原来两步。
 - **F4 确认卖出的成交价**：用例按"挂在这张卖单上的成交"核对，只认交易所回的 `exec-sell` 一笔、32 股、2.98，且不低于下限 2.94。没有顺带断言卖后现金：计划没写卖出所得怎样记进账本（`trading:buy` 只定了买入一侧"成交明细加手续费"），写死 997.42 等于替 `trading` 定规则。
+
+## 第 9 轮审查返修（2026-12-29，可撤回）
+
+- **F1 分段板块怎样认"这一段"**：开关为 `false` 时，`trading`、`follow`、`console` 三份 spec 只要运行器命令行显式给了非空的 `--grep`（或 `-g`）就照跑被选中的用例；选哪几条交给 Playwright 的 `--grep` 过滤，门禁不按段核对编号。没做成"只认恰好一整段"：计划第 7 节只写"用 `--grep <这一段的编号>`"，没规定正则的写法，按段硬卡会让合法的写法（只跑本段其中几条重跑失败的）也被跳过。段表 `SEGMENTS` 照计划 4.5、4.6 与 console 节抄写，单测核对它与登记一一对应；`segmentGrep(<板块>, <段号>)` 给出本段的正则，供分段 PR 直接用。读 `--grep` 用 Playwright 公开的 `testInfo.config.argv`（运行器进程的 `process.argv`，worker 里也有），判定写成不带夹具的回调式 `test.skip`，排在 spec 的 `beforeAll` 之前。其余业务板块不分段，没有这个例外；地基的首页健康例外不变。撤回：`delivered.ts` 删掉 `segmentsOf` 那一段，`delivered-gate.ts` 删掉 `SEGMENTS`、`segmentGrep`、`hasExplicitGrep` 和 `shouldSkip` 的 `argv` 参数。
+  - 顺带：板块名查表改用 `Object.hasOwn`（`alwaysRunOf`、`segmentsOf`）。板块 ID 的格式 `^[a-z][a-z0-9-]*$` 放得进 `constructor`，原来 `ALWAYS_RUN[moduleId]` 会把原型上的函数当成名单。
+  - 本机没在浏览器里真跑（不起开发服务器、全量 e2e 只由 CI 跑）；用 `playwright test --list --grep <本段正则>` 核对过八段各自列出的条数等于计划条数 × 两个视口。
+- **F2 E3 命令**：报告第 4 节那一行照适配器声明补 `--allow-secret DEBUG_TOKEN`，并写明运行前要备好的值和状态。没有改 `.ai/bin/real-chain.mjs` 的默认允许列表（模板受保护，而且"适配器自己说了不算、由运行者点名"是它的设计）；模板手册 `docs/workflow-manual.md` E3 动作 3 那条通用命令没改，它是各项目通用写法，附录 B.2 的运行器一行已写明"别的用 `--allow-secret <名>`"。撤回：报告那一行改回原样（不建议，按原样运行会被拒）。

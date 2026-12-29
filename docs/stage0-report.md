@@ -766,3 +766,36 @@ suggest 项这一轮没做。
 3. E2 动作 3 照旧：两份工作流 `mv` 进 `.github/workflows/`、删掉 `stage0/` 之后，`pnpm verify` 不会再因这份单测变红（F1）。
 4. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。
 5. `disclosures` 交付时按"场景约定·漏读提醒"在 `params.messageId` 写邮件的 `Message-ID`（F3）。
+
+## 第 9 轮审查返修（自动）
+
+第 9 轮审查（`local/review/stage-0/r9/receipt.json`，被审提交 `fbb2690`，结论 `changes`）有 2 条必修（F1、F2），这一轮都修了。本轮由服务器上的循环自动发起，协调者不在场。从 `fbb2690` 起只往后追加提交，没有改写已有提交。两条都先在 `fbb2690` 上跑了审查给的复现命令，都失败，问题确实存在。然后补了在旧代码上失败的用例，再改，改完用例和两条复现命令都通过。以计划为准：F1 按计划第 7 节和 4.5、4.6、console 节的分段表，改了门禁实现和接线表。
+
+| # | 事项 | 结论 | 改动文件 | 用例 | 提交 |
+|---|---|---|---|---|---|
+| F1 | 计划第 7 节要求 `trading`、`follow`、`console` 的每段 PR 保持交付开关为 `false`，用 `pnpm e2e --grep <这一段的编号>` 跑本段锁定用例。原来开关为 `false` 时整份 spec 跳过，连显式选中的 `console:bound` 也跳过，分段 PR 贴不出结果 | 已修。① 三个分段板块的开关为 `false` 时，`skipUnlessDelivered` 改为登记回调式 `test.skip`。它在用例里读 Playwright 公开的 `test.info().config.argv`，也就是运行器进程的 `process.argv`（`--grep` 只在那里，worker 进程的 argv 里没有）。有显式、非空的 `--grep`、`--grep=`、`-g` 或 `-g<值>` 就照跑被选中的用例；`--grep-invert`、空值、`--` 之后的都不算。回调不用夹具，Playwright 把它排在本 spec 的 `beforeAll` 之前。没给 `--grep` 时照旧整份跳过（CI 全量 e2e 不变）。② `delivered-gate.ts` 照计划抄了分段表 `SEGMENTS`（trading 8/9/11、follow 7/5/7、console 13/6）。`segmentGrep(<板块>, <段号>)` 给出按编号整段匹配的本段正则，`trading:trial` 不会带上 `trading:trial-gate`。③ 其余五个业务板块不分段，加 `--grep` 也整份跳过；地基的首页健康例外不变。④ 接线表"契约补充"加了一条"分段板块跑本段锁定用例"。本机用 `playwright test --list --grep <本段正则>` 核对八段：列出的条数都等于计划条数 × 两个视口（16、18、22、14、10、14、26、12）。没在浏览器里真跑 | `e2e/support/delivered.ts`、`e2e/support/delivered-gate.ts`、`e2e/support/delivered-gate.test.ts`、`docs/wiring.md` | `delivered-gate.test.ts` 新增 9 条：`F1 console、follow、trading 用 --grep 选中本段编号时不跳过`、`F1 没有 --grep（CI 的全量 e2e、本机直接跑）时照旧整份跳过`、`F1 只有 --grep-invert、空的 --grep、或 -- 之后的 --grep 不算显式选中`、`F1 例外只给计划第 7 节点名的三个分段板块…`、`F1 分段表照计划 4.5、4.6、console 节逐段抄写…`、`F1 分段表覆盖登记里这三个板块的每一条锁定用例…`、`F1 segmentGrep 给出能直接贴进 --grep 的本段正则…`、`F1 开关关着时登记一个回调式跳过…`、`F1 不分段的业务板块照旧在加载时整份跳过（布尔条件）` | `04625ee` |
+| F2 | 第 4 节给的 E3 动作 3 命令没有 `--allow-secret DEBUG_TOKEN`。适配器声明要用 `DEBUG_TOKEN`，运行器默认只放行 `CALLBACK_SIGNING_SECRET`，照原命令运行会在发业务请求前以 `PRECHECK adapter-secret-not-allowed:DEBUG_TOKEN` 退出码 2 被拒 | 已修。那一行改成 `node .ai/bin/real-chain.mjs --sha <受测提交> --pilot-pr <试点 PR> --allow-secret DEBUG_TOKEN`。同一行写明运行器的其余前提：在主副本仓库根运行；`.env.local` 里有 `REAL_CHAIN_TOKEN`（与 `manual-test` 同值）和 `DEBUG_TOKEN`（与 Preview 同值）；`manual-test` 已快进到受测提交并部署成功；`gh` 已登录；保护层放行密钥只在这个终端临时 `export`。没改 `.ai/bin/real-chain.mjs`（模板受保护；"由运行者点名"是它的设计） | `docs/stage0-report.md`、`scripts/real-chain-adapter.test.ts` | `real-chain-adapter.test.ts` 新增"交接文档里的 E3 动作 3 命令（第 9 轮审查 F2）"4 条：`F2 适配器声明了不在运行器默认允许列表里的密钥…`、`F2 交接报告第 4 节"最小真实链路（动作 3）"一行的命令为每个要点名的密钥带了 --allow-secret`、`F2 地基写的文档里凡给出这条命令的都带齐 --allow-secret，参数只用运行器认的四个选项`、`F2 报告那一行写明运行器从 .env.local 读的值…` | `b33c93d`、`401c16b`（用例改为按路径常量导入运行器，修 typecheck） |
+
+**顺带补的**
+1. F1，同一个函数的前置条件：`skipUnlessDelivered` 查板块名单原来用 `ALWAYS_RUN[moduleId]`。板块 ID 的格式 `^[a-z][a-z0-9-]*$` 放得进 `constructor`，这样会把原型上的函数当成名单（新用例直接撞出 `includes is not a function`）。改为 `Object.hasOwn` 查表（`alwaysRunOf`、`segmentsOf`），补了断言（提交 `04625ee`）。
+2. F1，同一组锁定 spec：九份锁定 spec 都没有 `beforeAll`，不会出现"跳过之前先跑了准备步骤"。`check-delivered.ts` 只核对开关为 `true` 的板块，分段期间不受影响，最后一段把开关改为 `true` 后照旧按两个视口核对全部编号。e2e 工作流（`stage0/github/workflows/e2e.yml`）不带 `--grep`，CI 全量照旧跳过这三份。
+3. F2，同一类交接命令：第 1 到 8 节里交给你运行的其余命令（`migrate-schema.mjs local <releases.json> <输出> committed`、`preview-evidence.mjs slot`、`overlap.mjs <头提交号>`、`check-stage0.mjs`、`contract-matrix.mjs`）逐个对照了脚本的参数解析，都对得上。
+4. F2，同一个函数（运行器 `precheck`）的前置条件：计划的"最小真实链路"一节在工作树和 `origin/main` 上都能被 `parsePlanSection` 解析（external 做、服务 SEC EDGAR；failure 做；callback、upload、topology 不适用）。适配器导出了运行器要的五个函数和 `secrets`。凭据、联调部署、`gh` 这几项写进了那一行。
+5. 没改的：模板手册 `docs/workflow-manual.md` E3 动作 3 的通用命令没带 `--allow-secret`。它是各项目通用的写法，附录 B.2 的运行器一行已写明"别的用 `--allow-secret <名>`"；本项目的具体命令以本报告第 4 节为准。
+
+本节和决策文件"第 9 轮审查返修"一节都在本节所在的提交里。审查里的建议项（R1-F20 到 R7-F6）照旧延后，这一轮没动。
+
+**跑过的检查**（本机，不启动开发服务器，不跑 e2e）：
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿：typecheck、lint、63 个测试文件 1195 条、`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=33 findings=0`。
+- `corepack pnpm secrets` 退出码 0。
+- `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=488 gaps=0 todo=0 unresolved=0`。
+- 锁定 spec 本身这一轮没改。
+
+**需要你决定**
+
+无。
+
+**需要你做的**
+1. E3 动作 3 照第 4 节那一行的完整命令运行（带 `--allow-secret DEBUG_TOKEN`），先在主副本的 `.env.local` 里备好 `REAL_CHAIN_TOKEN` 和 `DEBUG_TOKEN`（F2）。
+2. 派发 `trading`、`follow`、`console` 时，分段 PR 用 `corepack pnpm e2e --grep '<本段正则>'` 跑本段，正则用 `segmentGrep` 取或照接线表那一条自己写；开关保持 `false`，最后一段才改为 `true`（F1）。
+3. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。
