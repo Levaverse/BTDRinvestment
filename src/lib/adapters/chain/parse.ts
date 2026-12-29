@@ -41,7 +41,10 @@ export function parseTransfersPage(body: unknown): { ok: true; transfers: Transf
     if (typeof t.uniqueId !== "string" || typeof t.hash !== "string" || value === null || block === null || typeof raw.address !== "string" || blockTime === null) return { ok: false };
     out.push({ uniqueId: t.uniqueId, hash: t.hash, blockNumber: block, value, contract: raw.address, to: typeof t.to === "string" ? t.to : null, blockTime });
   }
-  return { ok: true, transfers: out, pageKey: typeof b.result.pageKey === "string" && b.result.pageKey ? b.result.pageKey : null };
+  // pageKey 只能没有、为空或是字符串；别的形状判不了是不是最后一页，整页读不出（第三次审查 F4）。
+  const pk = b.result.pageKey;
+  if (pk !== undefined && pk !== null && typeof pk !== "string") return { ok: false };
+  return { ok: true, transfers: out, pageKey: typeof pk === "string" && pk ? pk : null };
 }
 
 /** 两页合起来不重不漏：按 uniqueId 去重。 */

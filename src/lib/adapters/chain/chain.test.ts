@@ -106,3 +106,29 @@ describe("Mock 公链的区块时间线", () => {
     expect(r.ok && r.value.fromBlock !== null && r.value.toBlock !== null && r.value.fromBlock <= r.value.toBlock).toBe(true);
   });
 });
+
+describe("取不到回执、分页游标形状不对（第三次审查 F3、F4）", () => {
+  const candidate = (n: number) => ({
+    blockNum: "0x10", hash: "0x" + n.toString(16).padStart(64, "0"), uniqueId: `u${n}`, to: TO,
+    rawContract: { address: USDC, value: "0x1dcd6500", decimal: "0x6" }, metadata: { blockTimestamp: new Date((NOW - 2700) * 1000).toISOString() },
+  });
+  it("同额候选的回执是 null：判不了，整次不可用（旧实现当作核对不过、跳过）", async () => {
+    const script = {
+      "rpc eth_chainId": { body: { jsonrpc: "2.0", id: 1, result: "0x2105" } },
+      "rpc eth_getBlockByNumber": { body: { jsonrpc: "2.0", id: 1, result: { number: "0x40" } } },
+      "rpc alchemy_getAssetTransfers": { body: { jsonrpc: "2.0", id: 1, result: { transfers: [candidate(1)] } } },
+      [`rpc eth_getTransactionReceipt:${candidate(1).hash}`]: { body: { jsonrpc: "2.0", id: 1, result: null } },
+    };
+    const chain = createChain(() => mockTransport(script, () => new Date(NOW * 1000)), { real: false });
+    expect(await chain.usdcTransfersTo({ ...query(NOW - 3600, NOW - 1800), amount: "500.000000" })).toEqual({ ok: false, reason: "unavailable" });
+  });
+  it("回执在、但核对不过（交易失败）：照旧跳过这一笔，查询成功", async () => {
+    const f = fakeChain({ latest: 10_000, finalized: 10_000, transfers: [candidate(2)] });
+    expect(await f.chain.usdcTransfersTo(query(NOW - 3600, NOW - 1800))).toMatchObject({ ok: true, value: { transfers: [] } });
+  });
+  it("pageKey 不是字符串：整页读不出", async () => {
+    const { parseTransfersPage } = await import("./parse");
+    expect(parseTransfersPage({ result: { transfers: [], pageKey: 123 } })).toEqual({ ok: false });
+    expect(parseTransfersPage({ result: { transfers: [], pageKey: null } })).toMatchObject({ ok: true, pageKey: null });
+  });
+});

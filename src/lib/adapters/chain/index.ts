@@ -149,6 +149,8 @@ export function createChain(transports: (chainId: number) => Transport | null, o
         if (q.amount !== undefined && t.value !== q.amount) continue;
         const receipt = await rpc(q.chainId, "eth_getTransactionReceipt", [t.hash], `:${t.hash}`);
         if (!receipt.ok) return receipt;
+        // 取不到回执（返回 null 或不是对象）和"回执核对不过"不是一回事：取不到就判不了是不是第二笔同额候选，整次不可用（第三次审查 F3）。
+        if (receipt.body.result === null || typeof receipt.body.result !== "object") return { ok: false, reason: "unavailable" };
         if (!receiptConfirms(receipt.body.result, { usdc: q.usdc, to: q.to, value: t.value })) continue;
         out.push({ txHash: t.hash, blockNumber: t.blockNumber, blockTime: new Date(at).toISOString(), value: t.value, finalized: t.blockNumber <= finalized });
       }
