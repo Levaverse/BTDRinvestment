@@ -12,7 +12,12 @@ const tier = z.object({
   withinTradingDays: z.number().int().optional(),
 });
 // V-13 记录（CR-007）：没有记录时，先锋仓第一笔的利率条件一律按不满足，依据写"V-13 未完成"。
-const v13 = z.object({ completedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), accession: z.string().min(1), fieldNote: z.string().min(1) }).strict();
+// 完成日期要是真实的日历日（2027-02-31 不算）；披露编号是 EDGAR 的写法 0001899123-27-000021；field-notes 的条目不能是空白（地基返修 a3：F20）。
+const calendarDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => {
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}, "不是真实的日期");
+const v13 = z.object({ completedOn: calendarDay, accession: z.string().regex(/^\d{10}-\d{2}-\d{6}$/, "披露编号要写成 0001899123-27-000021 的样子"), fieldNote: z.string().trim().min(1) }).strict();
 
 export const RulesSchema = z.object({
   version: z.literal("rules.v1"),

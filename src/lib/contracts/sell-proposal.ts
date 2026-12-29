@@ -41,17 +41,31 @@ function toProposal(scope: string, r: Row): SellProposal {
   });
 }
 
+export type ProposalRejectCode = "exceeds-position" | "duplicate-reason" | "not-confirmed";
+const REJECT_TEXT: Record<ProposalRejectCode, string> = {
+  "exceeds-position": "超过持仓",
+  "duplicate-reason": "同一理由已有一条未处理的建议",
+  "not-confirmed": "没有经动态码核验的卖出指令，不能直接写成已确认",
+};
 export class ProposalRejected extends Error {
-  readonly code: "exceeds-position" | "duplicate-reason";
-  constructor(code: "exceeds-position" | "duplicate-reason") {
-    super(code === "exceeds-position" ? "超过持仓" : "同一理由已有一条未处理的建议");
+  readonly code: ProposalRejectCode;
+  constructor(code: ProposalRejectCode) {
+    super(REJECT_TEXT[code]);
     this.code = code;
   }
 }
 
-/** 新建卖出建议：股数超过这一档的持仓就拒绝，不写入；同一理由只有一条未处理（数据库唯一索引）。 */
+/**
+ * 新建卖出建议：股数超过这一档的持仓就拒绝，不写入；同一理由只有一条未处理（数据库唯一索引）。
+ * 规则只生成建议（plan 2.5）：只有发起人主动卖出、并带着一条同范围里已核验的卖出指令（sell 或 manual-sell）时，才能直接写成"已确认"（地基返修 a3：F17）。
+ */
 export async function createProposal(db: Queryable, input: z.input<typeof CreateProposalInput>): Promise<SellProposal> {
   const p = CreateProposalInput.parse(input);
+  if (p.status === "confirmed") {
+    if (p.source !== "manual" || !p.commandId) throw new ProposalRejected("not-confirmed");
+    const cmd = await db.query("select 1 from commands where scope = $1 and id = $2 and verify_status = 'verified' and kind in ('sell', 'manual-sell')", [p.scope, p.commandId]);
+    if (cmd.rows.length === 0) throw new ProposalRejected("not-confirmed");
+  }
   const positions = await readPositions(db, p.scope);
   const held = positions.find((x) => x.tier === p.tier)?.shares ?? "0";
   if (new Decimal(p.shares).gt(held) || new Decimal(p.shares).lte(0)) throw new ProposalRejected("exceeds-position");

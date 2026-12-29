@@ -77,7 +77,7 @@ describe("读取函数（真实表结构）", () => {
     });
   });
 
-  it("赎回卖出按各档股数比例摊；follow-passive 已清仓变体的整仓卖出能读回 0 股（审查返修 R2-F13）", async () => {
+  it("赎回卖出按那位跟投人本人各档的股数扣；follow-passive 已清仓变体的整仓卖出能读回 0 股（审查返修 R2-F13，地基返修 a3：F12）", async () => {
     await w(async (q) => {
       const t = "e2e-contracts-redeem";
       const order = async (key: string, side: string, purpose: string, qty: number) =>
@@ -87,12 +87,18 @@ describe("读取函数（真实表结构）", () => {
         )).rows[0]?.id;
       const fill = async (id: string | undefined, exec: string, qty: number, at: string) =>
         q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', $2, $3, 'x', $4, 3, $5)", [t, exec, id, qty, at]);
+      const alloc = (exec: string, rows: Array<[string, number]>) =>
+        Promise.all(rows.map(([holder, shares]) => q.query("insert into follow_allocations (scope, produced_by, fill_id, holder, shares, amount, fee, lock_version) values ($1, 'trading.buy', $2, $3, $4, $5, 0, 1)", [t, exec, holder, shares, Math.abs(shares) * 3])));
       await fill(await order("scout-1", "BUY", "buy", 99), "e1", 99, "2027-01-06T15:00:00Z");
+      await alloc("e1", [["owner", 66], ["A", 33]]);
       await fill(await order("scout-2", "BUY", "buy", 51), "e2", 51, "2027-02-06T15:00:00Z");
+      await alloc("e2", [["owner", 34], ["A", 17]]);
       await fill(await order("redeem-a", "SELL", "redeem-sell", 50), "e3", 50, "2027-03-06T15:00:00Z");
-      // 150 股里卖 50：scout-1 99 × 1/3 = 33，scout-2 51 × 1/3 = 17。
+      await alloc("e3", [["A", -50]]);
+      // A 名下 scout-1 33 股、scout-2 17 股，卖 50 股就扣这两档各自的 33 与 17。
       expect((await readPositions(q, t)).map((p) => [p.tier, p.shares])).toEqual([["scout-1", "66"], ["scout-2", "34"]]);
       await fill(await order("redeem-b", "SELL", "redeem-sell", 101), "e4", 101, "2027-03-07T15:00:00Z");
+      await alloc("e4", [["B", -101]]);
       await expect(readPositions(q, t)).rejects.toBeInstanceOf(PositionMismatchError);
     });
     const scenario = loadScenario("follow-passive");
@@ -107,9 +113,11 @@ describe("读取函数（真实表结构）", () => {
   });
 
   it("卖出按平均成本减剩余成本；买入条件只收这一档自己的（第三次审查 F5、F6）", async () => {
-    const fake = (rows: Array<Record<string, unknown>>) => ({ query: async () => ({ rows, rowCount: rows.length }) }) as unknown as Parameters<typeof readPositions>[0];
+    const fake = (rows: Array<Record<string, unknown>>, allocs: Array<Record<string, unknown>> = []) =>
+      ({ query: async (sql: string) => (sql.includes("from follow_allocations") ? { rows: allocs, rowCount: allocs.length } : { rows, rowCount: rows.length }) }) as unknown as Parameters<typeof readPositions>[0];
     const buy = { intent_key: "scout-1", purpose: "buy", side: "BUY", quantity: "100", price: "3", filled_at: "2027-01-04T15:00:00Z", execution_id: "b1" };
-    expect((await readPositions(fake([buy, { ...buy, execution_id: "r1", intent_key: "redeem-a", purpose: "redeem-sell", side: "SELL", quantity: "50" }]), "e2e-position"))[0]).toMatchObject({ shares: "50", cost: "150.00" });
+    const pool = [{ fill_id: "b1", holder: "owner", shares: "50" }, { fill_id: "b1", holder: "A", shares: "50" }, { fill_id: "r1", holder: "A", shares: "-50" }];
+    expect((await readPositions(fake([buy, { ...buy, execution_id: "r1", intent_key: "redeem-a", purpose: "redeem-sell", side: "SELL", quantity: "50" }], pool), "e2e-position"))[0]).toMatchObject({ shares: "50", cost: "150.00" });
     expect((await readPositions(fake([buy, { ...buy, execution_id: "s1", intent_key: "scout-1-sell", purpose: "sell", side: "SELL", quantity: "25" }]), "e2e-position"))[0]).toMatchObject({ shares: "75", cost: "225.00" });
     const confirm = { ...buy, intent_key: "confirm", quantity: "1", results: [{ tier: "confirm", key: "rent", state: "met" }, { tier: "upgrade", key: "extra", state: "met" }, { tier: "confirm", key: "gap", state: "unmet" }] };
     expect((await readPositions(fake([confirm]), "e2e-position"))[0]?.conditionsAtBuy).toEqual(["rent"]);
@@ -117,9 +125,50 @@ describe("读取函数（真实表结构）", () => {
     expect((await readPositions(fake([scout2]), "e2e-position"))[0]?.conditionsAtBuy).toEqual(["phase1"]);
   });
 
+  it("地基返修 a3 F12：赎回只卖本人的份额——A 只在确认仓有 1 股时，只扣确认仓", async () => {
+    const rowsOf = (rows: Array<Record<string, unknown>>, allocs: Array<Record<string, unknown>>) =>
+      ({ query: async (sql: string) => ({ rows: sql.includes("from follow_allocations") ? allocs : rows }) }) as unknown as Parameters<typeof readPositions>[0];
+    const b = { intent_key: "scout-1", purpose: "buy", side: "BUY", filled_at: "2027-01-04T15:00:00Z", quantity: "1", price: "3" };
+    const rows = [1, 2, 3].map((i) => ({ ...b, execution_id: "b" + i }))
+      .concat({ ...b, intent_key: "confirm", quantity: "2", price: "5", execution_id: "b4", filled_at: "2027-02-04T15:00:00Z" })
+      .concat({ ...b, intent_key: "redeem-a", purpose: "redeem-sell", side: "SELL", execution_id: "s", filled_at: "2027-03-04T15:00:00Z" });
+    // 发起人 2/3、A 1/3：先锋仓三笔各 1 股按最大余数都归发起人；确认仓 2 股两人各 1 股。
+    const allocs = [
+      ...[1, 2, 3].map((i) => ({ fill_id: "b" + i, holder: "owner", shares: "1" })),
+      { fill_id: "b4", holder: "owner", shares: "1" }, { fill_id: "b4", holder: "A", shares: "1" },
+      { fill_id: "s", holder: "A", shares: "-1" },
+    ];
+    const p = await readPositions(rowsOf(rows, allocs), "e2e-position");
+    expect(p.map((x) => [x.tier, x.shares, x.cost])).toEqual([["scout-1", "3", "9.00"], ["confirm", "1", "5.00"]]);
+    // 赎回成交没有分摊、或卖的超过他本人的股数，都抛错。
+    await expect(readPositions(rowsOf(rows, allocs.slice(0, -1)), "e2e-position")).rejects.toBeInstanceOf(PositionMismatchError);
+    const over = rows.map((r) => (r.execution_id === "s" ? { ...r, quantity: "2" } : r));
+    await expect(readPositions(rowsOf(over, [...allocs.slice(0, -1), { fill_id: "s", holder: "A", shares: "-2" }]), "e2e-position")).rejects.toBeInstanceOf(PositionMismatchError);
+  });
+
+  it("地基返修 a3 F13、F14：分两日成交时记下最后一次买入日；日期按美东交易日，不按进程时区", async () => {
+    const fake = (rows: Array<Record<string, unknown>>) => ({ query: async () => ({ rows }) }) as unknown as Parameters<typeof readPositions>[0];
+    const b = { intent_key: "scout-1", purpose: "buy", side: "BUY", quantity: "1", price: "3", execution_id: "b1", filled_at: "2027-01-04T15:00:00Z" };
+    const [p] = await readPositions(fake([b, { ...b, execution_id: "b2", filled_at: "2027-01-06T15:00:00Z" }]), "e2e-position");
+    expect(p).toMatchObject({ boughtOn: "2027-01-04", lastBoughtOn: "2027-01-06" });
+    // 2027-01-06T03:30Z 是美东 1 月 5 日 22:30。
+    const [late] = await readPositions(fake([{ ...b, filled_at: "2027-01-06T03:30:00Z" }]), "e2e-position");
+    expect(late).toMatchObject({ boughtOn: "2027-01-05", lastBoughtOn: "2027-01-05" });
+    const tz = process.env.TZ;
+    process.env.TZ = "Asia/Tokyo";
+    try {
+      const [tokyo] = await readPositions(fake([{ ...b, filled_at: new Date("2027-01-05T15:00:00Z") }]), "e2e-position");
+      expect(tokyo?.boughtOn).toBe("2027-01-05");
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
   it("只返回已核验、没执行、没过期的指令；扫描记录过期或不完整时不可用", async () => {
     await w(async (q) => {
-      await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{}'), ($1, 'f', 'sell', 'pending', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-01T00:00:00Z\"}')", [s]);
+      // 地基返修 a3 F16：卖出确认必须带有效期，原来这里的"已核验、没写有效期的 sell"改成不需要有效期的 pause。
+      await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'pause', 'verified', '{}'), ($1, 'f', 'sell', 'pending', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-01T00:00:00Z\"}')", [s]);
       expect(await verifiedCommands(q, s, new Date("2027-01-05T00:00:00Z"))).toHaveLength(1);
       // 第二次审查 F9：有效期写成数字、空值、读不出的字符串，都不当作"不限期"。
       await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{\"expiresAt\":0}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":null}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"later\"}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-02-01T00:00:00Z\"}')", [s]);
@@ -130,6 +179,32 @@ describe("读取函数（真实表结构）", () => {
       // 审查返修 R1-F7/R2-F12：扫描时间晚于现在的不算有效凭证。
       expect(await latestScan(q, s, new Date("2027-01-06T14:44:59Z"))).toEqual({ status: "unavailable", reason: "scan-future" });
       expect(await latestScan(q, s, new Date("2027-01-06T14:45:00Z"))).toMatchObject({ complete: true });
+    });
+  });
+
+  it("地基返修 a3 F16：卖出确认缺有效期、或有效期不是完整的 ISO 时刻，都不返回", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-cmd";
+      await q.query(
+        "insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{}'), ($1, 'f', 'manual-sell', 'verified', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2099\"}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-02-30T21:00:00Z\"}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-02T21:00:00Z\"}'), ($1, 'f', 'pause', 'verified', '{\"expiresAt\":\"2099\"}')",
+        [t],
+      );
+      const out = await verifiedCommands(q, t, new Date("2027-01-02T00:00:00Z"));
+      expect(out.map((c) => [c.kind, c.payload.expiresAt ?? null])).toEqual([["sell", "2027-01-02T21:00:00Z"]]);
+      expect(await verifiedCommands(q, t, new Date("2027-01-02T00:00:00Z"), ["sell"])).toHaveLength(1);
+    });
+  });
+
+  it("地基返修 a3 F15：买入决策所属的那一轮已作废、过期或买完，就不再返回", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-round";
+      const id = (await q.query<{ id: string }>("insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, valid_until) values ($1, 'rules.decide', '2027-01-04', 'rules.v1', '[]', '[]', 'buy', 'scout-1', '2027-01-19') returning id", [t])).rows[0]?.id;
+      await q.query("insert into buy_rounds (scope, produced_by, tier, opened_on, expires_on, status, decision_id) values ($1, 'rules.decide', 'scout-1', '2027-01-04', '2027-01-19', 'open', $2)", [t, id]);
+      expect((await activeDecision(q, t, "2027-01-05", "rules.v1"))?.id).toBe(id);
+      for (const status of ["void", "expired", "filled"]) {
+        await q.query("update buy_rounds set status = $2 where scope = $1", [t, status]);
+        expect(await activeDecision(q, t, "2027-01-05", "rules.v1"), status).toBeNull();
+      }
     });
   });
 
@@ -194,6 +269,50 @@ describe("读取函数（真实表结构）", () => {
     });
   });
 
+  it("地基返修 a3 F9、F10：每位持有人的金额要等于自己的股数 × 成交价；订单到终态后有成交没分摊就抛错", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-alloc";
+      const order = async (key: string, status: string, fee: string | null) =>
+        (await q.query<{ id: string }>(
+          "insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status, fee, lock_version) values ($1, 'trading.buy', $2, 1, $3, 'BUY', 'buy', 3.06, 2, $4, $5, 1) returning id",
+          [t, key, `${key}-1-${"c".repeat(36 - key.length - 3)}`, status, fee],
+        )).rows[0]?.id;
+      const fill = (id: string | undefined, exec: string, qty: number) =>
+        q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', $2, $3, 'x', $4, 3, now())", [t, exec, id, qty]);
+      const alloc = (exec: string, rows: Array<[string, number, number, number]>) =>
+        Promise.all(rows.map(([holder, shares, amount, fee]) => q.query("insert into follow_allocations (scope, produced_by, fill_id, holder, shares, amount, fee, lock_version) values ($1, 'trading.buy', $2, $3, $4, $5, $6, 1)", [t, exec, holder, shares, amount, fee])));
+      // F9：两人各 1 股、每股 3：分成 2 和 4 合计仍是 6，但每人都对不上。
+      await fill(await order("scout-1", "filled", null), "f9", 2);
+      await alloc("f9", [["owner", 1, 2, 0], ["A", 1, 4, 0]]);
+      await expect(holderAllocation(q, t, "f9")).rejects.toThrow(/金额/);
+      // F10：已到终态、手续费 0.50；两笔成交只有一笔写了分摊（分到的手续费为 0）。
+      const o = await order("scout-2", "filled", "0.50");
+      await fill(o, "f10-a", 1);
+      await fill(o, "f10-b", 1);
+      await alloc("f10-a", [["owner", 1, 3, 0]]);
+      await expect(holderAllocation(q, t, "f10-a")).rejects.toThrow(/没有分摊/);
+      // 订单还没到终态（还在成交中）时，后一笔没分摊不算错。
+      const open = await order("confirm", "accepted", null);
+      await fill(open, "f10-c", 1);
+      await fill(open, "f10-d", 1);
+      await alloc("f10-c", [["owner", 1, 3, 0]]);
+      expect(await holderAllocation(q, t, "f10-c")).toHaveLength(1);
+      // 两笔都分摊完、手续费合计等于订单手续费时正常返回。
+      await alloc("f10-b", [["owner", 1, 3, 0.5]]);
+      expect(await holderAllocation(q, t, "f10-a")).toHaveLength(1);
+    });
+  });
+
+  it("地基返修 a3 F11：只有发起人时本金按原值算，不提前取到分", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-owner";
+      await q.query("insert into trial_runs (scope, produced_by, status, loss_usdc) values ($1, 'trading.trial', 'passed', 0.000001)", [t]);
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "owner-only", ownerPrincipal: "999.999999" });
+      await q.query("update trial_runs set loss_usdc = 1.2 where scope = $1", [t]);
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "owner-only", ownerPrincipal: "998.80" });
+    });
+  });
+
   it("赎回只返回已核验的；付款单待付列表不含已付和作废，历史含全部版本", async () => {
     await w(async (q) => {
       const t = "e2e-contracts-pay";
@@ -207,6 +326,35 @@ describe("读取函数（真实表结构）", () => {
       await q.query("insert into payouts (scope, produced_by, version, payout_address, chain_id, usdc_contract, amount, status, redemption_id) values ($1, 'follow.payout', 1, $2, 8453, $3, 619, 'void', $4), ($1, 'follow.payout', 2, $2, 8453, $3, 619, 'pending', $4)", [t, addr, usdc, f]);
       expect((await openPayouts(q, t)).map((p) => p.version)).toEqual([2]);
       expect((await payoutHistory(q, t)).map((p) => p.version)).toEqual([1, 2]);
+    });
+  });
+
+  it("地基返修 a3 F17：规则建议不能直接写成已确认；只有主动卖出、带一条已核验的卖出指令时才能", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-proposal";
+      const o = (await q.query<{ id: string }>("insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status) values ($1, 'trading.buy', 'scout-1', 1, 'scout-1-1-dddddddddddddddddddddddddd', 'BUY', 'buy', 3.06, 32, 'filled') returning id", [t])).rows[0]?.id;
+      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', 'exec_p', $2, 'x', 32, 3.05, '2027-01-06T15:02:00Z')", [t, o]);
+      const base = { scope: t, tier: "scout-1" as const, shares: "10", reason: "manual", priceFloor: null, validUntil: "2027-01-07T21:00:00Z" };
+      await expect(createProposal(q, { ...base, producedBy: "rules.sell", source: "rules", reasonKey: "r:1", status: "confirmed" })).rejects.toMatchObject({ code: "not-confirmed" });
+      await expect(createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:1", status: "confirmed" })).rejects.toMatchObject({ code: "not-confirmed" });
+      const pending = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'manual-sell', 'pending', '{}') returning id", [t])).rows[0]?.id;
+      await expect(createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:2", status: "confirmed", commandId: pending })).rejects.toMatchObject({ code: "not-confirmed" });
+      const other = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'pause', 'verified', '{}') returning id", [t])).rows[0]?.id;
+      await expect(createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:3", status: "confirmed", commandId: other })).rejects.toMatchObject({ code: "not-confirmed" });
+      expect((await q.query("select 1 from sell_proposals where scope = $1", [t])).rows).toHaveLength(0);
+      const ok = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'manual-sell', 'verified', '{}') returning id", [t])).rows[0]?.id;
+      expect(await createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:4", status: "confirmed", commandId: ok })).toMatchObject({ status: "confirmed", source: "manual" });
+      expect(await createProposal(q, { ...base, producedBy: "rules.sell", source: "rules", reasonKey: "r:2" })).toMatchObject({ status: "open" });
+    });
+  });
+
+  it("地基返修 a3 F21：退款付款单读回时带着原始跟投登记编号", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-a3-refund";
+      const claim = "11111111-1111-4111-8111-111111111111";
+      const addr = "0x00000000000000000000000000000000000000c3";
+      await q.query("insert into payouts (scope, produced_by, version, payout_address, chain_id, usdc_contract, amount, status, kind, refund_claim_id) values ($1, 'follow.refund', 1, $2, 8453, $3, 1, 'pending', 'refund', $4)", [t, addr, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", claim]);
+      for (const read of [openPayouts, payoutHistory]) expect((await read(q, t))[0]).toMatchObject({ kind: "refund", refundClaimId: claim, refundDepositId: null });
     });
   });
 

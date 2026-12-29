@@ -24,7 +24,12 @@ export const ChainConfigSchema = z.object({
   open: z.boolean(),
   finalityMinutes: z.number().int().min(1).max(120),
 });
-export const ReceiveConfigSchema = z.object({ version: z.literal("receive-addresses.v1"), note: z.string().optional(), chains: z.array(ChainConfigSchema).min(1) });
+// 每个链编号只能写一条：同一链编号写两条时说不清哪条算数，整份配置拒绝（地基返修 a3：F1）。
+export const ReceiveConfigSchema = z.object({
+  version: z.literal("receive-addresses.v1"),
+  note: z.string().optional(),
+  chains: z.array(ChainConfigSchema).min(1).refine((cs) => new Set(cs.map((c) => c.chainId)).size === cs.length, "同一个链编号只能写一条"),
+});
 export type ChainConfig = z.infer<typeof ChainConfigSchema>;
 export type ReceiveConfig = z.infer<typeof ReceiveConfigSchema>;
 
@@ -60,8 +65,9 @@ export function enabledChains(checks: ChainCheck[], config: unknown = raw, circl
   const parsed = ReceiveConfigSchema.safeParse(config);
   if (!parsed.success) return [];
   const verdicts = judgeChains(parsed.data, checks, circle);
+  // 按位置对应每一条的判定，不按链编号去找第一条（F1）。
   return parsed.data.chains
-    .filter((c) => verdicts.find((v) => v.chainId === c.chainId)?.enabled)
+    .filter((_, i) => verdicts[i]?.enabled === true)
     .map((c) => ({ chainId: c.chainId, name: c.name, usdc: getAddress(c.usdc), receiveAddress: getAddress(c.receiveAddress), finalityMinutes: c.finalityMinutes }));
 }
 
