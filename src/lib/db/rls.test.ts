@@ -174,6 +174,18 @@ describe("测试库（test_web、test_worker）", () => {
     }, { viewer: "system", commit: false });
   });
 
+  it("运行范围之间靠查询条件隔开，不是行级权限；生产与测试之间才是数据库权限（第二次审查 F15，docs/wiring.md S-05 起）", async () => {
+    await db.as("test_worker", async (q) => {
+      await q.query("insert into disclosures (scope, produced_by, accession, form) values ('e2e-other-run', 'test', 'abc', '6-K')");
+      // 同一个测试角色看得到别的 e2e- 运行的行：行级权限不按运行分。
+      expect((await q.query("select * from disclosures where scope = 'e2e-other-run'")).rows).toHaveLength(1);
+      // 读取契约都带 scope = 运行编号，别的运行的行不会被返回。
+      expect((await q.query("select * from disclosures where scope = $1", ["e2e-probe-2"])).rows.map((r) => r.scope)).not.toContain("e2e-other-run");
+      // 测试角色碰不到生产 schema。
+      expect(await rejected(q, "select * from business_prod.disclosures")).toMatch(/permission denied|does not exist/);
+    }, { commit: false });
+  });
+
   it("test_worker 对 e2e- 行有完整权限；对 live 可读写不能删", async () => {
     await db.as("test_worker", async (q) => {
       expect((await q.query("delete from holder_ledger where scope = 'e2e-probe-2'")).rowCount).toBe(3);
