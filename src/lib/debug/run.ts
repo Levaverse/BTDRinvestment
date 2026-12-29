@@ -1,5 +1,5 @@
 import "server-only";
-import { createAdapters, type MockLog, type MockSpec } from "@/lib/adapters";
+import { createAdapters, type Adapters, type MockLog, type MockSpec } from "@/lib/adapters";
 import { fixedClock } from "@/lib/adapters/clock";
 import { bindViewer } from "@/lib/auth/session";
 import { withWorkerTransaction, workerConnectionUrl } from "@/lib/db/admin";
@@ -8,7 +8,7 @@ import { chooseWebConnection } from "@/lib/db/slots";
 import type { Queryable } from "@/lib/db/types";
 import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
-import { SimulatedCrash, type JobContext, type JsonValue } from "@/lib/runner/types";
+import { SimulatedCrash, type Clock, type JobContext, type JsonValue } from "@/lib/runner/types";
 import { isE2eScope } from "@/lib/runtime";
 import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues, type Scenario } from "./scenario";
 
@@ -46,11 +46,42 @@ export async function registerRun(scope: unknown): Promise<{ scope: string; crea
   });
 }
 
+/**
+ * 运行必须已登记且还是 active。以 for share 锁住登记行：清理开始时把它改成 cleaning 要等持锁的写事务提交，
+ * 改完之后的写事务读到的不再是 active，一律 409；所以清理开始后不会再有行写进这个范围（a4 审计 F10）。
+ */
 async function requireActive(db: Queryable, scope: string): Promise<RunRow> {
-  const row = await runRow(db, scope);
+  const r = await db.query<RunRow>("select status, seeded, refs, mock_log, cleanup_progress from e2e_runs where scope = $1 for share", [scope]);
+  const row = r.rows[0];
   if (!row) throw new DebugRequestError(400, "run-not-registered");
   if (row.status !== "active") throw new DebugRequestError(409, "run-not-active");
   return row;
+}
+
+/** 场景任务的写入入口：每个事务先核对运行仍是 active（同上，持锁到提交）。 */
+export function activeRunDb(scope: string, tx: <T>(fn: (db: Queryable) => Promise<T>) => Promise<T> = system): JobContext["db"] {
+  return (fn) =>
+    tx(async (db) => {
+      await requireActive(db, scope);
+      return fn(db);
+    });
+}
+
+/**
+ * 通用夹具入口只用 Mock 适配器，不跟着部署的 ADAPTER_MODE 走（a4 审计 F8，plan 3.1、附录 B.2）：
+ * 唯一的例外是计划批准的最小真实链路样板（EDGAR 样板与故意失败，只读、免费），且只在 manual-test 这类开了真实链路的预览上
+ * （VERCEL_ENV=preview、REAL_CHAIN_ENABLED=1、ADAPTER_MODE=sandbox）——这时也只有 EDGAR 走真实，其余照旧 Mock。
+ */
+export const REAL_EDGAR_SCENARIOS = new Set(["edgar-sample", "edgar-failure"]);
+
+export function realEdgarAllowed(scenario: string, env: Record<string, string | undefined> = process.env): boolean {
+  return REAL_EDGAR_SCENARIOS.has(scenario) && env.VERCEL_ENV === "preview" && env.REAL_CHAIN_ENABLED === "1" && env.ADAPTER_MODE === "sandbox";
+}
+
+export function scenarioAdapters(scenario: string, opts: { mocks: MockSpec; clock: Clock; log: MockLog }, env: Record<string, string | undefined> = process.env): Adapters {
+  const adapters = createAdapters({ ...opts, env: { ...env, ADAPTER_MODE: "mock" } });
+  if (!realEdgarAllowed(scenario, env)) return adapters;
+  return { ...adapters, edgar: createAdapters({ ...opts, env: { ...env, ADAPTER_MODE: "sandbox" } }).edgar };
 }
 
 export async function ensureRegistered(scope: unknown): Promise<string> {
@@ -71,6 +102,9 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
   } catch (error) {
     throw new DebugRequestError(400, error instanceof Error ? error.message : "bad-scenario");
   }
+  // 先核对请求本身（点名的步骤存在），再写任何数据：无效的请求不能先灌种子、记 seeded（a4 审计 F11）。
+  const steps = typeof input.step === "string" ? scenario.steps.filter((s) => s.name === input.step) : scenario.steps;
+  if (steps.length === 0) throw new DebugRequestError(400, "no-such-step");
   const refs: Record<string, string> = {};
   const ctxValues = { scope, clock: scenario.clock, refs };
   const seed = resolveValues(scenario.seed, ctxValues);
@@ -83,8 +117,6 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
     for (const [table, rows] of Object.entries(seed)) for (const r of rows) await insertRow(db, table, scope, r);
     await db.query("update e2e_runs set seeded = seeded || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [scope, JSON.stringify([seedKey]), JSON.stringify(refs)]);
   });
-  const steps = typeof input.step === "string" ? scenario.steps.filter((s) => s.name === input.step) : scenario.steps;
-  if (steps.length === 0) throw new DebugRequestError(400, "no-such-step");
   const attempt = typeof input.attempt === "number" && Number.isInteger(input.attempt) && input.attempt > 0 ? input.attempt : 1;
   const rules = loadRules((baseData.rulesOverride as Partial<Rules> | undefined) ?? undefined);
   const cycles: CycleReport[] = [];
@@ -94,7 +126,7 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
     if (step.seed) {
       const stepSeed = resolveValues(step.seed, stepCtx);
       await system(async (db) => {
-        const already = (await runRow(db, scope))?.seeded.includes(`${scenario.name}#${step.name}`);
+        const already = (await requireActive(db, scope)).seeded.includes(`${scenario.name}#${step.name}`);
         if (already) return;
         for (const [table, rows] of Object.entries(stepSeed)) for (const r of rows) await insertRow(db, table, scope, r);
         await db.query("update e2e_runs set seeded = seeded || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [scope, JSON.stringify([`${scenario.name}#${step.name}`]), JSON.stringify(refs)]);
@@ -109,9 +141,9 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
       cycleId: `${scenario.name}:${step.name}:${clockIso}:${attempt}`,
       now: clock.now(),
       clock,
-      adapters: createAdapters({ mocks, clock, log }),
+      adapters: scenarioAdapters(scenario.name, { mocks, clock, log }),
       rules,
-      db: (fn) => system(fn),
+      db: activeRunDb(scope),
       fault(point) {
         if (step.crashAt === point) throw new SimulatedCrash(point);
       },
@@ -122,7 +154,7 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
     const report = await runCycle({ ctx, only: step.jobs });
     cycles.push(report);
     await system((db) =>
-      db.query("update e2e_runs set mock_log = mock_log || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [
+      db.query("update e2e_runs set mock_log = mock_log || $2::jsonb, refs = refs || $3::jsonb where scope = $1 and status = 'active'", [
         scope,
         JSON.stringify([{ step: `${scenario.name}:${step.name}`, requests: log.requests.map((r) => ({ adapter: r.adapter, key: r.key, body: r.body?.slice(0, 2000) ?? null })), codex: log.codex.length, mail: log.mail.map((m) => ({ to: m.to, subject: m.subject })) }]),
         JSON.stringify(refs),
@@ -174,6 +206,7 @@ export async function cleanupRun(scope: unknown, opts: { failAfter?: number } = 
   const { tables, done } = await system(async (db) => {
     const run = await runRow(db, scope);
     if (!run) throw new DebugRequestError(400, "run-not-registered");
+    // 改成 cleaning 要拿行锁：正在写这个范围的事务（requireActive 的 for share）提交之前，这里会等。
     if (run.status === "active") await db.query("update e2e_runs set status = 'cleaning' where scope = $1", [scope]);
     return { tables: (await scopedTables(db)).filter((t) => t !== "e2e_runs"), done: run.cleanup_progress };
   });
@@ -188,7 +221,12 @@ export async function cleanupRun(scope: unknown, opts: { failAfter?: number } = 
     done.push(t);
     removedThisCall += 1;
   }
-  await system((db) => db.query("update e2e_runs set status = 'cleaned', cleaned_at = now(), mock_log = '[]'::jsonb where scope = $1", [scope]));
+  // 标为已清理之前，在同一个事务里再扫一遍每张表：万一有漏网的行（例如清理开始前就在跑、此后才提交的写入），
+  // 也在这里删掉，保证"已清理"时读回为空，重复清理也不会因为跳过已完成的表而留下残留（a4 审计 F10，plan 3.1、6.1 S-03）。
+  await system(async (db) => {
+    for (const t of tables) await db.query(`delete from ${t} where scope = $1`, [scope]);
+    await db.query("update e2e_runs set status = 'cleaned', cleaned_at = now(), mock_log = '[]'::jsonb where scope = $1", [scope]);
+  });
   return { scope, tables: tables.length, status: "cleaned" };
 }
 

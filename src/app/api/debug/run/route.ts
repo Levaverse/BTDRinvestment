@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { MOCK_USERS, SESSION_COOKIE, SESSION_TTL_SECONDS } from "@/lib/auth/identities";
-import { admitAccount, mockLoginAvailable, mockSessionValue } from "@/lib/auth/session";
+import { admitAccount, mockLoginAvailable, mockSessionValue, RunClosedError } from "@/lib/auth/session";
 import { debugAllowed, notFound } from "@/lib/debug/guard";
 import { CleanupInterrupted, cleanupRun, databaseIdentity, DebugRequestError, ensureRegistered, liveCounts, readBack, registerRun, runScenario } from "@/lib/debug/run";
 import { ScenarioError } from "@/lib/debug/scenario";
-import { shortReason } from "@/lib/runner/run-cycle";
+import { DatabaseUnavailableError } from "@/lib/db/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -22,11 +22,14 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("session"), scope: z.string(), identity: z.enum(["owner", "follower", "followerB", "other"]), debug: z.boolean().optional() }),
 ]);
 
+// 诊断只回安全简因（plan 3.1）：未预期的异常只回固定的类别，不回异常原文（原文里可能有动态码、口令等短串，a4 审计 F16）。
 function fail(error: unknown): Response {
   if (error instanceof DebugRequestError) return Response.json({ error: error.message }, { status: error.status });
   if (error instanceof ScenarioError) return Response.json({ error: error.message }, { status: 400 });
+  if (error instanceof RunClosedError) return Response.json({ error: "run-not-active" }, { status: 409 });
   if (error instanceof CleanupInterrupted) return Response.json({ error: "cleanup-interrupted", done: error.done }, { status: 500 });
-  return Response.json({ error: "internal", reason: shortReason(error) }, { status: 500 });
+  if (error instanceof DatabaseUnavailableError) return Response.json({ error: "internal", reason: `database-${error.kind}` }, { status: 500 });
+  return Response.json({ error: "internal" }, { status: 500 });
 }
 
 export async function POST(request: Request): Promise<Response> {

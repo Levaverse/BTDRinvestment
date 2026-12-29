@@ -1,0 +1,91 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Queryable } from "@/lib/db/types";
+import { createTestDb, type TestDb } from "@/lib/testing/pglite";
+
+// 调试入口背后的实现，用 PGlite 里的 test_worker 实跑（后台事务换成测试库，其余照旧）。
+let tdb: TestDb;
+vi.mock("@/lib/db/admin", () => ({
+  withWorkerTransaction: async <T,>(fn: (db: Queryable, ctx: { slot: null }) => Promise<T>, opts: { prepare?: (db: Queryable) => Promise<void> } = {}) =>
+    tdb.as("test_worker", async (q) => {
+      if (opts.prepare) await opts.prepare(q);
+      return fn(q, { slot: null });
+    }),
+  workerConnectionUrl: () => undefined,
+}));
+
+const { activeRunDb, cleanupRun, readBack, registerRun, runScenario, scenarioAdapters } = await import("./run");
+const { DebugRequestError } = await import("./errors");
+
+beforeAll(async () => {
+  tdb = await createTestDb("test");
+}, 120_000);
+afterAll(() => tdb.close());
+
+const count = async (table: string, scope: string) =>
+  tdb.as("test_migrator", async (q) => Number((await q.query<{ n: string }>(`select count(*)::text as n from ${table} where scope = $1`, [scope])).rows[0]?.n));
+
+describe("runScenario", () => {
+  it("a4-F11 点名不存在的步骤：先拒绝（400），不灌种子、不记 seeded", async () => {
+    const scope = "e2e-a4-f11-step";
+    await registerRun(scope);
+    await expect(runScenario({ scope, scenario: "command-verified", step: "no-such-step" })).rejects.toMatchObject({ status: 400, message: "no-such-step" });
+    expect(await count("commands", scope)).toBe(0);
+    expect(await count("sell_proposals", scope)).toBe(0);
+    const run = await tdb.as("test_migrator", async (q) => (await q.query<{ seeded: string[] }>("select seeded from e2e_runs where scope = $1", [scope])).rows[0]);
+    expect(run?.seeded).toEqual([]);
+  });
+});
+
+describe("清理之后不再有写入（a4 审计 F10）", () => {
+  it("a4-F10 运行开始清理后，场景任务的写入入口一律 409，不执行写入", async () => {
+    const scope = "e2e-a4-f10-writer";
+    await registerRun(scope);
+    const write = activeRunDb(scope);
+    await write((db) => db.query("insert into job_runs (scope, produced_by, cycle_id, job, status) values ($1, 'test', 'c1', 'j', 'ok')", [scope]));
+    await cleanupRun(scope);
+    let ran = false;
+    await expect(
+      write(async (db) => {
+        ran = true;
+        return db.query("insert into job_runs (scope, produced_by, cycle_id, job, status) values ($1, 'test', 'c2', 'j', 'ok')", [scope]);
+      }),
+    ).rejects.toBeInstanceOf(DebugRequestError);
+    expect(ran).toBe(false);
+    expect(await count("job_runs", scope)).toBe(0);
+  });
+
+  it("a4-F10 标为已清理之前再扫一遍：已记完成的表里又出现的行也删掉，读回为空", async () => {
+    const scope = "e2e-a4-f10-sweep";
+    await registerRun(scope);
+    // 第一次清理在删任何表之前中断：状态已是 cleaning。
+    await expect(cleanupRun(scope, { failAfter: 0 })).rejects.toThrow("cleanup-interrupted");
+    // 模拟"表已记为清理完成、之后又有行写进来"（旧实现会因为跳过已完成的表而留下它）。
+    await tdb.as("test_migrator", async (q) => {
+      await q.query("insert into job_runs (scope, produced_by, cycle_id, job, status) values ($1, 'test', 'late', 'j', 'ok')", [scope]);
+      await q.query("update e2e_runs set cleanup_progress = '[\"job_runs\"]'::jsonb where scope = $1", [scope]);
+    });
+    expect(await cleanupRun(scope)).toMatchObject({ status: "cleaned" });
+    const back = await readBack(scope);
+    expect(back.status).toBe("cleaned");
+    expect(Object.entries(back.tables).filter(([, rows]) => rows.length > 0)).toEqual([]);
+  });
+});
+
+describe("scenarioAdapters（a4 审计 F8）", () => {
+  const opts = () => ({ mocks: {}, clock: { now: () => new Date("2027-01-05T16:00:00Z") }, log: { requests: [], codex: [], mail: [] } });
+  const manualTest = { VERCEL_ENV: "preview", REAL_CHAIN_ENABLED: "1", ADAPTER_MODE: "sandbox", VERCEL_GIT_COMMIT_REF: "manual-test" };
+  const reals = (a: ReturnType<typeof scenarioAdapters>) => Object.entries(a).filter(([, v]) => typeof v === "object" && v !== null && "real" in v && (v as { real: boolean }).real).map(([k]) => k);
+
+  it("a4-F8 sandbox 部署上跑一般场景：每个适配器都是 Mock", () => {
+    expect(reals(scenarioAdapters("foundation-self-check", opts(), manualTest))).toEqual([]);
+    expect(reals(scenarioAdapters("chain-sample", opts(), manualTest))).toEqual([]);
+    expect(reals(scenarioAdapters("privy-sample", opts(), manualTest))).toEqual([]);
+  });
+  it("a4-F8 只有计划批准的 EDGAR 样板、且在开了真实链路的 sandbox 预览上，EDGAR 才走真实；其余仍是 Mock", () => {
+    expect(reals(scenarioAdapters("edgar-sample", opts(), manualTest))).toEqual(["edgar"]);
+    expect(reals(scenarioAdapters("edgar-failure", opts(), manualTest))).toEqual(["edgar"]);
+    expect(reals(scenarioAdapters("edgar-sample", opts(), { ...manualTest, REAL_CHAIN_ENABLED: undefined }))).toEqual([]);
+    expect(reals(scenarioAdapters("edgar-sample", opts(), { ...manualTest, ADAPTER_MODE: "mock" }))).toEqual([]);
+    expect(reals(scenarioAdapters("edgar-sample", opts(), { ...manualTest, VERCEL_ENV: undefined }))).toEqual([]);
+  });
+});
