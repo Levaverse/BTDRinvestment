@@ -23,10 +23,22 @@ async function debugCall(ctx, body) {
 async function runSample(ctx, id, scenario) {
   const scope = scopeOf(id);
   const reg = await debugCall(ctx, { action: "register", scope });
-  if (reg.status !== 201) return { ok: false };
+  if (reg.status !== 201) return { ok: false, scope };
   const run = await debugCall(ctx, { action: "run", scope, scenario, data: { runId: id } });
   const job = run.data?.cycles?.[0]?.jobs?.[0];
-  return { ok: run.status === 200 && !!job, status: job?.status ?? null };
+  return { ok: run.status === 200 && !!job, status: job?.status ?? null, job: job?.job ?? null, scope };
+}
+
+/** 按运行范围读回（GET /api/debug/run?scope=…）：任务记录与这次写入的真实链路记录。 */
+async function readScope(ctx, scope) {
+  const token = await ctx.secret("DEBUG_TOKEN");
+  const response = await ctx.request(`/api/debug/run?scope=${encodeURIComponent(scope)}`, { method: "GET", headers: { "x-debug-token": token } });
+  if (response.status !== 200) return null;
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
 }
 
 export async function sendCallback() {
@@ -44,19 +56,29 @@ export async function triggerFailure(ctx, { runId }) {
   return { id };
 }
 
-/** 对 SEC EDGAR 做一次真实往返（manual-test 部署设 ADAPTER_MODE=sandbox，EDGAR 走真实），应用写进 real_chain_records。 */
+/**
+ * 对 SEC EDGAR 做一次真实往返，应用写进 real_chain_records。
+ * manual-test 部署要设 ADAPTER_MODE=sandbox（EDGAR 走真实）和 SEC_CONTACT_EMAIL；Mock 的 EDGAR 也能让样板任务成功，
+ * 所以只看任务状态不够：还要读回这次的任务记录，details.edgar 必须是 "real"，并且这次运行写了一条带披露编号的记录。
+ */
 export async function externalRoundtrip(ctx, { runId }) {
   const r = await runSample(ctx, runId, "edgar-sample");
-  return { ok: r.ok && r.status === "ok", ref: runId };
+  if (!r.ok || r.status !== "ok") return { ok: false, ref: runId };
+  const back = await readScope(ctx, r.scope);
+  const jobs = Array.isArray(back?.tables?.job_runs) ? back.tables.job_runs : [];
+  const job = jobs.find((j) => j?.job === "foundation.edgar-sample" && j?.status === "ok");
+  const records = Array.isArray(back?.tables?.real_chain_records) ? back.tables.real_chain_records : [];
+  const record = records.find((x) => x?.run_id === runId && x?.kind === "external" && x?.status === "ok");
+  const real = job?.details?.edgar === "real";
+  const accession = typeof record?.external_ref === "string" && /^\d{10}-\d{2}-\d{6}$/.test(record.external_ref);
+  return { ok: real && accession, ref: runId };
 }
 
-/** 用正常的用户入口读回：以发起人身份带调试标记登录，打开 /debug，看页面上有没有这个编号的记录。 */
-export async function readBack(ctx, { kind, id }) {
-  const scope = scopeOf(id);
-  const session = await debugCall(ctx, { action: "session", scope, identity: "owner", debug: true });
-  if (session.status !== 200) return { found: false };
-  const page = await ctx.request("/debug", { method: "GET" });
-  if (page.status !== 200) return { found: false };
-  const html = await page.text();
-  return { found: html.includes(`data-real-chain-run="${id}"`) && html.includes(`data-kind="${kind}"`) };
+/**
+ * 读回（persistence 一项）：本项目 callback、upload 都不适用，real-chain 脚本不会调用它。
+ * manual-test 用 Privy 真实登录（plan"最小真实链路"），没有 Mock 会话可开，脚本也不该替人登录；
+ * /debug 上的读回由发起人按 docs/acceptance-script.md"真实读取披露"一步用 Privy 登录后核对（审查返修 R2-F7）。
+ */
+export async function readBack() {
+  throw new Error("readBack 不适用：本项目 persistence 不适用；/debug 的读回由发起人用 Privy 登录后人工核对");
 }

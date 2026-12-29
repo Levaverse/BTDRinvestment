@@ -29,14 +29,15 @@ export async function GET(request: Request): Promise<Response> {
     if (!KINDS.has(kind) || !ID.test(id)) return Response.json({ error: "bad-request" }, { status: 400 });
     const result = await withWorkerTransaction(
       async (db) => {
-        const rows = (await db.query<{ status: string; reason: string | null; record_count: number; bytes: number | null; scope: string }>(
-          "select status, reason, record_count, bytes, scope from real_chain_records where scope like 'e2e-%' and run_id = $1 and kind = $2 order by created_at desc",
+        const rows = (await db.query<{ status: string; reason: string | null; bytes: number | null; scope: string }>(
+          "select status, reason, bytes, scope from real_chain_records where scope like 'e2e-%' and run_id = $1 and kind = $2 order by created_at desc",
           [id, kind],
         )).rows;
         const first = rows[0];
         if (!first) return { found: false, count: 0, status: null, reason: null, bytes: null };
         const jobs = (await db.query<{ n: string }>("select count(*)::text as n from job_runs where scope = $1", [first.scope])).rows[0];
-        return { found: true, count: Number(first.record_count), status: first.status, reason: first.reason, bytes: first.bytes, jobs: Number(jobs?.n ?? "0") };
+        // count 是这个运行编号、这一类的业务记录条数（附录 B.2），不是上游返回了多少条。
+        return { found: true, count: rows.length, status: first.status, reason: first.reason, bytes: first.bytes, jobs: Number(jobs?.n ?? "0") };
       },
       { readOnly: true, prepare: (db) => bindViewer(db, { kind: "system" }) },
     );

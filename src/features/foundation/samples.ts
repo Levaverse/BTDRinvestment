@@ -22,7 +22,11 @@ export const selfCheck: Sample = async (ctx) => {
   return { status: db ? "ok" : "failed", details: { database: db, clock: ctx.now.toISOString(), adapters: ctx.adapters.exchange.real ? "real" : "mock" } };
 };
 
-/** EDGAR 样板（最小真实链路 external）：读最新提交清单，最多 2 个请求、15 秒超时、不重试，写进 real_chain_records。 */
+/**
+ * EDGAR 样板（最小真实链路 external）：读最新提交清单，最多 2 个请求、15 秒超时、不重试，写进 real_chain_records。
+ * 这次运行只写一条记录（最新那一份），record_count 是这一条，不是上游清单的长度（附录 B.2 的 count 按运行编号数记录）；
+ * details.edgar 写明 EDGAR 走的是真实还是 Mock，real-chain 适配器只认真实的（审查返修 R1-F8/R2-F6、R2-F9）。
+ */
 export const edgarSample: Sample = async (ctx) => {
   const runId = str(data(ctx).runId, ctx.scope);
   const sub = await ctx.adapters.edgar.submissions();
@@ -32,25 +36,37 @@ export const edgarSample: Sample = async (ctx) => {
   await ctx.db(async (db) => {
     await db.query("delete from real_chain_records where scope = $1 and run_id = $2 and kind = 'external'", [ctx.scope, runId]);
     await db.query(
-      "insert into real_chain_records (scope, produced_by, run_id, kind, external_ref, status, reason, record_count) values ($1, 'foundation.edgar-sample', $2, 'external', $3, $4, $5, $6)",
-      [ctx.scope, runId, latest?.accession ?? null, status, reason, sub.ok ? sub.value.filings.length : 0],
+      "insert into real_chain_records (scope, produced_by, run_id, kind, external_ref, status, reason, record_count) values ($1, 'foundation.edgar-sample', $2, 'external', $3, $4, $5, 1)",
+      [ctx.scope, runId, latest?.accession ?? null, status, reason],
     );
   });
-  return { status: status === "ok" ? "ok" : "failed", reason: reason ?? undefined, details: { latestAccession: latest?.accession ?? null, form: latest?.form ?? null } };
+  return {
+    status: status === "ok" ? "ok" : "failed",
+    reason: reason ?? undefined,
+    details: { latestAccession: latest?.accession ?? null, form: latest?.form ?? null, filingsSeen: sub.ok ? sub.value.filings.length : 0, edgar: ctx.adapters.edgar.real ? "real" : "mock" },
+  };
 };
 
-/** 故意失败（最小真实链路 failure）：请求一个不存在的文件编号，记"失败"和简短原因，只影响测试数据。 */
+/**
+ * 故意失败（最小真实链路 failure）：请求一个不存在的文件编号，记"失败"和简短原因，只影响测试数据。
+ * 请求竟然成功时不是合格的失败证据：不写记录（删掉这个编号以前的记录），任务本身记失败（审查返修 R2-F8）。
+ */
 export const edgarFailure: Sample = async (ctx) => {
   const runId = str(data(ctx).runId, ctx.scope);
   const doc = await ctx.adapters.edgar.document("0000000000-00-000000", "does-not-exist.htm");
-  const reason = doc.ok ? "unexpected-success" : doc.reason;
+  if (doc.ok) {
+    await ctx.db((db) => db.query("delete from real_chain_records where scope = $1 and run_id = $2 and kind = 'failure'", [ctx.scope, runId]));
+    const result: JobResult = { status: "failed", reason: "unexpected-success", details: { recorded: "none", edgar: ctx.adapters.edgar.real ? "real" : "mock" } };
+    return result;
+  }
+  const reason = doc.reason;
   await ctx.db((db) =>
     db.query(
-      "insert into real_chain_records (scope, produced_by, run_id, kind, status, reason) values ($1, 'foundation.edgar-failure', $2, 'failure', 'failed', $3) on conflict (scope, run_id, kind) do update set reason = excluded.reason",
+      "insert into real_chain_records (scope, produced_by, run_id, kind, status, reason, record_count) values ($1, 'foundation.edgar-failure', $2, 'failure', 'failed', $3, 1) on conflict (scope, run_id, kind) do update set reason = excluded.reason, status = excluded.status",
       [ctx.scope, runId, reason.slice(0, 120)],
     ),
   );
-  return { status: "ok", details: { recorded: "failed", reason } };
+  return { status: "ok", details: { recorded: "failed", reason, edgar: ctx.adapters.edgar.real ? "real" : "mock" } };
 };
 
 /** 行情样板（W-02、W-14）：两源日线与一次参考价；一源形状不对标"无法判断"。 */

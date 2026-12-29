@@ -95,7 +95,7 @@
    - `MOCK_SESSION_SECRET`：另一个至少 32 字符的随机值。
    - `AUTH_ADAPTER=mock`、`ADAPTER_MODE=mock`、`HEALTH_DEEP_ENABLED=1`。
    - 可选：`TOTP_SECRET`（测试用的 base32 值，只影响 live 范围的预览演示；e2e 用场景里的合成值）、`NEXT_PUBLIC_PRIVY_APP_ID`、`PRIVY_VERIFICATION_KEY`、`OWNER_PRIVY_USER_ID`（只有要在预览上试 Privy 登录时才设）。
-   - **只给 `manual-test` 分支**（分支级变量，先按附录 B.7 "先验隔离，再放真值"）：`PREVIEW_SCOPE_MARKER=manual-test-only`；验过隔离后再加 `REAL_CHAIN_TOKEN`、`REAL_CHAIN_ENABLED=1`。
+   - **只给 `manual-test` 分支**（分支级变量，先按附录 B.7 "先验隔离，再放真值"）：`PREVIEW_SCOPE_MARKER=manual-test-only`；验过隔离后再加 `REAL_CHAIN_TOKEN`、`REAL_CHAIN_ENABLED=1`，并把这个分支覆盖为 `ADAPTER_MODE=sandbox`（EDGAR 走真实；不覆盖就继承上面的 `mock`，real-chain 的 external 一项会因"EDGAR 不是真实"判失败）、`SEC_CONTACT_EMAIL`（SEC 要求的联系邮箱，没有就不发 EDGAR 请求）、`AUTH_ADAPTER=privy`、`NEXT_PUBLIC_PRIVY_APP_ID`、`PRIVY_VERIFICATION_KEY`、`OWNER_PRIVY_USER_ID`（Privy 测试应用；发起人用 Privy 登录后 `/debug` 只读显示真实链路记录）。（第一轮审查返修 R1-F8、R1-F9）
    - **Production** 环境先不设数据库变量（生产分支按 B.6 暂设为不存在的分支，G2 再接）；G2 时再加 `DATABASE_URL`（`prod_web`）、`AUTH_ADAPTER=privy`、`NEXT_PUBLIC_PRIVY_APP_ID`、`PRIVY_VERIFICATION_KEY`、`OWNER_PRIVY_USER_ID`。
    - 改完点 Deployments → 地基 PR 的预览 → Redeploy，让新变量生效。
 5. **建测试库的表**（E2 动作 5，附录 B.5）：GitHub → Actions → `migrate`（`migrate.yml`）→ Run workflow，分支选 `main`；`mode` 选 `bootstrap-test`；`ref` 填第 2 步的那个 40 位提交号；`pull_request` 填地基 PR 编号。成功后：

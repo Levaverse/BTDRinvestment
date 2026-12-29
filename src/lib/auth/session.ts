@@ -57,7 +57,7 @@ export async function currentViewer(): Promise<Viewer | null> {
   return null;
 }
 
-function isOwner(viewer: Viewer): boolean {
+export function isOwner(viewer: Viewer): boolean {
   if (viewer.via === "mock") return viewer.userId === MOCK_USERS.owner;
   const owner = process.env.OWNER_PRIVY_USER_ID;
   return typeof owner === "string" && owner !== "" && viewer.userId === owner;

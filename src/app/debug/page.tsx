@@ -7,8 +7,9 @@ import { Label } from "@/components/ui/label";
 import { Muted, PageBody, PageTitle } from "@/components/ui/page";
 import { Select } from "@/components/ui/select";
 import { sameSecret } from "@/lib/auth/cookie";
-import { bindViewer, currentViewer } from "@/lib/auth/session";
+import { bindViewer, currentViewer, isOwner } from "@/lib/auth/session";
 import { withWorkerTransaction } from "@/lib/db/admin";
+import { debugAccess } from "@/lib/debug/access";
 import { listScenarios, SCENARIO_DIR } from "@/lib/debug/scenario";
 import { isProduction } from "@/lib/runtime";
 import { text } from "@/lib/ui/labels";
@@ -16,29 +17,36 @@ import { cleanupAction, runScenarioAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-// 调试页（plan 3.1、CR-001）：非生产环境且带令牌（请求头）或签名 Cookie 里记着"可看调试页"才可见，其余返回 404。
+// 调试页（plan 3.1、CR-001）：非生产环境且带令牌（请求头）或签名 Cookie 里记着"可看调试页"才可见；
+// manual-test 上用 Privy 登录的发起人只读看真实链路记录（"最小真实链路"的读回，src/lib/debug/access.ts）；其余返回 404。
 // 只显示任务编号、时间、状态、简短原因和 PREVIEW_SCOPE_MARKER；不显示原文和完整入参。
 const STATUS: Record<string, string> = { ok: text("debug.done"), failed: "失败", skipped: "跳过", deferred: "推迟", pending: "待跑", crashed: "中断" };
 
 type JobRow = { cycle_id: string; job: string; status: string; reason: string | null; finished_at: Date | string | null };
-type ChainRow = { run_id: string; kind: string; external_ref: string | null; status: string; produced_by: string };
+type ChainRow = { run_id: string; kind: string; external_ref: string | null; status: string; reason: string | null; produced_by: string };
 
 export default async function DebugPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (isProduction()) notFound();
   const hdrs = await headers();
   const viewer = await currentViewer();
   const byHeader = sameSecret(hdrs.get("x-debug-token"), process.env.DEBUG_TOKEN);
-  if (!byHeader && !viewer?.debug) notFound();
+  const access = debugAccess({ production: isProduction(), byHeader, viewer, owner: !!viewer && isOwner(viewer), env: { VERCEL_ENV: process.env.VERCEL_ENV, REAL_CHAIN_ENABLED: process.env.REAL_CHAIN_ENABLED } });
+  if (access.kind === "none") notFound();
   const params = await searchParams;
-  const scope = viewer?.debug ? viewer.scope : null;
+  const scope = access.kind === "session" ? access.scope : null;
   let jobs: JobRow[] = [];
   let chain: ChainRow[] = [];
   if (scope) {
     [jobs, chain] = await withWorkerTransaction(
       async (db) => [
         (await db.query<JobRow>("select cycle_id, job, status, reason, finished_at from job_runs where scope = $1 order by finished_at desc nulls last, job limit 50", [scope])).rows,
-        (await db.query<ChainRow>("select run_id, kind, external_ref, status, produced_by from real_chain_records where scope = $1 order by created_at desc limit 20", [scope])).rows,
+        (await db.query<ChainRow>("select run_id, kind, external_ref, status, reason, produced_by from real_chain_records where scope = $1 order by created_at desc limit 20", [scope])).rows,
       ] as const,
+      { readOnly: true, prepare: (db) => bindViewer(db, { kind: "system" }) },
+    );
+  } else if (access.kind === "real-chain-owner") {
+    chain = await withWorkerTransaction(
+      async (db) => (await db.query<ChainRow>("select run_id, kind, external_ref, status, reason, produced_by from real_chain_records where scope like 'e2e-%' order by created_at desc limit 20")).rows,
       { readOnly: true, prepare: (db) => bindViewer(db, { kind: "system" }) },
     );
   }
@@ -50,7 +58,7 @@ export default async function DebugPage({ searchParams }: { searchParams: Promis
     <PageBody>
       <PageTitle>调试</PageTitle>
       <Muted>
-        范围：{scope ?? "（用请求头打开，没有会话范围）"}　标记：<span data-testid="scope-marker">{marker}</span>
+        范围：{scope ?? (access.kind === "real-chain-owner" ? "（真实链路记录，只读）" : "（用请求头打开，没有会话范围）")}　标记：<span data-testid="scope-marker">{marker}</span>
       </Muted>
       {note ? <Muted>上一次操作：{note}</Muted> : null}
       {scope ? (
@@ -81,7 +89,8 @@ export default async function DebugPage({ searchParams }: { searchParams: Promis
         <ul className="text-sm text-muted-foreground">
           {chain.map((c) => (
             <li key={`${c.run_id}:${c.kind}`} data-real-chain-run={c.run_id} data-kind={c.kind}>
-              {c.kind} · {c.status} · {c.produced_by}
+              {c.run_id} · {c.kind} · {STATUS[c.status] ?? c.status}
+              {c.reason ? ` · ${c.reason.slice(0, 80)}` : ""} · {c.produced_by}
             </li>
           ))}
         </ul>
