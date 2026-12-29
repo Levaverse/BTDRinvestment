@@ -111,6 +111,18 @@
         "reason": "tiingo-http-429",
         "finished_at": "~clock-1h"
       }
+    ],
+    "notifications": [
+      {
+        "event_key": "heartbeat-failed:console-status",
+        "level": "status",
+        "template": "heartbeat-failed",
+        "params": {
+          "reason": "body:OK (not found)"
+        },
+        "recipient": "owner",
+        "status": "pending"
+      }
     ]
   },
   "steps": [

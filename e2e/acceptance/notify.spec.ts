@@ -109,7 +109,8 @@ test("notify:heartbeat 有任务漏跑或失败，不发成功心跳", async ({ 
   }
 });
 
-test("notify:heartbeat-body 返回 200 但正文是 OK (not found)，当作没送到，记为心跳失败并在状态页可见", async ({ run }) => {
+test("notify:heartbeat-body 返回 200 但正文是 OK (not found)，当作没送到，记为心跳失败，并写入一条状态级通知", async ({ run }) => {
+  // CR-008：状态页上看得到这一条由 console:status 证明（状态页归 console，notify 不依赖 console），本用例不打开状态页。
   await run.scenario("notify-heartbeat-body");
   expect((await run.job("notify.heartbeat")).status).not.toBe("crashed");
   const flagged = (await run.rows("notifications")).filter((x) => x.template === "heartbeat-failed" && x.produced_by === "notify.heartbeat");

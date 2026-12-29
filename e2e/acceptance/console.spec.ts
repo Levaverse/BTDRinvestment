@@ -39,7 +39,7 @@ test("console:auth 没登录打开各页都转到登录页；其他人或跟投�
   expect(await run.rows("commands")).toEqual([]);
 });
 
-test("console:status 首页看到模式、暂停状态、三档逐条条件（满足、不满足、待核实、无法判断）、持仓、最近结论和异常", async ({ page, run }) => {
+test("console:status 首页看到模式、暂停状态、三档逐条条件（满足、不满足、待核实、无法判断）、持仓、最近结论和异常；经 W-04 预置一条心跳送达失败的状态级通知时，异常里显示送达失败", async ({ page, run }) => {
   await run.scenario("console-status");
   await run.login("owner");
   await page.goto("/");
@@ -48,6 +48,8 @@ test("console:status 首页看到模式、暂停状态、三档逐条条件（�
   for (const key of ["condition.met", "condition.unmet", "condition.pending", "condition.unknown"] as const) await expect(ui(main, key).first(), key).toBeVisible();
   await expect(main).toContainText("live");
   await expect(main).toContainText("32");
+  // CR-008：心跳失败"在状态页可见"由这里证明（notify:heartbeat-body 只证明记为失败并写入通知）。
+  await expect(ui(main, "status.deliveryFailed").first()).toBeVisible();
 });
 
 test("console:sell-confirm 打开一条卖出建议看到档、股数、理由、价格下限、有效期；输入正确动态码点同意卖出，显示已提交等待核验，处理后显示已核验", async ({ page, run }) => {
