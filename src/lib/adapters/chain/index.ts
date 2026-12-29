@@ -1,7 +1,10 @@
+import Decimal from "decimal.js";
 import { getAddress } from "viem";
+import { Deferred } from "@/lib/runner/types";
+import { EgressBlockedError } from "../http";
 import type { Transport } from "../transport";
-import { parseJson } from "../transport";
-import { hexToNumber, mergePages, parseChainId, parseTransfersPage, receiptConfirms, type TransferCandidate } from "./parse";
+import { parseJson, UnscriptedRequestError } from "../transport";
+import { checkReceipt, hexToNumber, mergePages, parseChainId, parseTransfersPage, type TransferCandidate } from "./parse";
 
 // 公链适配器（W-24）：每条链只用一家服务商（Alchemy，CR-004）。
 // 找转账（plan 3.1）：先把认领窗口换成区块范围——按区块时间做插值查找（每两步夹一步二分，保证收敛）：
@@ -45,11 +48,20 @@ export function createChain(transports: (chainId: number) => Transport | null, o
     const t = transportFor(chainId);
     const url = opts.real ? opts.endpoints?.[String(chainId)] : `https://chain-${chainId}.mock.invalid`;
     if (!t || !url) return { ok: false as const, reason: "no-endpoint" as const };
-    const res = await t({ key: `rpc ${method}${keySuffix}`, method: "POST", url, headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), timeoutMs: 15_000 });
+    let res: Awaited<ReturnType<Transport>>;
+    try {
+      res = await t({ key: `rpc ${method}${keySuffix}`, method: "POST", url, headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), timeoutMs: 15_000 });
+    } catch (error) {
+      // 429 照限速规则记"推迟"（CH-04）；Mock 下的外呼拦截与没准备的请求照样抛给调用方。其余（DNS、断连等）是服务商不可用（第四次审查 F28）。
+      if (error instanceof Deferred || error instanceof EgressBlockedError || error instanceof UnscriptedRequestError) throw error;
+      return { ok: false as const, reason: "unavailable" as const };
+    }
     if (res.timedOut || res.status !== 200) return { ok: false as const, reason: "unavailable" as const };
     const json = parseJson(res.text);
-    if (!json.ok || (json.value as { error?: unknown }).error) return { ok: false as const, reason: "unavailable" as const };
-    return { ok: true as const, body: json.value as { result?: unknown } };
+    // 正文必须是 JSON 对象、没有 error、带 result 字段（result 可以是 null，例如回执还没有）；JSON 的 null 或数组都算不可用。
+    const body = json.ok ? json.value : null;
+    if (!body || typeof body !== "object" || Array.isArray(body) || (body as { error?: unknown }).error || !("result" in body)) return { ok: false as const, reason: "unavailable" as const };
+    return { ok: true as const, body: body as { result?: unknown } };
   };
   const checkChain = async (chainId: number): Promise<ChainResult<number>> => {
     const r = await rpc(chainId, "eth_chainId", []);
@@ -61,6 +73,12 @@ export function createChain(transports: (chainId: number) => Transport | null, o
     real: opts.real,
     chainId: checkChain,
     async usdcTransfersTo(q) {
+      // 金额按 USDC 的六位小数规范化后再比（"500.00" 与 "500.000000" 是同一个数，审查建议 R2-F19）；写法不对或超过六位小数就不查。
+      let amount: string | undefined;
+      if (q.amount !== undefined) {
+        if (!/^\d+(\.\d{1,6})?$/.test(q.amount)) return { ok: false, reason: "unavailable" };
+        amount = new Decimal(q.amount).toFixed(6);
+      }
       const chain = await checkChain(q.chainId);
       if (!chain.ok) return chain;
       const start = Math.ceil(new Date(q.windowStart).getTime() / 1000);
@@ -146,12 +164,14 @@ export function createChain(transports: (chainId: number) => Transport | null, o
         const at = new Date(t.blockTime).getTime();
         if (at < startMs || at > endMs) continue;
         if (t.blockNumber > finalized) allFinal = false;
-        if (q.amount !== undefined && t.value !== q.amount) continue;
+        if (amount !== undefined && t.value !== amount) continue;
         const receipt = await rpc(q.chainId, "eth_getTransactionReceipt", [t.hash], `:${t.hash}`);
         if (!receipt.ok) return receipt;
-        // 取不到回执（返回 null 或不是对象）和"回执核对不过"不是一回事：取不到就判不了是不是第二笔同额候选，整次不可用（第三次审查 F3）。
-        if (receipt.body.result === null || typeof receipt.body.result !== "object") return { ok: false, reason: "unavailable" };
-        if (!receiptConfirms(receipt.body.result, { usdc: q.usdc, to: q.to, value: t.value })) continue;
+        // 取不到回执、或回执读不清（成功却缺日志、交易编号或区块对不上候选等），和"回执核对不过"不是一回事：
+        // 读不清就判不了是不是第二笔同额候选，整次不可用（第三次审查 F3，第四次审查 F25、F26）。
+        const verdict = checkReceipt(receipt.body.result, { usdc: q.usdc, to: q.to, value: t.value, hash: t.hash, blockNumber: t.blockNumber, logIndex: t.logIndex }, { strict: opts.real });
+        if (verdict === "unverifiable") return { ok: false, reason: "unavailable" };
+        if (verdict === "mismatch") continue;
         out.push({ txHash: t.hash, blockNumber: t.blockNumber, blockTime: new Date(at).toISOString(), value: t.value, finalized: t.blockNumber <= finalized });
       }
       return { ok: true, value: { transfers: out, windowFinalized: windowEnded && finalized >= toBlock && allFinal, fromBlock, toBlock } };

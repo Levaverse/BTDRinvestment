@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { Deferred } from "@/lib/runner/types";
+import { EgressBlockedError } from "../http";
 import { mockTransport, type Transport } from "../transport";
 import { createChain, MAX_TRANSFER_PAGES } from "./index";
+import { TRANSFER_TOPIC as TRANSFER_TOPIC_FOR_TEST } from "./parse";
 
 // 公链适配器：翻页（审查返修 R1-F6/R2-F10）、按区块范围查（第二次审查 F8）、整个窗口是否最终确认（F7）、候选缺字段（F6）。
 const TO = "0x00000000000000000000000000000000000000b0";
@@ -109,7 +112,8 @@ describe("Mock 公链的区块时间线", () => {
 
 describe("取不到回执、分页游标形状不对（第三次审查 F3、F4）", () => {
   const candidate = (n: number) => ({
-    blockNum: "0x10", hash: "0x" + n.toString(16).padStart(64, "0"), uniqueId: `u${n}`, to: TO,
+    // uniqueId 按 CH-01 的写法"交易编号:log:序号"（第四次审查 F26 起要按它绑定日志序号）。
+    blockNum: "0x10", hash: "0x" + n.toString(16).padStart(64, "0"), uniqueId: `0x${n.toString(16).padStart(64, "0")}:log:0`, to: TO,
     rawContract: { address: USDC, value: "0x1dcd6500", decimal: "0x6" }, metadata: { blockTimestamp: new Date((NOW - 2700) * 1000).toISOString() },
   });
   it("同额候选的回执是 null：判不了，整次不可用（旧实现当作核对不过、跳过）", async () => {
@@ -130,5 +134,105 @@ describe("取不到回执、分页游标形状不对（第三次审查 F3、F4�
     const { parseTransfersPage } = await import("./parse");
     expect(parseTransfersPage({ result: { transfers: [], pageKey: 123 } })).toEqual({ ok: false });
     expect(parseTransfersPage({ result: { transfers: [], pageKey: null } })).toMatchObject({ ok: true, pageKey: null });
+  });
+});
+
+// ---- 第四次审查 F25、F26、F27、F28（plan 2.9、CR-004、CH-01、W-24） ----
+describe("回执核对：读得清的对不上与读不清分开（F25、F26）", () => {
+  const H = "0x" + "22".repeat(32);
+  const candidate = { hash: H, uniqueId: `${H}:log:1`, blockNum: "0x3c", to: TO, rawContract: { address: USDC, value: "0xf4240", decimal: "0x6" }, metadata: { blockTimestamp: new Date((NOW - 2700) * 1000).toISOString() } };
+  const pad = (a: string) => "0x" + a.slice(2).padStart(64, "0");
+  const log = (over: Record<string, unknown> = {}) => ({ address: USDC, topics: [TRANSFER_TOPIC_FOR_TEST, pad("0x00000000000000000000000000000000000000e1"), pad(TO)], data: "0x" + "f4240".padStart(64, "0"), logIndex: "0x1", ...over });
+  const receipt = (over: Record<string, unknown> = {}) => ({ status: "0x1", transactionHash: H, blockNumber: "0x3c", logs: [log()], ...over });
+  const search = (r: unknown, real = false) => {
+    const t: Transport = async (req) => {
+      const body = JSON.parse(req.body ?? "{}") as { params: unknown[] };
+      let result: unknown = null;
+      if (req.key === "rpc eth_chainId") result = "0x2105";
+      else if (req.key === "rpc eth_getBlockByNumber") result = { number: "0x40" };
+      else if (req.key.startsWith("rpc eth_getBlockByNumber:")) {
+        const tag = String(body.params[0]);
+        const n = tag === "latest" ? 0x40 : Number.parseInt(tag, 16);
+        result = { number: "0x" + n.toString(16), timestamp: "0x" + (NOW - (0x40 - n) * 60).toString(16) };
+      } else if (req.key === "rpc alchemy_getAssetTransfers") result = { transfers: [candidate] };
+      else if (req.key.startsWith("rpc eth_getTransactionReceipt:")) result = r;
+      return { status: 200, headers: {}, text: JSON.stringify({ jsonrpc: "2.0", id: 1, result }) };
+    };
+    return createChain(() => t, { real, endpoints: { "8453": "https://rpc.invalid" } }).usdcTransfersTo({ ...query(NOW - 3600, NOW - 1800), amount: "1.000000" });
+  };
+  it("成功状态却缺日志、日志不是数组、日志里有 null、status 不认得：判不了，整次不可用（旧实现跳过这一笔、返回成功）", async () => {
+    for (const r of [{ status: "0x1" }, receipt({ logs: undefined }), receipt({ logs: {} }), receipt({ logs: [null] }), receipt({ status: "0x2" }), receipt({ status: undefined })]) {
+      expect(await search(r), JSON.stringify(r)).toEqual({ ok: false, reason: "unavailable" });
+    }
+  });
+  it("回执的交易编号或区块号对不上候选：判不了，整次不可用", async () => {
+    expect(await search(receipt({ transactionHash: "0x" + "33".repeat(32) }))).toEqual({ ok: false, reason: "unavailable" });
+    expect(await search(receipt({ blockNumber: "0x3d" }))).toEqual({ ok: false, reason: "unavailable" });
+  });
+  it("按 uniqueId 的序号绑定日志：另一条同额同收款人的日志不能核实这笔候选", async () => {
+    expect(await search(receipt({ logs: [log({ logIndex: "0x0" })] }))).toMatchObject({ ok: true, value: { transfers: [] } });
+    expect(await search(receipt({ logs: [log({ logIndex: "0x0" }), log({ logIndex: "0x1", data: "0x" + "1".padStart(64, "0") })] }))).toMatchObject({ ok: true, value: { transfers: [] } });
+    expect(await search(receipt({ logs: [log({ logIndex: "0x0", data: "0x" + "1".padStart(64, "0") }), log()] }))).toMatchObject({ ok: true, value: { transfers: [{ txHash: H }] } });
+  });
+  it("交易失败（0x0）、日志读得清但对不上：这一笔不算，查询照常成功", async () => {
+    expect(await search(receipt({ status: "0x0" }))).toMatchObject({ ok: true, value: { transfers: [] } });
+    expect(await search(receipt({ logs: [] }))).toMatchObject({ ok: true, value: { transfers: [] } });
+  });
+  it("真实模式：回执缺交易编号、区块号或日志序号，判不了；Mock 场景的合成回执不写这几项时不核", async () => {
+    expect(await search(receipt({ transactionHash: undefined }), true)).toEqual({ ok: false, reason: "unavailable" });
+    expect(await search(receipt({ blockNumber: undefined }), true)).toEqual({ ok: false, reason: "unavailable" });
+    expect(await search(receipt({ logs: [log({ logIndex: undefined })] }), true)).toEqual({ ok: false, reason: "unavailable" });
+    expect(await search(receipt(), true)).toMatchObject({ ok: true, value: { transfers: [{ txHash: H }] } });
+    expect(await search({ status: "0x1", logs: [log({ logIndex: undefined })] })).toMatchObject({ ok: true, value: { transfers: [{ txHash: H }] } });
+  });
+});
+
+describe("原生 USDC 的精度与 uniqueId（F27）", () => {
+  const H = "0x" + "11".repeat(32);
+  const t = (over: Record<string, unknown>, raw: Record<string, unknown> = {}) => ({ hash: H, uniqueId: `${H}:log:0`, blockNum: "0x1", to: TO, rawContract: { address: USDC, decimal: "0x6", value: "0x1", ...raw }, metadata: { blockTimestamp: "2027-01-05T15:00:00Z" }, ...over });
+  it("精度缺失或不是 0x6：整页读不出，不按错误精度换算后把候选筛掉", async () => {
+    const { parseTransfersPage } = await import("./parse");
+    expect(parseTransfersPage({ result: { transfers: [t({}, { decimal: "0x7" })] } })).toEqual({ ok: false });
+    expect(parseTransfersPage({ result: { transfers: [t({}, { decimal: undefined })] } })).toEqual({ ok: false });
+    expect(parseTransfersPage({ result: { transfers: [t({}, { decimal: "0x12" })] } })).toEqual({ ok: false });
+    expect(parseTransfersPage({ result: { transfers: [t({})] } })).toMatchObject({ ok: true, transfers: [{ value: "0.000001", logIndex: 0 }] });
+  });
+  it("uniqueId 不是「交易编号:log:序号」、或编号和 hash 对不上：整页读不出", async () => {
+    const { parseTransfersPage } = await import("./parse");
+    expect(parseTransfersPage({ result: { transfers: [t({ uniqueId: "u1" })] } })).toEqual({ ok: false });
+    expect(parseTransfersPage({ result: { transfers: [t({ uniqueId: "0x" + "33".repeat(32) + ":log:0" })] } })).toEqual({ ok: false });
+  });
+});
+
+describe("RPC 的 null 与传输异常（F28）", () => {
+  it("HTTP 200 的 JSON null、数组、缺 result：不可用，不抛异常", async () => {
+    for (const text of ["null", "[]", JSON.stringify({ jsonrpc: "2.0", id: 1 })]) {
+      expect(await createChain(() => async () => ({ status: 200, headers: {}, text }), { real: false }).chainId(1), text).toEqual({ ok: false, reason: "unavailable" });
+    }
+  });
+  it("DNS、断连等传输异常：不可用；429 的推迟与 Mock 的外呼拦截照样抛出", async () => {
+    expect(await createChain(() => async () => { throw new TypeError("synthetic fetch failed"); }, { real: false }).chainId(1)).toEqual({ ok: false, reason: "unavailable" });
+    await expect(createChain(() => async () => { throw new Deferred("chain rate-limited"); }, { real: false }).chainId(1)).rejects.toBeInstanceOf(Deferred);
+    await expect(createChain(() => async () => { throw new EgressBlockedError("chain"); }, { real: false }).chainId(1)).rejects.toBeInstanceOf(EgressBlockedError);
+  });
+});
+
+describe("金额写法（审查建议 R2-F19）", () => {
+  const H = "0x" + "44".repeat(32);
+  const script = {
+    "rpc eth_chainId": { body: { jsonrpc: "2.0", id: 1, result: "0x2105" } },
+    "rpc eth_getBlockByNumber": { body: { jsonrpc: "2.0", id: 1, result: { number: "0x40" } } },
+    "rpc alchemy_getAssetTransfers": { body: { jsonrpc: "2.0", id: 1, result: { transfers: [{ hash: H, uniqueId: `${H}:log:0`, blockNum: "0x3c", to: TO, rawContract: { address: USDC, value: "0x1dcd6500", decimal: "0x6" }, metadata: { blockTimestamp: new Date((NOW - 2700) * 1000).toISOString() } }] } } },
+    [`rpc eth_getTransactionReceipt:${H}`]: { body: { jsonrpc: "2.0", id: 1, result: { status: "0x1", logs: [{ address: USDC, topics: [TRANSFER_TOPIC_FOR_TEST, "0x" + "0".repeat(64), "0x" + TO.slice(2).padStart(64, "0")], data: "0x" + "1dcd6500".padStart(64, "0") }] } } },
+  };
+  const find = (amount: string) => createChain(() => mockTransport(script, () => new Date(NOW * 1000)), { real: false }).usdcTransfersTo({ ...query(NOW - 3600, NOW - 1800), amount });
+  it("500、500.00、500.000000 是同一个金额", async () => {
+    for (const amount of ["500", "500.00", "500.000000"]) {
+      const r = await find(amount);
+      expect(r.ok && r.value.transfers, amount).toHaveLength(1);
+    }
+  });
+  it("写法不对或超过六位小数：不查，不可用", async () => {
+    for (const amount of ["500.0000001", "-1", "5e2", ""]) expect(await find(amount), amount).toEqual({ ok: false, reason: "unavailable" });
   });
 });
