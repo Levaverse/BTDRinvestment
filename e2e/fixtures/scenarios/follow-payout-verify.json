@@ -216,9 +216,9 @@
           "payoutId": "@reused",
           "txHash": "0x000000000000000000000000000000000000000000000000000000000000f001"
         },
-        "submitted_at": "~clock-30m",
+        "submitted_at": "~clock-25m",
         "verify_status": "verified",
-        "verified_at": "~clock-29m"
+        "verified_at": "~clock-24m"
       },
       {
         "id": "@wrong-chain-proof",

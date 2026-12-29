@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FollowLockSchema, snapshotReadable } from "@/lib/contracts/follow";
 import { allocateLargestRemainder } from "@/lib/money";
-import { applyVariant, loadScenario, SCENARIO_DIR } from "./scenario";
+import { applyVariant, loadScenario, resolveValues, SCENARIO_DIR } from "./scenario";
 
 // 锁定场景里预置的合并仓位分摊（follow_allocations）必须和 plan 2.9"舍入"、docs/wiring.md"合并仓位分摊"一致：
 // 股数、手续费都按成交所用快照用最大余数法分，合计等于这笔成交；金额等于股数 × 成交价。
@@ -93,5 +93,16 @@ describe("场景里的已冻结快照", () => {
     }
     expect(readable).toBeGreaterThan(10);
     expect(unreadable.sort()).toEqual(["follow-receive#frozen", "trading-lock-wait#unreadable"]);
+  });
+});
+
+describe("follow-payout-verify 的处理顺序（第二次审查 F11）", () => {
+  // W-10 按提交时间、编号排序，编号随运行范围变化；复用交易编号的凭证必须晚于正常凭证提交，锁定断言"正常的先核销成功"才在每次运行都成立。
+  it("复用凭证的提交时间晚于正常凭证", () => {
+    const s = loadScenario("follow-payout-verify");
+    const refs: Record<string, string> = {};
+    const rows = resolveValues(s.seed.commands ?? [], { scope: "e2e-bbb", clock: s.clock, refs });
+    const at = (ref: string) => String(rows.find((r) => r.id === refs[ref])?.submitted_at);
+    expect(at("@reused-proof") > at("@exact-proof")).toBe(true);
   });
 });

@@ -12,6 +12,9 @@ export type MarketAdapter = {
   readCalendar(start: string, end: string): Promise<Read<CalendarDay[]>>;
 };
 
+/** 一次读日线最多翻几页；超过就判为读不全。 */
+export const MAX_BAR_PAGES = 20;
+
 export function createMarket(transport: Transport, opts: { real: boolean; tiingoToken?: string; alpacaKey?: string; alpacaSecret?: string }): MarketAdapter {
   const tiingo = () => (opts.real ? (opts.tiingoToken ? tiingoHeaders(opts.tiingoToken) : null) : {});
   const alpaca = () => (opts.real ? (opts.alpacaKey && opts.alpacaSecret ? alpacaHeaders(opts.alpacaKey, opts.alpacaSecret) : null) : {});
@@ -31,7 +34,7 @@ export function createMarket(transport: Transport, opts: { real: boolean; tiingo
         const bars: Bar[] = [];
         let token: string | null = null;
         secondary = { ok: true, value: bars };
-        for (let page = 0; page < 20; page++) {
+        for (let page = 0; page < MAX_BAR_PAGES; page++) {
           const url = `https://data.alpaca.markets/v2/stocks/bars?${q.value}${token ? `&page_token=${encodeURIComponent(token)}` : ""}`;
           const r = parseAlpacaBarsPage(await transport({ key: "GET alpaca /v2/stocks/bars", method: "GET", url, headers: ah }), symbol);
           if (!r.ok) {
@@ -42,6 +45,8 @@ export function createMarket(transport: Transport, opts: { real: boolean; tiingo
           token = r.value.next;
           if (!token) break;
         }
+        // 翻到保护上限还有下一页：日线不完整，不拿去算指标，判"无法判断"（第二次审查 F18）。
+        if (secondary.ok && token) secondary = { ok: false, reason: "pages-unfinished" };
       }
       return { primary: { ...primary, source: "tiingo" }, secondary: { ...secondary, source: "alpaca" } } as DailyBars;
     },
