@@ -1,6 +1,7 @@
 import { skipUnlessDelivered } from "../support/delivered";
 import { expect, expectHealthyPage, test } from "../support/fixtures";
 import type { Run } from "../support/run";
+import { fillSecret } from "../support/secret";
 import { code, wrongCode } from "../support/totp";
 import { easternMinute } from "../support/time";
 import { nameOf, ui } from "../support/ui";
@@ -63,7 +64,7 @@ test("console:sell-confirm 打开一条卖出建议看到档、股数、理由�
   const proposal = (await run.rows("sell_proposals")).find((p) => p.id === id);
   expect(proposal?.valid_until).toBeTruthy();
   await expect(main).toContainText(easternMinute(String(proposal?.valid_until)));
-  await ui(page, "sell.code").fill(code());
+  await fillSecret(ui(page, "sell.code"), code());
   await ui(page, "sell.approve").click();
   await expect(ui(main, "sell.submitted")).toBeVisible();
   const [cmd] = await commandsFor(run, id);
@@ -78,11 +79,11 @@ test("console:totp-late 指令在 50 分钟后才被处理，提交时正确的�
   await run.scenario("console-sell", { step: "verify" });
   await run.login("owner");
   const good = await openProposal(page, run, "@proposal-1");
-  await ui(page, "sell.code").fill(code());
+  await fillSecret(ui(page, "sell.code"), code());
   await ui(page, "sell.approve").click();
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   const stale = await openProposal(page, run, "@proposal-2");
-  await ui(page, "sell.code").fill(code(-120));
+  await fillSecret(ui(page, "sell.code"), code(-120));
   await ui(page, "sell.approve").click();
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   await run.scenario("console-sell", { step: "late" });
@@ -95,11 +96,11 @@ test("console:totp-replay 同一个动态码再用一次被拒；两条指令同
   await run.login("owner");
   const same = code();
   const first = await openProposal(page, run, "@proposal-1");
-  await ui(page, "sell.code").fill(same);
+  await fillSecret(ui(page, "sell.code"), same);
   await ui(page, "sell.approve").click();
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   const second = await openProposal(page, run, "@proposal-2");
-  await ui(page, "sell.code").fill(same);
+  await fillSecret(ui(page, "sell.code"), same);
   await ui(page, "sell.approve").click();
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   await run.scenario("console-sell", { step: "crash" });
@@ -116,13 +117,13 @@ test("console:totp-lock 连错 5 次后，正确的码 1 小时内也被拒，�
   await run.login("owner");
   const id = await openProposal(page, run, "@proposal-1");
   for (let i = 0; i < 5; i++) {
-    await ui(page, "sell.code").fill(wrongCode());
+    await fillSecret(ui(page, "sell.code"), wrongCode());
     await ui(page, "sell.approve").click();
     await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
     await run.scenario("console-sell", { step: "verify", attempt: i + 2 });
     await page.reload();
   }
-  await ui(page, "sell.code").fill(code());
+  await fillSecret(ui(page, "sell.code"), code());
   await ui(page, "sell.approve").click();
   await run.scenario("console-sell", { step: "verify", attempt: 10 });
   const cmds = await commandsFor(run, id);
@@ -136,7 +137,7 @@ test("console:double-submit 连点两次同意卖出，只有一条有效确认"
   await run.scenario("console-sell", { step: "verify" });
   await run.login("owner");
   const id = await openProposal(page, run, "@proposal-1");
-  await ui(page, "sell.code").fill(code());
+  await fillSecret(ui(page, "sell.code"), code());
   await ui(page, "sell.approve").dblclick();
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   await run.scenario("console-sell", { step: "verify", attempt: 2 });
@@ -147,7 +148,7 @@ test("console:bound 确认只对那一条建议有效，绑定股数、价格下
   await run.scenario("console-bound");
   await run.login("owner");
   const id = await openProposal(page, run, "@proposal-1");
-  await ui(page, "sell.code").fill(code());
+  await fillSecret(ui(page, "sell.code"), code());
   await ui(page, "sell.approve").click();
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   const [cmd] = await commandsFor(run, id);
@@ -188,7 +189,7 @@ test("console:manual-sell 在主动卖出选档、填股数、输动态码，生
   await expect(ui(main, "manualSell.tooMany")).toBeVisible();
   await expect(ui(page, "manualSell.submit")).toBeDisabled();
   await ui(page, "manualSell.shares").fill("10");
-  await ui(page, "sell.code").fill(code());
+  await fillSecret(ui(page, "sell.code"), code());
   await ui(page, "manualSell.submit").click();
   await run.scenario("console-sell", { step: "verify", attempt: 2 });
   const manual = (await run.rows("sell_proposals")).filter((p) => p.source === "manual");
@@ -217,7 +218,7 @@ test("console:resume 恢复要动态码；页面先列出暂停原因和红线�
   await expect(main).toContainText("R4 新的可转债公告");
   await expect(main).toContainText("余额与账本不符");
   await expect(main).toContainText("0001899123-27-000022");
-  await ui(page, "controls.code").fill(code());
+  await fillSecret(ui(page, "controls.code"), code());
   await ui(page, "controls.resume").click();
   await run.scenario("console-controls", { attempt: 2 });
   const [state] = await run.rows("system_state");
@@ -235,7 +236,7 @@ test("console:follower-approve 填 Privy 账号（格式不对显示格式不对
   await expect(ui(main, "followers.badFormat")).toBeVisible();
   await expect(ui(page, "followers.approve")).toBeDisabled();
   await ui(page, "followers.account").fill("did:privy:newfollower00000000000000");
-  await ui(page, "followers.code").fill(code());
+  await fillSecret(ui(page, "followers.code"), code());
   await ui(page, "followers.approve").click();
   await expect(ui(main, "followers.submitted")).toBeVisible();
   await run.scenario("console-followers", { attempt: 2 });
@@ -257,7 +258,7 @@ test("console:assign-transfer 跟投人页列出待核实的跟投登记和候�
   const row = page.locator("main").locator("tr, li, section, article").filter({ hasText: "300.00" }).filter({ has: ui(page, "followers.assign") }).first();
   await expect(ui(row, "followers.assign")).toBeDisabled();
   await row.getByLabel(tx).check();
-  await ui(row, "followers.code").fill(code());
+  await fillSecret(ui(row, "followers.code"), code());
   await ui(row, "followers.assign").click();
   await expect(ui(page.locator("main"), "followers.submitted")).toBeVisible();
   await run.scenario("console-followers", { attempt: 2 });
@@ -273,7 +274,7 @@ test("console:moved-in 已到账等发起人转入子账户的登记有已转入
   const main = page.locator("main");
   await expect(ui(main, "followers.movedIn")).toHaveCount(1);
   const row = main.locator("tr, li, section, article").filter({ hasText: "200.00" }).filter({ has: ui(page, "followers.movedIn") }).first();
-  await ui(row, "followers.code").fill(code());
+  await fillSecret(ui(row, "followers.code"), code());
   await expect(ui(row, "followers.movedIn")).toBeDisabled();
   await ui(row, "followers.binanceTx").fill("binance-deposit-0001");
   await ui(row, "followers.movedIn").click();
@@ -292,7 +293,7 @@ test("console:end-follow 点结束跟投，页面列出受影响的跟投人数�
   await expect(main).toContainText("2");
   const confirm = ui(page, "followers.end").last();
   await expect(confirm).toBeDisabled();
-  await ui(page, "followers.code").last().fill(code());
+  await fillSecret(ui(page, "followers.code").last(), code());
   await confirm.click();
   await run.scenario("console-followers", { attempt: 2 });
   await page.reload();
@@ -309,11 +310,11 @@ test("console:payout-mark 付款单页列出待付款单；填交易编号、输
   await expect(ui(main, "payouts.settleManually")).toHaveCount(1);
   const open = main.locator("tr, li, section, article").filter({ hasText: "619.00" }).filter({ has: ui(page, "payouts.markPaid") }).first();
   await ui(open, "payouts.txid").fill("0x" + "c1".repeat(32));
-  await ui(open, "payouts.code").fill(code());
+  await fillSecret(ui(open, "payouts.code"), code());
   await ui(open, "payouts.markPaid").click();
   expect((await run.rows("commands")).filter((c) => c.kind === "payout-proof")).toEqual([]);
   await ui(open, "payouts.txid").fill("0x" + "d9".repeat(32));
-  await ui(open, "payouts.code").fill(code());
+  await fillSecret(ui(open, "payouts.code"), code());
   await ui(open, "payouts.markPaid").click();
   await expect(ui(main, "payouts.waitingChain").first()).toBeVisible();
   expect((await run.rows("commands")).filter((c) => c.kind === "payout-proof")).toHaveLength(1);
@@ -328,7 +329,7 @@ test("console:payout-readdress 冻结的付款单可以登记新收款地址，�
   const frozen = main.locator("tr, li, section, article").filter({ hasText: "120.00" }).filter({ has: ui(page, "payouts.readdress") }).first();
   // 这一行里先是新收款地址的输入框，再是动态码（名称表没有给新地址单列名称）。
   await frozen.getByRole("textbox").first().fill("0x00000000000000000000000000000000000000c9");
-  await ui(frozen, "payouts.code").fill(code());
+  await fillSecret(ui(frozen, "payouts.code"), code());
   await ui(frozen, "payouts.readdress").click();
   await expect(ui(main, "sell.submitted").first()).toBeVisible();
   await run.scenario("console-payouts", { attempt: 2 });
@@ -340,7 +341,7 @@ test("console:mobile 手机宽度下完成一次卖出确认，没有横向滚�
   await run.scenario("console-sell", { step: "verify" });
   await run.login("owner");
   const id = await openProposal(page, run, "@proposal-1");
-  await ui(page, "sell.code").fill(code());
+  await fillSecret(ui(page, "sell.code"), code());
   await ui(page, "sell.approve").click();
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   await expectHealthyPage(page, info, pageErrors);
