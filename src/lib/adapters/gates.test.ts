@@ -88,15 +88,16 @@ describe("Mock 公链能模拟的情形（plan 3.1）", () => {
   const to = "0x00000000000000000000000000000000000000b0";
   const pad = (a: string) => "0x" + a.slice(2).padStart(64, "0");
   const t = (hash: string, time: string, contract = usdc) => ({ blockNum: "0x10", hash, uniqueId: `${hash}:log:0`, rawContract: { address: contract, value: "0x1dcd6500", decimal: "0x6" }, metadata: { blockTimestamp: time } });
-  const receipt = (recipient: string) => ({ body: { jsonrpc: "2.0", id: 1, result: { status: "0x1", logs: [{ address: usdc, topics: [TRANSFER_TOPIC, pad(to), pad(recipient)], data: "0x" + "1dcd6500".padStart(64, "0") }] } } });
+  // 回执按真实形状写（交易编号、区块号、日志序号）：Mock 也按严格规则核（a2 返修 F26，地基返修收尾）。
+  const receipt = (recipient: string, hash: string) => ({ body: { jsonrpc: "2.0", id: 1, result: { status: "0x1", transactionHash: hash, blockNumber: "0x10", logs: [{ address: usdc, topics: [TRANSFER_TOPIC, pad(to), pad(recipient)], data: "0x" + "1dcd6500".padStart(64, "0"), logIndex: "0x0" }] } } });
   it("认领窗口之外的转账、转到别的地址、不是原生 USDC 都不返回", async () => {
     const h = (n: number) => "0x" + n.toString(16).padStart(64, "0");
     const script = {
       "rpc eth_chainId": { body: { jsonrpc: "2.0", id: 1, result: "0x2105" } },
       "rpc alchemy_getAssetTransfers": { body: { jsonrpc: "2.0", id: 1, result: { transfers: [t(h(1), "2027-01-05T14:00:00Z"), t(h(2), "2027-01-05T15:00:00Z"), t(h(3), "2027-01-05T15:10:00Z", "0x00000000000000000000000000000000000000ff"), t(h(4), "2027-01-05T15:20:00Z")] } } },
       "rpc eth_getBlockByNumber": { body: { jsonrpc: "2.0", id: 1, result: { number: "0x20" } } },
-      [`rpc eth_getTransactionReceipt:${h(2)}`]: receipt("0x00000000000000000000000000000000000000c9"),
-      [`rpc eth_getTransactionReceipt:${h(4)}`]: receipt(to),
+      [`rpc eth_getTransactionReceipt:${h(2)}`]: receipt("0x00000000000000000000000000000000000000c9", h(2)),
+      [`rpc eth_getTransactionReceipt:${h(4)}`]: receipt(to, h(4)),
     };
     const chain = createChain(() => mockTransport(script, () => new Date("2027-01-05T16:00:00Z")), { real: false });
     const r = await chain.usdcTransfersTo({ chainId: 8453, to, usdc, windowStart: "2027-01-05T14:40:00Z", windowEnd: "2027-01-05T16:00:00Z", amount: "500.000000" });

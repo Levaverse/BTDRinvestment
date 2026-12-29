@@ -169,7 +169,7 @@ export function createChain(transports: (chainId: number) => Transport | null, o
         if (!receipt.ok) return receipt;
         // 取不到回执、或回执读不清（成功却缺日志、交易编号或区块对不上候选等），和"回执核对不过"不是一回事：
         // 读不清就判不了是不是第二笔同额候选，整次不可用（第三次审查 F3，第四次审查 F25、F26）。
-        const verdict = checkReceipt(receipt.body.result, { usdc: q.usdc, to: q.to, value: t.value, hash: t.hash, blockNumber: t.blockNumber, logIndex: t.logIndex }, { strict: opts.real });
+        const verdict = checkReceipt(receipt.body.result, { usdc: q.usdc, to: q.to, value: t.value, hash: t.hash, blockNumber: t.blockNumber, logIndex: t.logIndex });
         if (verdict === "unverifiable") return { ok: false, reason: "unavailable" };
         if (verdict === "mismatch") continue;
         out.push({ txHash: t.hash, blockNumber: t.blockNumber, blockTime: new Date(at).toISOString(), value: t.value, finalized: t.blockNumber <= finalized });

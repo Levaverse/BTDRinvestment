@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Deferred } from "@/lib/runner/types";
 import { EgressBlockedError } from "../http";
@@ -31,7 +33,12 @@ function fakeChain(f: Fake) {
       transferParams.push(body.params[0] as Record<string, unknown>);
       const i = transferParams.length;
       result = { transfers: i === 1 ? (f.transfers ?? []) : [], ...(i <= (f.pagesWithNext ?? 0) ? { pageKey: `p${i}` } : {}) };
-    } else if (req.key.startsWith("rpc eth_getTransactionReceipt:")) result = { status: "0x0", logs: [] };
+    } else if (req.key.startsWith("rpc eth_getTransactionReceipt:")) {
+      // 回执按真实形状写：交易编号、区块号对得上候选（Mock 也按严格规则核，地基返修收尾）；交易失败，所以这一笔不算。
+      const hash = req.key.slice("rpc eth_getTransactionReceipt:".length);
+      const c = (f.transfers ?? []).find((x) => (x as { hash?: string }).hash === hash) as { blockNum?: string } | undefined;
+      result = { status: "0x0", transactionHash: hash, blockNumber: c?.blockNum, logs: [] };
+    }
     return { status: 200, headers: {}, text: JSON.stringify({ jsonrpc: "2.0", id: 1, result }) };
   };
   return { chain: createChain(() => t, { real: false }), transferParams, probes: () => probes };
@@ -178,12 +185,17 @@ describe("回执核对：读得清的对不上与读不清分开（F25、F26）"
     expect(await search(receipt({ status: "0x0" }))).toMatchObject({ ok: true, value: { transfers: [] } });
     expect(await search(receipt({ logs: [] }))).toMatchObject({ ok: true, value: { transfers: [] } });
   });
-  it("真实模式：回执缺交易编号、区块号或日志序号，判不了；Mock 场景的合成回执不写这几项时不核", async () => {
-    expect(await search(receipt({ transactionHash: undefined }), true)).toEqual({ ok: false, reason: "unavailable" });
-    expect(await search(receipt({ blockNumber: undefined }), true)).toEqual({ ok: false, reason: "unavailable" });
-    expect(await search(receipt({ logs: [log({ logIndex: undefined })] }), true)).toEqual({ ok: false, reason: "unavailable" });
-    expect(await search(receipt(), true)).toMatchObject({ ok: true, value: { transfers: [{ txHash: H }] } });
-    expect(await search({ status: "0x1", logs: [log({ logIndex: undefined })] })).toMatchObject({ ok: true, value: { transfers: [{ txHash: H }] } });
+  it("回执缺交易编号、区块号或日志序号，判不了：真实模式和 Mock 一样（地基返修收尾：场景里的合成回执已补齐，Mock 不再放宽）", async () => {
+    for (const real of [true, false]) {
+      expect(await search(receipt({ transactionHash: undefined }), real), String(real)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await search(receipt({ blockNumber: undefined }), real), String(real)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await search(receipt({ logs: [log({ logIndex: undefined })] }), real), String(real)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await search(receipt({ logs: [log(), log({ logIndex: undefined })] }), real), String(real)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await search(receipt(), real), String(real)).toMatchObject({ ok: true, value: { transfers: [{ txHash: H }] } });
+    }
+    // 旧的放宽：Mock 下只写 status 和 logs 的回执照样算数。现在一律判不了。
+    expect(await search({ status: "0x1", logs: [log({ logIndex: undefined })] })).toEqual({ ok: false, reason: "unavailable" });
+    expect(await search({ status: "0x0", logs: [] })).toEqual({ ok: false, reason: "unavailable" });
   });
 });
 
@@ -223,7 +235,7 @@ describe("金额写法（审查建议 R2-F19）", () => {
     "rpc eth_chainId": { body: { jsonrpc: "2.0", id: 1, result: "0x2105" } },
     "rpc eth_getBlockByNumber": { body: { jsonrpc: "2.0", id: 1, result: { number: "0x40" } } },
     "rpc alchemy_getAssetTransfers": { body: { jsonrpc: "2.0", id: 1, result: { transfers: [{ hash: H, uniqueId: `${H}:log:0`, blockNum: "0x3c", to: TO, rawContract: { address: USDC, value: "0x1dcd6500", decimal: "0x6" }, metadata: { blockTimestamp: new Date((NOW - 2700) * 1000).toISOString() } }] } } },
-    [`rpc eth_getTransactionReceipt:${H}`]: { body: { jsonrpc: "2.0", id: 1, result: { status: "0x1", logs: [{ address: USDC, topics: [TRANSFER_TOPIC_FOR_TEST, "0x" + "0".repeat(64), "0x" + TO.slice(2).padStart(64, "0")], data: "0x" + "1dcd6500".padStart(64, "0") }] } } },
+    [`rpc eth_getTransactionReceipt:${H}`]: { body: { jsonrpc: "2.0", id: 1, result: { status: "0x1", transactionHash: H, blockNumber: "0x3c", logs: [{ address: USDC, topics: [TRANSFER_TOPIC_FOR_TEST, "0x" + "0".repeat(64), "0x" + TO.slice(2).padStart(64, "0")], data: "0x" + "1dcd6500".padStart(64, "0"), logIndex: "0x0" }] } } },
   };
   const find = (amount: string) => createChain(() => mockTransport(script, () => new Date(NOW * 1000)), { real: false }).usdcTransfersTo({ ...query(NOW - 3600, NOW - 1800), amount });
   it("500、500.00、500.000000 是同一个金额", async () => {
@@ -234,5 +246,36 @@ describe("金额写法（审查建议 R2-F19）", () => {
   });
   it("写法不对或超过六位小数：不查，不可用", async () => {
     for (const amount of ["500.0000001", "-1", "5e2", ""]) expect(await find(amount), amount).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+// ---- 地基返修收尾（a2 返修报告"需要别的线配合"第 4 项）：场景里的合成回执按严格规则写，Mock 不再放宽 ----
+describe("场景里的合成回执带交易编号、区块号和日志序号", () => {
+  const dir = join(process.cwd(), "e2e/fixtures/scenarios");
+  const walk = (o: unknown, cb: (k: string, v: unknown) => void) => {
+    if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) { cb(k, v); walk(v, cb); }
+  };
+  const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+  it.each(files)("%s", (file) => {
+    const s = JSON.parse(readFileSync(join(dir, file), "utf8")) as unknown;
+    const candidates = new Map<string, { blockNum: string; logIndex: number }>();
+    walk(s, (k, v) => {
+      if (k !== "transfers" || !Array.isArray(v)) return;
+      for (const t of v as Array<{ uniqueId?: string; blockNum: string }>) if (t?.uniqueId) {
+        const [hash, , idx] = t.uniqueId.split(":");
+        candidates.set(String(hash).toLowerCase(), { blockNum: t.blockNum, logIndex: Number(idx) });
+      }
+    });
+    walk(s, (k, v) => {
+      if (!k.startsWith("rpc eth_getTransactionReceipt:")) return;
+      const result = (v as { body?: { result?: unknown } }).body?.result as { transactionHash?: string; blockNumber?: string; logs?: Array<{ logIndex?: string }> } | null | undefined;
+      if (result === null || result === undefined) return; // RPC 返回 null：回执还没有，适配器按不可用处理
+      const hash = k.slice("rpc eth_getTransactionReceipt:".length);
+      const c = candidates.get(hash.toLowerCase());
+      expect(c, `${file} ${hash}`).toBeDefined();
+      expect(result.transactionHash, `${file} ${hash}`).toBe(hash);
+      expect(result.blockNumber, `${file} ${hash}`).toBe(c?.blockNum);
+      for (const log of result.logs ?? []) expect(Number.parseInt(String(log.logIndex), 16), `${file} ${hash}`).toBe(c?.logIndex);
+    });
   });
 });

@@ -72,35 +72,28 @@ const topicAddress = (topic: unknown): string | null => (typeof topic === "strin
  *   - mismatch：回执读得清楚但对不上（交易失败 0x0、那条日志不是这笔转账、找不到那条日志），这一笔不算；
  *   - unverifiable：回执本身读不清（不是对象、status 不是 0x0/0x1、成功却没有日志数组、日志不是对象、交易编号或区块号对不上候选、
  *     日志序号写法不对），判不了是不是又一笔同额候选，调用方整次按"不可用"处理，不能把它当作不存在。
- * strict（真实模式）：回执必须带 transactionHash、blockNumber，每条日志必须带 logIndex，缺了就是 unverifiable；
- * 不 strict（Mock）：锁定场景里的合成回执只写了 status 与 logs，缺这几个字段时不核，写了就照样核。
+ * 不分真实和 Mock：回执必须带 transactionHash、blockNumber，每条日志必须带 logIndex，缺了就是 unverifiable
+ *（地基返修收尾：场景里的合成回执已经补齐这几项，Mock 不再放宽，a2 返修报告"需要别的线配合"第 4 项）。
  */
 export type ReceiptVerdict = "match" | "mismatch" | "unverifiable";
 export function checkReceipt(
   receipt: unknown,
   expected: { usdc: string; to: string; value: string; hash: string; blockNumber: number; logIndex: number },
-  opts: { strict: boolean } = { strict: true },
 ): ReceiptVerdict {
   if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) return "unverifiable";
   if (!isAddress(expected.usdc) || !isAddress(expected.to)) return "unverifiable";
   const r = receipt as { status?: unknown; logs?: unknown; transactionHash?: unknown; blockNumber?: unknown };
-  if (r.transactionHash !== undefined || opts.strict) {
-    if (typeof r.transactionHash !== "string" || r.transactionHash.toLowerCase() !== expected.hash.toLowerCase()) return "unverifiable";
-  }
-  if (r.blockNumber !== undefined || opts.strict) {
-    if (hexToNumber(r.blockNumber) !== expected.blockNumber) return "unverifiable";
-  }
+  if (typeof r.transactionHash !== "string" || r.transactionHash.toLowerCase() !== expected.hash.toLowerCase()) return "unverifiable";
+  if (hexToNumber(r.blockNumber) !== expected.blockNumber) return "unverifiable";
   if (r.status === "0x0") return "mismatch";
   if (r.status !== "0x1") return "unverifiable";
   if (!Array.isArray(r.logs)) return "unverifiable";
   const logs = r.logs as unknown[];
   if (logs.some((l) => !l || typeof l !== "object" || Array.isArray(l))) return "unverifiable";
   const entries = logs as Array<Record<string, unknown>>;
-  const indexed = entries.filter((l) => l.logIndex !== undefined);
-  if (indexed.some((l) => hexToNumber(l.logIndex) === null)) return "unverifiable";
-  if (opts.strict && indexed.length !== entries.length) return "unverifiable";
-  // 有 logIndex 就只看候选那一条；一条都没写（只在 Mock）才退回"任一条对得上"。
-  const pool = indexed.length > 0 ? entries.filter((l) => hexToNumber(l.logIndex) === expected.logIndex) : entries;
+  if (entries.some((l) => hexToNumber(l.logIndex) === null)) return "unverifiable";
+  // 只看候选那一条（按 uniqueId 的序号绑定 logIndex）。
+  const pool = entries.filter((l) => hexToNumber(l.logIndex) === expected.logIndex);
   const matches = (log: Record<string, unknown>) => {
     const topics = Array.isArray(log.topics) ? log.topics : [];
     return (

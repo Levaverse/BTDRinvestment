@@ -536,15 +536,19 @@ const cases: Array<[string, string, () => unknown]> = [
     expect(parseDepositHistory(S("bd-history-wrong"))[0]?.verdict).toBe("review");
   }],
   ["BD-04", "有 sourceAddress 也不拿来判断归属", () => {
-    // 文档样例没写充值地址（BD-03 要求地址也要核对，缺地址记待核实，第四次审查 F6）：补上地址再看 sourceAddress 改不改结论。
+    // 文档样例已补上充值地址（BD-03 要求地址也要核对，缺地址记待核实，第四次审查 F6；地基返修收尾改文档样例），直接用原样例。
     const sample = S<J[]>("bd-history-source")[0] as J;
-    const withAddress = { ...sample, address: "0x00000000000000000000000000000000000000b2" };
-    const d = parseDepositHistory([withAddress])[0];
+    expect(sample.address).toBe("0x00000000000000000000000000000000000000b2");
+    const d = parseDepositHistory([sample])[0];
     expect(d?.verdict).toBe("credit");
     expect(Object.keys(d ?? {})).not.toContain("sourceAddress");
-    const noSource: J = { ...withAddress };
+    const noSource: J = { ...sample };
     delete noSource.sourceAddress;
     expect(parseDepositHistory([noSource])[0]).toEqual(d);
+    // 缺充值地址：同一条记录记待核实（BD-03 期望一栏）。
+    const noAddress: J = { ...sample };
+    delete noAddress.address;
+    expect(parseDepositHistory([noAddress])[0]?.verdict).toBe("review");
   }],
   ["BD-05", "要补填汇款人信息：不计入并通知", () => {
     expect(parseDepositHistory(S("bd-history-travel-rule"))[0]).toMatchObject({ verdict: "review", reason: "travel-rule" });
@@ -571,7 +575,9 @@ const cases: Array<[string, string, () => unknown]> = [
     const paged = S<{ pages: Array<{ result: { transfers: Array<J> } }>; expectCount: number }>("ch-transfers-paged");
     for (const p of paged.pages) for (const t of p.result.transfers) Object.assign(t, { metadata: { blockTimestamp: "2027-01-05T15:00:00.000Z" } });
     const hashes = paged.pages.flatMap((p) => p.result.transfers.map((t) => String(t.hash)));
-    const receipt = (h: string) => ({ body: { jsonrpc: "2.0", id: 1, result: { status: "0x1", logs: [{ address: usdc, topics: log.topics, data: log.data, transactionHash: h }] } } });
+    // 回执按真实形状写：带交易编号、区块号，日志带序号（a2 返修 F26 之后 Mock 也按严格规则核，地基返修收尾）。
+    const blockOf = new Map(paged.pages.flatMap((p) => p.result.transfers.map((t) => [String(t.hash), String(t.blockNum)] as const)));
+    const receipt = (h: string) => ({ body: { jsonrpc: "2.0", id: 1, result: { status: "0x1", transactionHash: h, blockNumber: blockOf.get(h), logs: [{ address: usdc, topics: log.topics, data: log.data, transactionHash: h, logIndex: "0x0" }] } } });
     const two = S<{ logs: Array<J> }>("ch-logs-two-same").logs;
     expect(two).toHaveLength(2);
     const failed = S<{ transfer: J; receipt: J }>("ch-receipt-failed");
@@ -615,7 +621,7 @@ const cases: Array<[string, string, () => unknown]> = [
       "rpc eth_chainId": { body: { jsonrpc: "2.0", id: 1, result: "0x2105" } },
       "rpc alchemy_getAssetTransfers": { body: { jsonrpc: "2.0", id: 1, result: { transfers: [transfer] } } },
       "rpc eth_getBlockByNumber": { body: { jsonrpc: "2.0", id: 1, result: { number: s.finalized } } },
-      [`rpc eth_getTransactionReceipt:${String(l.transactionHash)}`]: { body: { jsonrpc: "2.0", id: 1, result: { status: "0x1", logs: [{ address: usdc, topics: [TRANSFER_TOPIC, pad(to), pad(to)], data: l.data }] } } },
+      [`rpc eth_getTransactionReceipt:${String(l.transactionHash)}`]: { body: { jsonrpc: "2.0", id: 1, result: { status: "0x1", transactionHash: l.transactionHash, blockNumber: l.blockNumber, logs: [{ address: usdc, topics: [TRANSFER_TOPIC, pad(to), pad(to)], data: l.data, logIndex: "0x0" }] } } },
     };
     const chain = createChain(() => mockTransport(script, at("2027-01-05T16:00:00Z")), { real: false });
     const r = await chain.usdcTransfersTo({ chainId: 8453, to, usdc, windowStart: "2027-01-05T14:40:00Z", windowEnd: "2027-01-05T16:00:00Z" });

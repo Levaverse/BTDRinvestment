@@ -434,3 +434,36 @@ describe("F26 等你处理：先不到 48 小时，再超过；另有一张始�
     expect(young.status).toBe("pending");
   });
 });
+
+// 收尾返修：锁定用例按场景写死了几处数字，这里核对场景本身给得出这些数字（场景以后改了，这里先报）。
+describe("收尾：console:status 按档核对的条数就是场景预置的条数", () => {
+  it("三档合计满足 3、不满足 4、待核实 2、无法判断 3；升级仓四种状态都有", () => {
+    const results = (loadScenario("console-status").seed.decisions ?? []).flatMap((d) => d.results as Array<{ tier: string; state: string }>);
+    const count = (f: (r: { tier: string; state: string }) => boolean) => results.filter(f).length;
+    expect(["met", "unmet", "pending", "unknown"].map((s) => count((r) => r.state === s))).toEqual([3, 4, 2, 3]);
+    const per = (tier: string) => ["met", "unmet", "pending", "unknown"].map((s) => count((r) => r.tier === tier && r.state === s));
+    expect(per("scout-1")).toEqual([1, 2, 0, 0]);
+    expect(per("confirm")).toEqual([1, 1, 1, 1]);
+    expect(per("upgrade")).toEqual([1, 1, 1, 2]);
+  });
+});
+
+describe("收尾：notify:fallback 逐次投递的前提", () => {
+  const s = loadScenario("notify-fallback");
+  const outcomes = (name: string) => ((s.steps.find((x) => x.name === name)?.mocks?.mailer ?? []) as Array<{ outcome: string }>).map((m) => m.outcome);
+  it("s1 依次失败、不明、失败；s2 一律失败；s4 发成功", () => {
+    expect(outcomes("s1")).toEqual(["failed", "unknown", "failed"]);
+    expect(outcomes("s2")).toEqual(["failed"]);
+    expect(outcomes("s4")).toEqual(["sent"]);
+  });
+  it("e1–e3 早于 s1，e4 早于 s2，e5 早于 s4，各自晚于前一步", () => {
+    const created = (rows: Row[] | undefined, key: string) => at(s, String(rows?.find((r) => r.event_key === key)?.created_at));
+    const seedRows = s.seed.notifications as Row[];
+    const stepRows = (name: string) => s.steps.find((x) => x.name === name)?.seed?.notifications as Row[] | undefined;
+    for (const k of ["e1", "e2", "e3"]) expect(created(seedRows, k)).toBeLessThan(at(s, s.clock));
+    expect(created(stepRows("s2"), "e4")).toBeLessThan(stepAt(s, "s2"));
+    expect(created(stepRows("s2"), "e4")).toBeGreaterThan(at(s, s.clock));
+    expect(created(stepRows("s4"), "e5")).toBeLessThan(stepAt(s, "s4"));
+    expect(created(stepRows("s4"), "e5")).toBeGreaterThan(stepAt(s, "restart"));
+  });
+});

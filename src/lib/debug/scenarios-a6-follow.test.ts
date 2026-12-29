@@ -1,7 +1,9 @@
 import Decimal from "decimal.js";
 import { describe, expect, it } from "vitest";
 import { allocateLargestRemainder } from "@/lib/money";
-import { applyVariant, loadScenario, resolveValues, type Scenario, type ScenarioStep } from "./scenario";
+import { createChain } from "@/lib/adapters/chain";
+import { mockTransport, type Script } from "@/lib/adapters/transport";
+import { applyVariant, loadScenario, mergeMocks, resolveValues, type Scenario, type ScenarioStep } from "./scenario";
 
 // 地基返修（a6）：follow-* 场景的夹具要和 plan 2.9、4.8 对得上（a6 通查 F20、F21、F22、F27）。
 // 只看夹具本身：锁定用例 e2e/acceptance/follow.spec.ts 按步骤名跑这些场景，这里核对它跑到的每一步里预置的数据是否成立。
@@ -33,6 +35,8 @@ describe("follow-lock：截止、等待转入、冻结（a6 F20、F21）", () =>
   it("F20 close 由 rules.decide 写决策，时钟就是截止时刻；夹具不预置决策", () => {
     const close = stepNamed(s, "close");
     expect(close.jobs).toContain("rules.decide");
+    // 地基返修收尾：截止和决策同一个事务（plan 2.9 第 2 项），由 rules.decide 调 closeLockOnFirstMet 完成；这一步不跑 follow.lock（锁定用例 follow:lock）。
+    expect(close.jobs).toEqual(["rules.decide"]);
     expect(at(r.stepClock(close))).toBe(CUTOFF);
     expect(s.seed.decisions ?? []).toEqual([]);
     for (const st of s.steps) expect(st.seed?.decisions ?? [], st.name).toEqual([]);
@@ -197,5 +201,51 @@ describe("follow-moved-in#used：先用掉这条充值记录的是另一条真�
     const claim = (r.seed.follow_claims ?? []).find((c) => c.id === used?.claim_id);
     expect(claim).toMatchObject({ status: "moved_in", follower_id: used?.follower_id });
     expect(claim?.follower_id).not.toBe(r.refs["@follower-a"]);
+  });
+});
+
+// ---- 地基返修收尾（a6 返修报告"需要别的线配合"第 5 项，审计 F24）：Mock 公链可以声明高于最终确认块的链头 ----
+describe("follow-claim：区块已经出了、还没最终确认（a6 F24）", () => {
+  const s = loadScenario("follow-claim");
+  const r = resolved(s);
+  const chainOf = (st: ScenarioStep) => (mergeMocks(resolveValues(s.mocks, r.ctx), resolveValues(st.mocks ?? {}, r.ctx)).chain as Record<string, Script>)["8453"] as Script;
+  const GOOD = "0x" + "e1ff".padStart(64, "0");
+  const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+  const search = (st: ScenarioStep) => {
+    const now = new Date(r.stepClock(st));
+    const base = at(r.ctx.clock);
+    // 认领窗口：点"已跟投"前 20 分钟到点击后 1 小时（CR-005）；锁定用例在场景时钟这一刻登记。
+    return createChain(() => mockTransport(chainOf(st), () => now), { real: false }).usdcTransfersTo({
+      chainId: 8453, to: "0x00000000000000000000000000000000000000b0", usdc: USDC,
+      windowStart: new Date(base - 20 * 60_000).toISOString(), windowEnd: new Date(base + 60 * 60_000).toISOString(), amount: "500.00",
+    });
+  };
+  it("seen 步：链头 0x34 高于最终确认块 0x20，那笔转账（0x30）在查询范围里，只是没确认", async () => {
+    const res = await search(stepNamed(s, "seen"));
+    expect(res).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, blockNumber: 0x30, finalized: false }], windowFinalized: false, toBlock: 0x34 } });
+    if (!res.ok) return;
+    expect(res.value.transfers).toHaveLength(1);
+    expect(res.value.fromBlock ?? Infinity).toBeLessThanOrEqual(0x30);
+  });
+  it("final 步：同一笔已最终确认", async () => {
+    expect(await search(stepNamed(s, "final"))).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, finalized: true }] } });
+  });
+  it("跟投相关场景的每一步：列出的转账所在的块都已经出了（不高于这一步的链头）", () => {
+    for (const name of ["follow-claim", "follow-claim-once", "follow-payout-verify", "trading-follow-chain"]) {
+      const base = loadScenario(name);
+      for (const sc of [base, ...Object.keys(base.variants).map((v) => applyVariant(base, v))]) {
+        const rs = resolved(sc);
+        for (const st of sc.steps.length ? sc.steps : [{ name: "-", jobs: [] } as ScenarioStep]) {
+          const chains = (mergeMocks(resolveValues(sc.mocks, rs.ctx), resolveValues(st.mocks ?? {}, rs.ctx)).chain ?? {}) as Record<string, Script>;
+          for (const [id, script] of Object.entries(chains)) {
+            const pick = (k: string) => (script[k] as { body?: { result?: { number?: string; transfers?: Array<{ blockNum: string }> } } } | undefined)?.body?.result;
+            const f = pick("rpc eth_getBlockByNumber")?.number;
+            if (!f) continue;
+            const head = Number.parseInt(pick("rpc eth_getBlockByNumber:latest")?.number ?? f, 16);
+            for (const t of pick("rpc alchemy_getAssetTransfers")?.transfers ?? []) expect(Number.parseInt(t.blockNum, 16), `${sc.name} ${st.name} ${id}`).toBeLessThanOrEqual(head);
+          }
+        }
+      }
+    }
   });
 });
