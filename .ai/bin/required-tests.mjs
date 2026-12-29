@@ -1,6 +1,6 @@
 // 用法（在仓库根运行）：
 //   node .ai/bin/required-tests.mjs proofs --report <相对路径> --binding <相对路径> --run <相对路径> --sha <头提交 40 位> [--wiring docs/wiring.md]
-//                                                                                          地基 PR 的 e2e 报告上，证明用例两个视口都过，且报告与运行、候选提交绑定（E2 动作 8b）
+//                                                                                          地基 PR 的 e2e 报告上，地基提供的证明用例两个视口都过，且报告与运行、候选提交绑定（E2 动作 8b）
 //   node .ai/bin/required-tests.mjs check [--trusted-ref <引用>] [--require-trusted]     验收登记与 spec、计划、变更单、接线表对得上（进 pnpm acceptance）
 //   node .ai/bin/required-tests.mjs status --trusted-ref <main 的 40 位提交号> [--ref <引用>] [--frozen-ref <引用>] [--results <目录，默认 local/ref>]
 //                                                                                          本机看每条锁定用例的三态（意图已批准、断言经实现验证、正式锁定）；E2 动作 8a、8d 用
@@ -334,7 +334,9 @@ export function runProofs({ reportJson, records, wiring }) {
     return { out, code: 1 };
   }
   const ids = new Set();
-  for (const l of wiring.links) l.proof.forEach((p) => ids.add(p));
+  // 只核对地基交付的东西：提供者是 foundation 的接线行、服务端契约表、全部 foundation: 用例。业务板块提供的证明是它自己的锁定用例，
+  // 地基交付时交付开关按附录 B.4 必须关着，跑不了；它们在该板块交付时随它的验收一起跑（E1 实测：14 条业务证明让初次地基永远过不了 8b）。
+  for (const l of wiring.links) if (l.provider === "foundation") l.proof.forEach((p) => ids.add(p));
   for (const s of wiring.server) s.proof.forEach((p) => ids.add(p));
   const registered = (records.cases ?? []).filter((c) => c && typeof c.id === "string");
   for (const c of registered) if (c.id.startsWith("foundation:")) ids.add(c.id);
@@ -363,7 +365,7 @@ export function runProofs({ reportJson, records, wiring }) {
   let empty = false;
   if (ids.size === 0 && registered.some((c) => !c.id.startsWith("foundation:"))) {
     empty = true;
-    out.push("PROOFS evidence-invalid: 没有任何要证明的用例（接线表与服务端契约表的证明用例、foundation: 用例都是空的），而登记里有业务板块的用例");
+    out.push("PROOFS evidence-invalid: 没有任何要证明的用例（接线表里提供者是 foundation 的行与服务端契约表的证明用例、foundation: 用例都是空的），而登记里有业务板块的用例");
   }
   out.push(`PROOFS cases=${ids.size} pass=${pass} fail=${fail} missing=${missing}`);
   return { out, code: fail + missing > 0 || empty ? 1 : 0 };
