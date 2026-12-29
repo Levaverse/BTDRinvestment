@@ -53,6 +53,11 @@
           "extra": "/",
           "kind": "page",
           "method": "GET"
+        },
+        {
+          "extra": "/login",
+          "kind": "page",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -89,6 +94,16 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/login",
+          "kind": "page",
+          "method": "POST"
+        },
+        {
+          "extra": "/",
+          "kind": "page",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -122,6 +137,21 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/login",
+          "kind": "page",
+          "method": "POST"
+        },
+        {
+          "extra": "/",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/debug",
+          "kind": "page",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -325,6 +355,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/debug",
+          "kind": "page",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -984,6 +1019,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1012,6 +1052,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1040,6 +1085,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1134,6 +1184,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1162,6 +1217,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1260,6 +1320,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1290,6 +1355,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1320,6 +1390,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1553,6 +1628,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1584,6 +1664,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1648,6 +1733,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -1677,6 +1767,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -2970,6 +3065,21 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -2998,6 +3108,21 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3031,6 +3156,16 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3065,6 +3200,16 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3093,6 +3238,21 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3122,6 +3282,21 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3155,6 +3330,16 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3189,6 +3374,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3223,6 +3413,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3256,6 +3451,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3289,6 +3489,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3322,6 +3527,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3355,6 +3565,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3388,6 +3603,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3421,6 +3641,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3454,6 +3679,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3482,6 +3712,21 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -3713,6 +3958,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         }
       ],
       "verified": {
@@ -4038,6 +4288,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/follow/redemptions",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -4102,6 +4357,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/follow/claims",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -4237,6 +4497,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/follow/redemptions",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
@@ -4270,6 +4535,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "DELETE"
+        },
+        {
+          "extra": "/api/follow/redemptions",
+          "kind": "api",
+          "method": "POST"
         }
       ],
       "verified": {
