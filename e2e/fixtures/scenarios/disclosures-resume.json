@@ -80,17 +80,9 @@
           "content-type": "text/html"
         }
       },
-      "GET /document/0001899123-27-000012/ex99-1.htm": [
-        {
-          "timeout": true
-        },
-        {
-          "rawBody": "<html><body><p>Exhibit 99.1 for 0001899123-27-000012.</p></body></html>",
-          "headers": {
-            "content-type": "text/html"
-          }
-        }
-      ]
+      "GET /document/0001899123-27-000012/ex99-1.htm": {
+        "timeout": true
+      }
     }
   },
   "steps": [
@@ -106,7 +98,17 @@
       "clock": "2027-01-06T01:30:00Z",
       "jobs": [
         "disclosures.scan"
-      ]
+      ],
+      "mocks": {
+        "edgar": {
+          "GET /document/0001899123-27-000012/ex99-1.htm": {
+            "rawBody": "<html><body><p>Exhibit 99.1 for 0001899123-27-000012.</p></body></html>",
+            "headers": {
+              "content-type": "text/html"
+            }
+          }
+        }
+      }
     }
   ]
 }
