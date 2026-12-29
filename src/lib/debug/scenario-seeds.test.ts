@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
-import { applyVariant, loadScenario, resolveValues, SCENARIO_DIR } from "./scenario";
+import { applyVariant, assertScopedIds, loadScenario, resolveValues, SCENARIO_DIR, ScenarioError } from "./scenario";
 import { insertRow } from "./seed";
 
 // 每个场景（含每个变体、每一步的种子）都能按迁移建出的真实表结构灌进 PGlite：列名、类型、约束都对得上。
@@ -44,5 +44,18 @@ describe("场景种子灌得进真实表结构", () => {
       },
       { commit: false },
     );
+  });
+});
+
+describe("场景预置的 id 按运行范围推导（a4 审计 F5）", () => {
+  it("a4-F5 写固定 id 的种子被拒；\"@名字\" 和不写 id 的照常", () => {
+    expect(() => assertScopedIds({ followers: [{ id: "00000000-0000-4000-8000-000000000001" }] }, "x")).toThrow(ScenarioError);
+    expect(() => assertScopedIds({ followers: [{ id: 7 }] }, "x")).toThrow(ScenarioError);
+    expect(() => assertScopedIds({ followers: [{ id: "@follower-a" }, { privy_user_id: "did:privy:x" }] }, "x")).not.toThrow();
+  });
+  it("a4-F5 同一个 \"@名字\" 在两个运行里推导出不同的编号", () => {
+    const a = resolveValues({ id: "@follower-a" }, { scope: "e2e-run-a", clock: "2027-01-05T16:00:00Z", refs: {} });
+    const b = resolveValues({ id: "@follower-a" }, { scope: "e2e-run-b", clock: "2027-01-05T16:00:00Z", refs: {} });
+    expect(a.id).not.toBe(b.id);
   });
 });
