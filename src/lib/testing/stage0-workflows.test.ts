@@ -5,8 +5,16 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 // stage0/github/workflows/e2e.yml（E2 由发起人移到 .github/）里地基加的两段，在 bash、node、python3 里实跑。
+// 第 8 轮审查 F1：E2 动作 3 把暂存文件 mv 到 .github/workflows/e2e.yml、删掉 stage0/ 之后，这份单测仍要能跑（pnpm verify 不能因此变红）：
+// 暂存文件还在就读它（E2 之前 .github/ 里是模板原样，没有地基加的步骤）；不在了就读移过去的那一份。
 const ROOT = process.cwd();
-const YAML = readFileSync(join(ROOT, "stage0/github/workflows/e2e.yml"), "utf8");
+const STAGED = "stage0/github/workflows/e2e.yml";
+const INSTALLED = ".github/workflows/e2e.yml";
+/** 地基加的 e2e 工作流现在在哪：暂存路径还在就用它，否则用 E2 动作 3 移进去的 .github/ 路径。 */
+function workflowPath(root: string, exists: (path: string) => boolean = existsSync): string {
+  return exists(join(root, STAGED)) ? join(root, STAGED) : join(root, INSTALLED);
+}
+const YAML = readFileSync(workflowPath(ROOT), "utf8");
 const dirs: string[] = [];
 const scratch = () => {
   const d = mkdtempSync(join(tmpdir(), "stage0-wf-"));
@@ -15,6 +23,28 @@ const scratch = () => {
 };
 afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+
+describe("E2 动作 3 之后照样能跑（第 8 轮审查 F1）", () => {
+  it("F1 暂存文件还在时读暂存的那一份", () => {
+    expect(workflowPath("/repo", (p) => p === join("/repo", STAGED))).toBe(join("/repo", STAGED));
+  });
+  it("F1 移走 stage0/ 之后读 .github/workflows/e2e.yml，内容就是地基加的那一份", () => {
+    // 模拟 E2 动作 3：只有 .github/workflows/e2e.yml（内容是现在的暂存文件），没有 stage0/。
+    const root = scratch();
+    mkdirSync(join(root, ".github/workflows"), { recursive: true });
+    writeFileSync(join(root, INSTALLED), YAML);
+    expect(existsSync(join(root, "stage0"))).toBe(false);
+    const path = workflowPath(root);
+    expect(path).toBe(join(root, INSTALLED));
+    const moved = readFileSync(path, "utf8");
+    // 后面各组用例要找的标记在移过去的文件里都在。
+    for (const marker of ["python3 -I - <<'PY'", "SLOT_CHECK: |", "DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}\n        run: |"]) expect(moved, marker).toContain(marker);
+  });
+  it("F1 本文件不再在模块加载时写死暂存路径去读", () => {
+    const self = readFileSync(join(ROOT, "src/lib/testing/stage0-workflows.test.ts"), "utf8");
+    expect(self).not.toMatch(/readFileSync\(join\(ROOT, "[^"]+\.yml"\)/);
+  });
 });
 
 /** 从 YAML 里 from 位置所在那一行之后，取出缩进不少于 indent 的连续行（块文本），去掉这层缩进。 */
