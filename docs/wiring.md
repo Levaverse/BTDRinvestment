@@ -242,3 +242,10 @@ Claude 一方把 `POST /v1/messages` 返回的文字段拼起来读（`stop_reas
 - **跟投截止**（plan 2.9 第 2 项，`follow:lock`）：`rules.decide` 写出"先锋仓第一笔、结论买入"的决策时，在写这条决策的同一个事务里调用 `src/lib/contracts/follow.ts#closeLockOnFirstMet(tx, scope, decisionId, "rules.decide")`：当前锁定行由"开放"改为"已截止"，`decision_id` 指向这条决策，`closed_at` 取决策行的 `created_at`（`rules` 写决策时 `created_at` 用 `ctx.now`）；不写新版本。重跑返回已截止；已被别的决策截止、已冻结、已结束、没有当前行时不动并返回原因；决策不是先锋仓第一笔买入时抛 `LockCloseRejected`，事务随之回滚。场景 `follow-lock` 的 `close` 步只跑 `rules.decide`。
 - **场景步骤里的模式切换**：场景步骤可以写 `transitions: [{ "kind": "mode", "to": "<模式>", "at": "<时刻>" }]`，在这一步的任务之前经 `src/lib/state/system-state.ts#transition` 以操作者 `foundation.scenario` 真的切换（和 `set-mode.sh` 同一条路），`state_events` 记场景时刻；同一个运行里每步只做一次（a6 F30）。
 - **恢复指令的 `payload.pauseSeenAt`**（W-10、`console:resume`）：恢复指令（`resume`）可带 `payload.pauseSeenAt`，写提交时页面上列出的最新一条暂停原因的 `at` 原值（完整 ISO 时刻）。runner 取它和提交时间较晚的一个，必须不早于最新一条暂停原因，否则拒绝（`resume-older-than-pause`）；它不等于当时任何一条暂停原因的时刻就当作没写（`src/lib/contracts/command.ts#pauseSeenAtOf`）。`console` 提交恢复指令时要写它（a1 F20）。
+- **地基样板的证明**（a5 F7、F8，收尾）：
+  - W-16：`foundation:edgar-chain` 核对 `foundation.edgar-sample` 的 `details.documents`（正文读到；被拦截的网页 `blocked-page`；长度和 `Content-Length` 不符 `length-mismatch`；要 JSON 却来了网页 `html-instead-of-json`）和 `details.inbox`，要核对哪些文件由场景 `edgar-sample` 的 `data.edgarChecks` 点名。EDGAR 适配器的 `document` 在响应头声明了长度、又没有压缩编码时按它核对字节数。
+  - W-21、W-32：`foundation:tables-roundtrip` 另开子运行跑 `sell-create#sample`（`foundation.proposal-sample`）和 `showcase#sample`（`foundation.showcase-sample`）。
+  - W-22：`foundation.state-sample` 的 `details.pendingPause`。
+  - W-25：`foundation.receive-sample` 的 `details.deposits`（缺字段的一条为 `review`）。
+  - W-34：`foundation:login-owner` 另开子运行跑 `privy-sample#sample`（`foundation.privy-sample`）。
+  - S-05 起的拒绝一半：同一个 `tables-roundtrip` 场景里的 `foundation.tables-reject`，每张表各试两种不合契约的写入，`details.rejections` 全是 `rejected`、没有残留。

@@ -20,4 +20,9 @@ export const jobs: JobDefinition[] = [
   sample("web-role-probe", s.webRoleProbe),
   sample("no-egress", s.noEgress),
   sample("jobs-sample", s.jobsSample),
+  // 地基返修收尾（a5 F7、F8）：接线承诺的入口由样板真的调用一遍。
+  sample("tables-reject", s.tablesReject),
+  sample("proposal-sample", s.proposalSample),
+  sample("showcase-sample", s.showcaseSample),
+  sample("privy-sample", s.privySample),
 ];

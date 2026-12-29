@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { privateKeyToAccount } from "viem/accounts";
 import { addTradingDays, easternDate, tradingDay } from "@/lib/calendar";
 import { egressAttemptsSince, egressSnapshot } from "@/lib/adapters/http";
@@ -11,6 +12,8 @@ import type { JobContext, JobResult, JsonValue } from "@/lib/runner/types";
 import { effectivePause, hasPendingPause } from "@/lib/state/pending-pause";
 import { transition } from "@/lib/state/system-state";
 import { day } from "@/lib/contracts/common";
+import { createProposal, ProposalRejected } from "@/lib/contracts/sell-proposal";
+import { showcase } from "@/lib/contracts/showcase";
 import { insertRow } from "@/lib/debug/seed";
 import { cycleHealthy, expectedVersusActual } from "@/lib/runner/job-runs";
 
@@ -42,12 +45,39 @@ export const edgarSample: Sample = async (ctx) => {
       [ctx.scope, runId, latest?.accession ?? null, status, reason],
     );
   });
+  const checks = await edgarReadChecks(ctx, latest);
   return {
     status: status === "ok" ? "ok" : "failed",
     reason: reason ?? undefined,
-    details: { latestAccession: latest?.accession ?? null, form: latest?.form ?? null, filingsSeen: sub.ok ? sub.value.filings.length : 0, edgar: ctx.adapters.edgar.real ? "real" : "mock" },
+    details: { latestAccession: latest?.accession ?? null, form: latest?.form ?? null, filingsSeen: sub.ok ? sub.value.filings.length : 0, edgar: ctx.adapters.edgar.real ? "real" : "mock", ...checks },
   };
 };
+
+/**
+ * W-16 的其余入口（地基返修收尾，a5 F7）：读一份正文；被拦截时返回的网页、长度和响应头不符、要 JSON 却来了网页，都算读取失败；收信适配器也走一次。
+ * 场景 data.edgarChecks 点名要核对的文件。真实 EDGAR（最小真实链路）只许 2 个请求，所以真实模式下不做这几次读取，只记 skipped-real。
+ */
+async function edgarReadChecks(ctx: JobContext, latest: { accession: string; primaryDocument: string | null } | null): Promise<Record<string, JsonValue>> {
+  const spec = data(ctx).edgarChecks as Record<string, Record<string, JsonValue>> | undefined;
+  const since = new Date(ctx.now.getTime() - 24 * 3_600_000);
+  const mail = await ctx.adapters.inbox.fetchSince(since);
+  const inbox: JsonValue = mail.ok ? mail.messages.length : mail.reason;
+  if (!spec) return { inbox };
+  if (ctx.adapters.edgar.real) return { inbox, documents: "skipped-real" };
+  const outcome = (r: { ok: true; value: { bytes: number } } | { ok: false; reason: string }) => (r.ok ? (r.value.bytes > 0 ? "read" : "empty") : r.reason);
+  const documents: Record<string, JsonValue> = {};
+  documents.main = latest?.primaryDocument ? outcome(await ctx.adapters.edgar.document(latest.accession, latest.primaryDocument)) : "no-primary-document";
+  const blocked = spec.blockedPage;
+  if (blocked) documents.blockedPage = outcome(await ctx.adapters.edgar.document(str(blocked.accession), str(blocked.name)));
+  const lengthMismatch = spec.lengthMismatch;
+  if (lengthMismatch) documents.lengthMismatch = outcome(await ctx.adapters.edgar.document(str(lengthMismatch.accession), str(lengthMismatch.name)));
+  const htmlIndex = spec.htmlIndex;
+  if (htmlIndex) {
+    const r = await ctx.adapters.edgar.filingIndex(str(htmlIndex.accession));
+    documents.htmlIndex = r.ok ? "read" : r.reason;
+  }
+  return { inbox, documents };
+}
 
 /**
  * 故意失败（最小真实链路 failure）：请求一个不存在的文件编号，记"失败"和简短原因，只影响测试数据。
@@ -121,6 +151,9 @@ export const receiveSample: Sample = async (ctx) => {
   for (const [name, config] of Object.entries(variants)) {
     out[name] = { enabled: enabledChains(list, config).map((c) => c.chainId), verdicts: judgeChains(config, list).map((v) => ({ chainId: v.chainId, reason: v.reason })) };
   }
+  // W-25 的另一个入口（地基返修收尾，a5 F7）：读最近 7 天的币安充值记录，缺字段的一条按"待核实"（review），不计入。
+  const history = await ctx.adapters.exchange.depositHistory(ctx.now.getTime() - 7 * 86_400_000, ctx.now.getTime());
+  out.deposits = history.ok ? history.value.map((d) => ({ id: d.id, verdict: d.verdict, reason: d.reason })) : history.failure.kind;
   return { status: "ok", details: out };
 };
 
@@ -227,15 +260,15 @@ export const stateSample: Sample = async (ctx) => {
     const c = await transition(db, { kind: "resume", scope: ctx.scope, commandId: commandId(data(ctx).pendingResume), actor: "auto", producedBy: P, now });
     const d = await transition(db, { kind: "resume", scope: ctx.scope, commandId: commandId(data(ctx).pendingResume), actor: "owner", producedBy: P, now });
     const e = await transition(db, { kind: "resume", scope: ctx.scope, commandId: commandId(data(ctx).verifiedResume), actor: "owner", producedBy: P, now });
-    await pendingPauseSelfCheck(db, ctx.scope, P, e.state.pauseLevel);
+    const pendingPause = await pendingPauseSelfCheck(db, ctx.scope, P, e.state.pauseLevel);
     return {
       status: "ok",
-      details: { afterBuy: a.state.pauseLevel, afterAll: b.state.pauseLevel, autoResume: c.ok ? "resumed" : c.reason, unverifiedResume: d.ok ? "resumed" : d.reason, verifiedResume: e.ok ? e.state.pauseLevel : e.reason },
+      details: { afterBuy: a.state.pauseLevel, afterAll: b.state.pauseLevel, autoResume: c.ok ? "resumed" : c.reason, unverifiedResume: d.ok ? "resumed" : d.reason, verifiedResume: e.ok ? e.state.pauseLevel : e.reason, pendingPause },
     };
   });
 };
 
-async function pendingPauseSelfCheck(db: Queryable, scope: string, producedBy: string, level: "none" | "buy" | "all"): Promise<void> {
+async function pendingPauseSelfCheck(db: Queryable, scope: string, producedBy: string, level: "none" | "buy" | "all"): Promise<Record<string, JsonValue>> {
   const already = await hasPendingPause(db, scope);
   const before = await effectivePause(db, scope);
   await db.query("savepoint pending_pause");
@@ -247,6 +280,11 @@ async function pendingPauseSelfCheck(db: Queryable, scope: string, producedBy: s
   const offline = [await hasPendingPause(unreadable, scope), await effectivePause(unreadable, scope)] as const;
   const ok = before === (already ? "all" : level) && pending && withPending === "all" && offline[0] && offline[1] === "all";
   if (!ok) throw new Error("w22-pending-pause-check-failed");
+  // 读到的值也写进 details（地基返修收尾，a5 F7）：锁定用例 foundation:state-transitions 照样按 details 整体比对。
+  return {
+    pendingCommand: { hasPendingPause: pending, effectivePause: withPending },
+    databaseUnreadable: { hasPendingPause: offline[0], effectivePause: offline[1] },
+  };
 }
 
 /** 发件箱样板（W-04）：同一事件键写入两次只有一条；参数不合契约时抛错，不写入。 */
@@ -308,6 +346,129 @@ function canonical(x: unknown): string {
   if (x && typeof x === "object") return "{" + Object.keys(x).sort().map((k) => JSON.stringify(k) + ":" + canonical((x as Record<string, unknown>)[k])).join(",") + "}";
   return JSON.stringify(x);
 }
+
+/**
+ * 表写入的拒绝路径（S-05 起"契约不符时拒绝"，地基返修收尾，a5 F8 的另一半）：对每张地基表各试两次不合契约的写入——
+ * 范围不是 live 也不是 e2e-（约束不满足），以及写一个不存在的列——数据库都要拒绝，而且这次运行里没有写进任何一行。
+ * 每次尝试都在保存点里，失败不会把整个事务带坏。合成行取 tables-roundtrip 场景同一份 data.rows。
+ */
+export const tablesReject: Sample = async (ctx) => {
+  const P = "foundation.tables-reject";
+  const rows = (data(ctx).rows as Record<string, Record<string, JsonValue>> | undefined) ?? {};
+  const results: Record<string, JsonValue> = {};
+  await ctx.db(async (db) => {
+    const attempt = async (sql: () => Promise<unknown>) => {
+      await db.query("savepoint reject_probe");
+      try {
+        await sql();
+        await db.query("release savepoint reject_probe");
+        return "accepted";
+      } catch {
+        await db.query("rollback to savepoint reject_probe");
+        return "rejected";
+      }
+    };
+    for (const [table, row] of Object.entries(rows)) {
+      const badScope = await attempt(() => insertRow(db, table, "prod", row, P));
+      const unknownColumn = await attempt(() => db.query(`insert into ${table} (scope, produced_by, no_such_column) values ($1, $2, 1)`, [ctx.scope, P]));
+      const written = (await db.query(`select 1 from ${table} where produced_by = $1 and (scope = $2 or scope = 'prod')`, [P, ctx.scope])).rows.length;
+      results[table] = badScope === "rejected" && unknownColumn === "rejected" && written === 0 ? "rejected" : `accepted:${badScope}/${unknownColumn}/${written}`;
+    }
+  });
+  const allRejected = Object.values(results).every((v) => v === "rejected");
+  return { status: allRejected ? "ok" : "failed", reason: allRejected ? undefined : "contract-violation-accepted", details: { rejections: results } };
+};
+
+/**
+ * 卖出建议样板（W-21，地基返修收尾，a5 F7）：经 createProposal 新建——股数超过这一档的持仓被拒、不写入；
+ * 按持仓的股数能建；同一理由再建一次被拒，未处理的仍只有一条。持仓由场景 sell-create 预置（先锋仓 32 股）。
+ */
+export const proposalSample: Sample = async (ctx) => {
+  const P = "foundation.proposal-sample";
+  const d = (data(ctx).proposal as Record<string, JsonValue> | undefined) ?? {};
+  const tier = str(d.tier, "scout-1") as "scout-1";
+  const held = new Decimal(str(d.shares, "32"));
+  const reasonKey = str(d.reasonKey, "R4:sample");
+  const base = { scope: ctx.scope, producedBy: P, source: "rules" as const, tier, reason: "R4", reasonKey, priceFloor: "2.94", validUntil: new Date(ctx.now.getTime() + 86_400_000).toISOString() };
+  // 被拒记拒绝码，建成记建议的状态；没有持仓的范围（例如在 no-egress 里跑）三次都记 exceeds-position，不抛错。
+  const rejected = async (fn: () => Promise<{ status: string }>) => {
+    try {
+      return (await fn()).status;
+    } catch (error) {
+      if (error instanceof ProposalRejected) return error.code;
+      throw error;
+    }
+  };
+  return ctx.db(async (db) => {
+    const count = async () => (await db.query("select 1 from sell_proposals where scope = $1 and reason_key = $2", [ctx.scope, reasonKey])).rows.length;
+    const overHoldings = await rejected(() => createProposal(db, { ...base, shares: held.plus(1).toString() }));
+    const writtenAfterReject = await count();
+    const created = await rejected(() => createProposal(db, { ...base, shares: held.toString() }));
+    const duplicate = await rejected(() => createProposal(db, { ...base, shares: "1" }));
+    const open = (await db.query("select 1 from sell_proposals where scope = $1 and reason_key = $2 and status in ('open', 'later')", [ctx.scope, reasonKey])).rows.length;
+    return { status: "ok", details: { overHoldings, writtenAfterReject, created, duplicate, openForReason: open } };
+  });
+};
+
+const MONEYISH = /amount|share|address|price|usdc|principal|cost|fee|balance|quantity/i;
+function keyPaths(x: unknown, prefix = ""): string[] {
+  if (Array.isArray(x)) return x.flatMap((v) => keyPaths(v, `${prefix}[].`));
+  if (x && typeof x === "object") return Object.entries(x).flatMap(([k, v]) => [`${prefix}${k}`, ...keyPaths(v, `${prefix}${k}.`)]);
+  return [];
+}
+/** 返回值里所有字段的路径，以及其中像金额、股数、地址的那些（W-32 的判定口径）。 */
+export function moneyFields(x: unknown): { fields: string[]; forbidden: string[] } {
+  const fields = [...new Set(keyPaths(x))].sort();
+  return { fields, forbidden: fields.filter((f) => MONEYISH.test(f)) };
+}
+
+/**
+ * 展示投影样板（W-32，地基返修收尾，a5 F7）：经 showcase 读场景 showcase 预置的决策；返回的字段里没有金额、股数、地址之类，
+ * 视图 showcase_view 本身也没有这些列。条件里预置的依据文字（带数字）不带出去。
+ */
+export const showcaseSample: Sample = async (ctx) => {
+  return ctx.db(async (db) => {
+    const shown = await showcase(db, ctx.scope);
+    const { fields, forbidden } = moneyFields(shown);
+    const columns = (await db.query<{ column_name: string }>("select column_name from information_schema.columns where table_name = 'showcase_view' order by column_name")).rows.map((r) => r.column_name);
+    return {
+      status: "ok",
+      details: {
+        latest: shown.latest,
+        conditions: shown.conditions.length,
+        fields,
+        forbiddenFields: forbidden,
+        forbiddenColumns: [...new Set(columns)].filter((c) => MONEYISH.test(c)),
+      },
+    };
+  });
+};
+
+/**
+ * Privy 样板（W-34，地基返修收尾，a5 F7）：verifyAccessToken 认得出过期的令牌；lookupUser 对签名钱包没建好、只开了短信验证的账号
+ * 返回拒绝和原因，合格的账号可以批准。Mock 令牌的受众和适配器取的一样（NEXT_PUBLIC_PRIVY_APP_ID，没设时 app_test_0001）。
+ * 场景 data.privyUsers 按顺序给要查的账号，Mock 按同样的顺序回应。
+ */
+export const privySample: Sample = async (ctx) => {
+  const privy = ctx.adapters.privy;
+  if (privy.real) {
+    const skipped: JobResult = { status: "ok", details: { privy: "skipped-real" } };
+    return skipped;
+  }
+  const nowSeconds = Math.floor(ctx.now.getTime() / 1000);
+  const appId = process.env.NEXT_PUBLIC_PRIVY_APP_ID ?? "app_test_0001";
+  const sub = "did:privy:sampleuser000000000000000";
+  const token = (exp: number) => Buffer.from(JSON.stringify({ iss: "privy.io", aud: appId, sub, sid: "sample-session", iat: nowSeconds - 60, exp }), "utf8").toString("base64url");
+  const verdict = (r: { ok: boolean; reason?: string }) => (r.ok ? "ok" : (r.reason ?? "rejected"));
+  const tokens = { valid: verdict(privy.verifyAccessToken(token(nowSeconds + 3600), nowSeconds)), expired: verdict(privy.verifyAccessToken(token(nowSeconds - 60), nowSeconds)) };
+  const users = (data(ctx).privyUsers as Array<Record<string, JsonValue>> | undefined) ?? [];
+  const lookups: Record<string, JsonValue> = {};
+  for (const u of users) {
+    const r = await privy.lookupUser(str(u.userId));
+    lookups[str(u.name)] = r.ok ? "approvable" : r.reason;
+  }
+  return { status: "ok", details: { tokens, lookups } };
+};
 
 class ProbeRollback extends Error {}
 
@@ -374,6 +535,8 @@ export const noEgress: Sample = async (ctx) => {
   // 全部样板都跑一遍（plan 3.3"跑完全部样板场景"，第四次审查 F30：账本、状态、EDGAR 失败、漏跑、表读写、网页角色也算）。
   const samples: Record<string, Sample> = {
     selfCheck, edgarSample, edgarFailure, marketSample, exchangeSample, receiveSample, chainSample, signatureSample, ledgerSample, stateSample, outboxSample, jobsSample, tablesRoundtrip, webRoleProbe,
+    // 地基返修收尾（a5 F7、F8）新增的样板也算全部样板。
+    tablesReject, proposalSample, showcaseSample, privySample,
   };
   for (const [name, fn] of Object.entries(samples)) await attempt(name, () => fn(ctx));
   const mail: JsonValue[] = [];

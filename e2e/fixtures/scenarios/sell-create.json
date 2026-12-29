@@ -34,6 +34,19 @@
     {
       "name": "main",
       "jobs": []
+    },
+    {
+      "name": "sample",
+      "jobs": [
+        "foundation.proposal-sample"
+      ],
+      "data": {
+        "proposal": {
+          "tier": "scout-1",
+          "shares": "32",
+          "reasonKey": "R4:sample"
+        }
+      }
     }
   ]
 }

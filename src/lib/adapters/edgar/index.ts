@@ -49,7 +49,13 @@ export function createEdgar(transport: Transport, opts: { real: boolean; contact
       // HTTP 200 的空正文不算读到（第四次审查 F16）：附件要读全才交取数。
       if (res.text.trim() === "") return { ok: false, reason: "empty-body" };
       if (/Undeclared Automated Tool|Request Rate Threshold Exceeded/i.test(res.text)) return { ok: false, reason: "blocked-page" };
-      return { ok: true, value: { contentType: res.headers["content-type"] ?? "", text: res.text, bytes: Buffer.byteLength(res.text) } };
+      // 长度不符算读取失败（W-16）：响应头声明了 Content-Length、又没有压缩编码时（fetch 会解压，压缩后的长度对不上原文），
+      // 读到的字节数必须等于它；不等就是传输截断或被换了内容，附件不算读全。
+      const bytes = Buffer.byteLength(res.text);
+      const declared = res.headers["content-length"];
+      const encoding = (res.headers["content-encoding"] ?? "identity").trim().toLowerCase();
+      if (declared !== undefined && encoding === "identity" && (!/^\d+$/.test(declared.trim()) || Number(declared) !== bytes)) return { ok: false, reason: "length-mismatch" };
+      return { ok: true, value: { contentType: res.headers["content-type"] ?? "", text: res.text, bytes } };
     },
   };
 }

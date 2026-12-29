@@ -306,7 +306,8 @@
     {
       "name": "main",
       "jobs": [
-        "foundation.tables-roundtrip"
+        "foundation.tables-roundtrip",
+        "foundation.tables-reject"
       ]
     }
   ]

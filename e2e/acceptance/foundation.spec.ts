@@ -42,6 +42,14 @@ test("foundation:login-owner 预览登录页三种身份：发起人进首页；
   await expect(page.locator("main h1")).toHaveText(nameOf("nav.invest"));
   await expect(page.locator("main")).not.toContainText(nameOf("invest.apply"));
   await expect(ui(page.locator("main"), "login.denied")).toHaveCount(0);
+
+  // W-34 的证明（地基返修收尾，a5 F7）：Privy 样板真的调用 verifyAccessToken 和 lookupUser——过期的令牌、签名钱包没建好、
+  // 只开了短信验证都返回拒绝和原因；合格的账号可以批准、未过期的令牌通过（对照，证明不是一律拒绝）。
+  const privy = await run.child("privy");
+  await privy.scenario("privy-sample", { step: "sample" });
+  const sample = await privy.job("foundation.privy-sample");
+  expect(sample.status).toBe("ok");
+  expect(sample.details).toEqual({ tokens: { valid: "ok", expired: "expired" }, lookups: { approvable: "approvable", noSignerWallet: "no-signer-wallet", smsOnly: "sms-only" } });
 });
 
 test("foundation:debug-guard 不带令牌访问 /debug 和 /api/debug/run 都是 404；调试口令留空或填错 /debug 仍是 404；填对后能打开", async ({ page, run }) => {
@@ -162,7 +170,12 @@ test("foundation:web-role-limits 以网页角色写改删 live 的账本和暂�
 test("foundation:state-transitions 停买可以升级为全停；自动任务不能把暂停解除；带核验过的恢复指令才能解除", async ({ run }) => {
   await run.scenario("state");
   const job = await run.job("foundation.state-sample");
-  expect(job.details).toEqual({ afterBuy: "buy", afterAll: "all", autoResume: "auto-cannot-resume", unverifiedResume: "resume-needs-verified-command", verifiedResume: "none" });
+  // 追加 pendingPause（地基返修收尾，a5 F7，W-22）：样板经 hasPendingPause 和 effectivePause 读，有一条未处理的暂停指令时按有暂停、全停；
+  // 读不到数据库两者也都按有暂停。原有五项不变。
+  expect(job.details).toEqual({
+    afterBuy: "buy", afterAll: "all", autoResume: "auto-cannot-resume", unverifiedResume: "resume-needs-verified-command", verifiedResume: "none",
+    pendingPause: { pendingCommand: { hasPendingPause: true, effectivePause: "all" }, databaseUnreadable: { hasPendingPause: true, effectivePause: "all" } },
+  });
   const state = await run.rows("system_state");
   expect(state).toHaveLength(1);
   expect(state[0]).toMatchObject({ pause_level: "none", produced_by: "foundation.state-sample" });
@@ -193,6 +206,30 @@ test("foundation:tables-roundtrip 对地基的每张表写入、读回、删除�
   const left = await run.read();
   const leftovers = Object.entries(left.tables).filter(([table]) => table !== "job_runs").flatMap(([table, rows]) => rows.filter((r) => r.produced_by === "foundation.tables-roundtrip").map(() => table));
   expect(leftovers).toEqual([]);
+
+  // S-05 起的拒绝路径（地基返修收尾，a5 F8）：同一批表，每张都试两次不合契约的写入（范围不合规、写不存在的列），数据库都拒绝，没写进任何一行。
+  const reject = await run.job("foundation.tables-reject");
+  const rejections = reject.details.rejections as Record<string, string>;
+  expect(Object.keys(rejections).sort()).toEqual(Object.keys(results).sort());
+  expect(Object.entries(rejections).filter(([, v]) => v !== "rejected")).toEqual([]);
+  expect(reject.status).toBe("ok");
+  expect(Object.entries(left.tables).flatMap(([table, rows]) => rows.filter((r) => r.produced_by === "foundation.tables-reject").map(() => table))).toEqual([]);
+
+  // W-21 的证明（a5 F7）：经 createProposal 新建卖出建议——超过持仓被拒、不写入；按持仓能建；同一理由再建被拒，未处理的只有一条。
+  const proposals = await run.child("proposal");
+  await proposals.scenario("sell-create", { step: "sample" });
+  const proposal = await proposals.job("foundation.proposal-sample");
+  expect(proposal.details).toEqual({ overHoldings: "exceeds-position", writtenAfterReject: 0, created: "open", duplicate: "duplicate-reason", openForReason: 1 });
+  expect((await proposals.rows("sell_proposals")).filter((p) => p.produced_by === "foundation.proposal-sample").map((p) => [Number(p.shares), p.status])).toEqual([[32, "open"]]);
+
+  // W-32 的证明（a5 F7）：经 showcase 读展示投影，返回的字段里没有金额、股数、地址，视图里也没有这些列；预置依据里的金额和地址不带出去。
+  const shown = await run.child("showcase");
+  await shown.scenario("showcase", { step: "sample" });
+  const show = await shown.job("foundation.showcase-sample");
+  expect(show.details).toMatchObject({ latest: { decisionDate: "2027-01-04", conclusion: "no-buy", ruleVersion: "rules.v1" }, conditions: 1 });
+  expect(show.details.forbiddenFields).toEqual([]);
+  expect(show.details.forbiddenColumns).toEqual([]);
+  expect(JSON.stringify(show.details)).not.toContain("1,210.0");
 });
 
 test("foundation:edgar-chain 运行场景 EDGAR 样板，/debug 显示最新一份披露的编号，刷新后仍在；记录由样板任务写入", async ({ page, run }) => {
@@ -206,6 +243,11 @@ test("foundation:edgar-chain 运行场景 EDGAR 样板，/debug 显示最新一�
   const records = await run.rows("real_chain_records");
   expect(records).toHaveLength(1);
   expect(records[0]).toMatchObject({ kind: "external", status: "ok", external_ref: "0001899123-27-000004", produced_by: "foundation.edgar-sample" });
+  // W-16 的其余入口（地基返修收尾，a5 F7）：样板还读了最新一份的正文；被拦截时返回的网页、要 JSON 却来了网页都算读取失败；
+  // 收信适配器走过一次，只算 24 小时内的那封。
+  const sample = await run.job("foundation.edgar-sample");
+  expect(sample.details.documents).toEqual({ main: "read", blockedPage: "blocked-page", lengthMismatch: "length-mismatch", htmlIndex: "html-instead-of-json" });
+  expect(sample.details.inbox).toBe(1);
 });
 
 test("foundation:market-adapter 运行场景行情样板，读到两源日线和一次参考价；一源返回错误形状时标无法判断", async ({ run }) => {
@@ -234,6 +276,8 @@ test("foundation:receive-config 运行场景收款配置样板：合规时列出
   expect(enabled("addressDiffers")).toEqual([]);
   expect(enabled("notCircle")).toEqual([42161]);
   expect(enabled("uncheckedChain")).toEqual([8453]);
+  // W-25 的另一个入口（地基返修收尾，a5 F7）：样板经 depositHistory 读充值记录，字段齐全的一条计入，缺网络的一条按"待核实"。
+  expect(job.details.deposits).toEqual([{ id: "dep_0001", verdict: "credit", reason: null }, { id: "dep_0009", verdict: "review", reason: "missing-network" }]);
 });
 
 test("foundation:chain-adapter 运行场景链上样板：找到时间窗里金额正好相等的原生 USDC 转账；分页不重不漏；回执对不上的不返回；服务商出错、链编号不对时不可用", async ({ run }) => {
@@ -286,6 +330,8 @@ test("foundation:no-egress 跑完全部样板场景，真实外呼次数为 0，
   // W-18 的证明（第三次审查 F13）：邮件和心跳两个渠道真的走过一遍，样板都没有抛错；邮件分得出已发出、明确失败、结果不明，
   // 心跳正文 "OK (not found)" 不算送到。
   expect(job.details.ran).toEqual(expect.arrayContaining(["mailer", "heartbeat"]));
+  // 地基返修收尾（a5 F7、F8）新增的样板也在"全部样板"里，且都跑成了。
+  expect(job.details.ran).toEqual(expect.arrayContaining(["tablesReject", "proposalSample", "showcaseSample", "privySample"]));
   expect(job.details.errors).toEqual({});
   expect(job.details.mailer).toEqual(["sent", "failed", "unknown"]);
   expect(job.details.heartbeat).toEqual({ ok: true, fail: false });

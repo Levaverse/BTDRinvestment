@@ -103,6 +103,37 @@
       }
     }
   },
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/capital/deposit/hisrec": {
+        "body": [
+          {
+            "id": "dep_0001",
+            "amount": "499.5",
+            "coin": "USDC",
+            "network": "BASE",
+            "status": 1,
+            "address": "0x00000000000000000000000000000000000000b2",
+            "txId": "0x000000000000000000000000000000000000000000000000000000000000c001",
+            "insertTime": 1798000000000,
+            "travelRuleStatus": 0,
+            "transferType": 0
+          },
+          {
+            "id": "dep_0009",
+            "amount": "100",
+            "coin": "USDC",
+            "status": 1,
+            "address": "0x00000000000000000000000000000000000000b2",
+            "txId": "0x000000000000000000000000000000000000000000000000000000000000c009",
+            "insertTime": 1798000000000,
+            "travelRuleStatus": 0,
+            "transferType": 0
+          }
+        ]
+      }
+    }
+  },
   "steps": [
     {
       "name": "main",

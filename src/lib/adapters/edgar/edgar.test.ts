@@ -42,4 +42,13 @@ describe("附件读全（F16）", () => {
       expect(await edgar.document("0001899123-27-000011", "x.htm")).toEqual({ ok: false, reason: "empty-body" });
     }
   });
+  it("长度和响应头不符：算读取失败（W-16，地基返修收尾）；相符、或有压缩编码时不按它比", async () => {
+    const text = "<html><body>exhibit</body></html>";
+    const doc = (headers: Record<string, string>) => createEdgar(async () => ({ status: 200, headers: { "content-type": "text/html", ...headers }, text }), { real: false }).document("0001899123-27-000011", "x.htm");
+    expect(await doc({ "content-length": String(Buffer.byteLength(text) + 1) })).toEqual({ ok: false, reason: "length-mismatch" });
+    expect(await doc({ "content-length": "abc" })).toEqual({ ok: false, reason: "length-mismatch" });
+    expect(await doc({ "content-length": String(Buffer.byteLength(text)) })).toMatchObject({ ok: true, value: { bytes: Buffer.byteLength(text) } });
+    expect(await doc({ "content-length": "12", "content-encoding": "gzip" })).toMatchObject({ ok: true });
+    expect(await doc({})).toMatchObject({ ok: true });
+  });
 });

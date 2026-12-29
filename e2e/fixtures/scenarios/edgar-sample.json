@@ -3,6 +3,64 @@
   "label": "EDGAR 样板",
   "extends": "foundation-mocks",
   "module": "foundation",
+  "data": {
+    "edgarChecks": {
+      "blockedPage": {
+        "accession": "0001899123-27-000003",
+        "name": "synthetic6k.htm"
+      },
+      "lengthMismatch": {
+        "accession": "0001899123-27-000002",
+        "name": "synthetic6k.htm"
+      },
+      "htmlIndex": {
+        "accession": "0001899123-27-000003"
+      }
+    }
+  },
+  "mocks": {
+    "edgar": {
+      "GET /document/0001899123-27-000004/synthetic6k.htm": {
+        "headers": {
+          "content-type": "text/html"
+        },
+        "rawBody": "<html><body><p>Bitdeer Technologies Group synthetic 6-K for e2e.</p></body></html>"
+      },
+      "GET /document/0001899123-27-000003/synthetic6k.htm": {
+        "headers": {
+          "content-type": "text/html"
+        },
+        "rawBody": "<html><head><title>SEC.gov | Request Rate Threshold Exceeded</title></head><body>Your Request Originates from an Undeclared Automated Tool</body></html>"
+      },
+      "GET /index.json:0001899123-27-000003": {
+        "headers": {
+          "content-type": "text/html"
+        },
+        "rawBody": "<html><body>SEC.gov | Request Rate Threshold Exceeded</body></html>"
+      },
+      "GET /document/0001899123-27-000002/synthetic6k.htm": {
+        "rawBody": "<html><body><p>Synthetic 6-K exhibit, truncated in transit.</p></body></html>",
+        "headers": {
+          "content-type": "text/html",
+          "content-length": "577"
+        }
+      }
+    },
+    "inbox": [
+      {
+        "messageId": "<ir-recent@example.com>",
+        "from": "ir@bitdeer.com",
+        "subject": "Bitdeer Announces Synthetic Update",
+        "receivedAt": "~clock-2h"
+      },
+      {
+        "messageId": "<ir-old@example.com>",
+        "from": "ir@bitdeer.com",
+        "subject": "Bitdeer Older Notice",
+        "receivedAt": "~clock-3d"
+      }
+    ]
+  },
   "steps": [
     {
       "name": "main",
