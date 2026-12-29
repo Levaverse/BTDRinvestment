@@ -22,6 +22,15 @@ async function tableShapeProblems(db: TestDb): Promise<string[]> {
     select pg_get_indexdef(i.indexrelid) as def, c.relname as rel from pg_index i join pg_class c on c.oid = i.indrelid
     join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and i.indisunique and not i.indisprimary`, [db.schema]);
   for (const u of uniques.rows) if (!/\bscope\b/.test(u.def)) problems.push(`${u.rel} 的唯一键不含 scope`);
+  // 主键不含 scope 的唯一例外（a4 审计 F5）：主键只能是数据库随机生成的 uuid 列 id（不是业务编号），场景预置只许写按范围推导的 "@名字"
+  // （src/lib/debug/scenario.ts#assertScopedIds）。别的主键写法（业务编号、不带随机默认值）一律当作"唯一键不含 scope"拦下。
+  const pks = await db.pg.query<{ rel: string; cols: string; def: string | null; type: string }>(`
+    select c.relname as rel, string_agg(a.attname, ',' order by a.attnum) as cols, max(pg_get_expr(d.adbin, d.adrelid)) as def, max(format_type(a.atttypid, a.atttypmod)) as type
+    from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace
+    join pg_attribute a on a.attrelid = c.oid and a.attnum = any(i.indkey)
+    left join pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum
+    where n.nspname = $1 and i.indisprimary group by c.relname`, [db.schema]);
+  for (const pk of pks.rows) if (!/\bscope\b/.test(pk.cols) && !(pk.cols === "id" && pk.type === "uuid" && pk.def === "gen_random_uuid()")) problems.push(`${pk.rel} 的主键不含 scope，也不是随机生成的 id`);
   return problems;
 }
 
@@ -201,6 +210,40 @@ describe("测试库（test_web、test_worker）", () => {
   it("每张表都有 scope 与 produced_by 两列，唯一键都含 scope", async () => {
     expect(await tableShapeProblems(db)).toEqual([]);
   });
+
+  it("a4-F3 test_worker 不能把一行在 live 与 e2e- 之间改范围（改了就落进可删范围）；改同一范围里的其他列照旧", async () => {
+    await db.as("test_worker", async (q) => {
+      expect(await rejected(q, "update system_state set scope = 'e2e-probe-moved' where scope = 'live'")).toMatch(/row-level security/);
+      expect(await rejected(q, "update holder_ledger set scope = 'live' where scope = 'e2e-probe-2'")).toMatch(/row-level security|duplicate/);
+      expect(await rejected(q, "update disclosures set scope = 'e2e-probe-moved'")).toBeNull(); // 表是空的：没有行可改
+      expect((await q.query("update system_state set mode = 'shadow' where scope = 'live'")).rowCount).toBe(1);
+      expect((await q.query("select count(*)::int as n from system_state where scope = 'live'")).rows).toEqual([{ n: 1 }]);
+    }, { commit: false });
+    await db.as("test_web", async (q) => {
+      expect(await rejected(q, "update system_state set scope = 'e2e-probe-other' where scope = 'e2e-probe-2'")).toMatch(/row-level security/);
+      expect((await q.query("update system_state set mode = 'shadow' where scope = 'e2e-probe-2'")).rowCount).toBe(1);
+    }, { commit: false });
+  });
+
+  it("a4-F3 每张地基表都有限制 scope 不变的 UPDATE 策略", async () => {
+    const r = await db.pg.query<{ rel: string }>(
+      "select c.relname as rel from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and not p.polpermissive and p.polcmd = 'w' and p.polname like '%_scope_fixed'",
+      [db.schema],
+    );
+    expect(r.rows.map((x) => x.rel).sort()).toEqual([...foundationTables()].sort());
+  });
+
+  it("a4-F4 少付（mismatch）用过的转账不能再核销另一张付款单；回到 pending 的未核销凭证不占用", async () => {
+    await db.as("test_worker", async (q) => {
+      const sql = "insert into payouts (scope, produced_by, payout_address, chain_id, usdc_contract, amount, status, tx_hash) values ($1, 'fixture', 'payout-test', 1, 'contract-test', 10, $2, $3)";
+      expect(await rejected(q, sql, ["e2e-probe-2", "mismatch", "tx-under"])).toBeNull();
+      expect(await rejected(q, sql, ["e2e-probe-2", "paid", "tx-under"])).toMatch(/duplicate key/);
+      expect(await rejected(q, sql, ["e2e-probe-2", "pending", "tx-rejected"])).toBeNull();
+      expect(await rejected(q, sql, ["e2e-probe-2", "paid", "tx-rejected"])).toBeNull();
+      // 不同范围互不影响。
+      expect(await rejected(q, sql, ["e2e-probe-3", "paid", "tx-under"])).toBeNull();
+    }, { commit: false });
+  });
 });
 
 describe("板块追加迁移之后（审查返修 R2-F20）", () => {
@@ -210,6 +253,16 @@ describe("板块追加迁移之后（审查返修 R2-F20）", () => {
     const db = await createTestDb("test", { extraMigrations: [extra("unique (scope, trading_day)")] });
     try {
       expect(await tableShapeProblems(db)).toEqual([]);
+    } finally {
+      await db.close();
+    }
+  }, 120_000);
+  it("a4-F5 追加的表用业务编号作主键（不含 scope）：照样拦下", async () => {
+    const sql = `create table price_readings (trading_day date primary key, scope text not null, produced_by text not null, check (scope = 'live' or scope like 'e2e-%'));
+      alter table price_readings enable row level security;`;
+    const db = await createTestDb("test", { extraMigrations: [sql] });
+    try {
+      expect(await tableShapeProblems(db)).toEqual([expect.stringMatching(/^price_readings 的主键不含 scope/)]);
     } finally {
       await db.close();
     }

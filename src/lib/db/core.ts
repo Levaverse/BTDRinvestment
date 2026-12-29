@@ -1,4 +1,4 @@
-import { Pool, type PoolClient } from "pg";
+import { Client, Pool, type PoolClient } from "pg";
 import { bindSlot, slotsActive } from "./slots";
 import { classifyDbError, DatabaseUnavailableError, type Queryable } from "./types";
 
@@ -23,19 +23,33 @@ const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 export type Purpose = "web" | "worker";
 
 /**
+ * 这条连接串实际会连到的主机：按 pg 驱动自己的解析取（查询参数里的 host 会覆盖网址里的主机名，没写主机时取 PGHOST 或 localhost），
+ * 不用 URL.hostname（a4 审计 F6、F7）。不是 postgres:// 或 postgresql:// 的、解析不了的返回 null。
+ */
+export function connectionHost(url: string | undefined): string | null {
+  if (!url || !/^postgres(ql)?:\/\//i.test(url)) return null;
+  try {
+    const host = new Client({ connectionString: url }).host;
+    return typeof host === "string" && host !== "" ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 实际主机是不是本机回环地址（Unix 套接字路径不算：只认三种回环写法）。 */
+export function connectsToLoopback(url: string | undefined): boolean {
+  const host = connectionHost(url);
+  return host !== null && LOOPBACK.has(host);
+}
+
+/**
  * 本机 PGlite 复验库只有一个超级用户登录：LOCAL_DATABASE_ROLE=on 时，只在回环地址、非部署环境里，
  * 网页事务切到 test_web、后台事务切到 test_worker，让行级权限照常生效。
  */
 export function localRoleFor(url: string | undefined, purpose: Purpose, env: Record<string, string | undefined> = process.env): string | null {
   if (env.LOCAL_DATABASE_ROLE !== "on" || !url || env.VERCEL_ENV || env.RUNNER_ENV) return null;
   const role = purpose === "worker" ? "test_worker" : "test_web";
-  let host = "";
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    return null;
-  }
-  return LOOPBACK.has(host) ? role : null;
+  return connectsToLoopback(url) ? role : null;
 }
 
 export type TxOptions = {

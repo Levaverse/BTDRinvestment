@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { sameSecret } from "@/lib/auth/cookie";
 import { MOCK_USERS, SESSION_COOKIE, SESSION_TTL_SECONDS, type MockIdentity } from "@/lib/auth/identities";
-import { admitAccount, mockLoginAvailable, mockSessionValue } from "@/lib/auth/session";
+import { admitAccount, mockLoginAvailable, mockSessionValue, RunClosedError } from "@/lib/auth/session";
 import { isE2eScope } from "@/lib/runtime";
 
 const IDENTITIES = new Set<MockIdentity>(["owner", "follower", "followerB", "other"]);
@@ -19,7 +19,15 @@ export async function mockLogin(formData: FormData): Promise<void> {
   const requested = String(formData.get("run") ?? "");
   const scope = isE2eScope(requested) ? requested : `e2e-manual-${randomBytes(6).toString("hex")}`;
   const userId = MOCK_USERS[identity];
-  if (!(await admitAccount(scope, userId))) redirect("/login?closed=1");
+  // 点名的运行已在清理或清理完：不往那个范围写 privy_accounts，也不发会话（a4 审计 F10）。
+  let admitted: boolean;
+  try {
+    admitted = await admitAccount(scope, userId);
+  } catch (error) {
+    if (error instanceof RunClosedError) notFound();
+    throw error;
+  }
+  if (!admitted) redirect("/login?closed=1");
   const jar = await cookies();
   jar.set(SESSION_COOKIE, mockSessionValue(userId, scope, debug), {
     httpOnly: true,

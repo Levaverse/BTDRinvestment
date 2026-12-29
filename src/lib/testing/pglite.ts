@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { connectsToLoopback } from "@/lib/db/core";
 import type { Queryable } from "@/lib/db/types";
 
 // 单元测试用的真实 PostgreSQL：默认是 PGlite（编译成 WASM 的 PostgreSQL），verify 在任何工作树里都能直接跑；
@@ -20,14 +21,12 @@ export type TestBackend = {
 const ROLES = ["test_migrator", "test_web", "test_worker", "prod_migrator", "prod_web", "prod_worker"];
 const SCHEMAS = ["business_test", "business_prod", "business_test_backup", "business_prod_backup"];
 
-/** 只许连本机（CI 的服务容器也是 localhost）：这里会删 schema 和角色，绝不能指到共享库。 */
+/**
+ * 只许连本机（CI 的服务容器也是 localhost）：这里会删 schema 和角色，绝不能指到共享库。
+ * 按 pg 实际会连的主机判断：网址里写 localhost、查询参数 host= 指到别处的，pg 连的是别处（a4 审计 F6），一样拒绝。
+ */
 export function localPostgresUrl(url: string): boolean {
-  try {
-    const u = new URL(url);
-    return /^postgres(ql)?:$/.test(u.protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-  } catch {
-    return false;
-  }
+  return connectsToLoopback(url);
 }
 
 /** 清掉上一次建的 schema 与角色（服务端模式）。角色是整个集群共用的，先 drop owned 再 drop role。 */
@@ -45,6 +44,8 @@ async function openBackend(): Promise<TestBackend> {
   if (!localPostgresUrl(url)) throw new Error("TEST_POSTGRES_URL 只许指向本机的 PostgreSQL（localhost、127.0.0.1）");
   const { Client } = await import("pg");
   const client = new Client({ connectionString: url });
+  // 连上之前再核一次驱动手里的主机（与上面同一个判断，防止以后改了解析路径却没改这里）。
+  if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(client.host)) throw new Error("TEST_POSTGRES_URL 只许指向本机的 PostgreSQL（localhost、127.0.0.1）");
   await client.connect();
   await client.query(RESET_SQL);
   return {

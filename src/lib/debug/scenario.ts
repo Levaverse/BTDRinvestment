@@ -85,11 +85,35 @@ export function resolveClock(clock: string): string {
   return d.toISOString();
 }
 
+type Seed = Record<string, Array<Record<string, unknown>>>;
+
+/**
+ * 场景预置的行若写了 id，只许写 "@名字"（按范围推导成 UUID，见 scopedId）：表的主键只有 id，
+ * 两个并行运行写同一个字面编号会互相冲突（plan 3.1"唯一键都包含 scope"，a4 审计 F5）。
+ */
+export function assertScopedIds(seed: Seed | undefined, where: string): void {
+  for (const [table, rows] of Object.entries(seed ?? {})) {
+    for (const row of rows) {
+      if ("id" in row && !(typeof row.id === "string" && REF.test(row.id))) throw new ScenarioError(`${where}：${table} 的 id 要写成 "@名字"（按运行范围推导），不能写固定值`);
+    }
+  }
+}
+
+function assertScenarioIds(s: z.infer<typeof ScenarioSchema>): void {
+  assertScopedIds(s.seed, s.name);
+  for (const step of s.steps) assertScopedIds(step.seed, `${s.name}#${step.name}`);
+  for (const [name, v] of Object.entries(s.variants)) {
+    assertScopedIds(v.seed, `${s.name}@${name}`);
+    for (const step of v.steps ?? []) assertScopedIds(step.seed, `${s.name}@${name}#${step.name}`);
+  }
+}
+
 export function loadScenario(name: string, depth = 0): Scenario {
   if (depth > 3) throw new ScenarioError("场景继承太深");
   const parsed = ScenarioSchema.safeParse(readRaw(name));
   if (!parsed.success) throw new ScenarioError(`场景 ${name} 的格式不对：${parsed.error.issues[0]?.message ?? ""}`);
   const own = parsed.data;
+  assertScenarioIds(own);
   if (own.name !== name) throw new ScenarioError(`场景文件名与 name 不一致：${name}`);
   if (!own.extends) {
     if (!own.clock) throw new ScenarioError(`场景 ${name} 没有时钟`);

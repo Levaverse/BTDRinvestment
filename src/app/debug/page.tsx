@@ -10,6 +10,7 @@ import { sameSecret } from "@/lib/auth/cookie";
 import { bindViewer, currentViewer, isOwner } from "@/lib/auth/session";
 import { withWorkerTransaction } from "@/lib/db/admin";
 import { debugAccess } from "@/lib/debug/access";
+import { realChainRecords, type ChainRow } from "@/lib/debug/real-chain";
 import { listScenarios, SCENARIO_DIR } from "@/lib/debug/scenario";
 import { isProduction } from "@/lib/runtime";
 import { text } from "@/lib/ui/labels";
@@ -23,7 +24,6 @@ export const dynamic = "force-dynamic";
 const STATUS: Record<string, string> = { ok: text("debug.done"), failed: "失败", skipped: "跳过", deferred: "推迟", pending: "待跑", crashed: "中断" };
 
 type JobRow = { cycle_id: string; job: string; status: string; reason: string | null; finished_at: Date | string | null };
-type ChainRow = { run_id: string; kind: string; external_ref: string | null; status: string; reason: string | null; produced_by: string };
 
 export default async function DebugPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (isProduction()) notFound();
@@ -45,10 +45,9 @@ export default async function DebugPage({ searchParams }: { searchParams: Promis
       { readOnly: true, prepare: (db) => bindViewer(db, { kind: "system" }) },
     );
   } else if (access.kind === "real-chain-owner") {
-    chain = await withWorkerTransaction(
-      async (db) => (await db.query<ChainRow>("select run_id, kind, external_ref, status, reason, produced_by from real_chain_records where scope like 'e2e-%' order by created_at desc limit 20")).rows,
-      { readOnly: true, prepare: (db) => bindViewer(db, { kind: "system" }) },
-    );
+    // 只读真实往返写下的记录；?run=<运行编号> 时只读这次运行（范围由编号推出）及它的故意失败（a4 审计 F14）。
+    const run = typeof params.run === "string" ? params.run : null;
+    chain = await withWorkerTransaction((db) => realChainRecords(db, run), { readOnly: true, prepare: (db) => bindViewer(db, { kind: "system" }) });
   }
   const scenarios = listScenarios(readdirSync(SCENARIO_DIR).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).sort());
   const latest = chain.find((c) => c.kind === "external" && c.status === "ok");
