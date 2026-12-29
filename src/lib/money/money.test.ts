@@ -62,12 +62,35 @@ describe("最大余数法（Q12）", () => {
 
 describe("赎回算账（plan 2.9 的例子）", () => {
   it("所得 650、本金 500、提现费 1 → 发起人 30、应付 619", () => {
-    expect(settleRedemption({ proceeds: "650.00", principal: "500.00", withdrawFee: "1.00" })).toEqual({ profit: "150.00", ownerTake: "30.00", payable: "619.00" });
+    expect(settleRedemption({ proceeds: "650.00", principal: "500.00", withdrawFee: "1.00", withdrawMultiple: "0.01" })).toEqual({ profit: "150.00", ownerTake: "30.00", payable: "619.00" });
   });
   it("所得 450 → 发起人 0、应付 449", () => {
-    expect(settleRedemption({ proceeds: "450.00", principal: "500.00", withdrawFee: "1.00" })).toEqual({ profit: "-50.00", ownerTake: "0.00", payable: "449.00" });
+    expect(settleRedemption({ proceeds: "450.00", principal: "500.00", withdrawFee: "1.00", withdrawMultiple: "0.01" })).toEqual({ profit: "-50.00", ownerTake: "0.00", payable: "449.00" });
   });
   it("算出 619.005 时应付 619.00", () => {
-    expect(settleRedemption({ proceeds: "620.005", principal: "620.005", withdrawFee: "1.00" }).payable).toBe("619.00");
+    expect(settleRedemption({ proceeds: "620.005", principal: "620.005", withdrawFee: "1.00", withdrawMultiple: "0.01" }).payable).toBe("619.00");
+  });
+});
+
+describe("地基返修 a3：分摊、预留与赎回算账的精度", () => {
+  it("F2 余数数学上相同就平局给发起人：0.50 按 4:1:1 → 发起人 0.34、A 0.08、B 0.08", () => {
+    expect(allocateLargestRemainder("0.50", [{ holder: "owner", numerator: 4 }, { holder: "A", numerator: 1 }, { holder: "B", numerator: 1 }], 6, "0.01")).toEqual({ owner: "0.34", A: "0.08", B: "0.08" });
+    // 本金写成 6 位小数的原值（plan 2.9"份额按本金原值存"）同样按精确余数比较：A、B 余数都正好是 0.5，按名字给 A。
+    expect(allocateLargestRemainder("50", [{ holder: "A", numerator: "333.333333" }, { holder: "owner", numerator: "666.666666" }, { holder: "B", numerator: "333.333333" }], "1333.333332", "1")).toEqual({ A: "13", owner: "25", B: "12" });
+  });
+  it("F3 总额不是步长的整数倍就拒绝，不悄悄舍掉尾数", () => {
+    expect(() => allocateLargestRemainder("0.505", [{ holder: "owner", numerator: 2 }, { holder: "A", numerator: 1 }], 3, "0.01")).toThrow(/步长/);
+    expect(allocateLargestRemainder("0.505", [{ holder: "owner", numerator: 2 }, { holder: "A", numerator: 1 }], 3, "0.000001")).toEqual({ owner: "0.336667", A: "0.168333" });
+  });
+  it("F4 预留不少于限价 × 股数 + 0.50：碎股 0.001 股 × 3.00 → 0.503；整股照旧写到分", () => {
+    const q = buyQuantity("0.503", "3.00", "0.001");
+    expect(q).toBe("0.001");
+    expect(reservation("3.00", q)).toBe("0.503");
+    expect(reservation("3.05", "32")).toBe("98.10");
+    expect(reservation("3.333333", "0.00000001")).toBe("0.500001");
+  });
+  it("F5 盈利按 6 位原值；缺提现精度就拒绝，不擅自按分取", () => {
+    expect(settleRedemption({ proceeds: "650.005", principal: "500", withdrawFee: "1", withdrawMultiple: "0.000001" })).toEqual({ profit: "150.005", ownerTake: "30.00", payable: "619.005000" });
+    expect(() => settleRedemption({ proceeds: "650.005", principal: "500", withdrawFee: "1" } as Parameters<typeof settleRedemption>[0])).toThrow(/提现精度/);
   });
 });
