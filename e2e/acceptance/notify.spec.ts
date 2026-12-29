@@ -41,8 +41,11 @@ test("notify:fallback 跨三个不同事件各明确失败一次：这一轮不�
   expect(await attemptsBy()).toEqual({ e1: ["failed"], e2: ["unknown"], e3: ["failed"] });
   await run.scenario("notify-fallback", { step: "s2" });
   expect(await beatsIn(run, "s2")).toEqual([]);
-  const failed = (await run.rows("notifications")).filter((x) => x.status === "failed");
-  expect(failed.map((x) => x.event_key).sort()).toEqual(["e1", "e3", "e4"]);
+  // 改正（发起人 2026-12-29 定，报告第 9 条、a7 #13）：事件时刻写死后，e1、e2、e3 在 s2 都用满了 2 次（plan 4.7"同一事件最多 2 次，之后只留在状态页"），
+  // 记 given_up；只失败过 1 次、下一轮还要再试的 e4 记 failed（docs/wiring.md"场景约定·送达状态"）。原来的"failed 恰好是 e1、e3、e4"按哪种读法都过不了正确实现。
+  const notes = await run.rows("notifications");
+  expect(notes.filter((x) => x.status === "failed").map((x) => x.event_key).sort()).toEqual(["e4"]);
+  expect(notes.filter((x) => x.status === "given_up").map((x) => x.event_key).sort()).toEqual(["e1", "e2", "e3"]);
   expect(await attemptsBy()).toEqual({ e1: ["failed", "failed"], e2: ["unknown", "failed"], e3: ["failed", "failed"], e4: ["failed"] });
   // 只有结果不明后重发的那一封（e2）标题注明"可能重复"（邮件带的事件键见 docs/wiring.md"邮件带的事件键"）。
   const s2 = await mailsIn(run, "s2");
