@@ -244,6 +244,9 @@ export function parseReviewerOutput(text) {
     } else {
       findings = parsed.findings;
       closes = parsed.closes ?? [];
+      // 回执校验（V1）会拒收的大小问题在这里先报出来，让审查者按格式重答一次，不要白跑一轮：意见太多、字符串里有控制字符、path/summary/repro 超长。
+      if (findings.length > MAX_FINDINGS || findings.some((item) => isPlain(item) &&
+          (stringProblems(item) || [item.path, item.summary, item.repro].some((value) => typeof value === "string" && value.length > MAX_TEXT)))) errors.push("too-long");
     }
   }
 
