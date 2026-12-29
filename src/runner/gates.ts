@@ -91,6 +91,30 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const validDay = (v: string): boolean => DAY.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
 
 /**
+ * 每一行的内容要对得上计划第 16 节那一行（第三次审查 F1）：编号写对了、内容却是别的授权（例如"测试库只读"）不算。
+ * 授权对象是生产 runner；所需最小权限是交易密钥；资源范围是币安美股 BTDR、不是测试；上限写出金额。
+ * 操作分别含"自动买入""试单""赎回""V-11"（或"全链路"）；试单和 V-11 的上限不超过 30。写法见运行手册第 3 节。
+ */
+const PLAN_ROWS: Record<"P16-1" | "P16-2" | "P16-3" | "P16-4", { operation: RegExp; maxLimit?: number; resource: RegExp }> = {
+  "P16-1": { operation: /自动买入/, resource: /BTDR/ },
+  "P16-2": { operation: /试单/, maxLimit: 30, resource: /BTDR/ },
+  "P16-3": { operation: /赎回/, resource: /BTDR/ },
+  "P16-4": { operation: /V-11|全链路/, maxLimit: 30, resource: /BTDR|跟投/ },
+};
+function matchesPlan(id: keyof typeof PLAN_ROWS, row: { operation: string; actor: string; resource: string; permission: string; limit: string }): boolean {
+  const want = PLAN_ROWS[id];
+  if (!want.operation.test(row.operation)) return false;
+  if (!/runner/i.test(row.actor)) return false;
+  if (!/交易密钥/.test(row.permission)) return false;
+  if (!want.resource.test(row.resource) || /测试/.test(row.resource)) return false;
+  const amount = /(\d+(?:\.\d+)?)/.exec(row.limit.replace(/,/g, ""));
+  if (!amount) return false;
+  const n = Number(amount[1]);
+  if (!(n > 0)) return false;
+  return want.maxLimit === undefined || n <= want.maxLimit;
+}
+
+/**
  * 从授权清单里找编号为 P16-n 的有效行（授权清单"预授权"判断顺序第 3、4 步）：
  * 操作、授权对象、资源范围、所需最小权限、上限几格都写了；生效日期、到期日是合法日期；
  * 生效日期 ≤ 今天 < 到期日（到期日当天起算失效）；"撤销日期"一格为空。任一条不满足就当作没有这一行。
@@ -108,7 +132,8 @@ export function activeAuthorizations(markdown: string, today: string): GateEvide
     const [operation = "", actor = "", resource = "", permission = "", limit = "", from = "", until = "", revoked = ""] = cells.slice(2, 10);
     if (![operation, actor, resource, permission, limit].every((c) => c !== "" && !/^\[.*\]$/.test(c))) continue;
     if (!validDay(from) || !validDay(until) || revoked !== "") continue;
-    if (from <= today && today < until) found[id] = true;
+    if (!(from <= today && today < until)) continue;
+    if (matchesPlan(id, { operation, actor, resource, permission, limit })) found[id] = true;
   }
   return found;
 }

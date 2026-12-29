@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Transport } from "../transport";
 import { createExchange } from "./index";
-import { parseDepositConfig } from "./parse";
+import { parseDepositConfig, parseDepositHistory } from "./parse";
 
 // 第二次审查（返修后）F1、F4。
 describe("密钥权限核对（F1，plan 2.6 第 11 项）", () => {
@@ -29,5 +29,36 @@ describe("充值与提现设置（F4，plan 2.9）", () => {
   });
   it("提现费不是十进制字符串时记 null", () => {
     expect(parseDepositConfig([{ coin: "USDC", networkList: [{ network: "BASE", withdrawFee: 1 }] }])[0]?.withdrawFee).toBeNull();
+  });
+});
+
+describe("充值记录（第三次审查 F2，plan 2.9、W-25）", () => {
+  const ok = { id: "dep_1", amount: "499.5", coin: "USDC", network: "BASE", status: 1, txId: "0x" + "c1".repeat(32), travelRuleStatus: 0 };
+  it("字段齐全的 USDC 记录照常计入", () => {
+    expect(parseDepositHistory([ok])[0]).toMatchObject({ verdict: "credit" });
+  });
+  it("缺充值编号、交易编号、币种或网络：待核实；不是 USDC：待核实", () => {
+    expect(parseDepositHistory([{ amount: "499.5", status: 1, travelRuleStatus: 0 }])[0]).toMatchObject({ verdict: "review", reason: "missing-id-txId-coin-network" });
+    for (const k of ["id", "txId", "coin", "network"] as const) {
+      const row: Record<string, unknown> = { ...ok };
+      delete row[k];
+      expect(parseDepositHistory([row])[0]?.verdict, k).toBe("review");
+    }
+    expect(parseDepositHistory([{ ...ok, coin: "USDT" }])[0]).toMatchObject({ verdict: "review", reason: "not-usdc" });
+  });
+});
+
+describe("公司行动分页（第三次审查 F7）", () => {
+  const ex = (pages: unknown[]) => {
+    let i = 0;
+    return createExchange(async () => ({ status: 200, headers: {}, text: JSON.stringify(pages[Math.min(i++, pages.length - 1)]) }), { real: false });
+  };
+  it("只有 nextTime、没有 nextId：读不全，不返回空列表", async () => {
+    expect(await ex([{ rows: [], nextTime: 123 }]).corpActions()).toEqual({ ok: false, failure: { kind: "malformed" } });
+    expect(await ex([{ rows: [], nextId: "x" }]).corpActions()).toEqual({ ok: false, failure: { kind: "malformed" } });
+  });
+  it("没有分页信息：最后一页；两样都有：继续翻", async () => {
+    expect(await ex([{ rows: [{ id: 1 }] }]).corpActions()).toEqual({ ok: true, value: [{ id: 1 }] });
+    expect(await ex([{ rows: [{ id: 1 }], nextTime: 1, nextId: "a" }, { rows: [{ id: 2 }] }]).corpActions()).toEqual({ ok: true, value: [{ id: 1 }, { id: 2 }] });
   });
 });

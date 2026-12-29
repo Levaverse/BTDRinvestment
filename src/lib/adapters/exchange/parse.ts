@@ -161,12 +161,14 @@ export function parseBalances(body: unknown): Balances {
 }
 
 /** BN-17：公司行动按 nextTime、nextId 翻页；有新记录就全停。 */
-export type CorpActions = { rows: Array<Record<string, unknown>>; next: { time: number; id: string } | null };
+export type CorpActions = { rows: Array<Record<string, unknown>>; next: { time: number; id: string } | null; malformed?: boolean };
 export function parseCorpActions(body: unknown): CorpActions {
   const b = (body ?? {}) as Record<string, unknown>;
   const rows = Array.isArray(b.rows) ? (b.rows as Array<Record<string, unknown>>) : [];
   const next = typeof b.nextTime === "number" && typeof b.nextId === "string" ? { time: b.nextTime, id: b.nextId } : null;
-  return { rows, next };
+  // 只有一半分页信息（只有 nextTime 或只有 nextId）、或类型不对：读不出是不是还有下一页（第三次审查 F7）。
+  const partial = next === null && (b.nextTime !== undefined && b.nextTime !== null || b.nextId !== undefined && b.nextId !== null);
+  return { rows, next, malformed: partial || (b.rows !== undefined && !Array.isArray(b.rows)) };
 }
 
 /** BD-02：每条网络的充值设置；缺字段按不能存处理。 */
@@ -201,7 +203,11 @@ export function parseDepositHistory(body: unknown): Deposit[] {
     const txId = String(d.txId ?? "");
     let verdict: DepositVerdict = "credit";
     let reason: string | null = null;
+    const missing = ["id", "txId", "coin", "network"].filter((k) => typeof d[k] !== "string" || d[k] === "");
     if (txId.startsWith("Off-chain transfer")) [verdict, reason] = ["ignore", "off-chain"];
+    // 缺充值编号、交易编号、币种或网络的记录核对不了，待核实；不是 USDC 的不计入（plan 2.9、W-25，第三次审查 F2）。
+    else if (missing.length) [verdict, reason] = ["review", `missing-${missing.join("-")}`];
+    else if (d.coin !== "USDC") [verdict, reason] = ["review", "not-usdc"];
     else if (amount === null) [verdict, reason] = ["review", "amount-not-string"];
     else if (status === 0) [verdict, reason] = ["wait", "pending"];
     else if (status === 6) [verdict, reason] = ["wait", "credited-locked"];

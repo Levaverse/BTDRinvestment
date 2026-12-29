@@ -85,6 +85,7 @@ export function createExchange(transport: Transport, opts: { real: boolean; keys
         const parsed = parseBinance(await call("GET", "/sapi/v1/equity/corp-action/history", params));
         if (!parsed.ok) return parsed;
         const p = parseCorpActions(parsed.value);
+        if (p.malformed) return { ok: false, failure: { kind: "malformed" } };
         rows.push(...p.rows);
         if (!p.next) return { ok: true, value: rows };
         params = { symbol: FIXED_ORDER.symbol, nextTime: String(p.next.time), nextId: p.next.id };

@@ -90,9 +90,21 @@ describe("授权清单", () => {
     ].join("\n");
     expect(activeAuthorizations(md, "2027-03-01")).toEqual({ "P16-1": true, "P16-2": false, "P16-3": false, "P16-4": false });
   });
+  it("编号对、内容却不是计划第 16 节那一行的不算（第三次审查 F1）", () => {
+    const today = "2026-12-29";
+    const md = (cells: string) => `| P16-2 | ${cells} | 2026-01-01 | 2027-01-01 | | 维护者 |`;
+    expect(activeAuthorizations(md("只读核对 | 只读探针 | 测试库 | 只读 | 0"), today)["P16-2"]).toBe(false);
+    expect(activeAuthorizations(md("试单 | runner | BTDR | 交易密钥 | 30"), today)["P16-2"]).toBe(true);
+    expect(activeAuthorizations(md("试单 | runner | BTDR | 交易密钥 | 300"), today)["P16-2"]).toBe(false);
+    expect(activeAuthorizations(md("试单 | runner | BTDR 测试库 | 交易密钥 | 30"), today)["P16-2"]).toBe(false);
+    expect(activeAuthorizations(md("试单 | 维护者 | BTDR | 交易密钥 | 30"), today)["P16-2"]).toBe(false);
+    expect(activeAuthorizations(md("试单 | runner | BTDR | 只读密钥 | 30"), today)["P16-2"]).toBe(false);
+    expect(activeAuthorizations("| P16-1 | 试单 | runner | BTDR | 交易密钥 | 30 | 2026-01-01 | 2027-01-01 | | 维护者 |", today)["P16-1"]).toBe(false);
+    expect(activeAuthorizations("| P16-4 | V-11 跟投主网全链路 | runner | BTDR 子账户 | 交易密钥 | 30 | 2026-01-01 | 2027-01-01 | | 维护者 |", today)["P16-4"]).toBe(true);
+  });
   it("未到生效日、已到或过了到期日、日期不合法、缺内容、仍是模板占位的行都不算（审查返修 R1-F2/R2-F1）", () => {
     const row = (id: string, from: string, until: string, over: Partial<Record<"op" | "limit", string>> = {}) =>
-      `| ${id} | ${over.op ?? "买入"} | runner | BTDR | 交易密钥 | ${over.limit ?? "1000"} | ${from} | ${until} | | 发起人 |`;
+      `| ${id} | ${over.op ?? "自动买入"} | runner | BTDR | 交易密钥 | ${over.limit ?? "1000"} | ${from} | ${until} | | 发起人 |`;
     const md = [
       row("P16-1", "2020-01-01", "2021-01-01"),
       row("P16-2", "2027-06-01", "2030-01-01"),
