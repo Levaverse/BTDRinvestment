@@ -19,21 +19,27 @@ export function hexToUsdc(hex: unknown, decimals = 6): string | null {
 /** CH-02：链编号是十六进制字符串。 */
 export const parseChainId = (result: unknown): number | null => hexToNumber(result);
 
-export type TransferCandidate = { uniqueId: string; hash: string; blockNumber: number; value: string; contract: string; to: string | null; blockTime: string | null };
+export type TransferCandidate = { uniqueId: string; hash: string; blockNumber: number; value: string; contract: string; to: string | null; blockTime: string };
 
-/** CH-01：alchemy_getAssetTransfers 的一页；rawContract.value 按十六进制、rawContract.decimal 为 0x6。 */
+/**
+ * CH-01：alchemy_getAssetTransfers 的一页；rawContract.value 按十六进制、rawContract.decimal 为 0x6。
+ * 任何一条候选缺交易编号、区块、金额、合约或区块时间（或写法不对），整页判为读不出：
+ * 自动认领要"正好一笔"，读不出的同额候选不能当作不存在（plan 2.9，第二次审查 F6）。
+ */
 export function parseTransfersPage(body: unknown): { ok: true; transfers: TransferCandidate[]; pageKey: string | null } | { ok: false } {
   const b = body as { result?: { transfers?: unknown; pageKey?: unknown }; error?: unknown };
   if (b?.error || !b?.result || !Array.isArray(b.result.transfers)) return { ok: false };
   const out: TransferCandidate[] = [];
   for (const t of b.result.transfers as Array<Record<string, unknown>>) {
+    if (!t || typeof t !== "object") return { ok: false };
     const raw = (t.rawContract ?? {}) as Record<string, unknown>;
-    const decimals = hexToNumber(raw.decimal) ?? 6;
-    const value = hexToUsdc(raw.value, decimals);
+    const decimals = raw.decimal === undefined ? 6 : hexToNumber(raw.decimal);
+    const value = decimals === null ? null : hexToUsdc(raw.value, decimals);
     const block = hexToNumber(t.blockNum);
-    if (typeof t.uniqueId !== "string" || typeof t.hash !== "string" || value === null || block === null || typeof raw.address !== "string") continue;
     const meta = (t.metadata ?? {}) as Record<string, unknown>;
-    out.push({ uniqueId: t.uniqueId, hash: t.hash, blockNumber: block, value, contract: raw.address, to: typeof t.to === "string" ? t.to : null, blockTime: typeof meta.blockTimestamp === "string" ? meta.blockTimestamp : null });
+    const blockTime = typeof meta.blockTimestamp === "string" && !Number.isNaN(new Date(meta.blockTimestamp).getTime()) ? meta.blockTimestamp : null;
+    if (typeof t.uniqueId !== "string" || typeof t.hash !== "string" || value === null || block === null || typeof raw.address !== "string" || blockTime === null) return { ok: false };
+    out.push({ uniqueId: t.uniqueId, hash: t.hash, blockNumber: block, value, contract: raw.address, to: typeof t.to === "string" ? t.to : null, blockTime });
   }
   return { ok: true, transfers: out, pageKey: typeof b.result.pageKey === "string" && b.result.pageKey ? b.result.pageKey : null };
 }

@@ -99,6 +99,7 @@ describe("Mock 公链能模拟的情形（plan 3.1）", () => {
     };
     const chain = createChain(() => mockTransport(script, () => new Date("2027-01-05T16:00:00Z")), { real: false });
     const r = await chain.usdcTransfersTo({ chainId: 8453, to, usdc, windowStart: "2027-01-05T14:40:00Z", windowEnd: "2027-01-05T16:00:00Z", amount: "500.000000" });
-    expect(r).toEqual({ ok: true, value: [expect.objectContaining({ txHash: h(4), finalized: true })] });
+    expect(r).toMatchObject({ ok: true, value: { transfers: [expect.objectContaining({ txHash: h(4), finalized: true })] } });
+    expect(r.ok && r.value.transfers).toHaveLength(1);
   });
 });

@@ -235,6 +235,11 @@ test("foundation:chain-adapter 运行场景链上样板：找到时间窗里金�
   const pages = (await run.requests("chain:8453")).filter((r) => r.key === "rpc alchemy_getAssetTransfers");
   expect(pages[0]?.body).not.toContain("pageKey");
   expect(pages[1]?.body).toContain('"pageKey":"page-2"');
+  // 第二次审查 F7、F8：按区块范围查（不再从创世块 0x0 查起）；返回整个窗口是否已结束并全部最终确认——
+  // 窗口里有还没确认的块（0x30）时不算，换一个已结束、块都已确认的窗口才算。
+  expect(pages.every((r) => !String(r.body).includes('"fromBlock":"0x0"'))).toBe(true);
+  expect(by("closed-window")?.transfers.map((t) => t.txHash)).toEqual(["0x000000000000000000000000000000000000000000000000000000000000d101"]);
+  expect(job.details.windows).toEqual({ exact: false, unconfirmed: false, "closed-window": true, "provider-error": null, "wrong-chain": null, timeout: null });
 });
 
 test("foundation:signature 运行场景签名样板：正确的赎回签名通过；改了任一项都被拒；不是登记的签名钱包也被拒", async ({ run }) => {

@@ -558,8 +558,8 @@ const cases: Array<[string, string, () => unknown]> = [
     };
     const chain = createChain(() => mockTransport(script, at("2027-01-05T16:00:00Z")), { real: false });
     const r = await chain.usdcTransfersTo({ chainId: 8453, to, usdc, windowStart: "2027-01-05T14:40:00Z", windowEnd: "2027-01-05T16:00:00Z", amount: "500.000000" });
-    expect(r.ok && r.value.map((t) => t.txHash)).toEqual(hashes);
-    expect(r.ok && r.value.length).toBe(paged.expectCount);
+    expect(r.ok && r.value.transfers.map((t) => t.txHash)).toEqual(hashes);
+    expect(r.ok && r.value.transfers.length).toBe(paged.expectCount);
   }],
   ["CH-02", "链编号 0x2105 即 8453；不对就拒绝", async () => {
     expect(parseChainId(S<{ result: string }>("ch-chainid-ok").result)).toBe(8453);
@@ -581,11 +581,11 @@ const cases: Array<[string, string, () => unknown]> = [
     };
     const chain = createChain(() => mockTransport(script, at("2027-01-05T16:00:00Z")), { real: false });
     const r = await chain.usdcTransfersTo({ chainId: 8453, to, usdc, windowStart: "2027-01-05T14:40:00Z", windowEnd: "2027-01-05T16:00:00Z" });
-    expect(r).toMatchObject({ ok: true, value: [{ finalized: false }] });
+    expect(r).toMatchObject({ ok: true, value: { transfers: [{ finalized: false }], windowFinalized: false } });
   }],
   ["CH-04", "服务商报错或超时：返回不可用，不计入", async () => {
     const s = S<{ getAssetTransfers: unknown }>("ch-provider-error");
-    const base: Script = { "rpc eth_chainId": { body: { jsonrpc: "2.0", id: 1, result: "0x2105" } } };
+    const base: Script = { "rpc eth_chainId": { body: { jsonrpc: "2.0", id: 1, result: "0x2105" } }, "rpc eth_getBlockByNumber": { body: { jsonrpc: "2.0", id: 1, result: { number: "0x20" } } } };
     const q = { chainId: 8453, to: "0x00000000000000000000000000000000000000b0", usdc: "0x00000000000000000000000000000000000000a1", windowStart: "2027-01-05T00:00:00Z", windowEnd: "2027-01-06T00:00:00Z" };
     const err = createChain(() => mockTransport({ ...base, "rpc alchemy_getAssetTransfers": { body: s.getAssetTransfers } }, at("2027-01-05T00:00:00Z")), { real: false });
     expect(await err.usdcTransfersTo(q)).toEqual({ ok: false, reason: "unavailable" });

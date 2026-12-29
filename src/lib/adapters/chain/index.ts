@@ -3,20 +3,37 @@ import type { Transport } from "../transport";
 import { parseJson } from "../transport";
 import { hexToNumber, mergePages, parseChainId, parseTransfersPage, receiptConfirms, type TransferCandidate } from "./parse";
 
-// 公链适配器（W-24）：每条链只用一家服务商（Alchemy，CR-004）。找转账用 alchemy_getAssetTransfers 翻到最后一页，
-// 每笔候选再用标准的 eth_getTransactionReceipt 核对回执；返回时标明区块是否已最终确认（CR-005）。
-// 服务商报错或超时、链编号不对时返回"不可用"，不计入。不用 eth_getLogs 扫窗口（免费档一次只许查 10 个区块）。
+// 公链适配器（W-24）：每条链只用一家服务商（Alchemy，CR-004）。
+// 找转账（plan 3.1）：先把认领窗口换成区块范围——按区块时间做插值查找（每两步夹一步二分，保证收敛）：
+//   fromBlock = 时间不早于窗口开始的第一个块，toBlock = 时间不晚于窗口结束的最后一个块（窗口还没结束就到最新块）；
+// 再用 alchemy_getAssetTransfers 只查这个范围，按 pageKey 翻到最后一页；每笔候选再用标准的 eth_getTransactionReceipt 核对回执。
+// 返回每笔候选是否最终确认，以及整个窗口是否已经结束并且全部最终确认（CR-005：窗口结束、窗口内的区块都最终确认后，才能判"一笔都没有"）。
+// 服务商报错或超时、链编号不对、区块时间读不出、查找没收敛、翻页没翻完、候选缺字段，都返回"不可用"，不计入。
+// 不用 eth_getLogs 扫窗口（免费档一次只许查 10 个区块）。
 export type ChainTransfer = { txHash: string; blockNumber: number; blockTime: string; value: string; finalized: boolean };
 export type ChainResult<T> = { ok: true; value: T } | { ok: false; reason: "unavailable" | "wrong-chain" | "no-endpoint" };
+export type TransferSearch = {
+  transfers: ChainTransfer[];
+  /** 窗口已经结束（最新块的时间不早于窗口结束），窗口里的块都已最终确认，窗口里的候选也都已最终确认。 */
+  windowFinalized: boolean;
+  /** 实际查询的区块范围；窗口还没有任何块（窗口在未来、或早于链的第一个块）时两个都是 null。 */
+  fromBlock: number | null;
+  toBlock: number | null;
+};
 
 export type ChainAdapter = {
   readonly real: boolean;
   chainId(chainId: number): Promise<ChainResult<number>>;
-  usdcTransfersTo(q: { chainId: number; to: string; usdc: string; windowStart: string; windowEnd: string; amount?: string }): Promise<ChainResult<ChainTransfer[]>>;
+  usdcTransfersTo(q: { chainId: number; to: string; usdc: string; windowStart: string; windowEnd: string; amount?: string }): Promise<ChainResult<TransferSearch>>;
 };
 
 /** 一次查找最多翻多少页（每页最多 1000 条）；超过就判为不可用。 */
 export const MAX_TRANSFER_PAGES = 50;
+/** 按时间找一个区块最多探几次；超过就判为不可用。 */
+export const MAX_BLOCK_PROBES = 64;
+
+type Block = { number: number; timestamp: number };
+const hex = (n: number) => "0x" + n.toString(16);
 
 export function createChain(transports: (chainId: number) => Transport | null, opts: { real: boolean; endpoints?: Record<string, string> }): ChainAdapter {
   const cache = new Map<number, Transport | null>();
@@ -46,10 +63,69 @@ export function createChain(transports: (chainId: number) => Transport | null, o
     async usdcTransfersTo(q) {
       const chain = await checkChain(q.chainId);
       if (!chain.ok) return chain;
+      const start = Math.ceil(new Date(q.windowStart).getTime() / 1000);
+      const end = Math.floor(new Date(q.windowEnd).getTime() / 1000);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return { ok: false, reason: "unavailable" };
+
+      // 区块时间：按块号缓存；读不出时间、块号对不上就整次不可用。
+      const blocks = new Map<string, Block>();
+      const blockAt = async (tag: string): Promise<Block | null> => {
+        const cached = blocks.get(tag);
+        if (cached) return cached;
+        const r = await rpc(q.chainId, "eth_getBlockByNumber", [tag, false], `:${tag}`);
+        if (!r.ok) return null;
+        const b = r.body.result as { number?: unknown; timestamp?: unknown } | null;
+        const number = hexToNumber(b?.number);
+        const timestamp = hexToNumber(b?.timestamp);
+        if (number === null || timestamp === null || (tag !== "latest" && hex(number) !== tag)) return null;
+        const out = { number, timestamp };
+        blocks.set(hex(number), out);
+        return out;
+      };
+      // 在 [lo, hi] 里找时间分界：满足 below(lo) 且 !below(hi) 时，返回最后一个 below 的块号。插值猜位置，每两步夹一步二分。
+      const boundary = async (lo: Block, hi: Block, below: (b: Block) => boolean, target: number): Promise<number | null> => {
+        let a = lo;
+        let b = hi;
+        for (let i = 0; i < MAX_BLOCK_PROBES; i++) {
+          if (b.number - a.number <= 1) return a.number;
+          const span = b.timestamp - a.timestamp;
+          const guess = i % 2 === 1 || span <= 0 ? Math.floor((a.number + b.number) / 2) : a.number + Math.round(((target - a.timestamp) / span) * (b.number - a.number));
+          const mid = Math.min(b.number - 1, Math.max(a.number + 1, guess));
+          const m = await blockAt(hex(mid));
+          if (!m) return null;
+          if (below(m)) a = m;
+          else b = m;
+        }
+        return null;
+      };
+
+      const latest = await blockAt("latest");
+      const genesis = await blockAt("0x0");
+      if (!latest || !genesis) return { ok: false, reason: "unavailable" };
+      const finalizedBlock = await rpc(q.chainId, "eth_getBlockByNumber", ["finalized", false]);
+      if (!finalizedBlock.ok) return finalizedBlock;
+      const finalized = hexToNumber((finalizedBlock.body.result as { number?: unknown } | null)?.number);
+      if (finalized === null) return { ok: false, reason: "unavailable" };
+      const windowEnded = latest.timestamp >= end;
+
+      // 窗口开始之后才有块、或窗口整个早于第一个块：窗口里没有块，不用查。
+      if (latest.timestamp < start || genesis.timestamp > end) {
+        return { ok: true, value: { transfers: [], windowFinalized: windowEnded && latest.timestamp >= start, fromBlock: null, toBlock: null } };
+      }
+      let fromBlock: number | null = 0;
+      if (genesis.timestamp < start) {
+        const last = await boundary(genesis, latest, (b) => b.timestamp < start, start);
+        fromBlock = last === null ? null : last + 1;
+      }
+      let toBlock: number | null = latest.number;
+      if (latest.timestamp > end) toBlock = await boundary(genesis, latest, (b) => b.timestamp <= end, end);
+      if (fromBlock === null || toBlock === null) return { ok: false, reason: "unavailable" };
+      if (fromBlock > toBlock) return { ok: true, value: { transfers: [], windowFinalized: windowEnded && finalized >= toBlock, fromBlock: null, toBlock: null } };
+
       const pages: TransferCandidate[][] = [];
       let pageKey: string | null = null;
       for (let i = 0; i < MAX_TRANSFER_PAGES; i++) {
-        const params: Record<string, unknown> = { toAddress: getAddress(q.to), contractAddresses: [getAddress(q.usdc)], category: ["erc20"], fromBlock: "0x0", toBlock: "latest", withMetadata: true, maxCount: "0x3e8", excludeZeroValue: true };
+        const params: Record<string, unknown> = { toAddress: getAddress(q.to), contractAddresses: [getAddress(q.usdc)], category: ["erc20"], fromBlock: hex(fromBlock), toBlock: hex(toBlock), withMetadata: true, maxCount: "0x3e8", excludeZeroValue: true };
         if (pageKey) params.pageKey = pageKey;
         const r = await rpc(q.chainId, "alchemy_getAssetTransfers", [params]);
         if (!r.ok) return r;
@@ -61,24 +137,22 @@ export function createChain(transports: (chainId: number) => Transport | null, o
       }
       // 翻到保护上限还有下一页：结果不完整，可能漏掉同额候选，按"不可用"处理，不认领（plan 3.1"翻到最后一页"）。
       if (pageKey) return { ok: false, reason: "unavailable" };
-      const finalizedBlock = await rpc(q.chainId, "eth_getBlockByNumber", ["finalized", false]);
-      if (!finalizedBlock.ok) return finalizedBlock;
-      const finalized = hexToNumber((finalizedBlock.body.result as { number?: unknown } | null)?.number);
-      if (finalized === null) return { ok: false, reason: "unavailable" };
-      const start = new Date(q.windowStart).getTime();
-      const end = new Date(q.windowEnd).getTime();
+      const startMs = new Date(q.windowStart).getTime();
+      const endMs = new Date(q.windowEnd).getTime();
       const out: ChainTransfer[] = [];
+      let allFinal = true;
       for (const t of mergePages(pages)) {
         if (getAddress(t.contract) !== getAddress(q.usdc)) continue;
+        const at = new Date(t.blockTime).getTime();
+        if (at < startMs || at > endMs) continue;
+        if (t.blockNumber > finalized) allFinal = false;
         if (q.amount !== undefined && t.value !== q.amount) continue;
-        const at = t.blockTime ? new Date(t.blockTime).getTime() : NaN;
-        if (!Number.isFinite(at) || at < start || at > end) continue;
         const receipt = await rpc(q.chainId, "eth_getTransactionReceipt", [t.hash], `:${t.hash}`);
         if (!receipt.ok) return receipt;
         if (!receiptConfirms(receipt.body.result, { usdc: q.usdc, to: q.to, value: t.value })) continue;
         out.push({ txHash: t.hash, blockNumber: t.blockNumber, blockTime: new Date(at).toISOString(), value: t.value, finalized: t.blockNumber <= finalized });
       }
-      return { ok: true, value: out };
+      return { ok: true, value: { transfers: out, windowFinalized: windowEnded && finalized >= toBlock && allFinal, fromBlock, toBlock } };
     },
   };
 }

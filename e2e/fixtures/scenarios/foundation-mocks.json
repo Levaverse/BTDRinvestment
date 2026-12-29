@@ -148,6 +148,15 @@
             "result": "0xa"
           }
         },
+        "rpc eth_getBlockByNumber": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "number": "0x20"
+            }
+          }
+        },
         "rpc alchemy_getAssetTransfers": {
           "timeout": true
         }
@@ -201,6 +210,7 @@
             }
           },
           {
+            "match": "\"pageKey\":\"page-2\"",
             "body": {
               "jsonrpc": "2.0",
               "id": 1,
@@ -382,6 +392,15 @@
             "jsonrpc": "2.0",
             "id": 1,
             "result": "0x14a34"
+          }
+        },
+        "rpc eth_getBlockByNumber": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "number": "0x20"
+            }
           }
         },
         "rpc alchemy_getAssetTransfers": {

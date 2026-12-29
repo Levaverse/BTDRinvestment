@@ -127,13 +127,16 @@ export const receiveSample: Sample = async (ctx) => {
 export const chainSample: Sample = async (ctx) => {
   const queries = (data(ctx).queries as Array<Record<string, JsonValue>> | undefined) ?? [];
   const out: JsonValue[] = [];
+  const windows: Record<string, JsonValue> = {};
   for (const q of queries) {
     const r = await ctx.adapters.chain.usdcTransfersTo({
       chainId: Number(q.chainId), to: str(q.to), usdc: str(q.usdc), windowStart: str(q.windowStart), windowEnd: str(q.windowEnd), amount: typeof q.amount === "string" ? q.amount : undefined,
     });
-    out.push({ name: str(q.name), ok: r.ok, reason: r.ok ? null : r.reason, transfers: r.ok ? r.value.map((t) => ({ txHash: t.txHash, blockTime: t.blockTime, value: t.value, finalized: t.finalized })) : [] });
+    out.push({ name: str(q.name), ok: r.ok, reason: r.ok ? null : r.reason, transfers: r.ok ? r.value.transfers.map((t) => ({ txHash: t.txHash, blockTime: t.blockTime, value: t.value, finalized: t.finalized })) : [] });
+    // 整个窗口是否已结束并全部最终确认（W-24，第二次审查 F7）；不可用的记 null。
+    windows[str(q.name)] = r.ok ? r.value.windowFinalized : null;
   }
-  return { status: "ok", details: { results: out } };
+  return { status: "ok", details: { results: out, windows } };
 };
 
 // 公开的测试私钥（常见开发链的第 2 个默认账户），只用来签合成的赎回消息，不放任何资金。
