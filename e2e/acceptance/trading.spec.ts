@@ -1,6 +1,10 @@
+import { privateKeyToAccount } from "viem/accounts";
+import { redeemTypedData } from "../../src/lib/follow/eip712";
+import { MOCK_PRIVY_APP_ID, MOCK_SIGNERS } from "../../src/lib/follow/mock-wallet";
 import { skipUnlessDelivered } from "../support/delivered";
 import { expect, test } from "../support/fixtures";
 import type { JobRow, Run } from "../support/run";
+import { code } from "../support/totp";
 
 skipUnlessDelivered("trading");
 
@@ -453,14 +457,60 @@ test("trading:lock-wait 先锋仓条件齐备，但跟投已截止、快照读�
   expect(buys.map((p) => n(p.get("quantity")))).toEqual([32]);
 });
 
-test("trading:follow-chain 只预置起点和外部 Mock：认领、转入子账户、截止冻结、买入分摊、赎回、卖出、付款单，每一步都由真实板块代码写入；重跑没有第二笔成交、第二张付款单", async ({ run }) => {
-  await run.scenario("trading-follow-chain");
+test("trading:follow-chain 只预置起点和外部 Mock：认领、转入子账户、截止冻结、买入分摊、赎回、卖出、付款单，每一步都由真实板块代码写入；重跑没有第二笔成交、第二张付款单", async ({ page, run }) => {
+  // 第五轮审查 F2 改正（发起人 2026-12-29 改定"现在就改"，计划 4.5"只预置起点和外部 Mock"）：原来场景在中途直接预置跟投登记、
+  // "已转入子账户"指令和动态码、赎回和一次性编号，验不到这些业务入口；现在场景只预置起点，用例经 docs/wiring.md 的
+  // W-35（POST /api/follow/claims）、W-36（POST /api/commands）、W-37（POST /api/follow/redemptions）提交，其余断言不变。
+  // 固定时钟的场景里，指令和赎回的提交时刻是最近跑完那一步的时钟（src/lib/contracts/web-clock.ts），动态码和签名时间都按这一刻算。
+  const SCENARIO = "trading-follow-chain";
+  const step = (name: string) => run.scenario(SCENARIO, { step: name });
+  const as = async (identity: "owner" | "follower") => {
+    await page.context().clearCookies();
+    await run.login(identity);
+  };
+  await step("start");
+  await as("follower");
+  const claimRes = await page.request.post("/api/follow/claims", { data: { chainId: 8453, amount: "500.00", payoutAddress: "0x00000000000000000000000000000000000000c3" }, failOnStatusCode: false });
+  expect(claimRes.status(), await claimRes.text()).toBe(201);
+  const claimId = String(((await claimRes.json()) as Row).claimId ?? "");
+  expect(claimId).not.toBe("");
+  await step("claim");
+  await as("owner");
+  // claim 步的时钟 2027-02-01T16:30:00Z 就是这条指令的提交时刻；动态码取这一刻的（场景 data.totpSecret 与 e2e/support/totp.ts 同一个合成密钥）。
+  const movedInAt = Date.parse("2027-02-01T16:30:00.000Z");
+  const movedInRes = await page.request.post("/api/commands", {
+    data: { kind: "moved-in", target: claimId, payload: { claimId, binanceTxId: "0xd7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7" }, code: code((movedInAt - Date.now()) / 1000) },
+    failOnStatusCode: false,
+  });
+  expect(movedInRes.status(), await movedInRes.text()).toBe(202);
+  const movedInId = String(((await movedInRes.json()) as Row).commandId ?? "");
+  expect(movedInId).not.toBe("");
+  for (const name of ["moved-in", "decide", "freeze", "buy", "redeem-open"]) await step(name);
+  await as("follower");
+  // redeem-open 步的时钟 2027-03-01T15:00:30Z 是提交时刻；签名时间早 30 秒，在 5 分钟以内。
+  // 跟投人 A 的签名专用钱包（场景预置的批准名单登记的就是这个地址；公开的开发链测试私钥，见 src/lib/follow/mock-wallet.ts）。
+  const signer = Object.values(MOCK_SIGNERS).find((x) => x.address === "0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  expect(signer).toBeDefined();
+  const account = privateKeyToAccount(signer?.privateKey ?? "0x");
+  const message = { appId: MOCK_PRIVY_APP_ID, signer: account.address as string, nonce: "nonce-chain-0001", signedAt: "2027-03-01T15:00:00Z" };
+  const redeemRes = await page.request.post("/api/follow/redemptions", { data: { chainId: 8453, message, signature: await account.signTypedData(redeemTypedData(8453, message)) }, failOnStatusCode: false });
+  expect(redeemRes.status(), await redeemRes.text()).toBe(201);
+  const redemptionId = String(((await redeemRes.json()) as Row).redemptionId ?? "");
+  expect(redemptionId).not.toBe("");
+  for (const name of ["redeem", "redeem-sell", "settle", "rerun"]) await step(name);
+
   const back = await run.read();
   const t = back.tables;
   const a = back.refs["@follower-a"];
-  expect(["confirmed", "moved_in"]).toContain(String((t.follow_claims ?? []).find((c) => c.id === back.refs["@claim"])?.status));
+  // 经入口写下的行：网页写的是 <板块>.web，场景没有预置（docs/wiring.md"场景约定·谁写的"）。
+  expect((t.follow_claims ?? []).map((c) => [c.id, c.produced_by])).toEqual([[claimId, "follow.web"]]);
+  expect((t.commands ?? []).find((c) => c.id === movedInId)).toMatchObject({ kind: "moved-in", produced_by: "console.web", target: claimId });
+  expect((t.redemptions ?? []).find((r) => r.id === redemptionId)).toMatchObject({ trigger_kind: "self", produced_by: "follow.web", nonce: "nonce-chain-0001" });
+  expect((t.redeem_nonces ?? []).map((x) => [x.nonce, x.produced_by])).toEqual([["nonce-chain-0001", "follow.web"]]);
+  for (const table of ["follow_claims", "commands", "command_secrets", "redemptions", "redeem_nonces"]) expect((t[table] ?? []).filter((r) => r.produced_by === "fixture"), table).toEqual([]);
+  expect(["confirmed", "moved_in"]).toContain(String((t.follow_claims ?? []).find((c) => c.id === claimId)?.status));
   expect((t.follow_deposits ?? []).filter((d) => d.produced_by === "follow.commands").map((d) => d.status)).toEqual(["credited"]);
-  expect((t.commands ?? []).find((c) => c.id === back.refs["@moved-in"])).toMatchObject({ verify_status: "verified", exec_status: "done" });
+  expect((t.commands ?? []).find((c) => c.id === movedInId)).toMatchObject({ verify_status: "verified", exec_status: "done" });
   const lock = (t.follow_locks ?? []).find((l) => l.is_current === true);
   expect(lock).toMatchObject({ state: "frozen", produced_by: "follow.lock" });
   expect(usd(lock?.total_principal)).toBe("1500.00");

@@ -210,3 +210,27 @@ describe("a6 交易场景：下单那一步的前提成立", () => {
     expect(fundingTotal(s, t)).toBe("902.23");
   });
 });
+
+describe("trading-follow-chain 只预置起点和外部 Mock（第五轮审查 F2，计划 4.5）", () => {
+  const s = loadScenario("trading-follow-chain");
+  const WEB_TABLES = ["follow_claims", "commands", "command_secrets", "redemptions", "redeem_nonces"];
+  it("起点和每一步都不预置跟投登记、指令、动态码、赎回、一次性编号：它们由锁定用例经 W-35、W-36、W-37 提交", () => {
+    expect(WEB_TABLES.filter((t) => t in s.seed)).toEqual([]);
+    expect(s.steps.flatMap((st) => WEB_TABLES.filter((t) => t in (st.seed ?? {})).map((t) => `${st.name}:${t}`))).toEqual([]);
+  });
+  it("给网页提交留出的两步不跑任务：start 在场景时钟（登记时刻 16:00，认领窗口 15:40–17:00），redeem-open 在 2027-03-01 15:00:30（赎回的提交时刻）", () => {
+    expect(s.clock).toBe("2027-02-01T16:00:00Z");
+    expect(s.clockIsNow).toBe(false);
+    expect(step(s, "start")).toMatchObject({ jobs: [] });
+    expect(step(s, "start").clock).toBeUndefined();
+    expect(step(s, "redeem-open")).toMatchObject({ jobs: [], clock: "2027-03-01T15:00:30.000Z" });
+    const order = s.steps.map((x) => x.name);
+    expect(order.indexOf("start")).toBe(0);
+    expect(order.indexOf("claim")).toBeLessThan(order.indexOf("moved-in"));
+    expect(order.indexOf("redeem-open")).toBe(order.indexOf("redeem") - 1);
+  });
+  it("子账户充值记录就是用例在指令里填的那笔（txId 0xd7…），转入的是这条链的 USDC", () => {
+    const deposits = obj(s.mocks.exchange)["GET /sapi/v1/capital/deposit/hisrec"] as { body: Obj[] };
+    expect(deposits.body.map((d) => [d.txId, d.coin, d.network, d.amount])).toEqual([["0x" + "d7".repeat(32), "USDC", "BASE", "500"]]);
+  });
+});

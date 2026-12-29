@@ -59,19 +59,6 @@
         "state": "open"
       }
     ],
-    "follow_claims": [
-      {
-        "id": "@claim",
-        "follower_id": "@follower-a",
-        "chain_id": 8453,
-        "amount": "500.000000",
-        "payout_address": "0x00000000000000000000000000000000000000c3",
-        "registered_at": "2027-02-01T16:00:00.000Z",
-        "window_start": "2027-02-01T15:40:00.000Z",
-        "window_end": "2027-02-01T17:00:00.000Z",
-        "status": "searching"
-      }
-    ],
     "disclosures": [
       {
         "accession": "0001899123-27-000041",
@@ -1575,6 +1562,10 @@
   },
   "steps": [
     {
+      "name": "start",
+      "jobs": []
+    },
+    {
       "name": "claim",
       "clock": "2027-02-01T16:30:00.000Z",
       "jobs": [
@@ -1584,26 +1575,6 @@
     {
       "name": "moved-in",
       "clock": "2027-02-01T17:05:00.000Z",
-      "seed": {
-        "commands": [
-          {
-            "id": "@moved-in",
-            "kind": "moved-in",
-            "target": "@claim",
-            "payload": {
-              "claimId": "@claim",
-              "binanceTxId": "0xd7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7"
-            },
-            "submitted_at": "2027-02-01T17:00:00.000Z"
-          }
-        ],
-        "command_secrets": [
-          {
-            "command_id": "@moved-in",
-            "code": "051049"
-          }
-        ]
-      },
       "jobs": [
         "console.commands",
         "follow.commands"
@@ -1651,35 +1622,13 @@
       }
     },
     {
+      "name": "redeem-open",
+      "clock": "2027-03-01T15:00:30.000Z",
+      "jobs": []
+    },
+    {
       "name": "redeem",
       "clock": "2027-03-01T15:01:00.000Z",
-      "seed": {
-        "redemptions": [
-          {
-            "id": "@redemption",
-            "follower_id": "@follower-a",
-            "trigger_kind": "self",
-            "signature": "0xed3a3733504f78f613dbc8896dd2d46cf95e444c7893a08dc429f1eb6e9bc1a912fa32613066d2f72faa704c61e01a3a51d80d67610fc276d1456ffee4dc15411c",
-            "typed_message": {
-              "appId": "app_mock_e2e",
-              "signer": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-              "nonce": "nonce-chain-0001",
-              "signedAt": "2027-03-01T15:00:00Z"
-            },
-            "app_id": "app_mock_e2e",
-            "chain_id": 8453,
-            "nonce": "nonce-chain-0001",
-            "signed_at": "2027-03-01T15:00:00Z",
-            "submitted_at": "2027-03-01T15:00:30.000Z"
-          }
-        ],
-        "redeem_nonces": [
-          {
-            "follower_id": "@follower-a",
-            "nonce": "nonce-chain-0001"
-          }
-        ]
-      },
       "jobs": [
         "follow.redemptions"
       ]
