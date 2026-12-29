@@ -43,10 +43,29 @@ export function parseColumns(recent: unknown): FilingRow[] | null {
   });
 }
 
+/** 清单里判断一份新披露必需的三列（文件编号、类型、提交日期）；每一行都要写得对。 */
+export const REQUIRED_COLUMNS = ["accessionNumber", "form", "filingDate"] as const;
+const ACCESSION = /^\d{10}-\d{2}-\d{6}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * SEC-03（第四次审查 F15）：给监测用的严格版。三列必须都在、都是数组、长度一致；每一行文件编号、类型、日期写法都要对，
+ * 有一处不对就拒绝整份（读不出的新披露不能当作扫完）。parseColumns 只做按列拼行，给单独核对某几列用。
+ */
+export function parseFilingColumns(recent: unknown): FilingRow[] | null {
+  const r = (recent && typeof recent === "object" && !Array.isArray(recent) ? recent : null) as Record<string, unknown> | null;
+  if (!r || REQUIRED_COLUMNS.some((c) => !Array.isArray(r[c]))) return null;
+  const rows = parseColumns(r);
+  if (!rows) return null;
+  const forms = r.form as unknown[];
+  const ok = rows.every((row, i) => ACCESSION.test(row.accession) && typeof forms[i] === "string" && row.form.trim() !== "" && DAY.test(row.filingDate));
+  return ok ? rows : null;
+}
+
 export function parseSubmissions(body: unknown): Submissions | null {
   const f = (body as { filings?: { recent?: unknown; files?: unknown } })?.filings;
   if (!f) return null;
-  const filings = parseColumns(f.recent);
+  const filings = parseFilingColumns(f.recent);
   if (!filings) return null;
   const olderFiles = Array.isArray(f.files) ? f.files.map((x) => String((x as { name?: unknown })?.name ?? "")).filter(Boolean) : [];
   return { filings, olderFiles };
@@ -55,13 +74,21 @@ export function parseSubmissions(body: unknown): Submissions | null {
 /** SEC-06：6-K 与 6-K/A 都读；没见过的类型记下来并提醒，不忽略。 */
 export const isDisclosureForm = (form: string) => form === "6-K" || form === "6-K/A" || KNOWN_FORMS.has(form);
 
-/** SEC-07：列目录，读全部 htm 附件；有读不了的附件（pdf、图片）就标"没读全"。 */
+/**
+ * SEC-07：列目录，读全部 htm 附件；有读不了的附件就标"没读全"。EDGAR 自己生成的目录页（<编号>-index.htm、-index-headers.html）
+ * 与整份提交文本（<编号>.txt）不是附件，不读也不算缺。除此以外不是 htm 的一律算读不了（pdf、图片、TIFF、表格、压缩包……），
+ * 不只认一张后缀表（第四次审查 F16）。
+ */
+const EDGAR_ENVELOPE = /^\d{10}-\d{2}-\d{6}(-index(-headers)?\.html?|\.txt)$/i;
 export function planDocuments(index: unknown): { read: string[]; unreadable: string[]; complete: boolean } {
   const items = (index as { directory?: { item?: unknown } })?.directory?.item;
   if (!Array.isArray(items)) return { read: [], unreadable: [], complete: false };
-  const names = items.map((x) => String((x as { name?: unknown })?.name ?? "")).filter(Boolean);
-  const read = names.filter((n) => /\.html?$/i.test(n));
-  const unreadable = names.filter((n) => /\.(pdf|jpe?g|png|gif|xlsx?|zip)$/i.test(n));
+  const names = items.map((x) => String((x as { name?: unknown })?.name ?? ""));
+  // 目录里有一条读不出名字：不知道漏了什么，没读全。
+  if (names.some((n) => n === "")) return { read: [], unreadable: [], complete: false };
+  const files = names.filter((n) => !EDGAR_ENVELOPE.test(n));
+  const read = files.filter((n) => /\.html?$/i.test(n));
+  const unreadable = files.filter((n) => !/\.html?$/i.test(n));
   return { read, unreadable, complete: read.length > 0 && unreadable.length === 0 };
 }
 

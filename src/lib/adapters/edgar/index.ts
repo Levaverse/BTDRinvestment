@@ -1,5 +1,5 @@
 import type { Transport } from "../transport";
-import { expectJson, parseColumns, parseSubmissions, planDocuments, secHeaders, type FilingRow, type Submissions } from "./parse";
+import { expectJson, parseFilingColumns, parseSubmissions, planDocuments, secHeaders, type FilingRow, type Submissions } from "./parse";
 
 // EDGAR 适配器（W-16）：提交清单、较早清单、文件目录、文件正文。每秒最多 2 次（http.ts 限速）。
 export const BTDR_CIK = "0001899123";
@@ -34,7 +34,7 @@ export function createEdgar(transport: Transport, opts: { real: boolean; contact
       if (!/^[A-Za-z0-9._-]+\.json$/.test(name)) return { ok: false, reason: "bad-file-name" };
       const res = expectJson(await get(`GET /submissions/${name}`, `https://data.sec.gov/submissions/${name}`));
       if (!res.ok) return res;
-      const rows = parseColumns(res.value);
+      const rows = parseFilingColumns(res.value);
       return rows ? { ok: true, value: rows } : { ok: false, reason: "columns-uneven-or-missing" };
     },
     async filingIndex(accession, cik = BTDR_CIK) {
@@ -46,6 +46,8 @@ export function createEdgar(transport: Transport, opts: { real: boolean; contact
       const res = await get(`GET /document/${accession}/${name}`, `${folder(accession, cik)}/${name}`);
       if (res.timedOut) return { ok: false, reason: "timeout" };
       if (res.status !== 200) return { ok: false, reason: `http-${res.status}` };
+      // HTTP 200 的空正文不算读到（第四次审查 F16）：附件要读全才交取数。
+      if (res.text.trim() === "") return { ok: false, reason: "empty-body" };
       if (/Undeclared Automated Tool|Request Rate Threshold Exceeded/i.test(res.text)) return { ok: false, reason: "blocked-page" };
       return { ok: true, value: { contentType: res.headers["content-type"] ?? "", text: res.text, bytes: Buffer.byteLength(res.text) } };
     },
