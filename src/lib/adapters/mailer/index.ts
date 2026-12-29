@@ -1,4 +1,4 @@
-import { guardEgress } from "../http";
+import { assertEgressAllowed, countEgress } from "../http";
 
 // 发信适配器（W-18、GM-01 到 GM-04）：结果只分三种——已发出（250 只代表服务器收下，不等于送到）、明确失败、结果不明。
 export type MailMessage = { to: string; subject: string; text: string };
@@ -13,11 +13,14 @@ export function validSmtpConfig(c: { host: string; port: number; secure: boolean
   return c.host === "smtp.gmail.com" && c.port === 465 && c.secure === true;
 }
 
-/** GM-01、GM-04：535 等 5xx 是明确失败；250 记已发出；超时或连接中断记结果不明。 */
+/**
+ * GM-01、GM-04：服务器明确回了 4xx、5xx（535 登录失败、EHLO 阶段的 421 等）就是明确失败，哪怕 Nodemailer 同时报了断连
+ * （第四次审查 F18：明确拒绝要计入 plan 4.7 的连续失败）；250 记已发出；没有回码的超时或连接中断记结果不明。
+ */
 export function classifySmtp(result: { smtpCode?: number; timedOut?: boolean; dropped?: boolean }): MailOutcome["outcome"] {
+  if (typeof result.smtpCode === "number" && result.smtpCode >= 400 && result.smtpCode < 600) return "failed";
   if (result.timedOut || result.dropped) return "unknown";
   if (result.smtpCode === 250) return "sent";
-  if (typeof result.smtpCode === "number" && result.smtpCode >= 400) return "failed";
   return "unknown";
 }
 
@@ -41,11 +44,13 @@ export function createRealMailer(opts: { user?: string; password?: string }): Ma
   return {
     real: true,
     async send(message) {
-      guardEgress("mailer", "socket");
+      assertEgressAllowed("mailer", "socket");
       if (!opts.user || !opts.password) return { outcome: "failed", detail: "mail-credentials-missing" };
       const nodemailer = await import("nodemailer");
       const transport = nodemailer.createTransport({ ...SMTP_CONFIG, auth: { user: opts.user, pass: opts.password }, connectionTimeout: 15_000, socketTimeout: 30_000 });
       try {
+        // 真正去连接、发信时才计入实际外呼（第四次审查 F19）。
+        countEgress("mailer", "socket");
         const info = await transport.sendMail({ from: opts.user, to: message.to, subject: message.subject, text: message.text });
         const code = Number(/^(\d{3})/.exec(String(info.response ?? ""))?.[1] ?? "0");
         return { outcome: classifySmtp({ smtpCode: code }), detail: `smtp ${code}` };

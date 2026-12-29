@@ -44,11 +44,16 @@ export function parseClaudeMessage<T>(res: HttpResponse, schema: z.ZodType<T>): 
   if (res.status !== 200 || res.timedOut) return { ok: false, ...classifyClaudeError(res) };
   const json = parseJson(res.text);
   if (!json.ok) return { ok: false, reason: "not-json", retryable: true, notifyOwner: false };
-  const m = json.value as { stop_reason?: unknown; content?: Array<{ type?: unknown; text?: unknown }>; usage?: Record<string, unknown> };
-  const usage = m.usage ? Object.fromEntries(Object.entries(m.usage).filter(([, v]) => typeof v === "number")) as Usage : null;
+  // 形状不对（不是对象、content 不是数组、content 里有 null 或不是对象的块）都算格式不对、可以重读，不抛异常（第四次审查 F21）。
+  if (!json.value || typeof json.value !== "object" || Array.isArray(json.value)) return { ok: false, reason: "format", retryable: true, notifyOwner: false };
+  const m = json.value as { stop_reason?: unknown; content?: unknown; usage?: unknown };
+  const usage = m.usage && typeof m.usage === "object" && !Array.isArray(m.usage) ? (Object.fromEntries(Object.entries(m.usage).filter(([, v]) => typeof v === "number")) as Usage) : null;
   if (m.stop_reason === "refusal") return { ok: false, reason: "refusal", retryable: true, notifyOwner: false };
   if (m.stop_reason !== "end_turn") return { ok: false, reason: "not-end-turn", retryable: true, notifyOwner: false };
-  const text = (m.content ?? []).filter((c) => c.type === "text").map((c) => String(c.text ?? "")).join("");
+  if (!Array.isArray(m.content) || m.content.some((c) => !c || typeof c !== "object" || Array.isArray(c))) return { ok: false, reason: "format", retryable: true, notifyOwner: false };
+  const blocks = m.content as Array<{ type?: unknown; text?: unknown }>;
+  if (blocks.some((c) => c.type === "text" && typeof c.text !== "string")) return { ok: false, reason: "format", retryable: true, notifyOwner: false };
+  const text = blocks.filter((c) => c.type === "text").map((c) => c.text as string).join("");
   const data = parseJson(text);
   if (!data.ok) return { ok: false, reason: "format", retryable: true, notifyOwner: false };
   const valid = schema.safeParse(data.value);
