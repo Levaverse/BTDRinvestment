@@ -157,7 +157,7 @@ describe("交接说明与预检一致：连共享测试库的预览必须设 WOR
     expect(identityProblems({ ...ok, workerRole: "test_web" }, env)).toEqual(["后台连接的数据库角色是 test_web"]);
     expect(identityProblems({ ...ok, workerRole: "test_web" }, { ...env, CI: undefined })).toEqual(["后台连接的数据库角色是 test_web"]);
   });
-  it("F2 交接报告没有一行让 WORKER_DATABASE_URL 可不设、或说预览会回落到 DATABASE_URL", () => {
+  it("F2 交接报告把 WORKER_DATABASE_URL 写成必须设，不许省略", () => {
     const lines = readFileSync("docs/stage0-report.md", "utf8").split("\n").filter((l) => l.includes("`WORKER_DATABASE_URL`"));
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.filter((l) => /可不设|预览会回落/.test(l))).toEqual([]);
