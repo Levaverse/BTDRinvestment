@@ -36,6 +36,14 @@ export function connectionHost(url: string | undefined): string | null {
   }
 }
 
+/**
+ * 这条连接串连到的数据库项目编号：实际主机（connectionHost）的第一段，去掉 -pooler（直连与池化是同一个项目）。
+ * /api/health 和调试接口的身份读回共用这一个取法（地基返修收尾：a1 F28 与 a4 F7 统一）；只报编号，不报连接串的其余部分。
+ */
+export function connectionProject(url: string | undefined): string | null {
+  return connectionHost(url)?.split(".")[0]?.replace(/-pooler$/, "") || null;
+}
+
 /** 实际主机是不是本机回环地址（Unix 套接字路径不算：只认三种回环写法）。 */
 export function connectsToLoopback(url: string | undefined): boolean {
   const host = connectionHost(url);

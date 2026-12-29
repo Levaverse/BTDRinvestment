@@ -17,7 +17,7 @@ export type EnvVar = {
 
 export const ENV_VARS: readonly EnvVar[] = [
   { name: "DATABASE_URL", who: "网页的数据库连接（test_web 或 prod_web，池化）", where: ["local", "preview", "production"], serverOnly: true, missing: "读写数据库的页面与接口报错；/api/health?deep=1 返回 db_unreachable" },
-  { name: "WORKER_DATABASE_URL", who: "后台任务的数据库连接（test_worker 或 prod_worker，池化）", where: ["local", "preview", "runner"], serverOnly: true, missing: "本机与预览回落到 DATABASE_URL；runner 拒绝启动" },
+  { name: "WORKER_DATABASE_URL", who: "后台任务的数据库连接（test_worker 或 prod_worker，池化）", where: ["local", "preview", "runner"], serverOnly: true, missing: "本机与 PR 预览回落到网页连接；integration、manual-test 报错；runner 拒绝启动" },
   { name: "WORKER_LOCK_DATABASE_URL", who: "runner 取会话级咨询锁的直连（不能是 -pooler 主机）", where: ["runner"], serverOnly: true, missing: "runner 拒绝启动", runnerOnly: true },
   { name: "PREVIEW_SLOT_DATABASE_URL", who: "开启预览槽位后 PR 预览的连接（preview_web，池化）", where: ["preview"], serverOnly: true, missing: "开启槽位时 PR 预览报错，不回落到共享测试库" },
   { name: "PREVIEW_SCHEMA_MODE", who: "预览槽位开关：slots 或不设（integration 照旧走共享库）", where: ["preview", "github"], serverOnly: true, missing: "按 shared 处理" },
@@ -58,6 +58,7 @@ export const ENV_VARS: readonly EnvVar[] = [
   { name: "POSITION_SOURCE", who: "股数来源：api 或 fills（V-2 定）", where: ["runner"], serverOnly: true, missing: "按 fills", runnerOnly: true },
   { name: "RUNNER_ENV", who: "生产 runner 的 systemd 单元设 production", where: ["runner"], serverOnly: true, missing: "按本机处理（调试入口可能打开）", runnerOnly: true },
   { name: "RUNNER_REVISION", who: "deploy.sh 写入的部署提交号", where: ["runner"], serverOnly: true, missing: "健康信息里提交号为空", runnerOnly: true },
+  { name: "RATE_LIMIT_STATE_FILE", who: "限速冷却截止时间的状态文件（跨轮保留 429 的等待；systemd 单元写明 /var/lib/btdr-runner/rate-limits.json）", where: ["runner"], serverOnly: true, missing: "生产 runner（ADAPTER_MODE=real 且 RUNNER_ENV=production）用 /var/lib/btdr-runner/rate-limits.json；其余环境只放内存", runnerOnly: true },
   { name: "FOLLOW_ROLLBACK_FLOOR", who: "跟投回退下限的提交号（有人存过钱后 rollback.sh 不回退到它之前）", where: ["runner"], serverOnly: true, missing: "rollback.sh 不检查下限", runnerOnly: true },
   { name: "EXPECTED_DATABASE_HOST", who: "e2e 开跑前核对数据库是测试项目（仓库变量，测试库直连主机）", where: ["github", "e2e"], serverOnly: true, missing: "e2e 预检整轮中止" },
   { name: "VERCEL_AUTOMATION_BYPASS_SECRET", who: "e2e 访问受保护测试预览的放行头（附录 B.7）", where: ["github", "e2e"], serverOnly: true, missing: "受保护的预览返回 401" },

@@ -1,4 +1,6 @@
 import "server-only";
+import { workerConnectionUrl } from "@/lib/db/admin";
+import { connectionProject } from "@/lib/db/core";
 import { withWebTransaction } from "@/lib/db/server";
 import { chooseWebConnection, previewSchemaMode, sharedDatabaseVars, slotsActive } from "@/lib/db/slots";
 import { DatabaseUnavailableError } from "@/lib/db/types";
@@ -7,13 +9,24 @@ import { authAdapter } from "@/lib/auth/session";
 import { deployEnv, isProduction, revision } from "@/lib/runtime";
 
 /**
- * 网页连接的数据库项目编号（plan 3.1"/api/health 报项目编号，和仓库变量比对"，第四次审查 F28）：按实际的连接选择规则取连接串，
- * 只报主机名第一段（去掉 -pooler），不报主机名其余部分、库名、角色和连接串。生产不报（正式站只跑只读检查，用不到它）。
+ * 数据库项目编号（plan 3.1"/api/health 报项目编号，和仓库变量比对"，第四次审查 F28、a4 F7）：按实际的连接选择规则取连接串，
+ * 再按 pg 实际连接的主机取编号（src/lib/db/core.ts#connectionProject，查询参数里的 host= 也算），只报编号，
+ * 不报主机名其余部分、库名、角色和连接串。生产不报（正式站只跑只读检查，用不到它）。
  */
 export function databaseProject(env: Record<string, string | undefined> = process.env): string | null {
   if (isProduction(env)) return null;
   try {
-    return new URL(chooseWebConnection(env).url ?? "").hostname.split(".")[0]?.replace(/-pooler$/, "") || null;
+    return connectionProject(chooseWebConnection(env).url);
+  } catch {
+    return null;
+  }
+}
+
+/** 后台连接（场景真正写入用的那条）的项目编号：取法同上；这个部署取不出后台连接（例如 integration 缺 WORKER_DATABASE_URL）时为 null。生产不报。 */
+export function workerProject(env: Record<string, string | undefined> = process.env): string | null {
+  if (isProduction(env)) return null;
+  try {
+    return connectionProject(workerConnectionUrl(env));
   } catch {
     return null;
   }
@@ -43,6 +56,7 @@ export async function shallowHealth(): Promise<Record<string, unknown>> {
     ...(slotError ? { slotError } : {}),
     sharedDatabaseVars: sharedDatabaseVars(),
     databaseProject: databaseProject(),
+    workerProject: workerProject(),
     auth: authAdapter(),
     adapters: adapterModes(),
   };

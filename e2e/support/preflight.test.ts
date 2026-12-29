@@ -15,7 +15,10 @@ const without = (name: string) => Object.fromEntries(Object.entries(allMock).fil
 describe("写入前预检", () => {
   it("两条连接都是测试角色、测试项目：通过", () => {
     expect(identityProblems(ok, env)).toEqual([]);
-    expect(identityProblems({ ...ok, workerRole: "test_web", workerProject: "ep-test-1" }, env)).toEqual([]);
+    // 地基返修收尾（a4 F13）改正：原来这里认 test_web 当后台角色，plan 第 6 节的角色表里没有这种组合（integration、manual-test、本机的后台只许 test_worker），改为期望中止。
+    expect(identityProblems({ ...ok, workerRole: "test_web", workerProject: "ep-test-1" }, env)).toEqual(["后台连接的数据库角色是 test_web"]);
+    // PR 预览只有 preview_web 一个登录，后台也用它：通过。
+    expect(identityProblems({ ...ok, databaseRole: "preview_web", workerRole: "preview_web" }, env)).toEqual([]);
   });
   it("后台连接是生产角色或连着别的项目：中止（旧实现只看网页连接）", () => {
     expect(identityProblems({ ...ok, workerRole: "prod_worker" }, env)).toEqual(["后台连接的数据库角色是 prod_worker"]);
@@ -88,5 +91,34 @@ describe("远程目标的提交号与测试项目不能缺项放行（a5 F4）",
     expect(identityProblems({ databaseRole: "test_web", workerRole: "test_worker" }, { BASE_URL: "https://preview.example.invalid" })).toEqual([why]);
     expect(identityProblems(ok, {})).toEqual([why]);
     expect(identityProblems(ok, { CI: "true" })).toEqual([why]);
+  });
+});
+
+describe("后台角色按 plan 第 6 节的角色表成对核对（地基返修收尾，a4 F13）", () => {
+  it("preview_worker、test_web 当后台、生产角色：中止", () => {
+    for (const workerRole of ["preview_worker", "test_web", "prod_worker", "prod_web"])
+      expect(identityProblems({ ...ok, workerRole }, env), workerRole).toEqual([`后台连接的数据库角色是 ${workerRole}`]);
+  });
+  it("网页和后台不成对：网页 preview_web 配 test_worker、网页 test_web 配 preview_web，都中止", () => {
+    expect(identityProblems({ ...ok, databaseRole: "preview_web", workerRole: "test_worker" }, env)).toEqual(["网页连接是 preview_web、后台连接是 test_worker：plan 第 6 节的角色表里没有这种组合"]);
+    expect(identityProblems({ ...ok, databaseRole: "test_web", workerRole: "preview_web" }, env)).toEqual(["网页连接是 test_web、后台连接是 preview_web：plan 第 6 节的角色表里没有这种组合"]);
+  });
+  it("integration 部署：两条连接必须是 test_web、test_worker", () => {
+    expect(identityProblems(ok, { ...env, INTEGRATION: "true" })).toEqual([]);
+    expect(identityProblems({ ...ok, databaseRole: "preview_web", workerRole: "preview_web" }, { ...env, INTEGRATION: "true" })).toEqual(["integration 部署的两条连接必须是 test_web 和 test_worker"]);
+  });
+});
+
+describe("健康探针报的项目编号也和仓库变量比（a1 F28、a4 F7）", () => {
+  const withProjects = { ...health, databaseProject: "ep-test-1", workerProject: "ep-test-1" };
+  it("两条都是登记的测试项目：通过；EXPECTED_DATABASE_HOST 写成池化主机也一样", () => {
+    expect(healthProblems(withProjects, { ...shaEnv, EXPECTED_DATABASE_HOST: "ep-test-1.example.neon.tech" })).toEqual([]);
+    expect(healthProblems(withProjects, { ...shaEnv, EXPECTED_DATABASE_HOST: "ep-test-1-pooler.example.neon.tech" })).toEqual([]);
+  });
+  it("任一条不是、或者没报：中止", () => {
+    const e = { ...shaEnv, EXPECTED_DATABASE_HOST: "ep-test-1.example.neon.tech" };
+    expect(healthProblems({ ...withProjects, databaseProject: "ep-prod-9" }, e)).toEqual(["健康探针报的网页连接项目不是仓库变量登记的测试项目"]);
+    expect(healthProblems({ ...withProjects, workerProject: null }, e)).toEqual(["健康探针报的后台连接项目不是仓库变量登记的测试项目"]);
+    expect(healthProblems(health, e)).toEqual(["健康探针报的网页连接项目不是仓库变量登记的测试项目", "健康探针报的后台连接项目不是仓库变量登记的测试项目"]);
   });
 });

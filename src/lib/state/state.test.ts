@@ -81,6 +81,11 @@ describe("系统状态（W-03、W-22）", () => {
       expect(acknowledged(r.state, "R2", "0000000000-27-000009")).toBe(false);
       expect((await q.query<{ exec_status: string }>("select exec_status from commands where id = $1", [old])).rows[0]?.exec_status).toBe("pending");
       // 网页记下了页面上列出的最新暂停时间（payload.pauseSeenAt）：即使提交时间按另一个时钟早于它，也算看过。
+      // 地基返修收尾：pauseSeenAt 必须是当时确有的一条暂停原因的时刻；伪造的将来时刻、页面没列过的时刻都当作没写（src/lib/contracts/command.ts#pauseSeenAtOf）。
+      for (const forged of ["2099-01-01T00:00:00Z", new Date(now.getTime() + 1000).toISOString()]) {
+        const id = await verified("2027-01-05T14:30:00Z", { pauseSeenAt: forged });
+        expect(await transition(q, { kind: "resume", scope: s, commandId: id, actor: "owner", producedBy: P, now }), forged).toMatchObject({ ok: false, reason: "resume-older-than-pause" });
+      }
       const seen = await verified("2027-01-05T14:30:00Z", { pauseSeenAt: now.toISOString() });
       expect((await transition(q, { kind: "resume", scope: s, commandId: seen, actor: "owner", producedBy: P, now })).ok).toBe(true);
     });

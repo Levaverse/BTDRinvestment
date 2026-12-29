@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
-import { realChainRecords, realChainScope } from "./real-chain";
+import { realChainLookup, realChainRecords, realChainScope } from "./real-chain";
 
 // a4 审计 F14：manual-test 的 /debug 读回要绑定这次真实运行和它的范围，不混读共享库里 Mock 跑出来的记录。
 let db: TestDb;
@@ -36,5 +36,20 @@ describe("realChainRecords", () => {
   });
   it("范围写法与 real-chain 适配器一致", () => {
     expect(realChainScope("Run_42.a")).toBe("e2e-run-42-a");
+  });
+});
+
+// 地基返修收尾（a4 "需要别的线配合"第 1 条）：/api/debug/real-chain 的 op=lookup 同样绑定范围、只认真实记录。
+describe("realChainLookup", () => {
+  const look = (id: string, kind: string) => db.as("test_worker", (q) => realChainLookup(q, id, kind), { viewer: "system" });
+  it("这次运行范围里的真实记录：找到，条数只算这个范围", async () => {
+    expect(await look("rc-1", "external")).toMatchObject({ found: true, count: 1, status: "ok", jobs: 1 });
+    expect(await look("rc-1-f", "failure")).toMatchObject({ found: true, count: 1, status: "failed", reason: "not-found" });
+  });
+  it("同一个编号只在别的范围有（e2e-other-run 里 Mock 跑的那条不算进 rc-1）；本范围是 Mock 跑的；编号不合格式：都找不到", async () => {
+    const none = { found: false, count: 0, status: null, reason: null, bytes: null };
+    expect(await look("rc-1", "failure")).toEqual(none);
+    expect(await look("rc-2", "external")).toEqual(none);
+    expect(await look("bad id;", "external")).toEqual(none);
   });
 });

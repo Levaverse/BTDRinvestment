@@ -82,6 +82,24 @@ describe("429 的等待（F8）", () => {
     expect(coolingDown("chain")).toBe(true);
     expect(coolingDown("edgar")).toBe(false);
   });
+  it("跨轮（a1 F25 与 a2 F8 统一按状态文件）：Retry-After 两小时，下一轮新进程过了 10 分钟仍不发出；过了截止时刻再发", async () => {
+    const store = join(dir, "rate-limits.json");
+    let now = Date.parse("2027-01-05T15:00:00Z");
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    fake(() => new Response("", { status: 429, headers: { "Retry-After": "7200" } }));
+    await expect(get("edgar")).rejects.toBeInstanceOf(Deferred);
+    // runner 每轮一个新进程：内存清空，只剩状态文件。
+    now += 10 * 60_000;
+    resetHttpState({ store });
+    await expect(get("edgar")).rejects.toBeInstanceOf(Deferred);
+    expect(sent).toHaveLength(1);
+    now += 2 * 3_600_000;
+    resetHttpState({ store });
+    fake(() => new Response("{}"));
+    await expect(get("edgar")).resolves.toMatchObject({ status: 200 });
+    expect(sent).toHaveLength(2);
+    vi.restoreAllMocks();
+  });
 });
 
 describe("按服务商分开冷却（F9）与优先级（F11）", () => {

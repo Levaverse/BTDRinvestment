@@ -30,3 +30,28 @@ export async function realChainRecords(db: Queryable, runId: string | null): Pro
   }
   return rows;
 }
+
+export type RealChainLookup =
+  | { found: false; count: 0; status: null; reason: null; bytes: null }
+  | { found: true; count: number; status: string; reason: string | null; bytes: number | null; jobs: number };
+
+/**
+ * /api/debug/real-chain 的 op=lookup（附录 B.2）：同时绑定范围和运行编号（范围 = realChainScope(编号)），
+ * 并且只认真实往返写下的记录（REAL_ONLY）。数据库只保证 (scope, run_id, kind) 唯一，
+ * 跨范围按编号查会把别的运行（包括 Mock 跑的）当成这次真实往返的证据（a4 审计 F14 后半，地基返修收尾）。
+ */
+export async function realChainLookup(db: Queryable, runId: string, kind: string): Promise<RealChainLookup> {
+  const none = { found: false, count: 0, status: null, reason: null, bytes: null } as const;
+  if (!REAL_CHAIN_RUN_ID.test(runId)) return none;
+  const scope = realChainScope(runId);
+  if (!isE2eScope(scope)) return none;
+  const rows = (await db.query<{ status: string; reason: string | null; bytes: number | null }>(
+    `select r.status, r.reason, r.bytes from real_chain_records r where r.scope = $1 and r.run_id = $2 and r.kind = $3 and ${REAL_ONLY} order by r.created_at desc`,
+    [scope, runId, kind],
+  )).rows;
+  const first = rows[0];
+  if (!first) return none;
+  const jobs = (await db.query<{ n: string }>("select count(*)::text as n from job_runs where scope = $1", [scope])).rows[0];
+  // count 是这个运行编号、这一类的业务记录条数（附录 B.2），不是上游返回了多少条。
+  return { found: true, count: rows.length, status: first.status, reason: first.reason, bytes: first.bytes, jobs: Number(jobs?.n ?? "0") };
+}

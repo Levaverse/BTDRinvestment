@@ -11,8 +11,11 @@ export type Identity = { databaseRole?: string; databaseProject?: string | null;
 export type PreflightEnv = Record<string, string | undefined>;
 
 const WEB_ROLES = ["test_web", "preview_web"];
-// 预览没设 WORKER_DATABASE_URL 时后台事务回落到网页连接（docs/stage0-report.md 第 2 节第 15 条），所以网页角色也认。
-const WORKER_ROLES = ["test_worker", "preview_worker", "test_web", "preview_web"];
+// 后台角色按 plan 第 6 节的角色表成对核对（地基返修收尾，a4 F13）：PR 预览只有 preview_web 一个登录，后台也用它；
+// integration、manual-test、本机的后台只许 test_worker（网页 test_web 不能顶替后台，src/lib/db/admin.ts 也不再让这两个部署回落）。
+// 其余组合（test_web 当后台、preview_worker、生产角色、网页和后台不成对）一律中止。
+const WORKER_ROLES = ["test_worker", "preview_web"];
+const ROLE_PAIRS: Record<string, string> = { preview_web: "preview_web", test_web: "test_worker" };
 /** plan 3.1 列的全部适配器：/api/health 的 adapters 要逐个报 mock。 */
 export const REQUIRED_ADAPTERS: readonly string[] = ADAPTERS;
 
@@ -34,8 +37,17 @@ export function remoteTarget(env: PreflightEnv): boolean {
   }
 }
 
+/** 仓库变量 EXPECTED_DATABASE_HOST 的项目编号：主机名第一段，去掉 -pooler（与 src/lib/db/core.ts#connectionProject 同一取法）。 */
+const expectedProject = (env: PreflightEnv): string | undefined => env.EXPECTED_DATABASE_HOST?.split(".")[0]?.replace(/-pooler$/, "") || undefined;
+
 export function healthProblems(health: Health, env: PreflightEnv): string[] {
   const out: string[] = [];
+  // /api/health 报两条连接的项目编号（a1 F28、a4 F7）：给了 EXPECTED_DATABASE_HOST 就先在这里比一次，不只靠带调试令牌的身份接口。
+  const expected = expectedProject(env);
+  if (expected) {
+    if (health.databaseProject !== expected) out.push("健康探针报的网页连接项目不是仓库变量登记的测试项目");
+    if (health.workerProject !== expected) out.push("健康探针报的后台连接项目不是仓库变量登记的测试项目");
+  }
   if (!["preview", "local"].includes(String(health.environment))) out.push(`环境是 ${String(health.environment)}`);
   if (env.DEPLOYMENT_SHA) {
     if (health.revision !== env.DEPLOYMENT_SHA) out.push("部署的提交号与 DEPLOYMENT_SHA 不一致");
@@ -63,7 +75,11 @@ export function identityProblems(identity: Identity, env: PreflightEnv): string[
   const out: string[] = [];
   if (!WEB_ROLES.includes(String(identity.databaseRole))) out.push(`网页连接的数据库角色是 ${String(identity.databaseRole)}`);
   if (!WORKER_ROLES.includes(String(identity.workerRole))) out.push(`后台连接的数据库角色是 ${String(identity.workerRole)}`);
-  const expected = env.EXPECTED_DATABASE_HOST?.split(".")[0]?.replace(/-pooler$/, "");
+  else if (WEB_ROLES.includes(String(identity.databaseRole)) && ROLE_PAIRS[String(identity.databaseRole)] !== identity.workerRole)
+    out.push(`网页连接是 ${String(identity.databaseRole)}、后台连接是 ${String(identity.workerRole)}：plan 第 6 节的角色表里没有这种组合`);
+  if (env.INTEGRATION === "true" && (identity.databaseRole !== "test_web" || identity.workerRole !== "test_worker"))
+    out.push("integration 部署的两条连接必须是 test_web 和 test_worker");
+  const expected = expectedProject(env);
   if (expected) {
     if (identity.databaseProject !== expected) out.push("网页连接的数据库不是仓库变量登记的测试项目");
     if (identity.workerProject !== expected) out.push("后台连接的数据库不是仓库变量登记的测试项目");

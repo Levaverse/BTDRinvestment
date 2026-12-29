@@ -69,6 +69,19 @@ describe("systemd 单元（R1-F13）", () => {
     expect(paths).toEqual(expect.arrayContaining([def("STATE_DIR"), def("CODEX_HOME_DIR")]));
     expect(unit).toMatch(/^ProtectSystem=strict$/m);
   });
+  it("限速冷却的状态文件写明在单元里，并且落在 runner 可写的状态目录下（a2 F8、a1 F25）", () => {
+    const lib = readFileSync(LIB, "utf8");
+    const stateDir = new RegExp(`STATE_DIR="\\$\\{STATE_DIR:-([^}]+)\\}"`).exec(lib)?.[1];
+    const unit = read("systemd/btdr-runner.service");
+    const file = /^Environment=RATE_LIMIT_STATE_FILE=(.+)$/m.exec(unit)?.[1];
+    expect(file).toBe("/var/lib/btdr-runner/rate-limits.json");
+    expect(stateDir).toBeTruthy();
+    expect(file?.startsWith(`${stateDir}/`)).toBe(true);
+    const paths = (/^ReadWritePaths=(.*)$/m.exec(unit)?.[1] ?? "").split(/\s+/);
+    expect(paths).toContain(stateDir);
+    // 和 http.ts 里生产 runner 的默认路径一致：单元没设时行为也一样。
+    expect(readFileSync(join(process.cwd(), "src/lib/adapters/http.ts"), "utf8")).toContain(`"${file}"`);
+  });
 });
 
 describe("runner.env 的变量清单（R1-F15）", () => {

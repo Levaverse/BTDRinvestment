@@ -1,5 +1,6 @@
 import type { Queryable } from "@/lib/db/types";
 import { toSystemState, type SystemState } from "@/lib/contracts/system-state";
+import { pauseSeenAtOf } from "@/lib/contracts/command";
 
 // 改暂停和模式的唯一入口（plan 1.5、W-03）。
 //   暂停只能自动升级（none → buy → all），不能自动降级；恢复必须带一条已核验、还没执行的"恢复"指令，恢复时记下已知晓的红线。
@@ -77,8 +78,9 @@ const timeOf = (v: unknown): number => (typeof v === "string" || v instanceof Da
 function seenLatestPause(state: SystemState, cmd: { submitted_at: Date | string; payload: unknown }): boolean {
   const latest = Math.max(...state.pauseReasons.map((r) => timeOf(r.at)).filter(Number.isFinite));
   if (!Number.isFinite(latest)) return true;
-  const payload = typeof cmd.payload === "object" && cmd.payload !== null ? (cmd.payload as Record<string, unknown>) : {};
-  const seen = Math.max(...[timeOf(cmd.submitted_at), timeOf(payload.pauseSeenAt)].filter(Number.isFinite));
+  // pauseSeenAt 的写法和"必须是页面列过的那条暂停原因的时刻"见 src/lib/contracts/command.ts#pauseSeenAtOf。
+  const seenOnPage = pauseSeenAtOf(cmd.payload, state.pauseReasons.map((r) => r.at));
+  const seen = Math.max(...[timeOf(cmd.submitted_at), seenOnPage ?? NaN].filter(Number.isFinite));
   return Number.isFinite(seen) && seen >= latest;
 }
 
