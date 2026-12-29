@@ -2,6 +2,7 @@ import { skipUnlessDelivered } from "../support/delivered";
 import { expect, expectHealthyPage, test } from "../support/fixtures";
 import type { Run } from "../support/run";
 import { code, wrongCode } from "../support/totp";
+import { easternMinute } from "../support/time";
 import { nameOf, ui } from "../support/ui";
 
 skipUnlessDelivered("console");
@@ -58,6 +59,10 @@ test("console:sell-confirm 打开一条卖出建议看到档、股数、理由�
   const id = await openProposal(page, run, "@proposal-1");
   const main = page.locator("main");
   for (const text of ["scout-1", "32", "R4：新的可转债公告", "2.94"]) await expect(main).toContainText(text);
+  // 第三次审查 F16：有效期也要显示，按 docs/wiring.md"场景约定"的写法（美东时间 YYYY-MM-DD HH:mm）。
+  const proposal = (await run.rows("sell_proposals")).find((p) => p.id === id);
+  expect(proposal?.valid_until).toBeTruthy();
+  await expect(main).toContainText(easternMinute(String(proposal?.valid_until)));
   await ui(page, "sell.code").fill(code());
   await ui(page, "sell.approve").click();
   await expect(ui(main, "sell.submitted")).toBeVisible();

@@ -251,6 +251,8 @@ test("follow:moved-in 预置一条已核验的已转入子账户指令：充值�
     const r = await run.child(variant);
     await r.scenario("follow-moved-in", { variant });
     const mine = (await r.rows("follow_deposits")).filter((d) => d.produced_by === "follow.commands");
+    // 第三次审查 F15：待核实要真的落了记录，空数组不算。
+    expect(mine.length, variant).toBeGreaterThan(0);
     expect(mine.every((d) => d.status === "pending_review"), variant).toBe(true);
     expect((await r.rows("holder_ledger_moves")).filter((m) => m.kind === "credit"), variant).toEqual([]);
     expect((await r.rows("notifications")).filter((n) => n.produced_by === "follow.commands").length, variant).toBeGreaterThan(0);

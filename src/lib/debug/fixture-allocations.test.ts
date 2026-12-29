@@ -106,3 +106,13 @@ describe("follow-payout-verify 的处理顺序（第二次审查 F11）", () => 
     expect(at("@reused-proof") > at("@exact-proof")).toBe(true);
   });
 });
+
+describe("notify-daily-budget 的四类例外（第三次审查 F17）", () => {
+  it("第 20 封之后成交、暂停、赎回、付款各有一件，按生成时间排在其余类之前", () => {
+    const s = loadScenario("notify-daily-budget");
+    const rows = resolveValues(s.seed.notifications ?? [], { scope: "e2e-budget", clock: s.clock, refs: {} }).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    const after = rows.slice(20).map((r) => String(r.template));
+    expect(after).toEqual(expect.arrayContaining(["trade-fill", "auto-pause", "redemption", "payout-result"]));
+    expect(new Set(rows.map((r) => String(r.created_at))).size).toBe(rows.length);
+  });
+});

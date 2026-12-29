@@ -133,11 +133,12 @@ test("notify:waiting-owner 场景等你处理：一张付款单 48 小时没处�
   expect((await run.rows("delivery_attempts")).filter((a) => a.outcome === "failed").length).toBeGreaterThan(0);
 });
 
-test("notify:daily-budget 同一天 25 件要发的事：前 20 封照发；之后的成交、暂停、赎回、付款类照发，其余并进 21:30 的汇总", async ({ run }) => {
+test("notify:daily-budget 同一天 26 件要发的事：前 20 封照发；之后的成交、暂停、赎回、付款类照发，其余并进 21:30 的汇总", async ({ run }) => {
+  // 第三次审查 F17：第 20 封之后四类例外各有一件（原来缺赎回），另有两件其余类，所以是 26 件、白天发 24 封（原为 25 件、23 封）。
   await run.scenario("notify-daily-budget", { step: "daytime" });
-  expect(await mailsIn(run, "daytime")).toHaveLength(23);
+  expect(await mailsIn(run, "daytime")).toHaveLength(24);
   const notes = await run.rows("notifications");
-  for (const k of ["fill-c", "pause-a", "payout-a"]) expect(notes.find((x) => x.event_key === k), k).toMatchObject({ status: "sent" });
+  for (const k of ["fill-c", "pause-a", "redeem-a", "payout-a"]) expect(notes.find((x) => x.event_key === k), k).toMatchObject({ status: "sent" });
   for (const k of ["other-a", "other-b"]) expect(notes.find((x) => x.event_key === k)?.status, k).not.toBe("sent");
   await run.scenario("notify-daily-budget", { step: "digest" });
   expect(await mailsIn(run, "digest")).toHaveLength(1);

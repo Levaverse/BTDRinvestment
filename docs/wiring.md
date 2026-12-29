@@ -220,6 +220,7 @@ Claude 一方把 `POST /v1/messages` 返回的文字段拼起来读（`stop_reas
 - **合并仓位分摊**：每笔成交按持有人写 `follow_allocations`（`fill_id` 为成交的 `executionId`），股数与手续费都用最大余数法（`src/lib/money/index.ts#allocateLargestRemainder`），合计等于这笔成交。
 - **赎回卖出**：`order_intents.purpose` 为 `redeem-sell`，`redemption_id` 指向那条赎回。
 - **Mock 公链的区块时间**：公链适配器先按区块时间把窗口换成块号。场景只写了最终确认块（`rpc eth_getBlockByNumber`）时，Mock 按"最终确认块就是最新块、时间是场景时钟，往前每块 15 分钟"推出各块时间（`src/lib/adapters/transport.ts`）；场景里转账的块号只用来比是否最终确认。要别的时间线，就明确写 `rpc eth_getBlockByNumber:<块号或 latest>`。
+- **页面上的时刻**：一律按美东时间显示，写成 `YYYY-MM-DD HH:mm`（24 小时制），例如卖出建议的有效期；锁定用例按这个写法找（`e2e/support/time.ts`）。
 - **指令被拒**：已核验的指令执行时被拒（例如付款凭证的交易编号已经核销过另一张付款单），那条指令的 `exec_status` 记 `failed`，`reason` 写简短原因（非空）；指令要改的数据保持不变。
 - **网页路由**：`console` 的页面是 `/`、`/sell`、`/sell/<建议编号>`、`/controls`、`/followers`、`/payouts`，提交指令走 `/api/commands`；`follow` 的是 `/strategy`、`/invest` 和 `/api/follow/**`（`GET /api/follow/me`、`GET /api/follow/followers/<编号>`、`POST /api/follow/redemptions`、`PUT /api/follow/payouts/<编号>`）。
 - **price_readings**：由 `prices` 自己的迁移建（plan 3.1）；列至少有 `src/lib/contracts/price-reading.ts` 开头写的那些。表建好之前，预置了 `price_readings` 的场景运行时返回"场景要预置的表不存在"。

@@ -248,6 +248,17 @@
         "created_at": "~clock-37m"
       },
       {
+        "event_key": "redeem-a",
+        "level": "immediate",
+        "template": "redemption",
+        "params": {
+          "summary": "synthetic redemption"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-2190s"
+      },
+      {
         "event_key": "payout-a",
         "level": "immediate",
         "template": "payout-result",
