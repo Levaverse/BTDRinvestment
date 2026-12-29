@@ -96,6 +96,13 @@
   },
   "steps": [
     {
+      "name": "early",
+      "clock": "~clock-3h",
+      "jobs": [
+        "follow.claims"
+      ]
+    },
+    {
       "name": "first",
       "jobs": [
         "follow.claims"

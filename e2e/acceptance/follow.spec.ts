@@ -283,8 +283,15 @@ test("follow:moved-in 预置一条已核验的已转入子账户指令：充值�
   expect((await used.rows("holder_ledger_moves")).filter((m) => m.kind === "credit")).toEqual([]);
   expect((await used.rows("notifications")).filter((n) => n.produced_by === "follow.commands")).toHaveLength(1);
   const reminder = await run.child("reminder");
-  await reminder.scenario("follow-move-in-reminder");
-  expect((await reminder.rows("notifications")).filter((n) => n.template === "deposit-move-in")).toHaveLength(1);
+  // 第 8 轮审查 F3 举一反三：原来只看场景跑完后有一条提醒——不到 24 小时就提醒也能过。
+  // 追加 early 一步（时钟 −3h：到账 22 小时、登记 23 小时，都不满 24 小时），这时必须没有提醒；之后 first（满 24 小时）提醒一次，again 不再提醒。
+  const moveIn = async () => (await reminder.rows("notifications")).filter((n) => n.template === "deposit-move-in");
+  await reminder.scenario("follow-move-in-reminder", { step: "early" });
+  expect(await moveIn()).toHaveLength(0);
+  await reminder.scenario("follow-move-in-reminder", { step: "first" });
+  expect(await moveIn()).toHaveLength(1);
+  await reminder.scenario("follow-move-in-reminder", { step: "again" });
+  expect(await moveIn()).toHaveLength(1);
 });
 
 test("follow:redeem-sign 跟投人点赎回、确认赎回并签名：显示已收下不能撤回；改了链编号、地址或一次性编号，签名时间早于提交时间 5 分钟以上，或重复用同一个一次性编号，都被拒并写明原因，没有新的赎回", async ({ page, run }) => {
