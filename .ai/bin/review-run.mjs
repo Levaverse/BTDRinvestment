@@ -233,7 +233,8 @@ export function ensureTrustedCopy(io, mainSha) {
   return exportTrustedCopy({ git: (args) => io.git(args), base: trustedBase(io), mainSha, randomHex: (length) => io.randomHex(length) });
 }
 
-// 文本里的本地 import（相对路径）：import … from "./x"、export … from "./x"、import "./x"、import("./x")。
+// 文本里的本地 import（相对路径，以 ./ 或 ../ 开头）：import … from、export … from、只写路径的 import，以及动态 import()。
+// 扫的是全文，不分注释和代码（宁可多算、不能漏算）：注释里不要写带引号的相对路径示例，否则会被当成依赖，main 上找不到时可信自检就停在 trusted-missing。
 export function localImports(text) {
   const found = new Set();
   for (const pattern of [/\b(?:import|export)\s[^"'`;]*?\bfrom\s*["']([^"']+)["']/g, /\bimport\s*["']([^"']+)["']/g, /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g]) {
