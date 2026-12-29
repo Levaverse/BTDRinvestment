@@ -412,7 +412,7 @@ test("follow:payout-sheet 卖出款还没交割、不能提现时没有付款单
   expect((await run.rows("payouts"))[0]).toMatchObject({ amount: p?.amount, payout_address: p?.payout_address });
 });
 
-test("follow:payout-verify 链上转账正好等于应付、地址和链都对、晚于付款单生成：已付；少 0.01 金额不符并生成补付单；多 0.01 多付；地址不对、链不对或早于付款单：不核销、付款单回到待付；同一个交易编号再核销被拒；登记新收款地址后旧版本作废，新版本用新地址", async ({ run }) => {
+test("follow:payout-verify 链上转账正好等于应付、地址和链都对、晚于付款单生成：已付；少 0.01 金额不符并生成补付单；多 0.01 多付；地址不对、链不对或早于付款单：金额不符；同一个交易编号再核销被拒；登记新收款地址后旧版本作废，新版本用新地址", async ({ run }) => {
   await run.scenario("follow-payout-verify");
   const back = await run.read();
   const rows = back.tables.payouts ?? [];
@@ -421,23 +421,26 @@ test("follow:payout-verify 链上转账正好等于应付、地址和链都对�
   expect(byRef("@short")).toMatchObject({ status: "mismatch" });
   expect(rows.filter((p) => p.kind === "topup").map((p) => Number(p.amount))).toEqual([0.01]);
   expect(byRef("@over")).toMatchObject({ status: "overpaid" });
-  // 第五轮审查 F1 改正：地址不对、早于付款单原来断言 mismatch，与 docs/wiring.md W-29 和迁移（payouts_tx_applied_once）不一致——
-  // 核对没通过的凭证不核销，付款单回到 pending，交易编号不记上、不被占用；mismatch 只留给少付（上面的 @short）。
-  const NOT_APPLIED: Record<string, string> = {
-    "@wrong-address": "0x000000000000000000000000000000000000000000000000000000000000f004",
-    "@before-sheet": "0x000000000000000000000000000000000000000000000000000000000000f005",
-    "@wrong-chain": "0x000000000000000000000000000000000000000000000000000000000000f008",
+  // 第六轮审查 F1 改正（协调者按"计划为准"定）：第五轮照接线契约 W-29 把这三张改成"不核销、回到 pending"，与计划 4.8 原文
+  // "收款地址或链不对、时间早于付款单生成，变'金额不符'"相反；改回 mismatch，原因写在 mismatch_reason（docs/wiring.md"契约补充·W-29"）。
+  // 原有的"交易编号不记上、不被占用"照旧断言（计划 2.9 Q8：只有核销的转账才占交易编号）；补付单只有少付那一张（上面的 0.01）。
+  const NOT_APPLIED: Record<string, [string, string]> = {
+    "@wrong-address": ["0x000000000000000000000000000000000000000000000000000000000000f004", "wrong-address"],
+    "@before-sheet": ["0x000000000000000000000000000000000000000000000000000000000000f005", "before-sheet"],
+    "@wrong-chain": ["0x000000000000000000000000000000000000000000000000000000000000f008", "wrong-chain"],
   };
-  for (const [ref, tx] of Object.entries(NOT_APPLIED)) {
-    expect(byRef(ref), ref).toMatchObject({ status: "pending" });
+  for (const [ref, [tx, reason]] of Object.entries(NOT_APPLIED)) {
+    expect(byRef(ref), ref).toMatchObject({ status: "mismatch", mismatch_reason: reason });
     expect(byRef(ref)?.tx_hash ?? null, ref).not.toBe(tx);
   }
-  expect(rows.filter((p) => p.status === "mismatch").map((p) => p.id)).toEqual([back.refs["@short"]]);
+  expect(byRef("@short")).toMatchObject({ mismatch_reason: "short", tx_hash: "0x000000000000000000000000000000000000000000000000000000000000f002" });
+  expect(rows.filter((p) => p.kind === "topup").map((p) => p.redemption_id)).toEqual([byRef("@short")?.redemption_id]);
+  expect(rows.filter((p) => p.status === "mismatch").map((p) => p.id).sort()).toEqual(["@short", ...Object.keys(NOT_APPLIED)].map((r) => back.refs[r]).sort());
   expect(byRef("@reused")?.status).not.toBe("paid");
   // 第一轮审查返修 R2-F17：链不对（付款单在 Base，转账在 Arbitrum）；复用的交易编号要真的被拒——
   // 付款单还在、没记上这个交易编号，那条付款凭证指令被处理成失败并写明原因（docs/wiring.md"场景约定"）。
-  // 第五轮审查 F1 改正：链不对原来断言 mismatch，改为与地址不对同样不核销、回到 pending（见上面 NOT_APPLIED）。
-  expect(byRef("@wrong-chain")).toMatchObject({ status: "pending" });
+  // 第六轮审查 F1 改正：第五轮改成的 pending 改回计划 4.8 的"金额不符"（原因 wrong-chain，见上面 NOT_APPLIED）。
+  expect(byRef("@wrong-chain")).toMatchObject({ status: "mismatch" });
   expect(byRef("@reused")).toBeDefined();
   expect(byRef("@reused")?.tx_hash ?? null).not.toBe("0x000000000000000000000000000000000000000000000000000000000000f001");
   const reusedProof = (back.tables.commands ?? []).find((c) => c.id === back.refs["@reused-proof"]);
