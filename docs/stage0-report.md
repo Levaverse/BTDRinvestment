@@ -370,3 +370,54 @@ suggest 项（R1-F20、R1-F21、R1-F22）这次没做。
 2. **F17 的跳过算不算做完**：现在按 plan 1.4 算做完。你要更严，就改 `cycleHealthy` 一行。
 3. **F15**：计划第 6 节服务端契约里的"别的范围的行读不到（行级权限）"要按接线表改成实际的机制。
 4. 上一节"需要你决定"第 2 条（区块窗口）这一轮已经按仲裁实现，不再需要你决定。
+
+### 第三次审查（第二次返修后）
+
+> 来源：`local/review/stage-0/latest.md`（被审提交 `58930e0`，Codex，strict，结论 changes）。18 条必修全部经过仲裁、维持原判，编号沿用回执里的 F1～F18。照旧每条先确认（新用例在旧版本文件上失败），再修。按地基图，这是本次交付的最后一次返修。
+> 分支：开工时协调者已经把 `origin/main` 合进 `stage-0`（合并提交 `4ed429e`，没撤销），带进了审查脚本的修复、CR-008 和并回后的 `docs/plan.md`。`stage-0` 仍比 `origin/stage-0` 多 22 个没推送的本地提交，所以照旧没有 `switch -C`，直接往后追加。
+
+| 来源 | 结论 | 改了哪些文件 | 新增或改动的用例 | 提交 |
+|---|---|---|---|---|
+| F1 授权行只看格式，不看内容 | 已修。每一行还要对得上计划第 16 节：授权对象 `runner`、所需最小权限"交易密钥"、资源范围是 BTDR 而且不含"测试"、上限写出金额；操作分别含"自动买入""试单"（上限 ≤ 30）"赎回""V-11/全链路"（上限 ≤ 30）。写法写进了运行手册第 3 节 | `src/runner/gates.ts`、`docs/ops/runner-runbook.md` | `gates.test.ts`："编号对、内容却不是计划第 16 节那一行的不算"（新）；日期那条的行模板改成"自动买入" | `b695c6c` |
+| F2 充值记录缺字段也计入 | 已修。缺充值编号、交易编号、币种或网络判待核实；不是 USDC 判待核实 | `src/lib/adapters/exchange/parse.ts` | `exchange.test.ts`："充值记录"两条 | `b695c6c` |
+| F3 同额候选回执为 null 被跳过 | 已修。取不到回执（null 或不是对象）整次判"不可用"；回执在、只是核对不过，照旧跳过 | `src/lib/adapters/chain/index.ts` | `chain.test.ts`："取不到回执、分页游标形状不对"三条 | `f82c481` |
+| F4 非字符串 pageKey 当成最后一页 | 已修。pageKey 只能没有、为空或是字符串，别的形状整页读不出 | `src/lib/adapters/chain/parse.ts` | 同上 | `f82c481` |
+| F5 卖出不减成本 | 已修。普通卖出和赎回卖出都按平均成本同比例减剩余成本 | `src/lib/contracts/position.ts` | `contracts.test.ts`："卖出按平均成本减剩余成本；买入条件只收这一档自己的"（新） | `3ccee45` |
+| F6 买入条件不分档 | 已修。只收这一档的条件；先锋仓两笔（scout-1、scout-2）都看 scout 档 | 同上 | 同上 | `3ccee45` |
+| F7 公司行动分页只有 nextTime 也当读完 | 已修。只有一半分页信息、或 rows 不是数组，判"读不全"（malformed） | `src/lib/adapters/exchange/parse.ts`、`index.ts` | `exchange.test.ts`："公司行动分页"两条 | `b695c6c` |
+| F8 部署自报 shared 就跳过槽位核对 | 已修。以 CI 的预期为准：给了预期槽位或代际（非 integration），部署却不是槽位模式，就中止 | `e2e/support/preflight.ts` | `preflight.test.ts`："槽位核对以 CI 的预期为准"两条 | `1fab8f9` |
+| F9 预检的网页项目编号不按实际连接取 | 已修。`connectionProjects()` 直接用 `chooseWebConnection()` 和 `workerConnectionUrl()`，integration 不进槽位；`workerConnectionUrl` 改成可以传入环境 | `src/lib/debug/run.ts`、`src/lib/db/admin.ts` | `src/lib/debug/identity.test.ts`（新）三条。旧实现没有这个函数，按旧写法 integration 会报槽位项目，审查给的 repro 就是这个情况 | `1fab8f9` |
+| F10 写回影响 0 行仍报成功 | 已修。`finish` 改不到那一行就当作没记下，任务记 `failed`、原因 `result-not-recorded` | `src/lib/runner/run-cycle.ts` | `run-cycle.test.ts`："写回没报错、但一行都没改到：同样记失败"（新） | `612d546` |
+| F11 400 人上限有并发漏洞 | 已修。拆出 `admitAccountTx`：先按范围取事务级咨询锁（`pg_advisory_xact_lock`），再计数和新增，同一范围的登记串行进行。PGlite 只有一个会话，并发本身测不出来，单测只核对"先取锁再计数"和上限照常生效；串行靠的是 PostgreSQL 咨询锁的语义 | `src/lib/auth/session.ts` | `src/lib/auth/admit.test.ts`（新）两条 | `612d546` |
+| F12 倒挂报价仍返回成功 | 已修。买价高于卖价判 `crossed`；买卖价相等照常 | `src/lib/adapters/market/parse.ts` | `market.test.ts`："参考报价"两条 | `5c5b7a7` |
+| F13 无外呼样板没走邮件和心跳 | 已修。`noEgress` 发三封邮件（Mock 依次给出已发出、明确失败、结果不明），心跳 ok、fail 各发一次（"OK" 算送到，"OK (not found)" 不算）。样板抛错记进 `details.errors`，不算 ran，任务记失败。`no-egress` 场景追加 mailer、heartbeat 两个 Mock | `src/features/foundation/samples.ts`、`e2e/fixtures/scenarios/no-egress.json`、`e2e/acceptance/foundation.spec.ts` | `foundation:no-egress` 追加四条断言；`samples.test.ts`："noEgress"（新） | `7559a81` |
+| F14 心跳失败在状态页可见没有证明 | 已修，按 CR-008（发起人 2026-12-29 批准）：`console:status` 的场景按 W-04 的形状预置一条心跳送达失败的状态级通知，用例追加"异常里显示送达失败"（`status.deliveryFailed`），标题照新计划补上这一句；`notify:heartbeat-body` 标题照新计划改成"…记为心跳失败，并写入一条状态级通知"，不打开状态页（原来就没有页面断言），保留"记为失败""心跳端点被请求过""一条状态级通知"。`required-tests.json` 给 `console:status` 加 W-04（intent 仍是 plan）；接线表 W-04 的消费者用例加 `console:status`。用例数仍是 134 | `e2e/acceptance/console.spec.ts`、`notify.spec.ts`、`e2e/fixtures/scenarios/console-status.json`、`e2e/support/required-tests.json`、`docs/wiring.md` | `console:status`（追加）、`notify:heartbeat-body`（改标题和注释） | `777389b` |
+| F15 `follow:moved-in` 空数组也能过 | 已修。三个拒绝变体先断言确实写了待核实记录（长度 > 0），再看状态 | `e2e/acceptance/follow.spec.ts` | `follow:moved-in`（追加） | `5f84925` |
+| F16 `console:sell-confirm` 不看有效期 | 已修。读回这条建议的 `valid_until`，断言页面按美东时间 `YYYY-MM-DD HH:mm` 显示出来。这个写法原来没有约定，地基在接线表"场景约定"里定了，帮手函数是 `e2e/support/time.ts` | `e2e/acceptance/console.spec.ts`、`e2e/support/time.ts`（新）、`docs/wiring.md` | `console:sell-confirm`（追加）；`e2e/support/time.test.ts`（新） | `5f84925` |
+| F17 每日上限场景没有赎回 | 已修。追加一件赎回通知 `redeem-a`（排在 pause-a 和 payout-a 之间）；白天应发 23 封改正为 24 封，"照发"的列表加上 `redeem-a`；标题里的"25 件"改正为"26 件"。原因：第 20 封之后要四类例外各一件，用例原来还断言了两件其余类（other-a、other-b），20 + 4 + 2 = 26，25 件放不下又不删断言。计划 4.7 写的"25 件"要你同步 | `e2e/fixtures/scenarios/notify-daily-budget.json`、`e2e/acceptance/notify.spec.ts` | `notify:daily-budget`；`fixture-allocations.test.ts`："notify-daily-budget 的四类例外"（新，在旧夹具上失败） | `5f84925` |
+| F18 分服务请求数没有按轮记下 | 已修。`runCycle` 按轮算出各服务的实际请求数和被挡下的次数，写进报告，生产入口打印到日志；`live` 范围另落库一行（任务名 `foundation.request-counts`，expected 为假，心跳和漏跑判断都不看它）。e2e 范围不落库，因为锁定用例 `foundation:cleanup` 按行数断言，而且 e2e 全是 Mock，真实请求数恒为 0 | `src/lib/runner/run-cycle.ts`、`src/lib/adapters/http.ts`（`egressCountsSince`）、`src/runner/main.ts` | `run-cycle.test.ts`："每轮记下各服务的请求数"两条（新） | `4720deb` |
+
+suggest 项这一轮没做。
+
+### 这一轮对锁定夹具、场景、用例的改动与理由（只追加或改正）
+
+1. `console-status.json`：追加一条 `notifications`（level `status`、template `heartbeat-failed`、status `pending`），照 CR-008。
+2. `console.spec.ts`：`console:status` 追加一条断言并补标题（CR-008）；`console:sell-confirm` 追加有效期显示的断言（F16）。
+3. `notify.spec.ts`：`notify:heartbeat-body` 只改标题和注释（CR-008），断言没变；`notify:daily-budget` 23 改正为 24、例外列表加一件、标题 25 改正为 26（F17）。
+4. `notify-daily-budget.json`：追加 `redeem-a`，生成时间 `~clock-2190s`，在 pause-a 和 payout-a 之间，所有通知的生成时间互不相同。
+5. `no-egress.json`：追加 mailer、heartbeat 两个 Mock（F13）。
+6. `foundation.spec.ts`：`foundation:no-egress` 追加四条断言（F13）。
+7. `follow.spec.ts`：`follow:moved-in` 追加"确实写了记录"（F15）。
+8. `required-tests.json`：`console:status` 的 contracts 加 `W-04`（CR-008）；用例数不变。
+
+### 验证
+
+- `corepack pnpm verify`：`Test Files 36 passed`、`Tests 602 passed`；`LABELS ok rows=89`；`REQUIRED-TESTS ok cases=134 unverified=134`；`SPEC-LINT files=27 findings=0`。`node .ai/bin/contract-matrix.mjs`：`gaps=0`。`corepack pnpm secrets`、`node scripts/check-stage0.mjs` 都通过。
+- 本机 e2e：`foundation.spec.ts` 两个视口共 36 条，35 条一次通过（含改过的 `foundation:no-egress`，以及新的预检后台身份核对）；桌面的 `login-owner` 仍是开发服务器第一次编译时超时，单独重跑两个视口 2/2 通过。
+- 没验证的：`console`、`notify`、`follow` 的 spec 因为没交付都跳过了，这一轮改的锁定断言只核对了"写得出、场景灌得进、lint 和登记对得上"；暂存的工作流改动要在 GitHub 上跑。
+
+### 需要你决定
+
+1. 计划 4.7 `notify:daily-budget` 的"25 件"要改成"26 件"（F17，理由见上表）。
+2. 接线表"场景约定"新定了页面时刻的写法（美东时间 `YYYY-MM-DD HH:mm`，F16）；`console` 实现时照这个写，你要别的写法就改约定和 `e2e/support/time.ts`。
+3. 上一节的第 2、3 条（F17 的跳过算不算做完；计划第 6 节 S-05 起的措辞）仍然有效。

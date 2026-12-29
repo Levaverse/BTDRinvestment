@@ -30,3 +30,13 @@
 - 写入前预检的后台角色也接受网页角色（预览没设 `WORKER_DATABASE_URL` 时会回落）。
 - F13 等发起人决定；分支没有 `switch -C`（会丢掉 9 个没推送的本地提交）。
 
+## 第三次审查返修里的小决定（2026-12-29，可撤回）
+
+- 授权行的内容规则（runner、交易密钥、BTDR、金额、各行的操作关键词与 30 的上限）：`src/runner/gates.ts#PLAN_ROWS`，写法见运行手册第 3 节。
+- 卖出按平均成本减剩余成本；scout-1、scout-2 都看 scout 档的条件。
+- 分服务请求数只给 live 落库（`foundation.request-counts`，expected 为假）；e2e 只进报告。
+- 注册上限用事务级咨询锁串行（`admitAccountTx`）。
+- 页面时刻一律按美东时间 `YYYY-MM-DD HH:mm`（接线表"场景约定"）。
+- `notify:daily-budget` 改为 26 件（见报告），计划 4.7 待同步。
+- CR-008 已落实到 `console:status`、`notify:heartbeat-body`、`required-tests.json`、接线表 W-04。
+
