@@ -181,6 +181,13 @@ describe("回执核对：读得清的对不上与读不清分开（F25、F26）"
     expect(await search(receipt({ logs: [log({ logIndex: "0x0" }), log({ logIndex: "0x1", data: "0x" + "1".padStart(64, "0") })] }))).toMatchObject({ ok: true, value: { transfers: [] } });
     expect(await search(receipt({ logs: [log({ logIndex: "0x0", data: "0x" + "1".padStart(64, "0") }), log()] }))).toMatchObject({ ok: true, value: { transfers: [{ txHash: H }] } });
   });
+  it("第七轮审查 F2 举一反三：候选那条日志缺合约地址、topics 或 data（或读不出）：判不了，整次不可用（原来当作对不上、跳过这一笔）", async () => {
+    for (const over of [{ address: undefined }, { address: "usdc" }, { topics: undefined }, { topics: "0x" }, { topics: [TRANSFER_TOPIC_FOR_TEST, null, pad(TO)] }, { data: undefined }, { data: "1.000000" }]) {
+      expect(await search(receipt({ logs: [log(over)] })), JSON.stringify(over)).toEqual({ ok: false, reason: "unavailable" });
+    }
+    // 别的序号的日志缺字段不影响：只看候选那一条。
+    expect(await search(receipt({ logs: [log({ logIndex: "0x0", data: undefined }), log()] }))).toMatchObject({ ok: true, value: { transfers: [{ txHash: H }] } });
+  });
   it("交易失败（0x0）、日志读得清但对不上：这一笔不算，查询照常成功", async () => {
     expect(await search(receipt({ status: "0x0" }))).toMatchObject({ ok: true, value: { transfers: [] } });
     expect(await search(receipt({ logs: [] }))).toMatchObject({ ok: true, value: { transfers: [] } });

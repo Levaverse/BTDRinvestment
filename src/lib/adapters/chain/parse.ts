@@ -71,7 +71,7 @@ const topicAddress = (topic: unknown): string | null => (typeof topic === "strin
  *   - match：status 0x1，候选那一条日志（按 uniqueId 的序号绑定 logIndex）是配置的 USDC 合约发出的 Transfer，to 是收款地址，金额相等；
  *   - mismatch：回执读得清楚但对不上（交易失败 0x0、那条日志不是这笔转账、找不到那条日志），这一笔不算；
  *   - unverifiable：回执本身读不清（不是对象、status 不是 0x0/0x1、成功却没有日志数组、日志不是对象、交易编号或区块号对不上候选、
- *     日志序号写法不对），判不了是不是又一笔同额候选，调用方整次按"不可用"处理，不能把它当作不存在。
+ *     日志序号写法不对、候选那条日志缺合约地址或 topics 或 data），判不了是不是又一笔同额候选，调用方整次按"不可用"处理，不能把它当作不存在。
  * 不分真实和 Mock：回执必须带 transactionHash、blockNumber，每条日志必须带 logIndex，缺了就是 unverifiable
  *（地基返修收尾：场景里的合成回执已经补齐这几项，Mock 不再放宽，a2 返修报告"需要别的线配合"第 4 项）。
  */
@@ -94,6 +94,11 @@ export function checkReceipt(
   if (entries.some((l) => hexToNumber(l.logIndex) === null)) return "unverifiable";
   // 只看候选那一条（按 uniqueId 的序号绑定 logIndex）。
   const pool = entries.filter((l) => hexToNumber(l.logIndex) === expected.logIndex);
+  // 第七轮审查 F2 举一反三：候选那条日志缺合约地址、topics 或 data（或写法读不出），和"读得清但对不上"不是一回事——
+  // 判不了它是不是这笔转账，按 unverifiable，不悄悄跳过（跳过就可能藏掉一笔同额候选）。
+  const readable = (log: Record<string, unknown>) =>
+    typeof log.address === "string" && isAddress(log.address) && Array.isArray(log.topics) && log.topics.every((x) => typeof x === "string") && hexToUsdc(log.data) !== null;
+  if (pool.some((l) => !readable(l))) return "unverifiable";
   const matches = (log: Record<string, unknown>) => {
     const topics = Array.isArray(log.topics) ? log.topics : [];
     return (
@@ -130,7 +135,10 @@ const validTime = (v: string): boolean => typeof v === "string" && v !== "" && !
  * 时间早于付款单生成，变'金额不符'"相反；协调者按"计划为准"定，改回 "mismatch"，原因见 `judgePayoutDetail` 的 `reason`。
  * transfer.value 用公链适配器（usdcTransfersTo 的 TransferCandidate.value）的格式：USDC 金额、正好 6 位小数，例如 "619.000000"；
  * 不是这个格式（例如链上的原始整数）的不当作已付，也不当作少付（`unreadable`）。
- * chainId、usdc 两边都给时必须相同；只有一边给了也算对不上（核对不了链和币种就不核销）。
+ * 第七轮审查 F2（计划 2.9 Q8"收款地址、链、币种对得上，金额正好等于应付，转账时间晚于付款单生成时间"）：这几项是核对的全部依据，
+ * 付款单或转账缺任何一项——链编号、USDC 合约、收款地址、金额、时间——或写法读不出，就核实不了，判 `unreadable`
+ *（"金额不符"、不核销、不生成补付单），不判"已付"，也不判多付、少付。缺的一项不当作"两边都没有所以相同"（原来两边都不给链编号和合约时照样判已付）。
+ * 先查齐全再比对：缺收款地址判 `unreadable`，不判 `wrong-address`。
  */
 export type PayoutVerdict = "paid" | "mismatch" | "overpaid";
 export type PayoutMismatchReason = "short" | "wrong-address" | "wrong-chain" | "wrong-token" | "before-sheet" | "unreadable";
@@ -143,25 +151,33 @@ export type PayoutJudgement = {
   /** 少付时的差额（补付单金额），其余为 null。 */
   topup: string | null;
 };
-type PayoutSide = { to: string; chainId?: number; usdc?: string };
-const sameAddress = (a: string, b: string): boolean => isAddress(a) && isAddress(b) && getAddress(a) === getAddress(b);
-const sameChain = (a: PayoutSide, b: PayoutSide): boolean => (a.chainId === undefined) === (b.chainId === undefined) && a.chainId === b.chainId;
-const sameToken = (a: PayoutSide, b: PayoutSide): boolean => {
-  if ((a.usdc === undefined) !== (b.usdc === undefined)) return false;
-  if (a.usdc === undefined || b.usdc === undefined) return true;
-  return sameAddress(a.usdc, b.usdc);
-};
+/** 付款单与转账共有的三项：收款地址、链编号、USDC 合约。调用方从付款单（payout_address、chain_id、usdc_contract）和这次查询的链、合约填，三项都必填。 */
+type PayoutSide = { to: string; chainId: number; usdc: string };
+const PAYOUT_AMOUNT = /^\d+(\.\d+)?$/;
+const readableAddress = (v: unknown): v is string => typeof v === "string" && isAddress(v);
+const readableChain = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+/** 付款单和转账的每一项都在、写法读得出（第七轮审查 F2）。 */
+function complete(payout: unknown, transfer: unknown): boolean {
+  if (!payout || typeof payout !== "object" || !transfer || typeof transfer !== "object") return false;
+  const p = payout as Record<string, unknown>;
+  const t = transfer as Record<string, unknown>;
+  return (
+    readableAddress(p.to) && readableAddress(t.to) && readableChain(p.chainId) && readableChain(t.chainId) && readableAddress(p.usdc) && readableAddress(t.usdc) &&
+    typeof p.amount === "string" && PAYOUT_AMOUNT.test(p.amount) && new Decimal(p.amount).gt(0) && typeof t.value === "string" && USDC_AMOUNT.test(t.value) &&
+    typeof p.createdAt === "string" && validTime(p.createdAt) && typeof t.blockTime === "string" && validTime(t.blockTime)
+  );
+}
+const sameAddress = (a: string, b: string): boolean => getAddress(a) === getAddress(b);
 const notApplied = (reason: Exclude<PayoutMismatchReason, "short">): PayoutJudgement => ({ verdict: "mismatch", reason, applies: false, topup: null });
 export function judgePayoutDetail(
   payout: PayoutSide & { amount: string; createdAt: string },
   transfer: PayoutSide & { value: string; blockTime: string },
 ): PayoutJudgement {
+  if (!complete(payout, transfer)) return notApplied("unreadable");
   if (!sameAddress(transfer.to, payout.to)) return notApplied("wrong-address");
-  if (!sameChain(payout, transfer)) return notApplied("wrong-chain");
-  if (!sameToken(payout, transfer)) return notApplied("wrong-token");
-  if (!validTime(transfer.blockTime) || !validTime(payout.createdAt)) return notApplied("unreadable");
+  if (payout.chainId !== transfer.chainId) return notApplied("wrong-chain");
+  if (!sameAddress(payout.usdc, transfer.usdc)) return notApplied("wrong-token");
   if (new Date(transfer.blockTime) <= new Date(payout.createdAt)) return notApplied("before-sheet");
-  if (typeof transfer.value !== "string" || !USDC_AMOUNT.test(transfer.value)) return notApplied("unreadable");
   const paid = new Decimal(transfer.value);
   const due = new Decimal(payout.amount);
   if (paid.eq(due)) return { verdict: "paid", reason: null, applies: true, topup: null };

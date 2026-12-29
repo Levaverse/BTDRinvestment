@@ -643,10 +643,13 @@ const cases: Array<[string, string, () => unknown]> = [
     expect(judgeChains(config, [{ chainId: 8453, available: true }], circle)[0]?.reason).toBe("usdc-not-circle-native");
     expect(CIRCLE_NATIVE_USDC[8453]).toMatch(/^0x833589/i);
   }],
-  ["CH-06", "付款正好等于应付才算已付；少付金额不符并补付差额；早于付款单、地址或链不对也是金额不符、不核销", () => {
+  ["CH-06", "付款正好等于应付才算已付；少付金额不符并补付差额；早于付款单、地址或链不对也是金额不符、不核销；缺任何一项核实不了、不核销", () => {
     // 样例里的 value 是链上的原始整数；先像适配器一样换成 6 位小数的 USDC 金额再核对（审查返修 R1-F5）。
+    // 第七轮审查 F2：链编号与 USDC 合约是核对的必填项（计划 2.9 Q8），样例没有这两项，按付款单的链（Base 原生 USDC）补上，两边相同；
+    // 原来不补也判"已付"，正是这次修的缺口。
     type Sample = { payout: { to: string; amount: string; createdAt: string }; transfer: { to: string; value: string; blockTime: string } };
-    const asAdapter = (x: Sample): Sample => ({ ...x, transfer: { ...x.transfer, value: hexToUsdc("0x" + BigInt(x.transfer.value).toString(16)) ?? "" } });
+    const base = { chainId: 8453, usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" };
+    const asAdapter = (x: Sample) => ({ payout: { ...x.payout, ...base }, transfer: { ...x.transfer, ...base, value: hexToUsdc("0x" + BigInt(x.transfer.value).toString(16)) ?? "" } });
     const exact = asAdapter(S<Sample>("ch-payout-exact"));
     expect(exact.transfer.value).toBe("619.000000");
     expect(judgePayout(exact.payout, exact.transfer)).toBe("paid");
@@ -676,21 +679,50 @@ const cases: Array<[string, string, () => unknown]> = [
     const wrongTo = { ...exact.transfer, to: "0x00000000000000000000000000000000000000cf" };
     expect(judgePayout(exact.payout, wrongTo)).toBe("mismatch");
     expect(judgePayoutDetail(exact.payout, wrongTo)).toMatchObject({ reason: "wrong-address", applies: false, topup: null });
-    const base = { chainId: 8453, usdc: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" };
-    expect(judgePayout({ ...exact.payout, ...base }, { ...exact.transfer, ...base })).toBe("paid");
-    expect(judgePayout({ ...exact.payout, ...base }, { ...exact.transfer, ...base, usdc: base.usdc.toLowerCase() })).toBe("paid");
-    expect(judgePayout({ ...exact.payout, ...base }, { ...exact.transfer, ...base, chainId: 42161 })).toBe("mismatch");
-    expect(judgePayoutDetail({ ...exact.payout, ...base }, { ...exact.transfer, ...base, chainId: 42161 })).toMatchObject({ reason: "wrong-chain", applies: false });
-    expect(judgePayout({ ...exact.payout, ...base }, { ...exact.transfer, ...base, usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" })).toBe("mismatch");
-    expect(judgePayoutDetail({ ...exact.payout, ...base }, { ...exact.transfer, ...base, usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" })).toMatchObject({ reason: "wrong-token", applies: false });
-    expect(judgePayout({ ...exact.payout, ...base }, exact.transfer)).toBe("mismatch");
-    expect(judgePayoutDetail({ ...exact.payout, ...base }, exact.transfer)).toMatchObject({ reason: "wrong-chain", applies: false });
+    expect(judgePayout(exact.payout, { ...exact.transfer, usdc: base.usdc.toLowerCase() })).toBe("paid");
+    expect(judgePayout(exact.payout, { ...exact.transfer, chainId: 42161 })).toBe("mismatch");
+    expect(judgePayoutDetail(exact.payout, { ...exact.transfer, chainId: 42161 })).toMatchObject({ reason: "wrong-chain", applies: false });
+    expect(judgePayout(exact.payout, { ...exact.transfer, usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" })).toBe("mismatch");
+    expect(judgePayoutDetail(exact.payout, { ...exact.transfer, usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" })).toMatchObject({ reason: "wrong-token", applies: false });
     // 审查给的复现：付款单在 Base、转账在 Arbitrum，金额与地址都对、晚于付款单——金额不符。
     const to = "0x" + "1".repeat(40);
-    expect(judgePayout({ to, chainId: 8453, amount: "1.00", createdAt: "2027-01-01T00:00:00Z" }, { to, chainId: 42161, value: "1.000000", blockTime: "2027-01-01T01:00:00Z" })).toBe("mismatch");
+    expect(judgePayout({ to, chainId: 8453, usdc: base.usdc, amount: "1.00", createdAt: "2027-01-01T00:00:00Z" }, { to, chainId: 42161, usdc: base.usdc, value: "1.000000", blockTime: "2027-01-01T01:00:00Z" })).toBe("mismatch");
     // 少付仍是 mismatch（金额读得清、地址链币种都对、晚于付款单），而且核销、补付差额。
-    expect(judgePayout({ ...short.payout, ...base }, { ...short.transfer, ...base })).toBe("mismatch");
-    expect(judgePayoutDetail({ ...short.payout, ...base }, { ...short.transfer, ...base })).toMatchObject({ reason: "short", applies: true, topup: "0.01" });
+    expect(judgePayoutDetail(short.payout, short.transfer)).toMatchObject({ reason: "short", applies: true, topup: "0.01" });
+
+    // 第七轮审查 F2：付款单或转账缺链编号、USDC 合约、收款地址、金额、时间里任何一项（或写法读不出），都核实不了——
+    // 判 unreadable（金额不符、不核销、不生成补付单），不判已付、多付或少付。
+    const unverifiable = { verdict: "mismatch", reason: "unreadable", applies: false, topup: null };
+    // 审查给的复现：两边都没有链编号和 USDC 合约，其余都对。原来判已付并核销。
+    const loose = (x: Record<string, unknown>) => x as never;
+    expect(judgePayoutDetail(loose({ to, amount: "1.00", createdAt: "2027-01-01T00:00:00Z" }), loose({ to, value: "1.000000", blockTime: "2027-01-01T00:01:00Z" }))).toEqual(unverifiable);
+    // 原来"一边有、一边没有"判 wrong-chain、wrong-token（第六轮），现在缺就是核实不了，不当作链或币种不对。
+    const drop = (x: Record<string, unknown>, key: string) => loose(Object.fromEntries(Object.entries(x).filter(([k]) => k !== key)));
+    for (const key of ["to", "chainId", "usdc", "amount", "createdAt"]) {
+      expect(judgePayoutDetail(drop(exact.payout, key), exact.transfer), `付款单缺 ${key}`).toEqual(unverifiable);
+      expect(judgePayoutDetail(drop(short.payout, key), short.transfer), `少付时付款单缺 ${key}`).toEqual(unverifiable);
+    }
+    for (const key of ["to", "chainId", "usdc", "value", "blockTime"]) {
+      expect(judgePayoutDetail(exact.payout, drop(exact.transfer, key)), `转账缺 ${key}`).toEqual(unverifiable);
+      expect(judgePayoutDetail(exact.payout, drop({ ...exact.transfer, value: "619.010000" }, key)), `多付时转账缺 ${key}`).toEqual(unverifiable);
+    }
+    // 在但读不出：空串、null、不是地址、链编号不是正整数、应付金额不是正的十进制数。
+    for (const [label, payout, transfer] of [
+      ["付款单收款地址空串", { ...exact.payout, to: "" }, exact.transfer],
+      ["转账收款地址 null", exact.payout, { ...exact.transfer, to: null }],
+      ["转账合约不是地址", exact.payout, { ...exact.transfer, usdc: "usdc" }],
+      ["付款单链编号是字符串", { ...exact.payout, chainId: "8453" }, exact.transfer],
+      ["转账链编号是 0", exact.payout, { ...exact.transfer, chainId: 0 }],
+      ["转账链编号是小数", exact.payout, { ...exact.transfer, chainId: 8453.5 }],
+      ["应付金额空串", { ...exact.payout, amount: "" }, exact.transfer],
+      ["应付金额是 0", { ...exact.payout, amount: "0" }, exact.transfer],
+      ["应付金额是负数", { ...exact.payout, amount: "-619" }, exact.transfer],
+      ["应付金额是数字", { ...exact.payout, amount: 619 }, exact.transfer],
+      ["付款单不是对象", null, exact.transfer],
+    ] as const) {
+      expect(judgePayoutDetail(loose(payout as never), loose(transfer as never)), label).toEqual(unverifiable);
+      expect(judgePayout(loose(payout as never), loose(transfer as never)), label).toBe("mismatch");
+    }
   }],
 ];
 
