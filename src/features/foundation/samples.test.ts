@@ -32,6 +32,21 @@ describe("edgarFailure", () => {
     expect(r.status).toBe("ok");
     expect(await records(s)).toEqual([{ kind: "failure", status: "failed", reason: "http-404", record_count: 1, external_ref: null }]);
   });
+  // 第 10 轮审查 F2：plan"最小真实链路"的 failure 是"请求一个不存在的文件编号"；合格的证据只有上游答复"没有这个文件"（HTTP 404）。
+  // 超时、被拦截、限速、服务端错误、空正文、长度不符都说明没拿到上游对这个编号的答复，不能当演练通过（旧实现一律记 ok 并写 failed 记录）。
+  it.each(["timeout", "http-403", "http-429", "http-500", "http-503", "blocked-page", "empty-body", "length-mismatch"])("请求没得到文件不存在的答复（%s）：任务记失败，不写失败记录，这个编号以前的记录也删掉", async (reason) => {
+    const s = `e2e-edgar-not-missing-${reason}`;
+    await db.as("test_migrator", (q) => q.query("insert into real_chain_records (scope, produced_by, run_id, kind, status, reason, record_count) values ($1, 'fixture', 'run-1', 'failure', 'failed', 'http-404', 1)", [s]));
+    const r = await edgarFailure(ctxFor(s, { real: true, document: async () => ({ ok: false, reason }) }));
+    expect(r).toMatchObject({ status: "failed", reason: "not-a-missing-file-response", details: { recorded: "none", observed: reason, edgar: "real" } });
+    expect(await records(s)).toEqual([]);
+  });
+  it("请求本身抛错（网络错误、没配联系邮箱）：这个编号以前的失败记录在请求前已删掉，不留旧证据（第 10 轮审查 F2 举一反三）", async () => {
+    const s = "e2e-edgar-throws";
+    await db.as("test_migrator", (q) => q.query("insert into real_chain_records (scope, produced_by, run_id, kind, status, reason, record_count) values ($1, 'fixture', 'run-1', 'failure', 'failed', 'http-404', 1)", [s]));
+    await expect(edgarFailure(ctxFor(s, { real: true, document: async () => Promise.reject(new Error("fetch failed")) }))).rejects.toThrow("fetch failed");
+    expect(await records(s)).toEqual([]);
+  });
 });
 
 describe("edgarSample", () => {

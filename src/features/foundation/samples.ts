@@ -81,14 +81,23 @@ async function edgarReadChecks(ctx: JobContext, latest: { accession: string; pri
 
 /**
  * 故意失败（最小真实链路 failure）：请求一个不存在的文件编号，记"失败"和简短原因，只影响测试数据。
- * 请求竟然成功时不是合格的失败证据：不写记录（删掉这个编号以前的记录），任务本身记失败（审查返修 R2-F8）。
+ * 合格的失败证据只有一种：上游答复"没有这个文件"（HTTP 404，适配器记 http-404）。
+ * 请求竟然成功（审查返修 R2-F8），或者没拿到上游对这个编号的答复——超时、被拦截（403、拦截页）、限速（429）、服务端错误（5xx）、
+ * 空正文、长度不符（第 10 轮审查 F2）——都不是"请求了不存在的文件"的证据：不写记录，任务本身记失败，details.observed 记适配器给的简短原因。
+ * 这个编号以前的记录在请求之前就删掉，请求抛错（网络错误、没配 SEC_CONTACT_EMAIL）时也不会留下旧的证据。
  */
+export const EDGAR_MISSING_FILE_REASON = "http-404";
 export const edgarFailure: Sample = async (ctx) => {
   const runId = str(data(ctx).runId, ctx.scope);
+  const edgar = ctx.adapters.edgar.real ? "real" : "mock";
+  await ctx.db((db) => db.query("delete from real_chain_records where scope = $1 and run_id = $2 and kind = 'failure'", [ctx.scope, runId]));
   const doc = await ctx.adapters.edgar.document("0000000000-00-000000", "does-not-exist.htm");
   if (doc.ok) {
-    await ctx.db((db) => db.query("delete from real_chain_records where scope = $1 and run_id = $2 and kind = 'failure'", [ctx.scope, runId]));
-    const result: JobResult = { status: "failed", reason: "unexpected-success", details: { recorded: "none", edgar: ctx.adapters.edgar.real ? "real" : "mock" } };
+    const result: JobResult = { status: "failed", reason: "unexpected-success", details: { recorded: "none", edgar } };
+    return result;
+  }
+  if (doc.reason !== EDGAR_MISSING_FILE_REASON) {
+    const result: JobResult = { status: "failed", reason: "not-a-missing-file-response", details: { recorded: "none", observed: doc.reason.slice(0, 120), edgar } };
     return result;
   }
   const reason = doc.reason;
@@ -98,7 +107,7 @@ export const edgarFailure: Sample = async (ctx) => {
       [ctx.scope, runId, reason.slice(0, 120)],
     ),
   );
-  return { status: "ok", details: { recorded: "failed", reason, edgar: ctx.adapters.edgar.real ? "real" : "mock" } };
+  return { status: "ok", details: { recorded: "failed", reason, edgar } };
 };
 
 /** 行情样板（W-02、W-14）：两源日线与一次参考价；一源形状不对标"无法判断"。 */
