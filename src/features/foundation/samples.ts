@@ -320,20 +320,40 @@ export const webRoleProbe: Sample = async () => {
   return { status: allRejected && residue === 0 ? "ok" : "failed", details: { role, attempts, residue } };
 };
 
-/** 无外呼（foundation:no-egress）：跑完全部样板，真实外呼次数为 0，也没有启动过 Codex 子进程。 */
+/**
+ * 无外呼（foundation:no-egress，也是 W-18 的证明）：跑完全部样板，真实外呼次数为 0，也没有启动过 Codex 子进程。
+ * 邮件和心跳两个渠道也走一遍（第三次审查 F13）：发三封，Mock 依次给出"已发出""明确失败""结果不明"；心跳发一次 ok、一次 fail，
+ * 正文 "OK" 算送到、"OK (not found)" 不算。样板抛错不再吞掉：记进 details.errors，不算 ran，任务记失败。
+ */
 export const noEgress: Sample = async (ctx) => {
   const before = egressSnapshot();
   const ran: string[] = [];
-  for (const [name, fn] of Object.entries({ selfCheck, edgarSample, marketSample, exchangeSample, receiveSample, chainSample, signatureSample, outboxSample })) {
+  const errors: Record<string, JsonValue> = {};
+  const attempt = async (name: string, fn: () => Promise<unknown>) => {
     try {
-      await fn(ctx);
-    } catch {
-      // 样板本身的成败由各自的用例核对；这里只数外呼。
+      await fn();
+      ran.push(name);
+    } catch (error) {
+      errors[name] = (error instanceof Error ? error.message : String(error)).slice(0, 120);
     }
-    ran.push(name);
-  }
-  const llm = await ctx.adapters.llm.extract({ provider: "codex", accession: "0000000000-27-000001", prompt: { system: "s", user: "u" }, schema: (await import("zod")).z.object({ v: (await import("zod")).z.string().nullable() }), callsSoFar: 0 });
-  ran.push("codex-mock");
+  };
+  for (const [name, fn] of Object.entries({ selfCheck, edgarSample, marketSample, exchangeSample, receiveSample, chainSample, signatureSample, outboxSample })) await attempt(name, () => fn(ctx));
+  const mail: JsonValue[] = [];
+  await attempt("mailer", async () => {
+    for (const n of [1, 2, 3]) mail.push((await ctx.adapters.mailer.send({ to: "owner@example.com", subject: `no-egress ${n}`, text: "synthetic" })).outcome);
+  });
+  const heartbeat: Record<string, JsonValue> = {};
+  await attempt("heartbeat", async () => {
+    heartbeat.ok = (await ctx.adapters.heartbeat.ping("ok")).delivered;
+    heartbeat.fail = (await ctx.adapters.heartbeat.ping("fail")).delivered;
+  });
+  let codexMockResult: JsonValue = null;
+  await attempt("codex-mock", async () => {
+    const { z } = await import("zod");
+    const llm = await ctx.adapters.llm.extract({ provider: "codex", accession: "0000000000-27-000001", prompt: { system: "s", user: "u" }, schema: z.object({ v: z.string().nullable() }), callsSoFar: 0 });
+    codexMockResult = llm.ok ? "ok" : llm.reason;
+  });
   const delta = egressAttemptsSince(before);
-  return { status: delta.real === 0 && delta.blocked === 0 && delta.spawns === 0 ? "ok" : "failed", details: { ran, real: delta.real, blocked: delta.blocked, spawns: delta.spawns, codexMockResult: llm.ok ? "ok" : llm.reason } };
+  const clean = delta.real === 0 && delta.blocked === 0 && delta.spawns === 0 && Object.keys(errors).length === 0;
+  return { status: clean ? "ok" : "failed", details: { ran, errors, mailer: mail, heartbeat, real: delta.real, blocked: delta.blocked, spawns: delta.spawns, codexMockResult } };
 };

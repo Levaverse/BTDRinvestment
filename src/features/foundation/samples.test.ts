@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { JobContext } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
-import { edgarFailure, edgarSample, jobsSample } from "./samples";
+import { edgarFailure, edgarSample, jobsSample, noEgress } from "./samples";
 
 // EDGAR 样板（审查返修 R2-F8、R2-F9、R1-F8）：只在 PGlite 上跑，EDGAR 用桩。
 let db: TestDb;
@@ -50,5 +50,27 @@ describe("jobsSample（W-19，审查返修 R1-F17/R2-F19）", () => {
     const ctx = { ...ctxFor(s, { real: false }), cycleId, scenario: { name: "jobs-missed", step: "main", data: { cycleId, expected: ["prices.daily", "rules.decide"] } } } as unknown as JobContext;
     const r = await jobsSample(ctx);
     expect(r).toEqual({ status: "ok", details: { cycleId, runs: [{ job: "prices.daily", status: "missed", reason: null }, { job: "rules.decide", status: "missed", reason: "no-record" }], healthy: false } });
+  });
+});
+
+describe("noEgress（W-18，第三次审查 F13）", () => {
+  it("邮件和心跳两个渠道都走一遍；样板抛错记进 errors、不算 ran、任务记失败", async () => {
+    const sent: string[] = [];
+    const outcomes = ["sent", "failed", "unknown"] as const;
+    const pings: string[] = [];
+    const adapters = {
+      mailer: { real: false, send: async (m: { subject: string }) => ({ outcome: outcomes[sent.push(m.subject) - 1] ?? "sent", detail: "x" }) },
+      heartbeat: { real: false, ping: async (kind: string) => (pings.push(kind), { delivered: kind === "ok", reason: null }) },
+      llm: { extract: async () => ({ ok: false, reason: "format" }) },
+    };
+    const ctx = { scope: "e2e-no-egress", now: new Date("2027-01-05T16:00:00Z"), adapters, scenario: { name: "x", step: "main", data: {} }, db: async () => { throw new Error("mock failure"); } } as unknown as JobContext;
+    const r = await noEgress(ctx);
+    expect(sent).toHaveLength(3);
+    expect(pings).toEqual(["ok", "fail"]);
+    expect(r.status).toBe("failed");
+    expect(r.details).toMatchObject({ mailer: ["sent", "failed", "unknown"], heartbeat: { ok: true, fail: false } });
+    expect(r.details?.ran).toEqual(expect.arrayContaining(["mailer", "heartbeat", "codex-mock"]));
+    expect(r.details?.ran).not.toContain("selfCheck");
+    expect(Object.keys(r.details?.errors as object)).toContain("selfCheck");
   });
 });

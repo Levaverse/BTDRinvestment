@@ -266,4 +266,10 @@ test("foundation:no-egress 跑完全部样板场景，真实外呼次数为 0，
   expect(job.details).toMatchObject({ real: 0, blocked: 0, spawns: 0 });
   expect(job.details.ran).toEqual(expect.arrayContaining(["selfCheck", "edgarSample", "marketSample", "exchangeSample", "receiveSample", "chainSample", "signatureSample", "outboxSample", "codex-mock"]));
   expect(job.status).toBe("ok");
+  // W-18 的证明（第三次审查 F13）：邮件和心跳两个渠道真的走过一遍，样板都没有抛错；邮件分得出已发出、明确失败、结果不明，
+  // 心跳正文 "OK (not found)" 不算送到。
+  expect(job.details.ran).toEqual(expect.arrayContaining(["mailer", "heartbeat"]));
+  expect(job.details.errors).toEqual({});
+  expect(job.details.mailer).toEqual(["sent", "failed", "unknown"]);
+  expect(job.details.heartbeat).toEqual({ ok: true, fail: false });
 });
