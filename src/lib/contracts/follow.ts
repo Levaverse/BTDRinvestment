@@ -66,22 +66,50 @@ export async function openClaims(db: Queryable, scope: string): Promise<FollowCl
 export type LockedPrincipal =
   | { kind: "frozen"; lock: FollowLock }
   | { kind: "owner-only"; ownerPrincipal: string }
-  | { kind: "not-tradeable"; reason: "lock-closed" | "lock-open-with-followers" | "no-snapshot" | "snapshot-unreadable" };
+  | { kind: "not-tradeable"; reason: "lock-closed" | "lock-ended" | "lock-open-with-followers" | "no-snapshot" | "snapshot-unreadable" };
 
 /**
- * 锁定本金（W-26）：状态为"已冻结"才返回快照；"已截止"或读不到时返回"不可下单"；
+ * 快照可读（plan 2.9"锁定与份额"）：有发起人一行；每行本金为正，分子等于本金、分母等于锁定总本金；
+ * 本金合计等于锁定总本金；发起人本金一格（写了的话）等于发起人那一行；持有人不重复。任一条不满足就算读不到。
+ */
+export function snapshotReadable(lock: FollowLock): boolean {
+  if (!lock.totalPrincipal || lock.shares.length === 0) return false;
+  const total = new Decimal(lock.totalPrincipal);
+  if (total.lte(0)) return false;
+  const holders = new Set(lock.shares.map((x) => x.holder));
+  if (holders.size !== lock.shares.length || !holders.has("owner")) return false;
+  let sum = new Decimal(0);
+  for (const x of lock.shares) {
+    const principal = new Decimal(x.principal);
+    if (principal.lte(0) || !principal.eq(x.numerator) || !total.eq(x.denominator)) return false;
+    sum = sum.plus(principal);
+  }
+  if (!sum.eq(total)) return false;
+  const owner = lock.shares.find((x) => x.holder === "owner");
+  return !lock.ownerPrincipal || (!!owner && new Decimal(owner.principal).eq(lock.ownerPrincipal));
+}
+
+/**
+ * 锁定本金（W-26）：只有状态为"已冻结"、且快照可读才返回快照；"已截止""已结束"或读不到时返回"不可下单"；
  * 只有从来没有批准过跟投人、开关从来没打开过时，返回"只有发起人本金"（1000 − 试单损耗）。
  */
 export async function lockedPrincipal(db: Queryable, scope: string, ownerBudget = "1000"): Promise<LockedPrincipal> {
   const lock = (await db.query<Row>("select * from follow_locks where scope = $1 and is_current", [scope])).rows[0];
   if (lock) {
     if (lock.state === "closed") return { kind: "not-tradeable", reason: "lock-closed" };
-    if (lock.state === "frozen" || lock.state === "ended") {
-      const parsed = FollowLockSchema.safeParse({
-        scope, version: Number(lock.version), state: lock.state, closedAt: iso(lock.closed_at), frozenAt: iso(lock.frozen_at),
-        ownerPrincipal: dec(lock.owner_principal), totalPrincipal: dec(lock.total_principal), shares: lock.shares ?? [],
-      });
-      return parsed.success && parsed.data.totalPrincipal ? { kind: "frozen", lock: parsed.data } : { kind: "not-tradeable", reason: "snapshot-unreadable" };
+    if (lock.state === "ended") return { kind: "not-tradeable", reason: "lock-ended" };
+    if (lock.state === "frozen") {
+      let parsed: ReturnType<typeof FollowLockSchema.safeParse>;
+      try {
+        parsed = FollowLockSchema.safeParse({
+          scope, version: Number(lock.version), state: lock.state, closedAt: iso(lock.closed_at), frozenAt: iso(lock.frozen_at),
+          ownerPrincipal: dec(lock.owner_principal), totalPrincipal: dec(lock.total_principal), shares: lock.shares ?? [],
+        });
+        if (parsed.success && snapshotReadable(parsed.data)) return { kind: "frozen", lock: parsed.data };
+      } catch {
+        // 金额不是合法数字（Decimal 抛错）同样算读不到。
+      }
+      return { kind: "not-tradeable", reason: "snapshot-unreadable" };
     }
   }
   const everApproved = await db.query("select 1 from followers where scope = $1 limit 1", [scope]);
@@ -94,14 +122,50 @@ export async function lockedPrincipal(db: Queryable, scope: string, ownerBudget 
 
 export class AllocationMismatchError extends Error {}
 
-/** 一笔成交在各持有人之间的分摊（W-28）；股数与手续费的合计和成交对不上时抛错。 */
+type FillRow = { quantity: string; price: string; order_intent_id: string; side: string | null; fee: string | null; lock_version: number | null; order_found: boolean };
+
+/**
+ * 一笔成交在各持有人之间的分摊（W-28）。和成交、订单对不上时抛错：
+ * 成交找不到订单；订单用了快照（lock_version 不为空）却一行分摊都没有；分摊用的快照版本和订单不一样；
+ * 股数合计不等于成交（卖出记负数）；金额合计不等于股数 × 成交价；这张订单所有成交的分摊手续费合计不等于订单手续费（订单的成交都分摊完之后核对）。
+ * 只有发起人本金的订单（lock_version 为空）不写分摊，返回空数组。
+ */
 export async function holderAllocation(db: Queryable, scope: string, fillId: string): Promise<FollowAllocation[]> {
   const rows = (await db.query<Row>("select * from follow_allocations where scope = $1 and fill_id = $2 order by holder", [scope, fillId])).rows;
-  const fill = (await db.query<{ quantity: string }>("select quantity::text as quantity from fills where scope = $1 and execution_id = $2", [scope, fillId])).rows[0];
+  const fill = (await db.query<FillRow>(
+    `select f.quantity::text as quantity, f.price::text as price, f.order_intent_id, o.side, o.fee::text as fee, o.lock_version, o.id is not null as order_found
+       from fills f left join order_intents o on o.id = f.order_intent_id and o.scope = f.scope where f.scope = $1 and f.execution_id = $2`,
+    [scope, fillId],
+  )).rows[0];
   const out = rows.map((r) => FollowAllocationSchema.parse({ scope, fillId, holder: r.holder, shares: dec(r.shares), amount: dec(r.amount), fee: dec(r.fee), lockVersion: Number(r.lock_version) }));
-  if (fill && out.length > 0) {
-    const sum = out.reduce((acc, a) => acc.plus(a.shares), new Decimal(0));
-    if (!sum.eq(fill.quantity)) throw new AllocationMismatchError(`成交 ${fillId} 的分摊股数合计 ${sum.toFixed()} 不等于成交 ${fill.quantity}`);
+  if (!fill) {
+    if (out.length > 0) throw new AllocationMismatchError(`分摊指向的成交 ${fillId} 不存在`);
+    return out;
+  }
+  if (fill.order_found !== true) throw new AllocationMismatchError(`成交 ${fillId} 找不到对应的订单`);
+  if (fill.lock_version === null || fill.lock_version === undefined) {
+    if (out.length > 0) throw new AllocationMismatchError(`成交 ${fillId} 的订单没有用快照，却有分摊`);
+    return out;
+  }
+  if (out.length === 0) throw new AllocationMismatchError(`成交 ${fillId} 用了快照版本 ${fill.lock_version}，却没有分摊`);
+  if (out.some((a) => a.lockVersion !== Number(fill.lock_version))) throw new AllocationMismatchError(`成交 ${fillId} 的分摊快照版本和订单不一致`);
+  const qty = new Decimal(fill.quantity).mul(fill.side === "SELL" ? -1 : 1);
+  const sum = out.reduce((acc, a) => acc.plus(a.shares), new Decimal(0));
+  if (!sum.eq(qty)) throw new AllocationMismatchError(`成交 ${fillId} 的分摊股数合计 ${sum.toFixed()} 不等于成交 ${qty.toFixed()}`);
+  const amount = out.reduce((acc, a) => acc.plus(a.amount), new Decimal(0));
+  const wantAmount = new Decimal(fill.quantity).mul(fill.price);
+  if (!amount.toDecimalPlaces(6).eq(wantAmount.toDecimalPlaces(6))) throw new AllocationMismatchError(`成交 ${fillId} 的分摊金额合计 ${amount.toFixed(6)} 不等于 ${wantAmount.toFixed(6)}`);
+  if (fill.fee !== null && fill.fee !== undefined) {
+    const siblings = (await db.query<{ execution_id: string; allocated: string | null; n: string }>(
+      `select f.execution_id, sum(a.fee)::text as allocated, count(a.id)::text as n
+         from fills f left join follow_allocations a on a.scope = f.scope and a.fill_id = f.execution_id
+        where f.scope = $1 and f.order_intent_id = $2 group by f.execution_id`,
+      [scope, fill.order_intent_id],
+    )).rows;
+    if (siblings.every((x) => Number(x.n) > 0)) {
+      const fees = siblings.reduce((acc, x) => acc.plus(x.allocated ?? "0"), new Decimal(0));
+      if (!fees.eq(fill.fee)) throw new AllocationMismatchError(`订单的分摊手续费合计 ${fees.toFixed(6)} 不等于订单手续费 ${new Decimal(fill.fee).toFixed(6)}`);
+    }
   }
   return out;
 }

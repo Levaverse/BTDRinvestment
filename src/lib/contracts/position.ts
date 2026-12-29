@@ -1,10 +1,13 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
 import type { Queryable } from "@/lib/db/types";
+import { allocateLargestRemainder } from "@/lib/money";
 import { day, DecimalString, IsoDate, Scope } from "./common";
 
 // Position：从 fills 算（不建表，plan 3.1）；函数由地基交付，数据由 trading 写（W-09）。
-// 档由订单的唯一键前缀决定：scout-1、scout-2、confirm、upgrade；卖出（purpose 为 sell、redeem-sell、trial-sell）减股数。
+// 档由订单的唯一键前缀决定：scout-1、scout-2、confirm、upgrade；卖出（purpose 为 sell、trial-sell）减那一档的股数。
+// 赎回卖出（purpose 为 redeem-sell，docs/wiring.md"场景约定"）卖的是一位跟投人在整个合并仓位里的股数，不属于某一档：
+// 按当时各档（不含试单）的股数比例用最大余数法摊到各档（平局给靠前的档），合计等于这笔成交。
 export const PositionSchema = z.object({
   scope: Scope,
   tier: z.enum(["scout-1", "scout-2", "confirm", "upgrade", "trial"]),
@@ -32,6 +35,22 @@ function tierOf(intentKey: string, purpose: string): Position["tier"] | null {
   return t ?? null;
 }
 
+type Tally = Map<Position["tier"], { shares: Decimal; cost: Decimal; boughtOn: string | null; conditions: Set<string> }>;
+
+function redeemAcrossTiers(by: Tally, qty: Decimal, executionId: string) {
+  const held = TIERS.map((t) => ({ tier: t, shares: by.get(t)?.shares ?? new Decimal(0) })).filter((x) => x.shares.gt(0));
+  const total = held.reduce((acc, x) => acc.plus(x.shares), new Decimal(0));
+  if (qty.gt(total)) throw new PositionMismatchError(`赎回卖出 ${executionId} 的股数超过合并仓位`);
+  const places = Math.max(qty.decimalPlaces(), ...held.map((x) => x.shares.decimalPlaces()));
+  // 平局按档的先后：把档名映射成按顺序排的持有人名，"owner" 让给第一档。
+  const name = (i: number) => (i === 0 ? "owner" : `tier-${i}`);
+  const split = allocateLargestRemainder(qty, held.map((x, i) => ({ holder: name(i), numerator: x.shares })), total, new Decimal(1).div(new Decimal(10).pow(places)));
+  held.forEach((x, i) => {
+    const cur = by.get(x.tier);
+    if (cur) cur.shares = cur.shares.minus(split[name(i)] ?? "0");
+  });
+}
+
 export async function readPositions(db: Queryable, scope: string): Promise<Position[]> {
   const found = await db.query<Row>(
     `select f.execution_id, f.quantity::text as quantity, f.price::text as price, f.filled_at, o.intent_key, o.purpose, o.side, o.fee::text as fee, d.results, o.status
@@ -40,9 +59,14 @@ export async function readPositions(db: Queryable, scope: string): Promise<Posit
       where f.scope = $1 order by f.filled_at, f.execution_id`,
     [scope],
   );
-  const by = new Map<Position["tier"], { shares: Decimal; cost: Decimal; boughtOn: string | null; conditions: Set<string> }>();
+  const by: Tally = new Map();
   for (const r of found.rows) {
     if (!r.intent_key || !r.purpose || !r.side) throw new PositionMismatchError(`成交 ${r.execution_id} 找不到对应的订单`);
+    if (r.purpose === "redeem-sell") {
+      if (r.side !== "SELL") throw new PositionMismatchError(`赎回订单 ${r.intent_key} 不是卖出`);
+      redeemAcrossTiers(by, new Decimal(r.quantity), r.execution_id);
+      continue;
+    }
     const tier = tierOf(r.intent_key, r.purpose);
     if (!tier) throw new PositionMismatchError(`订单 ${r.intent_key} 认不出是哪一档`);
     const cur = by.get(tier) ?? { shares: new Decimal(0), cost: new Decimal(0), boughtOn: null, conditions: new Set<string>() };

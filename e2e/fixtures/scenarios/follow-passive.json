@@ -1002,7 +1002,7 @@
         "holder": "@follower-a",
         "shares": "33",
         "amount": "100.650000",
-        "fee": "0.000000",
+        "fee": "0.170000",
         "lock_version": 1
       },
       {
@@ -1010,19 +1010,19 @@
         "holder": "owner",
         "shares": "66",
         "amount": "201.300000",
-        "fee": "0.000000",
+        "fee": "0.330000",
         "lock_version": 1
       }
     ],
     "holder_ledger": [
       {
         "holder": "@follower-a",
-        "available": "399.350000",
+        "available": "399.180000",
         "shares": "33"
       },
       {
         "holder": "owner",
-        "available": "798.70",
+        "available": "798.37",
         "shares": "66"
       }
     ]
@@ -1042,21 +1042,22 @@
         "order_intents": [
           {
             "id": "@o-sell",
-            "intent_key": "redeem-a",
+            "intent_key": "scout-1-sell",
             "attempt": 1,
-            "client_order_id": "redeem-a-1-00000000000000000000000",
+            "client_order_id": "scout-1-sell-1-000000000000000000000",
             "side": "SELL",
             "purpose": "sell",
             "limit_price": "2.94",
             "quantity": "99",
-            "status": "filled"
+            "status": "filled",
+            "fee": "0.50"
           }
         ],
         "fills": [
           {
             "execution_id": "exec-sell",
             "order_intent_id": "@o-sell",
-            "client_order_id": "redeem-a-1",
+            "client_order_id": "scout-1-sell-1",
             "quantity": "99",
             "price": "3.00",
             "filled_at": "2027-01-20T15:00:00.000Z"
@@ -1068,7 +1069,15 @@
             "holder": "@follower-a",
             "shares": "-33",
             "amount": "99.000000",
-            "fee": "0.17",
+            "fee": "0.170000",
+            "lock_version": 1
+          },
+          {
+            "fill_id": "exec-sell",
+            "holder": "owner",
+            "shares": "-66",
+            "amount": "198.000000",
+            "fee": "0.330000",
             "lock_version": 1
           }
         ]

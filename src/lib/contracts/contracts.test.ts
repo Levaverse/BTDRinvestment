@@ -14,6 +14,7 @@ import { samples } from "./samples";
 import { latestScan, ScanReceiptSchema } from "./scan-receipt";
 import { createProposal, openProposal, ProposalRejected, SellProposalSchema } from "./sell-proposal";
 import { showcase, ShowcaseSchema } from "./showcase";
+import { applyVariant, loadScenario } from "@/lib/debug/scenario";
 import { SystemStateSchema } from "./system-state";
 
 describe("每个契约的合成样例都合规", () => {
@@ -76,6 +77,35 @@ describe("读取函数（真实表结构）", () => {
     });
   });
 
+  it("赎回卖出按各档股数比例摊；follow-passive 已清仓变体的整仓卖出能读回 0 股（审查返修 R2-F13）", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-redeem";
+      const order = async (key: string, side: string, purpose: string, qty: number) =>
+        (await q.query<{ id: string }>(
+          "insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status) values ($1, 'trading.buy', $2, 1, $3, $4, $5, 3, $6, 'filled') returning id",
+          [t, key, `${key}-1-${"b".repeat(36 - key.length - 3)}`, side, purpose, qty],
+        )).rows[0]?.id;
+      const fill = async (id: string | undefined, exec: string, qty: number, at: string) =>
+        q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', $2, $3, 'x', $4, 3, $5)", [t, exec, id, qty, at]);
+      await fill(await order("scout-1", "BUY", "buy", 99), "e1", 99, "2027-01-06T15:00:00Z");
+      await fill(await order("scout-2", "BUY", "buy", 51), "e2", 51, "2027-02-06T15:00:00Z");
+      await fill(await order("redeem-a", "SELL", "redeem-sell", 50), "e3", 50, "2027-03-06T15:00:00Z");
+      // 150 股里卖 50：scout-1 99 × 1/3 = 33，scout-2 51 × 1/3 = 17。
+      expect((await readPositions(q, t)).map((p) => [p.tier, p.shares])).toEqual([["scout-1", "66"], ["scout-2", "34"]]);
+      await fill(await order("redeem-b", "SELL", "redeem-sell", 101), "e4", 101, "2027-03-07T15:00:00Z");
+      await expect(readPositions(q, t)).rejects.toBeInstanceOf(PositionMismatchError);
+    });
+    const scenario = loadScenario("follow-passive");
+    const cleared = applyVariant(scenario, "cleared").seed;
+    const rows = [0, 1].map((i) => {
+      const s = i === 0 ? scenario.seed : (scenario.variants.cleared?.seed ?? {});
+      return { ...(s.order_intents?.[0] ?? {}), ...(s.fills?.[0] ?? {}) };
+    });
+    expect(cleared.fills).toHaveLength(2);
+    const fake = { query: async () => ({ rows, rowCount: rows.length }) } as unknown as Parameters<typeof readPositions>[0];
+    expect((await readPositions(fake, "e2e-contracts-passive")).map((p) => [p.tier, p.shares])).toEqual([["scout-1", "0"]]);
+  });
+
   it("只返回已核验、没执行、没过期的指令；扫描记录过期或不完整时不可用", async () => {
     await w(async (q) => {
       await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{}'), ($1, 'f', 'sell', 'pending', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-01T00:00:00Z\"}')", [s]);
@@ -96,6 +126,18 @@ describe("读取函数（真实表结构）", () => {
       expect(await lockedPrincipal(q, t)).toEqual({ kind: "not-tradeable", reason: "lock-closed" });
       await q.query("update follow_locks set state = 'frozen', owner_principal = 1000, total_principal = 1500, shares = $2::jsonb where scope = $1", [t, JSON.stringify(samples.followLock.shares)]);
       expect(await lockedPrincipal(q, t)).toMatchObject({ kind: "frozen", lock: { totalPrincipal: "1500.000000" } });
+      // 审查返修 R1-F3：已结束不当作已冻结；快照缺持有人份额、合计对不上、没有发起人一行都算读不到。
+      await q.query("update follow_locks set state = 'ended' where scope = $1", [t]);
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "not-tradeable", reason: "lock-ended" });
+      const [owner, a] = samples.followLock.shares;
+      for (const shares of [[], [owner], [a], [owner, { ...a, principal: "400.000000", numerator: "400.000000" }], [owner, { ...a, denominator: "1000.000000" }], [owner, a, a]]) {
+        await q.query("update follow_locks set state = 'frozen', shares = $2::jsonb where scope = $1", [t, JSON.stringify(shares)]);
+        expect(await lockedPrincipal(q, t), JSON.stringify(shares)).toEqual({ kind: "not-tradeable", reason: "snapshot-unreadable" });
+      }
+      await q.query("update follow_locks set shares = $2::jsonb, owner_principal = 900 where scope = $1", [t, JSON.stringify(samples.followLock.shares)]);
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "not-tradeable", reason: "snapshot-unreadable" });
+      await q.query("update follow_locks set owner_principal = 1000 where scope = $1", [t]);
+      expect(await lockedPrincipal(q, t)).toMatchObject({ kind: "frozen" });
       expect(await approvedFollowers(q, t)).toHaveLength(1);
       expect(await openClaims(q, t)).toEqual([]);
     });
@@ -104,11 +146,34 @@ describe("读取函数（真实表结构）", () => {
   it("分摊合计和成交对不上时抛错", async () => {
     await w(async (q) => {
       const t = "e2e-contracts-alloc";
-      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', 'exec_9', gen_random_uuid(), 'x', 99, 3, now())", [t]);
-      await q.query("insert into follow_allocations (scope, produced_by, fill_id, holder, shares, amount, fee, lock_version) values ($1, 'trading.allocate', 'exec_9', 'owner', 66, 198, 0.33, 1), ($1, 'trading.allocate', 'exec_9', 'A', 33, 99, 0.17, 1)", [t]);
+      const order = async (key: string, lockVersion: number | null, fee: string | null) =>
+        (await q.query<{ id: string }>(
+          "insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status, fee, lock_version) values ($1, 'trading.buy', $2, 1, $3, 'BUY', 'buy', 3.06, 99, 'filled', $4, $5) returning id",
+          [t, key, `${key}-1-${"a".repeat(36 - key.length - 3)}`, fee, lockVersion],
+        )).rows[0]?.id;
+      const fill = (id: string | undefined, exec: string) =>
+        q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', $2, $3, 'x', 99, 3, now())", [t, exec, id]);
+      const alloc = (exec: string, rows: Array<[string, number, number, number]>) =>
+        Promise.all(rows.map(([holder, shares, amount, fee]) => q.query("insert into follow_allocations (scope, produced_by, fill_id, holder, shares, amount, fee, lock_version) values ($1, 'trading.buy', $2, $3, $4, $5, $6, 1)", [t, exec, holder, shares, amount, fee])));
+      await fill(await order("scout-1", 1, "0.50"), "exec_9");
+      await alloc("exec_9", [["owner", 66, 198, 0.33], ["A", 33, 99, 0.17]]);
       expect(await holderAllocation(q, t, "exec_9")).toHaveLength(2);
       await q.query("update follow_allocations set shares = 32 where scope = $1 and holder = 'A'", [t]);
       await expect(holderAllocation(q, t, "exec_9")).rejects.toBeInstanceOf(AllocationMismatchError);
+      // 审查返修 R1-F4：成交用了快照却一行分摊都没有、手续费合计对不上、金额合计对不上，都要抛错。
+      await fill(await order("scout-2", 1, "0.50"), "exec_none");
+      await expect(holderAllocation(q, t, "exec_none")).rejects.toBeInstanceOf(AllocationMismatchError);
+      await fill(await order("confirm", 1, "0.50"), "exec_fee");
+      await alloc("exec_fee", [["owner", 66, 198, 0], ["A", 33, 99, 0]]);
+      await expect(holderAllocation(q, t, "exec_fee")).rejects.toThrow(/手续费/);
+      await fill(await order("upgrade", 1, "0.50"), "exec_amount");
+      await alloc("exec_amount", [["owner", 66, 198, 0.33], ["A", 33, 98, 0.17]]);
+      await expect(holderAllocation(q, t, "exec_amount")).rejects.toThrow(/金额/);
+      // 只有发起人本金的订单（没有快照版本）不写分摊。
+      await fill(await order("scout-1-x", null, "0.50"), "exec_owner");
+      expect(await holderAllocation(q, t, "exec_owner")).toEqual([]);
+      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'x', 'exec_orphan', gen_random_uuid(), 'x', 1, 3, now())", [t]);
+      await expect(holderAllocation(q, t, "exec_orphan")).rejects.toBeInstanceOf(AllocationMismatchError);
     });
   });
 

@@ -934,7 +934,7 @@
         "side": "BUY",
         "purpose": "buy",
         "limit_price": "3.06",
-        "quantity": "99",
+        "quantity": "119",
         "status": "filled",
         "fee": "0.50",
         "lock_version": 1
@@ -945,7 +945,7 @@
         "execution_id": "exec-scout",
         "order_intent_id": "@o-scout",
         "client_order_id": "scout-1-1",
-        "quantity": "99",
+        "quantity": "119",
         "price": "3.05",
         "filled_at": "2027-01-06T15:00:00.000Z"
       }
@@ -1009,7 +1009,7 @@
         "holder": "@follower-a",
         "shares": "33",
         "amount": "100.650000",
-        "fee": "0.000000",
+        "fee": "0.140000",
         "lock_version": 1
       },
       {
@@ -1017,27 +1017,27 @@
         "holder": "@follower-b",
         "shares": "20",
         "amount": "61.000000",
-        "fee": "0.000000",
+        "fee": "0.080000",
         "lock_version": 1
       },
       {
         "fill_id": "exec-scout",
         "holder": "owner",
-        "shares": "46",
-        "amount": "140.300000",
-        "fee": "0.000000",
+        "shares": "66",
+        "amount": "201.300000",
+        "fee": "0.280000",
         "lock_version": 1
       }
     ],
     "holder_ledger": [
       {
         "holder": "@follower-a",
-        "available": "399.350000",
+        "available": "399.210000",
         "shares": "33"
       },
       {
         "holder": "@follower-b",
-        "available": "239.000000",
+        "available": "238.920000",
         "shares": "20"
       }
     ]

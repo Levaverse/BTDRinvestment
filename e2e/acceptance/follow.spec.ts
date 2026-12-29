@@ -309,7 +309,8 @@ test("follow:redeem-cash 只买了先锋仓时 A 赎回：A 名下没投出去�
   await run.scenario("follow-redeem-cash");
   const a = await ref(run, "@follower-a");
   const ledger = (await run.rows("holder_ledger")).find((h) => h.holder === a);
-  expect(Number(ledger?.payable)).toBeCloseTo(399.35, 6);
+  // 500.00 − 33 股 × 3.05 − A 分摊的手续费 0.17（0.50 按 1/3、2/3 用最大余数法分，plan 2.9"舍入"）= 399.18。
+  expect(Number(ledger?.payable)).toBeCloseTo(399.18, 6);
   expect(Number(ledger?.available)).toBe(0);
   const locks = await run.rows("follow_locks");
   expect(locks).toHaveLength(2);
