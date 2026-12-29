@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Transport } from "../transport";
 import { createMarket, MAX_BAR_PAGES } from "./index";
+import { parseAlpacaQuote } from "./parse";
 
 // 第二次审查 F18：行情分页翻到上限还有下一页，日线不完整，要判为读不全。
 function alpaca(pagesWithNext: number) {
@@ -26,5 +27,16 @@ describe("Alpaca 日线翻页", () => {
     const r = await a.market.readDailyBars("BTDR", "2026-01-01", "2027-01-05");
     expect(r.secondary.ok).toBe(true);
     expect(a.calls()).toBe(3);
+  });
+});
+
+describe("参考报价（第三次审查 F12）", () => {
+  const quote = (ap: number, bp: number) => parseAlpacaQuote({ status: 200, headers: {}, text: JSON.stringify({ quotes: { BTDR: { ap, bp, t: "2026-12-29T16:00:00.123456789Z" } } }) });
+  it("买价高于卖价：不可用", () => {
+    expect(quote(3, 3.01)).toEqual({ ok: false, reason: "crossed" });
+  });
+  it("正常报价、买卖价相等：照常返回，价差不为负", () => {
+    expect(quote(3.01, 3)).toMatchObject({ ok: true, value: { mid: "3.01" } });
+    expect(quote(3, 3)).toMatchObject({ ok: true, value: { spreadPct: "0.0000" } });
   });
 });

@@ -82,6 +82,8 @@ export function parseAlpacaQuote(res: HttpResponse, symbol = "BTDR"): Read<Refer
   const at = typeof q.t === "string" ? parseNanoTime(q.t) : null;
   if (!ask || !bid) return { ok: false, reason: "zero-side" };
   if (!at) return { ok: false, reason: "bad-time" };
+  // 买价高于卖价（倒挂）是异常报价，价差会是负数，不能拿去和价差上限比（plan 2.6，第三次审查 F12）。买卖价相等照常。
+  if (new Decimal(bid).gt(ask)) return { ok: false, reason: "crossed" };
   const mid = new Decimal(ask).plus(bid).div(2);
   return { ok: true, value: { bid, ask, mid: mid.toFixed(2), at: at.toISOString(), spreadPct: new Decimal(ask).minus(bid).div(mid).mul(100).toFixed(4) } };
 }
