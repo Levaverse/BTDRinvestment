@@ -9,6 +9,7 @@ type Adapter = {
   readBack: (c: Ctx, a: { kind: string; id: string }) => Promise<{ found: boolean }>;
 };
 const ADAPTER = "./real-chain-adapter.mjs";
+const RUNNER = "../.ai/bin/real-chain.mjs"; // 运行器也没有类型声明，同样按路径动态导入（第 9 轮审查 F2 的用例只读它的 ADAPTER_SECRETS）
 let adapter: Adapter;
 beforeAll(async () => {
   adapter = (await import(/* @vite-ignore */ ADAPTER)) as Adapter;
@@ -135,7 +136,7 @@ describe("交接文档里的 E3 动作 3 命令（第 9 轮审查 F2）", () => 
   let allowed: readonly string[] = [];
   beforeAll(async () => {
     declared = ((await import(/* @vite-ignore */ ADAPTER)) as { secrets: string[] }).secrets;
-    allowed = ((await import(/* @vite-ignore */ "../.ai/bin/real-chain.mjs")) as { ADAPTER_SECRETS: readonly string[] }).ADAPTER_SECRETS;
+    allowed = ((await import(/* @vite-ignore */ RUNNER)) as { ADAPTER_SECRETS: readonly string[] }).ADAPTER_SECRETS;
   });
   it("F2 适配器声明了不在运行器默认允许列表里的密钥（本项目是 DEBUG_TOKEN），所以命令必须点名", () => {
     expect(declared).toEqual(["DEBUG_TOKEN"]);
