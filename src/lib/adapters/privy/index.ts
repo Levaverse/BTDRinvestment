@@ -5,7 +5,7 @@ import { checkClaims, loadVerificationKey, verifyAccessToken, type TokenResult }
 // Privy 适配器（W-34，CR-002、CR-003、CR-005）：令牌核验、按用户编号查签名专用钱包、多重验证方式与登录邮箱。
 // 不做转账和代付；查用户要应用密钥（PRIVY_APP_SECRET，只在 runner）。
 export type PrivyUser = { userId: string; signerAddress: string | null; email: string | null; mfa: string[] };
-export type LookupResult = { ok: true; user: PrivyUser; approvable: true } | { ok: false; reason: "not-found" | "no-signer-wallet" | "sms-only" | "no-mfa" | "no-email" | "lookup-failed"; user: PrivyUser | null };
+export type LookupResult = { ok: true; user: PrivyUser; approvable: true } | { ok: false; reason: "not-found" | "no-signer-wallet" | "sms-only" | "no-mfa" | "no-email" | "lookup-failed" | "wrong-user"; user: PrivyUser | null };
 
 /** PV-02、PV-08：签名专用钱包在 linked_accounts 里（type wallet、wallet_client_type privy、chain_type ethereum）；要通行密钥或验证器，不接受短信；没有登录邮箱不批准。 */
 export function parseUser(body: unknown): PrivyUser | null {
@@ -66,7 +66,10 @@ export function createPrivy(transport: Transport, opts: { real: boolean; appId?:
       if (res.status === 404) return { ok: false, reason: "not-found", user: null };
       if (res.status !== 200) return { ok: false, reason: "lookup-failed", user: null };
       const json = parseJson(res.text);
-      return judgeUser(json.ok ? parseUser(json.value) : null);
+      const user = json.ok ? parseUser(json.value) : null;
+      // 返回的账号编号必须正好是查的那一个：身份、签名钱包和邮箱要属于同一位申请人（plan 2.9，第二次审查 F5）。
+      if (user && user.userId !== userId) return { ok: false, reason: "wrong-user", user: null };
+      return judgeUser(user);
     },
   };
 }
