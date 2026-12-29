@@ -47,6 +47,73 @@ describe("E2 动作 3 之后照样能跑（第 8 轮审查 F1）", () => {
   });
 });
 
+// 第 11 轮审查 F1：E2 动作 3 把暂存文件装进 .github/ 之后，动作 8 要跑的可信用例（.github/scripts/test/）里读 e2e.yml、ci.yml 的几组必须照样全过，
+// 不能靠到时再改可信断言（那是改护栏，归维护者）。这里在读文件处把 .github/workflows/{e2e,ci}.yml 换成暂存的那一份，实跑这几组；
+// 暂存目录已经移走（E2 之后）就直接跑 .github/ 里的。
+const TRUSTED_READERS: ReadonlyArray<[file: string, pattern?: string]> = [
+  [".github/scripts/test/workflow-shape-cases.mjs"],
+  [".github/scripts/test/required-tests-cases.mjs", "RT-38"],
+  [".github/scripts/test/failure-comment-cases.mjs"],
+];
+const REDIRECT = `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+const root = process.env.STAGE0_ROOT;
+const staged = process.env.STAGED_WORKFLOWS;
+const read = fs.readFileSync;
+fs.readFileSync = (p, ...a) => {
+  const file = p instanceof URL ? fileURLToPath(p) : typeof p === "string" ? resolve(p) : null;
+  for (const name of ["e2e.yml", "ci.yml"]) if (file === resolve(root, ".github/workflows", name)) return read(resolve(staged, name), ...a);
+  return read(p, ...a);
+};
+syncBuiltinESMExports();
+`;
+/** 在 ROOT 跑一组可信用例；stagedDir 里有暂存的工作流（默认 stage0/github/workflows，还在的话）就在读文件处替换进去。 */
+function runTrusted(file: string, pattern?: string, stagedDir = existsSync(join(ROOT, STAGED)) ? join(ROOT, "stage0/github/workflows") : undefined) {
+  const args = ["--test", ...(pattern ? ["--test-name-pattern", pattern] : []), file];
+  if (stagedDir) {
+    const loader = join(scratch(), "redirect.mjs");
+    writeFileSync(loader, REDIRECT);
+    args.unshift("--import", loader);
+  }
+  return spawnSync("node", args, { cwd: ROOT, encoding: "utf8", env: { ...process.env, STAGE0_ROOT: ROOT, STAGED_WORKFLOWS: stagedDir ?? "", NODE_OPTIONS: "" } });
+}
+
+describe("装进 .github/ 之后可信用例照样全过（第 11 轮审查 F1）", () => {
+  for (const [file, pattern] of TRUSTED_READERS) {
+    it(`F1 ${file}${pattern ? `（${pattern}）` : ""} 对暂存的工作流全过`, () => {
+      const r = runTrusted(file, pattern);
+      expect(r.status, r.stdout.split("\n").filter((l) => l.startsWith("✖") || /^\s+(Assertion|TypeError)/.test(l)).join("\n")).toBe(0);
+      expect(r.stdout).toMatch(/^ℹ pass [1-9]/m);
+      expect(r.stdout).toMatch(/^ℹ fail 0$/m);
+    });
+  }
+  it("F1 替换确实生效：把暂存的 deploy 作业改回上一轮的样子（多两项输出），形状用例就红", () => {
+    const dir = scratch();
+    const broken = YAML.replace("      module: ${{ steps.deploy.outputs.module }}\n", "      module: ${{ steps.deploy.outputs.module }}\n      preview_slot: ${{ steps.slot.outputs.slot }}\n");
+    expect(broken).not.toBe(YAML);
+    writeFileSync(join(dir, "e2e.yml"), broken);
+    writeFileSync(join(dir, "ci.yml"), readFileSync(join(ROOT, existsSync(join(ROOT, "stage0/github/workflows/ci.yml")) ? "stage0/github/workflows/ci.yml" : ".github/workflows/ci.yml")));
+    const r = runTrusted(".github/scripts/test/workflow-shape-cases.mjs", undefined, dir);
+    expect(r.status).not.toBe(0);
+    expect(r.stdout).toContain("原有的 integration-schema 步骤逐字不变，deploy 作业的输出与权限没变");
+  });
+  it.runIf(existsSync(join(ROOT, STAGED)))("F1 deploy 作业与 .github/ 里模板的 deploy 作业逐字相同；browser 作业的权限仍只有 contents: read", () => {
+    // deploy 作业：从 "  deploy:" 到下一行顶格两空格的内容（下一个作业或它前面的注释）为止。
+    const deployOf = (text: string) => {
+      const start = text.indexOf("  deploy:\n");
+      const rest = text.slice(start + 1);
+      const end = rest.search(/\n {2}\S/);
+      return rest.slice(0, end);
+    };
+    const template = readFileSync(join(ROOT, INSTALLED), "utf8");
+    expect(deployOf(YAML)).toBe(deployOf(template));
+    const browser = YAML.slice(YAML.indexOf("  browser:\n"));
+    expect(browser).toMatch(/^ {2}browser:\n {4}needs: \[deploy, slot\]\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 20\n {4}permissions:\n {6}contents: read\n {4}steps:/);
+  });
+});
+
 /** 从 YAML 里 from 位置所在那一行之后，取出缩进不少于 indent 的连续行（块文本），去掉这层缩进。 */
 function blockAt(from: number, indent: number): string {
   const out: string[] = [];
@@ -136,14 +203,23 @@ describe("脱敏失败或清理失败时作业失败、不上传（第六轮审�
   };
   const runIn = (dir: string) => spawnSync("bash", ["-c", script()], { cwd: dir, encoding: "utf8", env: { ...process.env, DEBUG_TOKEN: TOKEN, VERCEL_AUTOMATION_BYPASS_SECRET: "" } });
 
-  it("F3 清理不再忽略错误；脱敏步骤有 id，绑定记录和上传只在它成功时运行", () => {
+  // 第 11 轮审查 F1 改正：绑定记录那一步的条件回到模板的 always()（可信用例 RT-38 要求它在测试失败时也写记录；上一轮这里要求它带 redact 条件，
+  // 装进 .github/ 后 RT-38 会红）。防的仍是同一件事——可能没脱敏的报告不被上传：上传那一步仍只在脱敏成功时运行，
+  // 脱敏之后只写 always() 的只有绑定记录这一步，它不用任何 action、只写哈希，所以不会把报告传出去。
+  it("F3 清理不再忽略错误；脱敏步骤有 id，上传只在它成功时运行；之后只写 always() 的只有不上传的绑定记录", () => {
     expect(YAML).not.toMatch(/ignore_errors=True/);
     expect(stepOf("python3 -I - <<'PY'")).toMatch(/- id: redact\n\s+if: \$\{\{ always\(\) \}\}/);
-    expect(stepOf("DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}\n        run: |")).toContain("if: ${{ always() && steps.redact.outcome == 'success' }}");
+    const bind = stepOf("DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}\n        run: |");
+    expect(bind).toMatch(/^ {6}- if: \$\{\{ always\(\) \}\}\n {8}env:\n {10}$/);
+    expect(YAML.indexOf("DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}\n        run: |")).toBeGreaterThan(YAML.indexOf("python3 -I - <<'PY'"));
     const upload = YAML.slice(YAML.indexOf("- uses: actions/upload-artifact@v4\n        if:", YAML.indexOf("python3 -I - <<'PY'")));
     expect(upload).toMatch(/^- uses: actions\/upload-artifact@v4\n\s+if: \$\{\{ always\(\) && steps\.redact\.outcome == 'success' \}\}\n\s+with:\n\s+name: playwright-/);
-    // 脱敏之后再没有无条件（只写 always()）的步骤。
-    expect(YAML.slice(YAML.indexOf("python3 -I - <<'PY'"))).not.toMatch(/if: \$\{\{ always\(\) \}\}/);
+    const after = YAML.slice(YAML.indexOf("python3 -I - <<'PY'")).split("\n      - ").slice(1);
+    const plain = after.filter((step) => /if: \$\{\{ always\(\) \}\}/.test(step));
+    expect(plain).toHaveLength(1);
+    expect(plain[0]).toContain("e2e-binding.json");
+    expect(plain[0]).not.toMatch(/uses:|upload|curl|gh /);
+    for (const step of after.filter((s) => /uses:/.test(s))) expect(step).toContain("steps.redact.outcome == 'success'");
   });
 
   it.runIf(has("python3"))("F3 脱敏出错：两个报告目录都删掉，这一步失败", () => {
@@ -236,5 +312,47 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
     });
     expect(r.status).toBe(1);
     expect(readFileSync(output, "utf8")).toBe("");
+  });
+
+  // 第 11 轮审查 F1：取值挪到单独的 slot 作业后，它看不到 deploy 那一步要不要等槽位（deploy 的输出按可信形状不能加），所以：
+  // 提交上没有 preview-schema 状态 → 这次没有等槽位，成功、不写预期值（槽位模式的预览由开跑前核对中止）；有状态就照 slotExitCode 判。
+  const runCheck = (statuses: unknown[], runOverride: Record<string, unknown> = {}) => {
+    const script = block("SLOT_CHECK: |", 12);
+    const dir = scratch();
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(dir, "s.json"), JSON.stringify(statuses));
+    writeFileSync(join(dir, "run.json"), JSON.stringify({ ...run, ...runOverride }));
+    writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash\ncase "$4" in\n  */statuses*) cat "${dir}/s.json" ;;\n  */actions/runs/*) cat "${dir}/run.json" ;;\nesac\n`);
+    chmodSync(join(bin, "gh"), 0o755);
+    const output = join(dir, "out");
+    writeFileSync(output, "");
+    const r = spawnSync("node", ["--input-type=module", "-e", script], {
+      cwd: ROOT, encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: REPO, GITHUB_SERVER_URL: SERVER, DEPLOYMENT_SHA: SHA, GITHUB_OUTPUT: output },
+    });
+    return { status: r.status, out: readFileSync(output, "utf8"), stderr: r.stderr };
+  };
+  it("F1 提交上没有 preview-schema 状态（目标是 main 的 PR，没有等槽位）：成功，不写预期值", () => {
+    const other = { ...status(5, 11), context: "integration-schema" };
+    expect(runCheck([other])).toMatchObject({ status: 0, out: "" });
+    // 别人发的 preview-schema 状态不算数，同样当作没有。
+    expect(runCheck([{ ...status(5, 11), creator: { login: "someone" } }])).toMatchObject({ status: 0, out: "" });
+  });
+  it("F1 槽位正在重建（pending，运行没结束）退出码 3 再等；已被回收（error）退出码 2；都不写预期值", () => {
+    expect(runCheck([{ ...status(6, 12), state: "pending", description: "building" }, status(5, 11)], { conclusion: null })).toMatchObject({ status: 3, out: "" });
+    expect(runCheck([{ ...status(6, 12), state: "error", description: "released" }, status(5, 11)])).toMatchObject({ status: 2, out: "" });
+  });
+  it("F1 取值的作业：开关和非 integration 两个条件挂在每一步上；browser 等它，预期值取自它的输出", () => {
+    const job = YAML.slice(YAML.indexOf("  slot:\n"), YAML.indexOf("  browser:\n"));
+    expect(job).toMatch(/^ {2}slot:\n {4}needs: deploy\n/);
+    expect(job).toMatch(/ {4}permissions:\n {6}contents: read\n {6}statuses: read\n {6}actions: read\n {4}outputs:/);
+    expect(job).not.toContain("secrets.");
+    const steps = job.split("\n      - ").slice(1);
+    expect(steps).toHaveLength(3);
+    for (const step of steps) expect(step.startsWith("if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'\n"), step).toBe(true);
+    expect(YAML).toContain("EXPECTED_PREVIEW_SLOT: ${{ needs.slot.outputs.slot }}\n");
+    expect(YAML).toContain("EXPECTED_PREVIEW_GENERATION: ${{ needs.slot.outputs.generation }}\n");
+    expect(YAML).not.toMatch(/preview_slot|preview_generation/);
   });
 });

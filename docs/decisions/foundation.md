@@ -106,7 +106,7 @@
 **已定、延后（只记下来，地基这次不改）**
 - `trading:follow-chain` 经真实入口（报告第 4 条、审查 F5）：**已在地基完成**（发起人 2026-12-29 改定"现在就改，不再延后"，第五轮审查 F2）。原来定的是"`console`、`follow` 交付后、`trading` 开工前开一次锁定测试勘误"；现在地基在接线表追加 W-35（`POST /api/follow/claims`）、W-36（`POST /api/commands`）、W-37（`POST /api/follow/redemptions`）三行契约和返回 501 的占位路由，锁定用例改为经这三个入口提交，场景 `trading-follow-chain` 删掉了起点里的跟投登记和中途预置的指令、动态码、赎回、一次性编号。详见下文"第五轮审查返修"。
 - 备份用的只读连接（报告第 11 条，a1 #5）：给 runner 另配一条只读直连串，只给 `scripts/runner/backup.sh` 用，守住 plan 第 9 节"取锁那条只用来取锁"。这是新密钥，上线前由发起人配置；地基现在不改，备份照旧用 `WORKER_LOCK_DATABASE_URL`。
-- 移进 `.github/` 时的配套（报告第 12 条、审查 F3）：E2 时发起人把 `stage0/github/workflows/e2e.yml` 移进 `.github/`，同时更新 `.github/scripts/test/workflow-shape-cases.mjs` 里 e2e.yml 新步骤（槽位步骤、等待循环、作业输出）的断言。`.ai/bin/real-chain.mjs` 不改，保持"只限 EDGAR、只限两个样板、只限开了真实链路的 sandbox 预览"的收窄。
+- 移进 `.github/` 时的配套（报告第 12 条、审查 F3）：E2 时发起人把 `stage0/github/workflows/e2e.yml` 移进 `.github/`，同时更新 `.github/scripts/test/workflow-shape-cases.mjs` 里 e2e.yml 新步骤（槽位步骤、等待循环、作业输出）的断言。（第 11 轮审查 F1 起作废：暂存工作流不再动 `deploy` 作业，可信断言不用改，见文末"第 11 轮"。）`.ai/bin/real-chain.mjs` 不改，保持"只限 EDGAR、只限两个样板、只限开了真实链路的 sandbox 预览"的收窄。
 - 证明门禁时点（报告第 3 条、审查 F2）：协调者正在 `main` 上改 `.ai/bin/required-tests.mjs`，地基合并只核对提供者是 `foundation` 的接线证明、服务端契约表与 `foundation:` 用例；业务板块提供的证明在该板块交付时核对。已由 `main` 上的护栏改动处理，这里不改。
 - E1b 契约缺口清单（审查 F4，`docs/contract-gaps.md`）：E1b 是下一步，由另一家模型只读审计后交给地基返修；这里不做。
 
@@ -130,7 +130,7 @@
   - 锁定用例 `follow:payout-verify`：标题改回计划原文"地址不对、链不对或早于付款单：金额不符"；三张都断言 `mismatch` 和各自的原因；原有的"没记上各自的交易编号"保留；"`mismatch` 只有 `@short`"改正为这四张；追加 `@short` 的原因是 `short`、记上了 f002，补付单只有一张且属于 `@short`。场景 `follow-payout-verify` 只是输入，不用改；`console-payouts` 预置的少付付款单补上 `mismatch_reason: "short"`（新检查要求），期望不变。
   - 撤回：去掉 `mismatch_reason` 列和两条检查，`judgePayout` 改回第五轮的样子，锁定用例改回第五轮的断言。上一节"要发起人补一张变更单"那一条不用再做了。
 - **F2 卖出指令只能确认一次**（plan 2.6 第 4 项、2.7 第 1 步）：`createProposal` 写 `confirmed` 时，指令还要 `exec_status = 'pending'`，也不能已被别的建议引用（`sell_proposals.command_id`）；并发的后一个由新加的唯一索引 `sell_proposals_command_once`（`scope`、`command_id`，`command_id` 非空时）挡下，同样报 `not-confirmed`。小决定：不新加拒绝码，沿用 `not-confirmed`（审查复现命令也按这个码断言），只改拒绝说明为"没有经动态码核验、还没用过的卖出指令"。~~指令有效期（`payload.expiresAt`）不在这里查：`createProposal` 没有当前时刻参数，有效期照旧由 `verifiedCommands` 和下单前检查第 4 项管。~~（第七轮审查 F1 作废：`createProposal` 加了 `now` 参数，有效期和授权内容都在这里查，见文末"第七轮审查返修"。）撤回：去掉两条查询和索引。
-- **F3 脱敏失败时不上传**：脱敏那一步加 `id: redact`；出错时逐个删报告目录（不再忽略删除错误），删完不管成不成都 `sys.exit(1)`，整个作业失败；绑定记录和上传两步的条件改为 `always() && steps.redact.outcome == 'success'`。小决定：脱敏失败时连绑定记录也不写（没有可证明的报告，写了也对不上）。模板的 `workflow-shape-cases.mjs` 只读模拟过，失败的仍是原来"e2e.yml 的新步骤"那三条，没有新的失败。撤回：去掉 `id`、`sys.exit(1)`，两步条件改回 `always()`。
+- **F3 脱敏失败时不上传**：脱敏那一步加 `id: redact`；出错时逐个删报告目录（不再忽略删除错误），删完不管成不成都 `sys.exit(1)`，整个作业失败；绑定记录和上传两步的条件改为 `always() && steps.redact.outcome == 'success'`。小决定：脱敏失败时连绑定记录也不写（没有可证明的报告，写了也对不上）。（第 11 轮审查 F1 撤回这一半：绑定记录那一步回到模板的 `always()`，上传仍只在脱敏成功时运行。）模板的 `workflow-shape-cases.mjs` 只读模拟过，失败的仍是原来"e2e.yml 的新步骤"那三条，没有新的失败。撤回：去掉 `id`、`sys.exit(1)`，两步条件改回 `always()`。
 
 ## 第七轮审查返修（2026-12-29，可撤回）
 
