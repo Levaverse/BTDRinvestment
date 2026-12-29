@@ -106,6 +106,17 @@ describe("读取函数（真实表结构）", () => {
     expect((await readPositions(fake, "e2e-contracts-passive")).map((p) => [p.tier, p.shares])).toEqual([["scout-1", "0"]]);
   });
 
+  it("卖出按平均成本减剩余成本；买入条件只收这一档自己的（第三次审查 F5、F6）", async () => {
+    const fake = (rows: Array<Record<string, unknown>>) => ({ query: async () => ({ rows, rowCount: rows.length }) }) as unknown as Parameters<typeof readPositions>[0];
+    const buy = { intent_key: "scout-1", purpose: "buy", side: "BUY", quantity: "100", price: "3", filled_at: "2027-01-04T15:00:00Z", execution_id: "b1" };
+    expect((await readPositions(fake([buy, { ...buy, execution_id: "r1", intent_key: "redeem-a", purpose: "redeem-sell", side: "SELL", quantity: "50" }]), "e2e-position"))[0]).toMatchObject({ shares: "50", cost: "150.00" });
+    expect((await readPositions(fake([buy, { ...buy, execution_id: "s1", intent_key: "scout-1-sell", purpose: "sell", side: "SELL", quantity: "25" }]), "e2e-position"))[0]).toMatchObject({ shares: "75", cost: "225.00" });
+    const confirm = { ...buy, intent_key: "confirm", quantity: "1", results: [{ tier: "confirm", key: "rent", state: "met" }, { tier: "upgrade", key: "extra", state: "met" }, { tier: "confirm", key: "gap", state: "unmet" }] };
+    expect((await readPositions(fake([confirm]), "e2e-position"))[0]?.conditionsAtBuy).toEqual(["rent"]);
+    const scout2 = { ...buy, intent_key: "scout-2", results: [{ tier: "scout-1", key: "phase1", state: "met" }, { tier: "confirm", key: "rent", state: "met" }] };
+    expect((await readPositions(fake([scout2]), "e2e-position"))[0]?.conditionsAtBuy).toEqual(["phase1"]);
+  });
+
   it("只返回已核验、没执行、没过期的指令；扫描记录过期或不完整时不可用", async () => {
     await w(async (q) => {
       await q.query("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'f', 'sell', 'verified', '{}'), ($1, 'f', 'sell', 'pending', '{}'), ($1, 'f', 'sell', 'verified', '{\"expiresAt\":\"2027-01-01T00:00:00Z\"}')", [s]);

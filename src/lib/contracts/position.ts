@@ -35,6 +35,20 @@ function tierOf(intentKey: string, purpose: string): Position["tier"] | null {
   return t ?? null;
 }
 
+/** 卖出按平均成本同比例减掉剩余成本（第三次审查 F5）：100 股成本 300，卖 50 股后剩 50 股、成本 150。 */
+function reduce(cur: { shares: Decimal; cost: Decimal }, qty: Decimal) {
+  const ratio = cur.shares.isZero() ? new Decimal(0) : qty.div(cur.shares);
+  cur.cost = cur.cost.minus(cur.cost.mul(ratio));
+  cur.shares = cur.shares.minus(qty);
+}
+
+/** 条件属于哪一档：先锋仓两笔（scout-1、scout-2）都看 scout 档的条件；确认仓、升级仓各看各的。 */
+function conditionBelongs(conditionTier: string | undefined, positionTier: Position["tier"]): boolean {
+  if (!conditionTier) return false;
+  if (positionTier === "scout-1" || positionTier === "scout-2") return conditionTier.startsWith("scout");
+  return conditionTier === positionTier;
+}
+
 type Tally = Map<Position["tier"], { shares: Decimal; cost: Decimal; boughtOn: string | null; conditions: Set<string> }>;
 
 function redeemAcrossTiers(by: Tally, qty: Decimal, executionId: string) {
@@ -47,7 +61,7 @@ function redeemAcrossTiers(by: Tally, qty: Decimal, executionId: string) {
   const split = allocateLargestRemainder(qty, held.map((x, i) => ({ holder: name(i), numerator: x.shares })), total, new Decimal(1).div(new Decimal(10).pow(places)));
   held.forEach((x, i) => {
     const cur = by.get(x.tier);
-    if (cur) cur.shares = cur.shares.minus(split[name(i)] ?? "0");
+    if (cur) reduce(cur, new Decimal(split[name(i)] ?? "0"));
   });
 }
 
@@ -76,10 +90,11 @@ export async function readPositions(db: Queryable, scope: string): Promise<Posit
       cur.cost = cur.cost.plus(qty.mul(r.price));
       cur.boughtOn ??= day(r.filled_at);
       const results = Array.isArray(r.results) ? r.results : ((r.results as { conditions?: unknown[] } | null)?.conditions ?? []);
-      for (const c of results as Array<{ key?: string; state?: string }>) if (c.state === "met" && c.key) cur.conditions.add(c.key);
+      // 只收这一档自己的条件（先锋仓两笔共用 scout 档的条件），别的档的条件不算买入依据（第三次审查 F6）。
+      for (const c of results as Array<{ key?: string; state?: string; tier?: string }>) if (c.state === "met" && c.key && conditionBelongs(c.tier, tier)) cur.conditions.add(c.key);
     } else {
-      cur.shares = cur.shares.minus(qty);
-      if (cur.shares.lt(0)) throw new PositionMismatchError(`${tier} 卖出的股数超过买入`);
+      if (qty.gt(cur.shares)) throw new PositionMismatchError(`${tier} 卖出的股数超过买入`);
+      reduce(cur, qty);
     }
     by.set(tier, cur);
   }
