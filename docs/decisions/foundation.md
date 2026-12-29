@@ -20,3 +20,13 @@
 - need_decision：R2-F18 状态页那一半、转账查询的区块窗口，见 `docs/stage0-report.md`"第一轮审查返修"。
 - 上一节的 `review-run.mjs` 卡点：两次审查都已经跑完，不再挡路。
 
+## 第二次审查返修里的小决定（2026-12-29，可撤回）
+
+- 公链转账按区块范围查：插值查找，每两步夹一步二分，最多探 64 次；Mock 公链没写块的，按"最终确认块就是现在，往前每块 15 分钟"推时间线（`src/lib/adapters/transport.ts`）。
+- `windowFinalized`：窗口已结束、最终确认块 ≥ `toBlock`、窗口里的候选都已确认。
+- `cycleHealthy`：推迟不算做完，跳过算做完（plan 1.4）。撤回：改 `src/lib/runner/job-runs.ts`。
+- `permissions()` 默认核对交易密钥；V-2 传 `"read"`。
+- F3 用追加迁移里的限制性策略收紧，不改已有迁移。
+- 写入前预检的后台角色也接受网页角色（预览没设 `WORKER_DATABASE_URL` 时会回落）。
+- F13 等发起人决定；分支没有 `switch -C`（会丢掉 9 个没推送的本地提交）。
+

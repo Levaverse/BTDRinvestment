@@ -82,7 +82,7 @@
 
 ### 3.1 合并前（E2 动作 2～5）
 
-1. **把工作流的改动移进 `.github/`**（E2 动作 3）：本机检出 `stage-0`，合进 `main` 的最新更新后，逐个对照：`diff .github/workflows/e2e.yml stage0/github/workflows/e2e.yml`（只多三行：一行注释、`DEBUG_TOKEN`、`EXPECTED_DATABASE_HOST`）；`diff .github/workflows/ci.yml stage0/github/workflows/ci.yml`（第一轮审查返修 R1-F18 加的：`verify` 作业挂一个 `postgres:17` 服务容器，`verify` 之后多一步在容器里跑 `src/lib/db/rls.test.ts`，带 `TEST_POSTGRES_URL`，没有密钥）。确认后把两个文件 `mv` 到 `.github/workflows/` 下同名位置，删掉 `stage0/` 目录，用你的账号提交并推回 `stage-0`。
+1. **把工作流的改动移进 `.github/`**（E2 动作 3）：本机检出 `stage-0`，合进 `main` 的最新更新后，逐个对照：`diff .github/workflows/e2e.yml stage0/github/workflows/e2e.yml`（只多三行：一行注释、`DEBUG_TOKEN`、`EXPECTED_DATABASE_HOST`）；`diff .github/workflows/ci.yml stage0/github/workflows/ci.yml`（第一轮审查返修 R1-F18 加的：`verify` 作业挂一个 `postgres:17` 服务容器，`verify` 之后多一步在容器里跑 `src/lib/db/rls.test.ts`，带 `TEST_POSTGRES_URL`，没有密钥）；`e2e.yml` 另有第二次审查 F19 加的几行：槽位那一步加 `id: slot`，就绪后从 `preview-schema` 状态说明里取出槽位和代际写进输出，`browser` 那一步多两个 env `EXPECTED_PREVIEW_SLOT`、`EXPECTED_PREVIEW_GENERATION`（只在 `PREVIEW_SCHEMA_MODE=slots` 时有值）。确认后把两个文件 `mv` 到 `.github/workflows/` 下同名位置，删掉 `stage0/` 目录，用你的账号提交并推回 `stage-0`。
 2. **GitHub → 仓库 → Settings → Secrets and variables → Actions**：
    - **Secrets** 页签 → New repository secret：`DEBUG_TOKEN`，值为一个至少 32 字符的随机值（和下面 Vercel Preview 的 `DEBUG_TOKEN` 同一个值）。`VERCEL_AUTOMATION_BYPASS_SECRET` 按模板已有就不用动。
    - **Variables** 页签 → New repository variable：`EXPECTED_DATABASE_HOST`（Neon 测试项目的**直连**主机名，不含 `-pooler`）、`EXPECTED_DATABASE_NAME`（默认 `neondb`）。`MAINTAINER_GITHUB_LOGIN`、`TEST_VERCEL_DEPLOYMENT_ENV`、`TEST_VERCEL_PROJECT_ID`、`TEST_VERCEL_ACTOR_ID`、`TEST_VERCEL_PROJECT_SLUG`、`TEST_VERCEL_PREVIEW_SUFFIX` 按 D1 已配就不用动。
@@ -319,3 +319,54 @@ suggest 项（R1-F20、R1-F21、R1-F22）这次没做。
    - 不做的话：`notify:heartbeat-body` 现在只证明数据那一层。
 2. **R1-F6/R2-F10 区块窗口**。推荐维持现状（从 `0x0` 查、查不完判不可用）：不会漏，也不会错认。要按计划 3.1 的字面意思加区块范围，需要先定换算办法（按出块时间估，还是二分查找），并改锁定场景的 Mock。
 3. **R1-F18**：请按第 3.1 节第 1 步把 `stage0/github/workflows/ci.yml` 移进 `.github/`；第一次在 CI 上跑真正的 `postgres:17` 时请看一眼"权限测试（PostgreSQL 服务容器）"这一步。
+
+### 第二次审查（返修后）
+
+> 来源：`local/review/stage-0/latest.md`（被审提交 `93118c1`，Codex，strict，结论 changes）。19 条必修全部经过仲裁、维持原判，编号沿用回执里的 F1～F19。每条照旧先在旧代码上确认（新用例在旧版本的文件上失败），再修。
+> 分支：这一轮开工时 `stage-0` 比 `origin/stage-0` 多 9 个本地提交（上一节的返修，没推送），落后 0 个。`git switch -C stage-0 origin/stage-0` 会把这 9 个提交丢掉，所以这一步没执行，直接在已有提交上往后追加，没有改写任何提交。
+
+| 来源 | 结论 | 改了哪些文件 | 新增或改动的用例 | 提交 |
+|---|---|---|---|---|
+| F1 权限核对只用只读密钥 | 已修。`permissions(which)` 默认核对实际下单用的交易密钥（plan 2.6 第 11 项）；V-2 只读核对明确传 `"read"` | `src/lib/adapters/exchange/index.ts`、`src/runner/binance-readonly.ts` | `src/lib/adapters/exchange/exchange.test.ts`（新）："密钥权限核对" | `99e6898` |
+| F2 释放、结算不核对这张单自己的预留 | 已修。必须有这个关联单号的预留、还没释放或结算过、金额相等；同一种变动重复来按幂等返回；判断前先锁住持有人那一行。原来那条单测释放了一张没预留过的单还返回成功，改为期望拒绝 | `src/lib/ledger/holder-ledger.ts` | `holder-ledger.test.ts`："释放、结算只认这张单自己的预留…"（新）；"预留后中断再跑…"里那一行改为期望 `no-reservation` | `99e6898` |
+| F3 test_worker 能删 live 的动态码 | 已修，用**新增迁移**修：`db/migrations/20261229070000_foundation_secrets_delete.sql` 加一条限制性策略（live 行只有 `prod_worker` 能删）。不改已有迁移；模板的追加迁移只许加法、不许 `drop policy`，所以用限制性策略和原来的放行策略同时生效 | 新迁移、`src/lib/db/rls.test.ts` | `rls.test.ts`："test_worker 对 e2e- 行有完整权限…"追加三条；"地基之后追加的迁移"（新迁移要过模板的 `safeMigration` 白名单） | `b6a452f` |
+| F4 充值设置丢了提现费 | 已修。`NetworkConfig.withdrawFee`，只认十进制字符串 | `src/lib/adapters/exchange/parse.ts` | `exchange.test.ts`："充值与提现设置"两条（用 `follow-settlement` 场景的 Mock） | `99e6898` |
+| F5 Privy 查用户不核对返回的账号编号 | 已修。返回的不是查的那个账号，就判 `wrong-user`，不批准 | `src/lib/adapters/privy/index.ts` | `src/lib/adapters/privy/privy.test.ts`（新）两条 | `6a05d52` |
+| F6 转账候选缺字段被悄悄跳过 | 已修。任何一条候选缺交易编号、区块、金额、合约或区块时间，整页读不出，整次判"不可用" | `src/lib/adapters/chain/parse.ts` | `chain/chain.test.ts`："转账候选缺字段" | `12ce8f2` |
+| F7 不返回整个窗口是否已最终确认 | 已修。返回值改成 `{ transfers, windowFinalized, fromBlock, toBlock }`。`windowFinalized` 要同时满足：最新块的时间不早于窗口结束、最终确认块不小于 `toBlock`、窗口里的候选都已最终确认。接线表 W-24 一行同步改了 | `chain/index.ts`、`docs/wiring.md`、`src/features/foundation/samples.ts`（`details.windows`） | `chain.test.ts`："整个窗口是否最终确认"；`foundation:chain-adapter` 追加 `windows` 断言 | `12ce8f2` |
+| F8 从创世块查到最新块 | 已修（按仲裁照计划 3.1 实现）。先按区块时间把窗口换成块号：`fromBlock` 取时间不早于窗口开始的第一个块，`toBlock` 取时间不晚于窗口结束的最后一个块（窗口没结束就取最新块）。查找办法是插值，每两步夹一步二分保证收敛，结果按块号缓存；最多探 64 次，超过判"不可用"。在 3000 万个块里找两个边界，探的次数少于 20（二分要约 50 次）。为什么选插值：Base 出块均匀，几步就到；Arbitrum 一秒几个块、几个块同一个时间，二分保底照样收敛。窗口还没开始、或整个早于第一个块时不查转账。锁定场景的 Mock 怎么跟着改，见下面"夹具改动"①② | `chain/index.ts`、`src/lib/adapters/transport.ts`（Mock 区块时间线）、`docs/wiring.md`（场景约定"Mock 公链的区块时间"） | `chain.test.ts`："按区块范围查"三条（含 Arbitrum 式的块）、"Mock 公链的区块时间线"；原来的翻页三条改用新的假链；`foundation:chain-adapter` 追加"不再从 0x0 查起" | `12ce8f2` |
+| F9 有效期不是字符串就当不限期 | 已修。没写有效期才算不限期；写了就必须是读得出、而且没过期的时间 | `src/lib/contracts/command.ts` | `contracts.test.ts`："只返回已核验、没执行、没过期的指令…"追加数字、空值、读不出三种 | `f901c55` |
+| F10 跟投 test 开关不核对测试账号 | 已修。门槛证据加 `followTestAccount`（`FOLLOW_TEST_PRIVY_USER_ID` 是合规的 Privy 账号编号）；`test` 缺它就拒绝；`on` 不要求 | `src/runner/gates.ts`、`src/runner/admin.ts` | `gates.test.ts`："test 要登记了唯一的测试账号…"（新） | `f901c55` |
+| F11 两张凭证提交时间相同，处理顺序随编号变 | 已修。`@reused-proof` 的提交和核验时间各往后挪 5 分钟，正常凭证一定先处理 | `e2e/fixtures/scenarios/follow-payout-verify.json` | `fixture-allocations.test.ts`："follow-payout-verify 的处理顺序"（新，在旧夹具上失败） | `b1dd175` |
+| F12 预计时间不看半日市 | 已修。常规时段的开收盘取共享日历的 `open`、`close` | `e2e/support/follow.ts` | `e2e/support/follow.test.ts`（新）两条 | `b1dd175` |
+| F13 `notify:heartbeat-body` 没看状态页 | **等发起人决定**（按这一轮的说明不改）。计划 4.7 要求"在状态页可见"，但状态页归 `console`，`notify` 在 `docs/modules.json` 里不依赖 `console`；两边矛盾，要改计划才能解，可选办法见上一节"需要你决定"第 1 条 | — | — | — |
+| F14 交易验收只按 `trading.` 前缀认来源 | 已修。取行仍取全部 `trading` 任务写的行，这是故意的：等式断言不能放过别的任务多写的行。另外每一处都点名预期的任务，要求每一行都出自这些任务：买入是 `trading.buy`；按同一编号查单、补记成交是 `trading.buy` 或 `trading.recover`；对账、代币、公司行动是 `trading.reconcile`；试单是 `trading.trial`；确认卖出是 `trading.sell`；赎回卖出是 `trading.redeem-sell`。"什么都没写"的断言照旧看全部 trading 行，那样更严。帮手函数的签名要求每次调用都写明任务，漏写的 typecheck 过不去。审查的 repro 是一条 grep，现在的写法不再命中那一行字面量，但"仍按模块前缀取行"这一点是有意保留的，不是绕过 | `e2e/acceptance/trading.spec.ts` | 32 处调用都补了任务名；原断言一条没删、没放松。`trading` 还没交付，这份 spec 现在跳过，没跑过 | `b1dd175` |
+| F15 读取契约说"别的范围靠行级权限读不到" | 已修。接线表 S-05 起 38 行如实改成：同为 `e2e-` 的别的运行靠查询条件 `scope = 运行编号` 不返回（测试角色看得到全部 `e2e-` 行）；生产角色读不到 `e2e-` 行、测试角色读不到生产 schema，这两条才是数据库权限。计划第 6 节同样的措辞要你改 | `docs/wiring.md`、`src/lib/db/rls.test.ts` | `rls.test.ts`："运行范围之间靠查询条件隔开，不是行级权限…"（新） | `8c9b754` |
+| F16 记不下结果仍报成功 | 已修。写回失败时，这一轮报告里该任务记 `failed`、原因 `result-not-recorded`，生产入口以非零退出；库里仍是 pending（心跳按漏跑处理） | `src/lib/runner/run-cycle.ts` | `src/lib/runner/run-cycle.test.ts`（新）："runCycle 记不下结果"两条 | `f901c55` |
+| F17 推迟、跳过都算本轮健康 | **部分修**。推迟（deferred）不再算做完，全部推迟也不健康，没有应跑的任务也不健康。跳过（skipped）仍算做完，理由：plan 1.4 写明"没有待处理项就跳过"（例如链上核对），这是查过、没有要做的事，属于"本轮该做的都做完了"；把它也算失败，平常日子心跳就永远发不出去。如果你认为跳过也不该算，改 `src/lib/runner/job-runs.ts#cycleHealthy` 一行即可 | `src/lib/runner/job-runs.ts` | `run-cycle.test.ts`："cycleHealthy"两条 | `f901c55` |
+| F18 行情翻到 20 页上限仍返回成功 | 已修。还有下一页时第二源判 `pages-unfinished`（无法判断） | `src/lib/adapters/market/index.ts` | `src/lib/adapters/market/market.test.ts`（新）两条 | `b1dd175` |
+| F19 预检只看网页连接，槽位不比代际 | 已修（CI 那一步待你移进 `.github/`）。`/api/debug/run?op=identity` 另返回后台连接的角色和项目；预检要求两条连接都是测试角色、都连着登记的测试项目。槽位模式（非 integration）下，槽位和代际要等于 `EXPECTED_PREVIEW_SLOT`、`EXPECTED_PREVIEW_GENERATION`，CI 里开了槽位却没给这两个值就中止。暂存的 `stage0/github/workflows/e2e.yml` 从 `preview-schema` 状态说明（`slot=… gen=…`）里取出这两个值传进来（取值的正则已在 bash 里核过）。判断逻辑拆到 `e2e/support/preflight.ts` 以便单测 | `src/lib/debug/run.ts`、`e2e/support/global-setup.ts`、`e2e/support/preflight.ts`（新）、`stage0/github/workflows/e2e.yml`、本文件第 3.1 节第 1 步 | `e2e/support/preflight.test.ts`（新）四条 | `1113db0` |
+
+### 这一轮对锁定夹具、场景、用例的改动与理由（只追加或改正）
+
+1. `foundation-mocks.json`：链 10、84532 各补一个最终确认块（`rpc eth_getBlockByNumber`）。原因：适配器现在先查区块时间，不补的话这两条链会在查块时就报"没写这个请求"，而锁定断言要的"超时""服务商报错"本该出在转账查询那一步。
+2. `foundation-mocks.json`：链 8453 转账接口的第二页加上 `match: "pageKey":"page-2"`，只回给带这个 pageKey 的请求。原因：原来按请求次数轮换，第三次查询只能拿到第二页，不像真实服务商；改了以后每次查询都从第一页翻起。原断言（第一次请求没有 pageKey、第二次带 `page-2`）不变。
+3. `chain-sample.json`：追加一条查询 `closed-window`（14:40 到 15:05，已结束、块都已确认）；原来五条不动。
+4. `foundation:chain-adapter`：追加三条断言（转账查询都不从 `0x0` 起，已结束窗口找到 d101，各窗口的 `windowFinalized`）。
+5. Mock 公链的区块时间线（`src/lib/adapters/transport.ts`）：场景只写了最终确认块时，Mock 把它当最新块、时间就是场景时钟，往前每块 15 分钟。锁定场景里转账的块号原本就只用来比"是否最终确认"（例如 `follow-claim` 里同一个 `0x10` 出现在不同时间），和时间对不上，所以没有改那些块号，只让窗口换得出区块范围。没有用"30 天均分"，是因为块太稀，短窗口里会一个块都没有，转账就查丢了。业务场景的转账、回执和最终确认块一个都没改。
+6. `follow-payout-verify.json`：只把 `@reused-proof` 的提交与核验时间各往后挪 5 分钟（F11）。
+7. `trading.spec.ts`：只给取行加上来源核对（F14），原断言不变。
+8. `e2e/support/follow.ts`、`global-setup.ts`：判断更严（半日市、后台连接、槽位代际），没有放松任何检查。
+
+### 验证
+
+- `corepack pnpm verify`：`Test Files 33 passed`、`Tests 578 passed`；`LABELS ok rows=89`；`REQUIRED-TESTS ok cases=134 unverified=134`；`SPEC-LINT files=25 findings=0`。`node .ai/bin/contract-matrix.mjs`：`gaps=0`。
+- 本机 e2e（开发服务器加 PGlite 套接字库，同上一节）：`foundation.spec.ts` 两个视口共 36 条，35 条一次通过；桌面的 `login-owner` 卡在开发服务器第一次编译时超时，和前两次一样，单独重跑两个视口 2/2 通过。`foundation:chain-adapter` 新加的断言、新的写入前预检（后台连接是 `test_worker`）都在这次运行里过了。
+- 没验证的：暂存的 `ci.yml`、`e2e.yml` 改动要在 GitHub 上第一次跑才看得到；`trading`、`follow`、`notify` 的 spec 因为没交付都跳过了。
+
+### 需要你决定（这一轮新增或更新）
+
+1. **F13**：同上一节第 1 条，等你决定改计划（推荐方案见那里）。
+2. **F17 的跳过算不算做完**：现在按 plan 1.4 算做完。你要更严，就改 `cycleHealthy` 一行。
+3. **F15**：计划第 6 节服务端契约里的"别的范围的行读不到（行级权限）"要按接线表改成实际的机制。
+4. 上一节"需要你决定"第 2 条（区块窗口）这一轮已经按仲裁实现，不再需要你决定。
