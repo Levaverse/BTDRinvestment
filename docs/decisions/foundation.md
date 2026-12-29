@@ -40,3 +40,51 @@
 - `notify:daily-budget` 改为 26 件（见报告），计划 4.7 待同步。
 - CR-008 已落实到 `console:status`、`notify:heartbeat-body`、`required-tests.json`、接线表 W-04。
 
+
+## 分块通查七线返修与收尾的小决定（2026-12-29，可撤回）
+
+七线各自的报告（`docs/stage0-fixes/a1.md`–`a7.md`）里请协调者登记的小决定，以及收尾这一轮统一做法时定的，都记在这里。逐条理由见各报告和 `docs/stage0-fixes/closeout.md`。
+
+**取代前几轮的决定**
+- "赎回卖出在持仓里按各档股数比例摊"（第一轮）改为：按这笔成交的 `follow_allocations` 认出赎回人，只扣他本人在各档的股数（a3 F12）。
+- "写入前预检的后台角色也接受网页角色"（第二次）改为：按 plan 第 6 节成对核对，PR 预览 `preview_web`/`preview_web`，`integration`、`manual-test`、本机 `test_web`/`test_worker`，其余中止（a4 F13、收尾）。
+- "Mock 公链没写块的按最终确认块就是现在推时间线"（第二次）补充：可以用只写 `number` 的 `latest` 声明更高的链头（收尾，a6 F24）。
+
+**runner 与运维（a1）**
+- 恢复指令也认网页记下的 `payload.pauseSeenAt`，但只认等于当时某条暂停原因时刻的值（a1 F20、收尾）。撤回：改 `src/lib/contracts/command.ts#pauseSeenAtOf`。
+- `deploy.sh` 启动后最多等 75 分钟（`HEARTBEAT_WAIT_MINUTES`）runner 自己发出的成功心跳，超时停 runner、拒绝。
+- 漏跑时刻（含 `cycle-overlap`）都算 shadow 日的异常，偏严。撤回：改 `cleanShadowDays` 那条查询。
+- 本机设 `ADAPTER_MODE=sandbox`、`AUTH_ADAPTER=privy` 只提醒，不拒绝；CI 与普通预览拒绝。
+- `/api/health` 在生产不报项目编号。
+- 备份和恢复照旧用 `WORKER_LOCK_DATABASE_URL`（pg_dump 要直连，runner 上只有这一条），与 plan 第 9 节"只用来取锁"的字面不一致；要收紧就得另配一条只读直连串，属于新密钥，见 `docs/stage0-report.md`"分块通查与七线返修"的"需要你决定"。
+- 限速冷却跨轮统一用状态文件（a2 F8，`RATE_LIMIT_STATE_FILE`，生产 runner 默认 `/var/lib/btdr-runner/rate-limits.json`），不另写 `job_runs` 的 `foundation.rate-limits` 行（a1 F25 的提议）。最小间隔按真正发出的时刻算。
+
+**适配器（a2）**
+- 中间价不提前舍入，写法至少两位小数；价差除不尽向上进位。
+- 币安只读请求的优先级档：权限、规则、余额、公司行动、下单、查单、撤单、成交算"下单前检查"，充值设置和记录算"充值核对"，报价算"行情"；下单前检查与卖出用 `withPriority("pre-order")`、`withPriority("sell")`。
+- 页面 CSP 按请求 nonce（`src/proxy.ts`），页面因此一律动态渲染；`style-src` 仍带 `'unsafe-inline'`。
+
+**钱与账本（a3）**
+- 收款配置里同一链编号写两条，整份配置拒绝。
+- 了结待核实款复用流水类型 `credit`、`move_to_payable`（检查约束只许 7 种，本轮不加迁移），只能整笔了结。
+- 没关联轮次的决策只按有效期判断（`trading-guards#half-day-afternoon` 预置的决策没有轮次）；关联轮次 `filled` 也算无效。
+- 只对 `sell`、`manual-sell` 强制要求有效期。
+- 金额写法 `plain`：至少两位小数，原值更长按原值。
+
+**权限与登录（a4）**
+- Privy 范围：生产固定 `live`，其余（manual-test、本机设 Privy）都是 `e2e-manual-test`。
+- 付款凭证核对没通过时付款单回到 `pending`；`mismatch` 只表示少付，它的交易编号算已核销（`payouts_tx_applied_once`）。
+- 场景种子的 `id` 只许写 `"@名字"`，按范围推导；主键含不含 scope 见"需要你决定"。
+- 非 Mock 的场景适配器只放行计划批准的 EDGAR 样板，且部署要同时是预览、开了真实链路、`ADAPTER_MODE=sandbox`。
+
+**测试支撑（a5）**
+- Playwright `trace` 关闭，口令和动态码用 `fillSecret` 填。与手册附录 B.4"trace 只在失败时保留"不一致，按 plan 3.1"口令不进网址和日志"、4.6"测试报告里只出现状态，不出现码"走。撤回：改 `playwright.config.ts` 并恢复 `fill`。
+- 本机跑 Playwright 也要有 `EXPECTED_DATABASE_HOST`；远程目标、CI、自报 preview 时要有 `DEPLOYMENT_SHA`。
+
+**场景（a6、a7、收尾）**
+- 场景余额的约定：卖出所得次一个交易日到账，当天不进余额接口的 `free`；一步里的余额 Mock 反映这一步运行之前的状态。
+- `allocation-pool` 那张 99 股的单改记在确认仓（先锋仓的钱放不下）；`trading-pool` 核过放得下（限价 1.50 × 99 + 0.50 = 149.00 ≤ 150），不改。
+- `trading:trial-gate`：不动锁定用例，场景追加四个只含一档步骤的变体。`trading:pool-allocation`：卖出步移进基础步骤。
+- 跟投截止由 `rules.decide` 在决策事务里调 `closeLockOnFirstMet`，不写新版本；场景 `follow-lock` 的 `close` 步只跑 `rules.decide`。
+- 场景步骤可以写 `transitions` 真的切换模式（操作者 `foundation.scenario`），状态事件记场景时刻。
+- 状态页三档条件按 `data-tier` 容器逐档放；邮件带事件键 `MailMessage.events`，只给调试读回。

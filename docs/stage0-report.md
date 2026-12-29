@@ -11,7 +11,7 @@
 ### ① 骨架、检查命令、依赖
 
 - `package.json`：`packageManager` 固定 `pnpm@10.34.9`，`engines.node` 为 `>=24.13.0 <25`；脚本按附录 B.3（`typecheck`、`lint`、`test`、`acceptance`、`verify`、`e2e`、`secrets`）；依赖按计划 3.1 列出的包一次装全（不装 `openai`），各自固定到确切版本，`pnpm-lock.yaml` 已提交；`.gitattributes` 统一 LF。命令一律 `corepack pnpm …`。
-- `tsconfig.json`（strict、`noUncheckedIndexedAccess`，`exclude` 含 `local`）、`eslint.config.mjs`（全局忽略含 `local/**`；`noInlineConfig`；禁 `any`、`@ts-ignore`；shadcn 规则；锁定 spec 用 Playwright 规则）、`vitest.config.ts`、`playwright.config.ts`（桌面 1440×900、手机 390×844；JSON 报告写 `test-results/results.json`）、`next.config.ts`（安全头与 CSP）、`postcss.config.mjs`、`vercel.json`、`.secretlintrc.json`、`.secretlintignore`、`components.json`、`.gitignore` 补两行。
+- `tsconfig.json`（strict、`noUncheckedIndexedAccess`，`exclude` 含 `local`）、`eslint.config.mjs`（全局忽略含 `local/**`；`noInlineConfig`；禁 `any`、`@ts-ignore`；shadcn 规则；锁定 spec 用 Playwright 规则）、`vitest.config.ts`、`playwright.config.ts`（桌面 1440×900、手机 390×844；JSON 报告写 `test-results/results.json`）、`next.config.ts`（安全头与接口的 CSP；页面 CSP 在 `src/proxy.ts`）、`postcss.config.mjs`、`vercel.json`、`.secretlintrc.json`、`.secretlintignore`、`components.json`、`.gitignore` 补两行。
 - `AGENTS.md`（Next 管理的规则区块 + 41 行运行规范）、`CLAUDE.md`（`@AGENTS.md`）、保底版 `DESIGN.md`、`src/app/globals.css` 语义变量、`src/components/ui/` 基础组件、`src/lib/ui/labels.ts` 的 `text()`。
 - 环境变量登记 `src/lib/env/spec.ts`（`.env.example` 由它生成，单测核对两者一致）、`src/lib/env/validate.ts`、`src/instrumentation.ts`；`src/lib/runtime.ts`（只看 `VERCEL_ENV` / `RUNNER_ENV`）。
 - `scripts/check-stage0.mjs`、`scripts/sync-env.mjs`、`scripts/d1-probe.mjs`（`schema`、`health`）。
@@ -58,7 +58,7 @@
 | 5 | TypeScript 用 6.0.3 | 计划没定版本，取当时的最新稳定版 | — |
 | 6 | `next-env.d.ts`、`*.tsbuildinfo` 进 `.gitignore` | 前者引用 `.next/` 里生成的类型，提交后在干净检出上 typecheck 会失败 | — |
 | 7 | `next.config.ts` 设 `experimental.agentUpgrade: false` | 不让 `next dev` 往受保护的 `AGENTS.md` 里加升级提醒；Next 的文档规则区块照常保留并已提交 | 删掉这一行 |
-| 8 | CSP 的 `script-src`、`style-src` 带 `'unsafe-inline'`（开发模式另加 `'unsafe-eval'`，Next 开发服务器要用） | Next App Router 的内联引导脚本与内联样式；没有做按请求的 nonce | 以后改为按请求生成 nonce |
+| 8 | CSP 的 `style-src` 仍带 `'unsafe-inline'`；`script-src` 已改为按请求 nonce（`src/proxy.ts` 每个页面请求生成，`'self' 'nonce-…' 'strict-dynamic'`，开发模式另加 `'unsafe-eval'`），接口的响应头是不带 nonce 的严格策略（脚本只认 `'self'`）（分块通查返修收尾，a2 F24） | Next App Router 的内联样式；页面因此全部动态渲染（根布局调 `connection()`） | 样式也改 nonce 要等 Next 与 Privy 的样式注入都支持后再定 |
 | 9 | 数据库单测和本机 e2e 用 PGlite，不用 CI 里的 PostgreSQL 服务容器 | `verify` 在 CI 和新工作树里都能直接跑，不依赖外部服务；跑的是同一份迁移与 `local-roles.sql`。本机 e2e 用 `LOCAL_DATABASE_ROLE=on`（只认回环地址）把网页与后台事务切到 `test_web`、`test_worker` | 预览上的 e2e 仍连 Neon 测试库，不受影响 |
 | 10 | 接线表从计划第 6 节搬来时做了四处机械整理：去掉编号和"消费者用例"里的变更单批注；列表格不加反引号（`parseWiring` 会把反引号算进名字）；W-01 的"入口"只写 `/api/debug/run`（契约矩阵一格只认一个入口）；**`console:auth` 补进 W-01 的消费者用例**（计划 4.6 只写了 W-13，但这条用例要经调试接口登录和读回，不补契约矩阵报缺口） | 让 `required-tests.mjs check` 与 `contract-matrix.mjs` 能读、且 `gaps=0` | 计划第 6 节把 `console:auth` 加进 W-01 后就和这里一致 |
 | 11 | 场景格式比计划多了几样：`variants`、`extends`、`@ref`、`~clock±`、`"now"`、`$data:`、步骤级 Mock；Mock 的 `match` 对 GET 比查询串；变体名允许大写 | 锁定用例要在一个场景里覆盖几个变体、中断点和多日步骤；`trading` 要按 `clientOrderId` 分辨同一步里的两张单 | 只是夹具能力，不改业务契约 |
@@ -484,3 +484,121 @@ suggest 项这一轮没做。
 - 暂缓时继续项：前几节还开着的计划措辞决定（4.7 的 26 件、第 6 节 S-05、F17 的跳过）；装 ripgrep；在自己的终端跑 `.github/scripts/test`；准备 `CODEX_VERSION`（见 9.4）
 - 恢复条件：ripgrep 已装；决定和范围写进 `docs/decisions/foundation.md` 或任务说明；然后用同一个任务名续做 `foundation-delivery`（见 9.5）
 - 撤销办法：这次修复只在 `stage-0` 上追加提交，在你合进 `main` 之前都不生效；不想要哪一处，在 `stage-0` 上 `git revert` 那几个提交（不改写历史），或者放弃这轮修复，回到 `ab60378` 加本节这次提交的状态再决定
+
+## 分块通查与七线返修
+
+### 这一轮怎么做的
+
+1. **通查（只读）**：Codex 把地基（被审提交 `8c7fce9`）分成七块各查一遍，结果在服务器的 `audit/a1-result.md`–`a7-result.md`，不在仓库里。七块合计 184 条必修。
+2. **七线返修**：七个 Claude 会话各修一块，都从 `cd23918` 开出 `stage0-fix/a1`–`a7`，只许改自己那块。第三次审查（`r3`）里还开着、落在各块的必修并进同一份清单去重。七条分支已按顺序合进 `stage-0`（`454115f`–`5feeec3`）。逐条结论在 `docs/stage0-fixes/a1.md`–`a7.md`。
+3. **收尾（本轮）**：从 `5feeec3` 起只追加提交。
+   - 逐份处理各报告的"需要别的线配合"和标了"部分修"的条目。几条线提到同一处的统一成一种做法（例如限速跨轮统一用状态文件，`trading:trial-gate` 不动锁定用例、场景补变体，跟投截止补一个决策事务里调用的契约）。
+   - 修掉七线合并后出现的问题，跑完整的 `verify` 到全绿。
+   - 逐条明细、每条的理由和提交号都在 `docs/stage0-fixes/closeout.md`，这里不重复。
+
+### 七块各修了多少
+
+| 块 | 范围 | 必修 | 七线各自修完 | 收尾后还开着 |
+|---|---|---|---|---|
+| a1 | runner、部署与定时任务 | 30 | 29 已修，1 需要配合（F25） | 0 |
+| a2 | 各家服务的适配器 | 30 | 28 已修，2 部分修（F22、F24） | 0 |
+| a3 | 钱、持仓与跟投的计算 | 21 | 20 已修，1 需要决定（F19） | 1（F19） |
+| a4 | 数据库权限、登录与页面 | 17 | 12 已修，5 部分修 | 2（F5 主键要不要含 scope；F8 真实链路令牌门槛要改模板） |
+| a5 | 测试支撑与锁定用例 | 30 | 17 已修，9 部分修，4 需要配合 | 4（F1、F11；F20 的暂停显示名；F27 的最坏预留算法） |
+| a6 | 交易和跟投的测试场景 | 30 | 22 已修，4 部分修，4 需要配合 | 3（F6 同 a5 F11；F23；F25） |
+| a7 | 其余板块的测试场景 | 26 | 15 已修，9 部分修，1 需要配合，1 不是问题（F24） | 0（F23 顺带发现的 `notify:fallback` 期望列在下面） |
+
+"还开着"的都在下面"需要你决定"里。
+
+### 收尾处理了哪些"需要别的线配合"
+
+- **适配器与页面**：
+  - 页面 CSP 改为按请求 nonce（新增 `src/proxy.ts`，a2 F24）。
+  - 公链回执不分 Mock 与真实一律严格核对，场景回执补齐字段（a2 F26）。
+  - Mock 公链能写高于最终确认块的链头（a6 F24）。
+  - 充值文档样例补地址（a2 F6）。
+  - EDGAR 正文按 `Content-Length` 核对长度（W-16）。
+- **runner 与环境**：
+  - 限速冷却跨轮统一用状态文件，runner 单元显式设路径（a1 F25 = a2 F8）。
+  - 运行手册按 a1、a2 的改动更新。
+  - 恢复指令的 `pauseSeenAt` 写进指令契约，只认页面上真列过的暂停时刻（a1 #3）。
+  - `/api/health` 报网页和后台的项目编号（a1 F28、a4 F7 统一一种取法）。
+  - 写入前预检按 plan 第 6 节成对核对数据库角色（a4 F13）。
+  - `/api/debug/real-chain` 的查询绑定范围（a4 F14）。
+  - `.env.example` 两处说明。
+- **地基样板**：
+  - 样板真的调用接线承诺的入口：W-16、W-21、W-22、W-25、W-32、W-34（a5 F7）。
+  - 表读写补"不合契约就拒绝"的一半（a5 F8）。
+  - `foundation.spec.ts` 相应追加核对。
+- **交易与跟投**：
+  - `trial-gate`、`pool-allocation` 的用例和场景统一（a5 F14、F15 与 a6 F4、F5）。
+  - `trading:cap` 追加最低下单金额的核对（a6 F9）。
+  - 跟投截止在决策事务里做，新增 `closeLockOnFirstMet`（a5 F24、a6 F20）。
+  - 场景步骤能真的切换模式（a6 F30）。
+- **其余板块的锁定验收**：按 a7 的 13 条要求，以及 a5 的 F27、F28、F29 追加或改正核对。邮件读回带事件键（`MailMessage.events`）。
+- **文档**：
+  - 接线表新增"契约补充"一节，记 W-09、W-10、W-15、W-21、W-24、W-25、W-29、W-33 的接口变化、样板的证明位置和跟投截止；"场景约定"补中断点、逐档容器、邮件事件键、链头。
+  - 决策文件登记七线和收尾的小决定，以及它们取代的前几轮决定。
+- **七线合并后出现的问题**：
+  - typecheck 1 处。
+  - a2 的测试复核跟不上 a1 改的暂停读法，7 条下单用例红。
+  - 限速间隔按放行时刻算，第一下慢时两次发出相隔不到间隔。
+  - a1 的用例里假连接串让密钥扫描红。
+  - 都已修，见 `closeout.md`。
+
+锁定验收、夹具、场景这一轮只追加或改正，没有删断言、没有放松期望值。改正的几处都写了理由，例如 `console:status` 按新场景精确计数，`facts:budget` 并发改为先灌种子再同时跑。
+
+### 验证
+
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify`：全绿。`Test Files 62 passed`、`Tests 1133 passed`；`LABELS ok rows=89`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=31 findings=0`。
+- `node .ai/bin/contract-matrix.mjs`：`gaps=0 todo=0 unresolved=0`。`corepack pnpm secrets` 通过，`node scripts/check-stage0.mjs`：`problems=0`，`corepack pnpm build` 通过。
+- 没做的：
+  - 没起开发服务器，没跑 e2e。业务板块的 spec 按交付开关跳过，这一轮追加的锁定断言要等各板块交付后由 CI 实跑。Privy 登录页在 `'strict-dynamic'` 下能否正常加载，要等预览上的 e2e 确认。
+  - 没按 3.2b 重跑审查。
+  - 没有推送，没用 GitHub 写命令。推送和更新 PR #17 照 9.2 第 6 条的更正，由协调者在你本机做。
+
+### 需要你决定
+
+1. **规则版本要能区分 V-13 前后（a3 F19）。**
+   - 冲突：plan 4.4 CR-007 要求从决策的规则版本查得出当时有没有 V-13 记录；锁定的 `rules:once-a-day` 一带（`e2e/acceptance/rules.spec.ts:18`）要求带 V-13 的决策仍写 `"rules.v1"`。
+   - 推荐 (a)：不动锁定用例，`src/lib/policy/rules.ts` 加派生的 `revision`（无 V-13 为 `rules.v1`，有为 `rules.v1+v13-<编号>`），`rules` 写决策时把它记进 `results` 的附加字段，`activeDecision` 比对修订号。
+   - 理由：两头的要求都满足，不用改锁定测试。另一条路是 (b) 直接改版本号并改锁定用例，要你批准。
+2. **地基表的主键要不要含 scope（a4 F5）。**
+   - 推荐：先不做。
+   - 理由：实际会撞的路已经堵上（场景种子的 `id` 只许 `"@名字"`，按范围推导），`rls.test.ts` 也拦住了以后的表拿业务编号作主键。要真改，只能改第一份迁移（规范禁止）或走附录 B.5 的破坏性迁移，代价大于收益。
+3. **证明门禁的时点（a5 F1，`.ai/` 与手册）。**
+   - 问题：现在的 `.ai/bin/required-tests.mjs#runProofs` 要求业务板块提供的 14 条证明在地基交付时就通过，而业务开关按 B.4 必须关着，初次地基过不了 8b。
+   - 推荐：8b 只要求提供者是 `foundation` 的证明和全部 `foundation:` 用例；业务板块提供的证明在该板块交付时由 `check-delivered` 核对。
+   - 理由：符合 plan 第 6 节"证明按提供者归属"。这是改护栏，要你在 `main` 上改。
+4. **`trading:follow-chain` 经真实入口提交（a5 F11 = a6 F6）。**
+   - 问题：plan 4.5 要求"只预置起点"，现在场景在中途预置了指令、动态码、赎回和一次性编号。场景机制只能跑任务，改成经页面和接口提交要连锁定用例一起重写，而跟投登记、"已转入子账户"、赎回签名的接口形状要等 `console`、`follow` 定下来。
+   - 推荐：`console`、`follow` 交付后、`trading` 开工前，开一个锁定测试勘误，按它们的真实路由重写这条用例，同时删掉场景里的中途预置。`trading` 依赖这两个板块，那时路由都在。
+5. **`follow:moved-in` 的 `used` 变体（a6 F23）。**
+   - 问题：锁定用例要求为一条已入账的充值记录再写一行 `pending_review`，和 `follow_deposits` 的 `unique (scope, binance_deposit_id)` 冲突。
+   - 推荐：改正锁定用例，`used` 变体改为核对登记 `@claim-a` 变为 `pending_review`、原有的 `dep_0101` 入账行不变、没有入账流水、有一条通知；不改迁移。
+   - 理由：同一笔币安充值只该有一行，唯一键是对的。要改锁定用例，所以由你定。
+6. **`follow:claim` 的"常规时段"和 `follow-*` 的公链时间线（a6 F25，a7 #14 后半）。**
+   - 问题：场景时钟必须是 `now`（登记时间取数据库时间），结果因此取决于 CI 什么时候跑。合成时间线里转账块号和时间对不上，Mock 也不按范围回应。
+   - 推荐：一起改。`e2e-` 范围里登记时间取场景时钟，`follow-claim` 改成固定的常规时段时钟（例如 2027-02-03T15:00:00Z），锁定用例用固定时刻算 `expectedEta`，公链按固定时钟写明各块时间和转账所在块。
+   - 理由：只改一头两头都会坏；要动锁定用例和登记时间的来源。
+7. **`trading-cap` 的 `unsettled` 变体验什么（a6）。**
+   - 问题：只有发起人的钱、期初正好是上限时，"未到账的卖出款不能用"永远不会是最紧的那条；而且这个变体账实本身不符（账本 1000、交易所 350），正确实现会停下而不是买 16 股。
+   - 推荐：保留锁定的 16 股，把变体改成发起人入金低于上限（例如入金 350，买 300，卖出所得 300 未到账）。
+   - 理由：账实一致，且只有这条规则能把股数压到 16（算上未到账的会买 112 股）。计划没写"入金低于授权上限"算不算正常状态，要你确认。另一条路是改用待核实的跟投款。
+8. **暂停级别的显示名（a5 F20 的一部分）。** 计划第 14 节的名称表没有"无、停买、全停"的显示名，锁定用例只能用名称表里的文字。
+   - 推荐：在名称表补这三个名字（例如"正常""停买""全停"），重新生成 `e2e/support/labels.md` 后，在 `console:status` 追加"运行模式那一块显示停买"。
+9. **`notify:fallback` 的状态一行（a7 #13）。**
+   - 问题：a7 把事件时刻写死以后，按 plan 4.7，e1、e2、e3 在 s2 都用满了 2 次，锁定的"`failed` 恰好是 e1、e3、e4"按哪种读法都过不了正确实现。
+   - 推荐：改正为 `failed` 只有 e4、`given_up` 是 e1、e2、e3，并在接线表写明"同一事件用满 2 次记 `given_up`"。
+   - 理由：计划写"同一事件最多 2 次，之后只留在状态页"，表结构里本来就有 `given_up`。按投递尝试逐轮核对的部分已经追加，这一行没动。
+10. **取数的最坏预留怎么算（a5 F27）。**
+    - 问题：plan 4.3 只写"按最坏费用预留"。`facts:budget` 并发分支的"真的发出过调用"取决于剩下的 0.60 美元够不够一次最坏预留。
+    - 推荐：在接线表定下 Claude 单次最坏费用的算法，例如（提示词 token 上限 + `max_tokens`）× 标价，再把场景剩余额度设在一次到两次之间，让两份并发里恰好一份能发。
+11. **备份用哪条连接（a1 #5）。**
+    - 问题：备份照旧用 `WORKER_LOCK_DATABASE_URL`，和 plan 第 9 节"只用来取锁"的字面不一致。恢复已改为在提示下输入，不再用它。
+    - 推荐：给 runner 另配一条只读的直连串，只给 `backup.sh` 用。
+    - 理由：守住"取锁那条只用来取锁"，备份只需要读。这是新密钥，要你配。
+12. **需要地基变更（受保护路径，你在 E2 时改）：**
+    - (a) 把 `stage0/github/workflows/e2e.yml` 移进 `.github/` 时，`.github/scripts/test/workflow-shape-cases.mjs` 里"e2e.yml 的新步骤"几条要跟着更新（a4 #6）。
+    - (b) 场景里的真实适配器改成凭真实链路令牌放行要改 `.ai/bin/real-chain.mjs`（a4 F8）。推荐不改，保持现在"只限 EDGAR、只限两个样板、只限开了真实链路的 sandbox 预览"的收窄。
+13. **前几节还开着的：** 计划 4.7 的"25 件"改"26 件"、第 6 节 S-05 起的措辞、F17 的跳过算不算做完，仍按第 7、8 节等你定。
