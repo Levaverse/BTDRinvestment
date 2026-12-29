@@ -84,6 +84,19 @@ describe("Mock 公链：固定时间线（发起人 2026-12-29 定，报告第 6
     const wrong = fixed({ "rpc alchemy_getAssetTransfers": rpcBody({ transfers: [transfer("0x30", "2027-02-03T15:50:00Z")] }) });
     await expect(at(wrong, now, "rpc alchemy_getAssetTransfers", JSON.stringify({ params: [{ fromBlock: "0x0" }] }))).rejects.toThrow("对不上");
   });
+  it("第五轮审查 F3：写了 blockMinutes 时块 n = 创世 + n × blockMinutes 分钟；转账时间按新间隔核对；不是 1 到 60 的整数报错", async () => {
+    const five = (extra: Script = {}): Script => ({ ...fixed(extra), "mock timeline": { body: { genesis: GENESIS, blockMinutes: 5 } } });
+    const now = new Date("2027-02-03T15:55:00Z");
+    expect((await at(five(), now, "rpc eth_getBlockByNumber:0x30")).result).toEqual({ number: "0x30", timestamp: "0x" + (g + 48 * 300).toString(16) });
+    const ok = five({ "rpc alchemy_getAssetTransfers": rpcBody({ transfers: [transfer("0x30", "2027-02-03T07:45:00Z")] }) });
+    expect((await at(ok, now, "rpc alchemy_getAssetTransfers", JSON.stringify({ params: [{ fromBlock: "0x0" }] }))).result?.transfers).toHaveLength(1);
+    const stale = five({ "rpc alchemy_getAssetTransfers": rpcBody({ transfers: [transfer("0x30", "2027-02-03T15:45:00Z")] }) });
+    await expect(at(stale, now, "rpc alchemy_getAssetTransfers", JSON.stringify({ params: [{ fromBlock: "0x0" }] }))).rejects.toThrow("对不上");
+    for (const bad of [0, 61, 2.5, "5"]) {
+      const script: Script = { ...fixed(), "mock timeline": { body: { genesis: GENESIS, blockMinutes: bad } } };
+      await expect(at(script, now, "rpc eth_getBlockByNumber:0x10"), String(bad)).rejects.toThrow("blockMinutes");
+    }
+  });
   it("没写 mock timeline 时照旧：转账原样返回，块时间跟着步骤时钟（明确写了 :0x0 的场景也一样，例如 chain-sample）", async () => {
     const script: Script = { "rpc eth_getBlockByNumber": rpcBody({ number: "0x20" }), "rpc alchemy_getAssetTransfers": rpcBody({ transfers: [transfer("0x10", "2027-01-01T00:00:00Z")] }) };
     expect((await at(script, NOW, "rpc alchemy_getAssetTransfers", JSON.stringify({ params: [{ fromBlock: "0x18" }] }))).result?.transfers).toHaveLength(1);

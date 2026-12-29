@@ -36,6 +36,9 @@ export class UnscriptedRequestError extends Error {
  * （这个键不是请求，只给 Mock 读），没明确写出的块时间不再跟着步骤时钟走，一律是"创世时刻 + 块号 × 15 分钟"，每一步都一样。
  * 这时链头 L 的时间不能晚于这一步的时钟（否则是场景写错，直接报错）；`alchemy_getAssetTransfers` 只回应请求里
  * fromBlock 到 toBlock、且不高于链头的转账，每笔转账的 blockTimestamp 必须等于它所在块的时间（不等也是场景写错）。
+ * 第五轮审查 F3：固定时间线可以另写块间隔 `"blockMinutes": <1 到 60 的整数>`（没写就是 15 分钟），块 n 的时间是"创世时刻 + n × 块间隔"。
+ * 15 分钟一块时，计划 4.8 锁定的"登记前 25 分钟、登记后 50 分钟、登记后 2 小时"三个时刻落不到同一条时间线上（相差 75、145 分钟），
+ * `follow-claim` 因此用 5 分钟一块。
  */
 export const MOCK_CHAIN_BLOCK_SECONDS = 900;
 const pickAt = (entry: ScriptedResponse | ScriptedResponse[] | undefined, now: Date): ScriptedResponse | undefined =>
@@ -65,6 +68,14 @@ function genesisSeconds(script: Script, now: Date): number | null {
   if (ts === null) throw new Error("Mock 公链：mock timeline 的 genesis 读不出");
   return ts;
 }
+/** 固定时间线的块间隔（秒）：`blockMinutes` 没写是 15 分钟；写了就必须是 1 到 60 的整数，否则是场景写错。 */
+function timelineBlockSeconds(script: Script, now: Date): number {
+  const entry = pickAt(script[MOCK_TIMELINE_KEY], now);
+  const minutes = (entry?.body as { blockMinutes?: unknown } | undefined)?.blockMinutes;
+  if (minutes === undefined) return MOCK_CHAIN_BLOCK_SECONDS;
+  if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1 || minutes > 60) throw new Error("Mock 公链：mock timeline 的 blockMinutes 要是 1 到 60 的整数");
+  return minutes * 60;
+}
 /** 链头与最终确认块；场景没写最终确认块时返回 null。 */
 function chainTips(script: Script, now: Date): { head: number; finalized: number } | null {
   const finalizedEntry = script["rpc eth_getBlockByNumber"];
@@ -75,10 +86,10 @@ function chainTips(script: Script, now: Date): { head: number; finalized: number
   if (head < f) throw new Error(`Mock 公链：链头 0x${head.toString(16)} 低于最终确认块 0x${f.toString(16)}`);
   return { head, finalized: f };
 }
-/** 某块的时间（秒）：固定时间线按创世时刻往后数，否则按"链头是现在、往前每块 15 分钟"。 */
+/** 某块的时间（秒）：固定时间线按创世时刻往后数（每块 blockMinutes，默认 15 分钟），否则按"链头是现在、往前每块 15 分钟"。 */
 function blockSeconds(script: Script, n: number, now: Date, head: number): number {
   const genesis = genesisSeconds(script, now);
-  if (genesis !== null) return genesis + n * MOCK_CHAIN_BLOCK_SECONDS;
+  if (genesis !== null) return genesis + n * timelineBlockSeconds(script, now);
   return Math.floor(now.getTime() / 1000) - (head - n) * MOCK_CHAIN_BLOCK_SECONDS;
 }
 function syntheticBlock(script: Script, key: string, now: Date): ScriptedResponse | undefined {

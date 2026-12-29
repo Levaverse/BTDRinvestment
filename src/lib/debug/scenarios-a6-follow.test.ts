@@ -233,14 +233,16 @@ describe("follow-claim：固定时钟上的公链时间线（a6 F24、F25，发�
     expect(s.clock).toBe("2027-02-03T15:00:00Z");
     expect(expectedEta(30, new Date(s.clock))).toBe("预计约 5 分钟内看到你的转账，再约 30 分钟确认到账");
   });
-  it("seen 步（15:55）：链头 0x30（15:45）就是那笔转账所在的块，最终确认块 0x2e（15:15），已看到、没确认，窗口也没结束", async () => {
+  // 第五轮审查 F3 改正：时间线改为 5 分钟一块（创世 06:40Z，块 0x64 = 15:00 = 登记时刻），转账落在计划 4.8 锁定的时刻：
+  // 登记前 25 分钟 0x5f（e101，不算）、登记后 50 分钟 0x6e（e1ff，算）、登记后 2 小时 0x7c（e102，不算）；认领窗口 14:40–16:00 = 0x60–0x70。
+  it("seen 步（15:55）：链头 0x6f（15:55），那笔转账在 0x6e（15:50），最终确认块 0x69（15:25），已看到、没确认，窗口也没结束", async () => {
     const res = await search(s, stepNamed(s, "seen"));
-    expect(res).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, blockNumber: 0x30, blockTime: "2027-02-03T15:45:00.000Z", finalized: false }], windowFinalized: false, fromBlock: 0x2c, toBlock: 0x30 } });
+    expect(res).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, blockNumber: 0x6e, blockTime: "2027-02-03T15:50:00.000Z", finalized: false }], windowFinalized: false, fromBlock: 0x60, toBlock: 0x6f } });
     if (res.ok) expect(res.value.transfers).toHaveLength(1);
   });
-  it("final 步（16:32）：窗口到 16:00 的块 0x31 已最终确认，同一笔已确认；窗口前（0x2b）、窗口后（0x32）、别的币、别的地址都不算", async () => {
+  it("final 步（17:35）：窗口到 16:00 的块 0x70 已最终确认，同一笔已确认；登记前 25 分钟（0x5f）、登记后 2 小时（0x7c，已出块且已最终确认）、别的币、别的地址都不算", async () => {
     const res = await search(s, stepNamed(s, "final"));
-    expect(res).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, blockNumber: 0x30, finalized: true }], windowFinalized: true, fromBlock: 0x2c, toBlock: 0x31 } });
+    expect(res).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, blockNumber: 0x6e, finalized: true }], windowFinalized: true, fromBlock: 0x60, toBlock: 0x70 } });
     if (res.ok) expect(res.value.transfers).toHaveLength(1);
   });
   it("none 变体：窗口结束且已最终确认时一笔都没有；two 变体：同额两笔都在窗口里", async () => {
@@ -253,7 +255,32 @@ describe("follow-claim：固定时钟上的公链时间线（a6 F24、F25，发�
     expect(res).toMatchObject({ ok: true, value: { windowFinalized: true } });
     if (res.ok) expect(res.value.transfers.map((t) => t.txHash)).toEqual([tx("e1f1"), tx("e1f2")]);
   });
-  it("每一步的各块时间都按创世时刻固定（块 n = 03:45Z + n × 15 分钟），不随步骤时钟变；转账时间等于所在块的时间", async () => {
+  it("第五轮审查 F3：窗口覆盖计划 4.8 与 CR-005 锁定的三个时刻——登记前 25 分钟、登记后 50 分钟、登记后 120 分钟各有一笔转入收款地址的 500.00 原生 USDC；只有登记后 50 分钟那笔算", async () => {
+    const final = stepNamed(s, "final");
+    const rs = resolved(s);
+    const chain = (resolveValues(final.mocks ?? {}, rs.ctx).chain as Record<string, Script>)["8453"] as Script;
+    const listed = ((chain["rpc alchemy_getAssetTransfers"] as { body: { result: { transfers: Array<{ hash: string; to: string; rawContract: { address: string; value: string }; metadata: { blockTimestamp: string } }> } } }).body.result.transfers);
+    const native500 = listed.filter((t) => t.to.toLowerCase() === "0x00000000000000000000000000000000000000b0" && t.rawContract.address.toLowerCase() === USDC.toLowerCase() && BigInt(t.rawContract.value) === 500_000_000n);
+    const offset = (t: { metadata: { blockTimestamp: string } }) => (at(t.metadata.blockTimestamp) - at(s.clock)) / 60_000;
+    expect(native500.map((t) => [t.hash, offset(t)])).toEqual([[tx("e101"), -25], [tx("e1ff"), 50], [tx("e102"), 120]]);
+    // 登记后 2 小时那笔在 final 步已经出块、已最终确认：只靠窗口把它排除，不靠"还没出块"或"还没确认"。
+    const head = Number.parseInt((chain["rpc eth_getBlockByNumber:latest"] as { body: { result: { number: string } } }).body.result.number, 16);
+    const fin = Number.parseInt((chain["rpc eth_getBlockByNumber"] as { body: { result: { number: string } } }).body.result.number, 16);
+    expect(fin).toBeGreaterThanOrEqual(0x7c);
+    expect(head).toBeGreaterThanOrEqual(fin);
+    const res = await search(s, final);
+    if (res.ok) expect(res.value.transfers.map((t) => t.txHash)).toEqual([GOOD]);
+    // none、two 变体做判断的那几步，登记后 2 小时那笔也已出块、已最终确认。
+    for (const [variant, names] of [["none", ["after-window", "after-window-2", "assigned", "assigned-again"]], ["two", ["after-window"]]] as const) {
+      const sc = applyVariant(s, variant);
+      const r = resolved(sc);
+      for (const name of names) {
+        const c = (resolveValues(stepNamed(sc, name).mocks ?? {}, r.ctx).chain as Record<string, Script>)["8453"] as Script;
+        expect(Number.parseInt((c["rpc eth_getBlockByNumber"] as { body: { result: { number: string } } }).body.result.number, 16), `${variant} ${name}`).toBeGreaterThanOrEqual(0x7c);
+      }
+    }
+  });
+  it("每一步的各块时间都按创世时刻固定（块 n = 06:40Z + n × 5 分钟），不随步骤时钟变；转账时间等于所在块的时间", async () => {
     for (const sc of [s, ...Object.keys(s.variants).map((v) => applyVariant(s, v))]) {
       const rs = resolved(sc);
       for (const st of sc.steps) {
@@ -261,10 +288,10 @@ describe("follow-claim：固定时钟上的公链时间线（a6 F24、F25，发�
         if (!chain) continue;
         const t = mockTransport(chain, () => new Date(rs.stepClock(st)));
         const block = async (tag: string) => JSON.parse((await t({ key: `rpc eth_getBlockByNumber:${tag}`, method: "POST", url: "x", headers: {}, timeoutMs: 1 })).text).result as { timestamp: string } | null;
-        expect(Number.parseInt((await block("0x30"))?.timestamp ?? "", 16) * 1000, `${sc.name} ${st.name}`).toBe(at("2027-02-03T15:45:00Z"));
-        expect(Number.parseInt((await block("0x2b"))?.timestamp ?? "", 16) * 1000).toBe(at("2027-02-03T14:30:00Z"));
+        expect(Number.parseInt((await block("0x6e"))?.timestamp ?? "", 16) * 1000, `${sc.name} ${st.name}`).toBe(at("2027-02-03T15:50:00Z"));
+        expect(Number.parseInt((await block("0x5f"))?.timestamp ?? "", 16) * 1000).toBe(at("2027-02-03T14:35:00Z"));
         const listed = JSON.parse((await t({ key: "rpc alchemy_getAssetTransfers", method: "POST", url: "x", headers: {}, body: JSON.stringify({ params: [{ fromBlock: "0x0" }] }), timeoutMs: 1 })).text) as { result: { transfers: Array<{ blockNum: string; metadata: { blockTimestamp: string } }> } };
-        for (const x of listed.result.transfers) expect(at(x.metadata.blockTimestamp)).toBe(at("2027-02-03T03:45:00Z") + Number.parseInt(x.blockNum, 16) * 900_000);
+        for (const x of listed.result.transfers) expect(at(x.metadata.blockTimestamp)).toBe(at("2027-02-03T06:40:00Z") + Number.parseInt(x.blockNum, 16) * 300_000);
       }
     }
   });
