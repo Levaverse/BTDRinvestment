@@ -13,7 +13,21 @@ vi.mock("@/lib/db/admin", () => ({
   workerConnectionUrl: () => undefined,
 }));
 
-const { activeRunDb, cleanupRun, readBack, registerRun, runScenario, scenarioAdapters } = await import("./run");
+// 合成场景（只给步骤级模式切换的用例用）：其余场景照旧从文件读。
+vi.mock("./scenario", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("./scenario")>();
+  const synthetic = orig.ScenarioSchema.parse({
+    name: "synthetic-transitions",
+    label: "步骤级模式切换",
+    module: "foundation",
+    clock: "2027-01-11T15:00:00Z",
+    seed: { system_state: [{ mode: "trial", pause_level: "none", updated_by: "fixture" }] },
+    steps: [{ name: "again", jobs: [], transitions: [{ to: "watch", at: "2027-01-08T21:00:00.000Z" }, { to: "trial", at: "~clock-30m" }] }],
+  });
+  return { ...orig, loadScenario: (name: string) => (name === "synthetic-transitions" ? { ...synthetic, clock: "2027-01-11T15:00:00Z" } : orig.loadScenario(name)) };
+});
+
+const { activeRunDb, cleanupRun, readBack, registerRun, runScenario, scenarioAdapters, SCENARIO_OPERATOR } = await import("./run");
 const { DebugRequestError } = await import("./errors");
 
 beforeAll(async () => {
@@ -33,6 +47,29 @@ describe("runScenario", () => {
     expect(await count("sell_proposals", scope)).toBe(0);
     const run = await tdb.as("test_migrator", async (q) => (await q.query<{ seeded: string[] }>("select seeded from e2e_runs where scope = $1", [scope])).rows[0]);
     expect(run?.seeded).toEqual([]);
+  });
+});
+
+describe("步骤级模式切换（地基返修收尾，a6 F30）", () => {
+  it("跑任务之前经 transition 以 operator 身份真的切出再切回；状态事件记场景时刻；重跑同一步不再切", async () => {
+    const scope = "e2e-closeout-transitions";
+    await registerRun(scope);
+    await runScenario({ scope, scenario: "synthetic-transitions", step: "again" });
+    const read = async () =>
+      tdb.as("test_migrator", async (q) => ({
+        state: (await q.query<{ mode: string; updated_by: string }>("select mode, updated_by from system_state where scope = $1", [scope])).rows,
+        events: (await q.query<{ kind: string; from_value: string; to_value: string; actor: string; produced_by: string; at: Date }>(
+          "select kind, from_value, to_value, actor, produced_by, at from state_events where scope = $1 order by at", [scope],
+        )).rows.map((e) => ({ ...e, at: new Date(e.at).toISOString() })),
+      }));
+    const first = await read();
+    expect(first.state).toEqual([{ mode: "trial", updated_by: SCENARIO_OPERATOR }]);
+    expect(first.events).toEqual([
+      { kind: "mode", from_value: "trial", to_value: "watch", actor: "operator", produced_by: SCENARIO_OPERATOR, at: "2027-01-08T21:00:00.000Z" },
+      { kind: "mode", from_value: "watch", to_value: "trial", actor: "operator", produced_by: SCENARIO_OPERATOR, at: "2027-01-11T14:30:00.000Z" },
+    ]);
+    await runScenario({ scope, scenario: "synthetic-transitions", step: "again", attempt: 2 });
+    expect(await read()).toEqual(first);
   });
 });
 

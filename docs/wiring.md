@@ -214,14 +214,29 @@ Claude 一方把 `POST /v1/messages` 返回的文字段拼起来读（`stop_reas
 - **谁写的**：后台任务写入的行，`produced_by` 等于任务名（上表）；网页写入的指令，`produced_by` 为 `<板块>.web`（`console.web`、`follow.web`）；场景预置的行一律是 `fixture`。
 - **被拦下**：任务没做本来要做的事时，它那条 `job_runs.reason` 写明原因（非空，简短，不含原文和完整入参）。
 - **全停**：经 `src/lib/state/system-state.ts#transition` 把 `system_state.pause_level` 改为 `all`，`state_events` 里有一条该任务写的记录；需要通知的经 `src/lib/notify/outbox.ts#enqueue` 写 `notifications`。
-- **中断点**（场景步骤的 `crashAt`，任务里调用 `ctx.fault("<名字>")`）：`notify.deliver.after-send`（发出后、记录前）、`console.commands.after-claim`（领到指令后、核验前）、`foundation.ledger-sample.after-reserve`、`trading.after-intent`（写完意向、发请求前）、`trading.after-accepted`（交易所受理后）、`trading.during-cancel`（撤单请求发出后）、`trading.after-partial-fill`（写入部分成交后）。
+- **中断点**（场景步骤的 `crashAt`，任务里调用 `ctx.fault("<名字>")`）：`notify.deliver.after-send`（发出后、记录前）、`console.commands.after-claim`（领到指令后、核验前）、`console.commands.after-verify-writes`（同一个核验事务里，已占用动态码周期、更新连错次数、改指令状态、删码之后，提交之前；地基返修 a7 F22）、`foundation.ledger-sample.after-reserve`、`trading.after-intent`（写完意向、发请求前）、`trading.after-accepted`（交易所受理后）、`trading.during-cancel`（撤单请求发出后）、`trading.after-partial-fill`（写入部分成交后）。
 - **下单与 Mock**：交易所 Mock 按请求键（如 `POST /sapi/v1/equity/order/place`）返回；`match` 对 POST 比正文、对 GET 比查询串，所以场景能按 `clientOrderId` 的前缀分辨是哪一单。买入的唯一键用决策的档（如 `scout-1`），试单用 `trial-buy`、`trial-sell`，尝试号从 1 起按次递增；`clientOrderId` 由 `src/lib/money/index.ts#clientOrderId` 推导。
 - **watch 与 shadow**：本来会下的单记在 `trading.buy` 那条 `job_runs.details.wouldPlace`：`{"side":"BUY","limitPrice":"3.06","quantity":"32"}`。
 - **合并仓位分摊**：每笔成交按持有人写 `follow_allocations`（`fill_id` 为成交的 `executionId`），股数与手续费都用最大余数法（`src/lib/money/index.ts#allocateLargestRemainder`），合计等于这笔成交。
-- **赎回卖出**：`order_intents.purpose` 为 `redeem-sell`，`redemption_id` 指向那条赎回。
+- **赎回卖出**：`order_intents.purpose` 为 `redeem-sell`，`redemption_id` 指向那条赎回。这笔成交要给赎回的那位跟投人写 `follow_allocations`（股数为负），`readPositions` 靠它认出是谁卖的，只扣他本人在各档的股数；没有分摊、或卖的超过他本人的股数都抛 `PositionMismatchError`（地基返修 a3 F12）。
 - **Mock 公链的区块时间**：公链适配器先按区块时间把窗口换成块号。场景只写了最终确认块（`rpc eth_getBlockByNumber`）时，Mock 按"最终确认块就是最新块、时间是场景时钟，往前每块 15 分钟"推出各块时间（`src/lib/adapters/transport.ts`）；场景里转账的块号只用来比是否最终确认。要别的时间线，就明确写 `rpc eth_getBlockByNumber:<块号或 latest>`。
-- **状态页的块**（地基返修 a5 F20）：首页的运行模式、三档条件、持仓、最近结论、异常各放在一个 `<section>` 里，块标题就是名称表里对应的 heading（`status.mode`、`status.tiers`、`status.positions`、`status.latest`、`status.issues`）；锁定用例按"包住这个标题的最内层 section"找这一块的内容，例如"送达失败"要出现在异常那一块，三档的逐条状态和依据要出现在三档条件那一块。
+- **状态页的块**（地基返修 a5 F20）：首页的运行模式、三档条件、持仓、最近结论、异常各放在一个 `<section>` 里，块标题就是名称表里对应的 heading（`status.mode`、`status.tiers`、`status.positions`、`status.latest`、`status.issues`）；锁定用例按"包住这个标题的最内层 section"找这一块的内容，例如"送达失败"要出现在异常那一块，三档的逐条状态和依据要出现在三档条件那一块。三档条件那一块里，每一档各有一个带 `data-tier="<档>"` 的容器（值取决策 `results` 里的档：`scout-1`、`confirm`、`upgrade`），这一档每条条件的状态和依据都放在自己的容器里（地基返修 a7 F20）。
+- **邮件带的事件键**：`notify` 发信时在 `MailMessage.events` 里列出这封邮件包含的通知事件键（单封就是它自己的键，汇总是并进去的全部键）。它只给调试读回用（`mock_log` 里邮件条目的 `events`），真实发送不发出去（地基返修 a5 F29）。
 - **页面上的时刻**：一律按美东时间显示，写成 `YYYY-MM-DD HH:mm`（24 小时制），例如卖出建议的有效期；锁定用例按这个写法找（`e2e/support/time.ts`）。
 - **指令被拒**：已核验的指令执行时被拒（例如付款凭证的交易编号已经核销过另一张付款单），那条指令的 `exec_status` 记 `failed`，`reason` 写简短原因（非空）；指令要改的数据保持不变。
 - **网页路由**：`console` 的页面是 `/`、`/sell`、`/sell/<建议编号>`、`/controls`、`/followers`、`/payouts`，提交指令走 `/api/commands`；`follow` 的是 `/strategy`、`/invest` 和 `/api/follow/**`（`GET /api/follow/me`、`GET /api/follow/followers/<编号>`、`POST /api/follow/claims`（跟投页点"已跟投"提交跟投登记，地基返修 a5 F9 补）、`POST /api/follow/redemptions`、`PUT /api/follow/payouts/<编号>`）。页面上的提交按钮经这些接口写入，验收登记 `e2e/support/required-tests.json` 的 `routes` 按它们逐条补录（E2 动作 8c）；地基页面的表单经服务端动作提交到页面自己的地址（`POST /login`、`POST /debug`）。
 - **price_readings**：由 `prices` 自己的迁移建（plan 3.1）；列至少有 `src/lib/contracts/price-reading.ts` 开头写的那些。表建好之前，预置了 `price_readings` 的场景运行时返回"场景要预置的表不存在"。
+
+## 契约补充（地基返修，2026-12-29）
+
+上面的接线表从计划第 6 节原样搬来，不在格子里改；七线返修和收尾改了的接口形状、拒绝原因，按编号记在这里，消费方实现时照这里写。
+
+- **W-09**（`readPositions`）：`Position` 多了 `lastBoughtOn`（这一档最后一次买入成交的美东交易日；`boughtOn` 仍是第一次）。`rules:tier-gap` 的 28 天从 `lastBoughtOn` 算。成交日一律按美东交易日换算，不看进程时区。赎回卖出的写法见"场景约定·赎回卖出"。
+- **W-10**（`verifiedCommands`）：卖出确认（`sell`、`manual-sell`）缺 `payload.expiresAt`、或它不是带时区的完整 ISO 时刻，也不返回；`console` 写 `manual-sell` 指令时要写 `payload.expiresAt`。
+- **W-15**（`placeOrder`）：第二个参数是 `{ mode, scope, db, ensureRunnerLock }`（形状同 `JobContext`，`trading` 传 `{ mode, scope: ctx.scope, db: ctx.db, ensureRunnerLock: ctx.ensureRunnerLock }`）。发请求前一刻再查一次暂停（`effectivePause`，读不到按全停）和 runner 锁；买入在停买、全停时拦，卖出只在全停时拦；拦下时抛 `OrderBlockedError`（`reason` 为 `paused-all`、`paused-buy`、`runner-lock-lost`），一个请求都不发，`trading` 要捕获。下单前检查用 `exchange.withPriority("pre-order")`，卖出用 `withPriority("sell")`。
+- **W-21**（`createProposal`）：写 `status: "confirmed"` 只在 `source = "manual"`、且 `commandId` 指向同一范围里一条已核验的 `sell` 或 `manual-sell` 指令时允许，否则拒绝（`not-confirmed`），不写入。
+- **W-25**（`depositHistory`）：每条记录带 `address`；缺充值地址的记待核实。`follow` 核对充值时把 `Deposit.address` 和配置里的收款地址比对。
+- **W-29**（`openPayouts`、`payoutHistory`）：`Payout` 多了 `refundClaimId`（退款付款单对应的原始跟投登记，其余为 null）。付款凭证核对没通过（收款地址、链、币种不符，转账早于付款单等）时，付款单回到 `pending`，不记 `mismatch`；`mismatch` 只表示少付，它用过的交易编号算已核销（唯一索引 `payouts_tx_applied_once` 覆盖 `awaiting_chain`、`paid`、`mismatch`、`overpaid`、`settled`）。
+- **W-33**（持有人账本）：接口多了 `#holdForReview`（记入待核实）、`#resolveReview`（核实后转可用或转应付退款，金额、单号都要对得上，只能整笔了结）。拒绝原因多了 `exceeds-reservation`（结算的实际花费超过这张单的预留）、`lock-version-mismatch`（结算、释放用的快照版本不是预留时的版本）、`no-review`、`review-mismatch`。`settleRedemption` 必须传 `withdrawMultiple`（币安该链的 `withdrawIntegerMultiple`）；`allocateLargestRemainder` 遇到总额不是步长整数倍、总额或分子为负一律抛错。
+- **跟投截止**（plan 2.9 第 2 项，`follow:lock`）：`rules.decide` 写出"先锋仓第一笔、结论买入"的决策时，在写这条决策的同一个事务里调用 `src/lib/contracts/follow.ts#closeLockOnFirstMet(tx, scope, decisionId, "rules.decide")`：当前锁定行由"开放"改为"已截止"，`decision_id` 指向这条决策，`closed_at` 取决策行的 `created_at`（`rules` 写决策时 `created_at` 用 `ctx.now`）；不写新版本。重跑返回已截止；已被别的决策截止、已冻结、已结束、没有当前行时不动并返回原因；决策不是先锋仓第一笔买入时抛 `LockCloseRejected`，事务随之回滚。场景 `follow-lock` 的 `close` 步只跑 `rules.decide`。
+- **场景步骤里的模式切换**：场景步骤可以写 `transitions: [{ "kind": "mode", "to": "<模式>", "at": "<时刻>" }]`，在这一步的任务之前经 `src/lib/state/system-state.ts#transition` 以操作者 `foundation.scenario` 真的切换（和 `set-mode.sh` 同一条路），`state_events` 记场景时刻；同一个运行里每步只做一次（a6 F30）。

@@ -10,6 +10,7 @@ import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
 import { SimulatedCrash, type Clock, type JobContext, type JsonValue } from "@/lib/runner/types";
 import { isE2eScope } from "@/lib/runtime";
+import { transition } from "@/lib/state/system-state";
 import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues, type Scenario } from "./scenario";
 
 export { mergeMocks };
@@ -90,6 +91,29 @@ export async function ensureRegistered(scope: unknown): Promise<string> {
   return scope;
 }
 
+/** 场景作者写进 Step.transitions 的写入者：和任务的 produced_by 分开，验收按任务过滤时不会混进来。 */
+export const SCENARIO_OPERATOR = "foundation.scenario";
+
+/**
+ * 步骤里的模式切换（Step.transitions）：一个事务里按顺序调 transition（operator，同 set-mode.sh），不绕过状态入口直接改表。
+ * transition 记状态事件时用的是数据库时刻，这里把这次新增的事件改记成场景给的时刻（场景时钟与真实时间不同）。
+ * 同一个运行里每步只做一次（记进 seeded），重跑同一步不会再切、不会多出事件。
+ */
+async function applyTransitions(scope: string, key: string, list: Array<{ to: "watch" | "shadow" | "trial" | "live"; at: string }>): Promise<void> {
+  await system(async (db) => {
+    if ((await requireActive(db, scope)).seeded.includes(key)) return;
+    for (const t of list) {
+      const now = new Date(t.at);
+      if (Number.isNaN(now.getTime())) throw new DebugRequestError(400, "bad-transition-time");
+      const before = (await db.query<{ id: string }>("select id from state_events where scope = $1", [scope])).rows.map((r) => r.id);
+      const r = await transition(db, { kind: "mode", scope, to: t.to, actor: "operator", reason: "scenario set-mode", producedBy: SCENARIO_OPERATOR, now });
+      if (!r.ok) throw new DebugRequestError(400, `transition-refused:${r.reason}`);
+      await db.query("update state_events set at = $2 where scope = $1 and not (id = any($3::uuid[]))", [scope, now.toISOString(), before]);
+    }
+    await db.query("update e2e_runs set seeded = seeded || $2::jsonb where scope = $1", [scope, JSON.stringify([key])]);
+  });
+}
+
 export type RunResult = { scope: string; scenario: string; refs: Record<string, string>; cycles: CycleReport[] };
 
 /** 运行一个场景：第一次先灌它的种子，再按顺序跑步骤（给了 step 就只跑那一步）。 */
@@ -132,6 +156,7 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
         await db.query("update e2e_runs set seeded = seeded || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [scope, JSON.stringify([`${scenario.name}#${step.name}`]), JSON.stringify(refs)]);
       });
     }
+    if (step.transitions?.length) await applyTransitions(scope, `${scenario.name}#${step.name}@transitions`, step.transitions.map((t) => ({ to: t.to, at: resolveValues(t.at ?? clockIso, stepCtx) })));
     const clock = fixedClock(clockIso);
     const log: MockLog = { requests: [], codex: [], mail: [] };
     const mocks = mergeMocks(baseMocks, resolveValues(step.mocks ?? {}, stepCtx)) as MockSpec;
@@ -156,7 +181,7 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
     await system((db) =>
       db.query("update e2e_runs set mock_log = mock_log || $2::jsonb, refs = refs || $3::jsonb where scope = $1 and status = 'active'", [
         scope,
-        JSON.stringify([{ step: `${scenario.name}:${step.name}`, requests: log.requests.map((r) => ({ adapter: r.adapter, key: r.key, body: r.body?.slice(0, 2000) ?? null })), codex: log.codex.length, mail: log.mail.map((m) => ({ to: m.to, subject: m.subject })) }]),
+        JSON.stringify([{ step: `${scenario.name}:${step.name}`, requests: log.requests.map((r) => ({ adapter: r.adapter, key: r.key, body: r.body?.slice(0, 2000) ?? null })), codex: log.codex.length, mail: log.mail.map((m) => ({ to: m.to, subject: m.subject, events: m.events ?? [] })) }]),
         JSON.stringify(refs),
       ]),
     );

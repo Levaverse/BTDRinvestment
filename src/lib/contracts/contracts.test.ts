@@ -4,7 +4,7 @@ import { CommandSchema, verifiedCommands } from "./command";
 import { activeDecision, DecisionSchema } from "./decision";
 import { DisclosureSchema, readComplete } from "./disclosure";
 import { confirmedFacts, FactSchema } from "./fact";
-import { approvedFollowers, AllocationMismatchError, FollowAllocationSchema, FollowClaimSchema, FollowerSchema, FollowLockSchema, holderAllocation, lockedPrincipal, openClaims } from "./follow";
+import { approvedFollowers, AllocationMismatchError, closeLockOnFirstMet, FollowAllocationSchema, FollowClaimSchema, FollowerSchema, FollowLockSchema, holderAllocation, LockCloseRejected, lockedPrincipal, openClaims } from "./follow";
 import { FillSchema, OrderIntentSchema } from "./order";
 import { openPayouts, payoutHistory, PayoutSchema } from "./payout";
 import { PositionMismatchError, PositionSchema, readPositions } from "./position";
@@ -205,6 +205,35 @@ describe("读取函数（真实表结构）", () => {
         await q.query("update buy_rounds set status = $2 where scope = $1", [t, status]);
         expect(await activeDecision(q, t, "2027-01-05", "rules.v1"), status).toBeNull();
       }
+    });
+  });
+
+  it("地基返修收尾（plan 2.9 第 2 项，a5 F24、a6 F20）：先锋仓第一笔的买入决策在同一事务里截止跟投，截止时间是决策的写入时间；可以重跑；别的决策、别的状态不动", async () => {
+    const t = "e2e-contracts-close";
+    const decide = (q: Parameters<Parameters<TestDb["as"]>[1]>[0], tier: string, tranche: number, conclusion = "buy", at = "2027-02-02T01:30:00Z", date = "2027-02-01") =>
+      q.query<{ id: string }>("insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, tranche, ratio, valid_until, created_at) values ($1, 'rules.decide', $6, 'rules.v1', '[]', '[]', $4, $2, $3, 0.10, '2027-02-15', $5) returning id", [t, tier, tranche, conclusion, at, date]).then((r) => r.rows[0]?.id as string);
+    await w(async (q) => {
+      expect(await closeLockOnFirstMet(q, t, await decide(q, "scout-1", 1, "buy", "2027-01-30T01:30:00Z", "2027-01-29"), "rules.decide")).toEqual({ closed: false, reason: "no-current-lock" });
+      await q.query("insert into follow_locks (scope, produced_by, version, state) values ($1, 'follow.lock', 1, 'open')", [t]);
+      // 不是先锋仓第一笔的买入：拒绝，锁不动。
+      await expect(closeLockOnFirstMet(q, t, await decide(q, "scout-1", 2, "buy", "2027-01-31T01:30:00Z", "2027-01-30"), "rules.decide")).rejects.toMatchObject({ code: "not-first-scout-buy" });
+      await expect(closeLockOnFirstMet(q, t, await decide(q, "scout-1", 1, "no-buy", "2027-02-01T01:30:00Z", "2027-01-31"), "rules.decide")).rejects.toBeInstanceOf(LockCloseRejected);
+      await expect(closeLockOnFirstMet(q, t, "00000000-0000-4000-8000-000000000000", "rules.decide")).rejects.toMatchObject({ code: "decision-not-found" });
+      expect((await q.query("select state from follow_locks where scope = $1", [t])).rows).toEqual([{ state: "open" }]);
+      const first = await decide(q, "scout-1", 1);
+      expect(await closeLockOnFirstMet(q, t, first, "rules.decide")).toEqual({ closed: true, closedAt: "2027-02-02T01:30:00.000Z", decisionId: first });
+      const row = (await q.query<Record<string, unknown>>("select version, is_current, state, decision_id, closed_at, produced_by from follow_locks where scope = $1", [t])).rows;
+      expect(row).toHaveLength(1);
+      expect(row[0]).toMatchObject({ version: 1, is_current: true, state: "closed", decision_id: first, produced_by: "rules.decide" });
+      expect(new Date(String(row[0]?.closed_at)).toISOString()).toBe("2027-02-02T01:30:00.000Z");
+      expect(await lockedPrincipal(q, t)).toEqual({ kind: "not-tradeable", reason: "lock-closed" });
+      // 重跑同一条决策：照样已截止，不改截止时间；换一条决策：不动。
+      expect(await closeLockOnFirstMet(q, t, first, "rules.decide")).toEqual({ closed: true, closedAt: "2027-02-02T01:30:00.000Z", decisionId: first });
+      const later = await decide(q, "scout-1", 1, "buy", "2027-02-03T01:30:00Z", "2027-02-02");
+      expect(await closeLockOnFirstMet(q, t, later, "rules.decide")).toEqual({ closed: false, reason: "already-closed" });
+      await q.query("update follow_locks set state = 'frozen' where scope = $1", [t]);
+      expect(await closeLockOnFirstMet(q, t, later, "rules.decide")).toEqual({ closed: false, reason: "not-open" });
+      expect((await q.query("select decision_id from follow_locks where scope = $1", [t])).rows).toEqual([{ decision_id: first }]);
     });
   });
 

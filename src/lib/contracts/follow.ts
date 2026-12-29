@@ -122,6 +122,46 @@ export async function lockedPrincipal(db: Queryable, scope: string, ownerBudget 
   return { kind: "owner-only", ownerPrincipal: plain(new Decimal(ownerBudget).minus(loss)) };
 }
 
+export type LockCloseResult =
+  | { closed: true; closedAt: string; decisionId: string }
+  | { closed: false; reason: "already-closed" | "not-open" | "no-current-lock" };
+export class LockCloseRejected extends Error {
+  constructor(readonly code: "decision-not-found" | "not-first-scout-buy") {
+    super(`不能按这条决策截止跟投：${code}`);
+    this.name = "LockCloseRejected";
+  }
+}
+
+/**
+ * 截止跟投（plan 2.9 第 2 项）：先锋仓第一笔的条件第一次全部满足的决策写入时，由 `rules.decide` 在写这条决策的同一个事务里调用（`tx` 就是那个事务）。
+ * 截止时间取这条决策行自己的 `created_at`（"截止时间就是这条决策的写入时间"），不由调用方传。
+ * 只改当前那一行（`is_current`）：开放 → 已截止，记下 `decision_id`，不写新版本（版本号只给本金快照用，2.9"有人赎回后写新版本"）。
+ * 已经按同一条决策截止过：照样返回已截止（可以重跑）；已截止、已冻结、已结束或没有当前行：不动，返回原因。
+ * 决策不在这个范围、或不是"先锋仓第一笔、结论买入"：抛 `LockCloseRejected`，什么都不改，调用方的事务随之回滚。
+ */
+export async function closeLockOnFirstMet(tx: Queryable, scope: string, decisionId: string, producedBy: string): Promise<LockCloseResult> {
+  const d = (await tx.query<{ conclusion: string; tier: string | null; tranche: number | null; created_at: Date | string }>(
+    "select conclusion, tier, tranche, created_at from decisions where scope = $1 and id = $2",
+    [scope, decisionId],
+  )).rows[0];
+  if (!d) throw new LockCloseRejected("decision-not-found");
+  if (d.conclusion !== "buy" || d.tier !== "scout-1" || Number(d.tranche) !== 1) throw new LockCloseRejected("not-first-scout-buy");
+  const lock = (await tx.query<{ id: string; state: string; decision_id: string | null; closed_at: Date | string | null }>(
+    "select id, state, decision_id, closed_at from follow_locks where scope = $1 and is_current for update",
+    [scope],
+  )).rows[0];
+  if (!lock) return { closed: false, reason: "no-current-lock" };
+  if (lock.state === "closed" && lock.decision_id === decisionId) return { closed: true, closedAt: iso(lock.closed_at) as string, decisionId };
+  if (lock.state === "closed") return { closed: false, reason: "already-closed" };
+  if (lock.state !== "open") return { closed: false, reason: "not-open" };
+  const done = (await tx.query<{ closed_at: Date | string }>(
+    "update follow_locks set state = 'closed', closed_at = $3, decision_id = $4, produced_by = $5 where scope = $1 and id = $2 and state = 'open' returning closed_at",
+    [scope, lock.id, d.created_at, decisionId, producedBy],
+  )).rows[0];
+  if (!done) return { closed: false, reason: "not-open" };
+  return { closed: true, closedAt: iso(done.closed_at) as string, decisionId };
+}
+
 export class AllocationMismatchError extends Error {}
 
 type FillRow = { quantity: string; price: string; order_intent_id: string; side: string | null; fee: string | null; lock_version: number | null; order_found: boolean; status: string | null };

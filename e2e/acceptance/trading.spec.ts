@@ -226,6 +226,10 @@ test("trading:cap 累计含试单和手续费：恰好等于上限（1000，以�
   expect(await qty("trading-cap", "retry-fees")).toMatchObject({ count: 1, quantity: 31 });
   // 已到账可用 50.00，未到账 300.00：(50.00 − 0.50) ÷ 3.06 向下取整 = 16。
   expect(await qty("trading-cap", "unsettled")).toMatchObject({ count: 1, quantity: 16 });
+  // 地基返修收尾（a6 F9）：买得起 32 股、但 97.92 低于交易规则的最低下单金额 100：不下单，写明原因（plan 2.1、4.5）。
+  const belowMin = await qty("trading-cap", "below-min-notional");
+  expect(belowMin).toMatchObject({ count: 0 });
+  expect(belowMin.reason).not.toBe("");
 });
 
 test("trading:guards 时段外、休市、半日市下午、报价过期、价差过大、两边偏离，各自不下单并写明原因；报价恢复后当天能重试，但一天最多一张买单", async ({ run }) => {

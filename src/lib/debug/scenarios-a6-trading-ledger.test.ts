@@ -120,13 +120,16 @@ describe("a6 交易场景：下单那一步的前提成立", () => {
     expect((s.seed.order_intents ?? []).filter((o) => o.intent_key === d.tier)).toEqual([]);
   });
 
-  it("F5 trading-pool 有确认卖出的变体：先买 99 股，再按确认卖出整个仓位，前提都成立", () => {
-    const base = loadScenario("trading-pool");
-    const s = applyVariant(base, "confirmed-sell");
+  // 地基返修收尾：锁定用例 trading:pool-allocation（a5 F15）在同一个运行里先跑 buy 步、再跑 sell 步，
+  // 所以确认卖出从变体 confirmed-sell 挪进基础步骤；买入那一步没变，锁定用例的买入断言在 sell 步之前核对。
+  it("F5 trading-pool：先买 99 股，再按确认卖出整个仓位，前提都成立", () => {
+    const s = loadScenario("trading-pool");
+    expect(Object.keys(s.variants)).toEqual([]);
     expect(s.steps.map((t) => t.name)).toEqual(["buy", "sell"]);
     const buy = step(s, "buy");
     const sell = step(s, "sell");
-    expect(buy).toEqual(step(base, "buy"));
+    expect(buy).toMatchObject({ name: "buy", jobs: ["trading.recover", "trading.buy"] });
+    expect(buy.seed).toBeUndefined();
     expect(sell.jobs).toEqual(["trading.recover", "trading.sell"]);
     const proposal = (sell.seed?.sell_proposals ?? [])[0] ?? {};
     const cmd = (sell.seed?.commands ?? [])[0] ?? {};

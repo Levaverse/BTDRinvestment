@@ -215,116 +215,103 @@
         "trading.recover",
         "trading.buy"
       ]
-    }
-  ],
-  "variants": {
-    "confirmed-sell": {
-      "steps": [
-        {
-          "name": "buy",
-          "jobs": [
-            "trading.recover",
-            "trading.buy"
-          ]
-        },
-        {
-          "name": "sell",
-          "clock": "~clock+5m",
-          "jobs": [
-            "trading.recover",
-            "trading.sell"
-          ],
-          "seed": {
-            "sell_proposals": [
+    },
+    {
+      "name": "sell",
+      "clock": "~clock+5m",
+      "jobs": [
+        "trading.recover",
+        "trading.sell"
+      ],
+      "seed": {
+        "sell_proposals": [
+          {
+            "id": "@proposal",
+            "source": "rules",
+            "tier": "scout-1",
+            "shares": "99",
+            "reason": "R4",
+            "reason_key": "R4:x",
+            "price_floor": "1.47",
+            "confirmed_price": "1.50",
+            "valid_until": "~clock+6h",
+            "status": "confirmed"
+          }
+        ],
+        "commands": [
+          {
+            "id": "@sell-command",
+            "kind": "sell",
+            "target": "@proposal",
+            "payload": {
+              "proposalId": "@proposal",
+              "shares": "99",
+              "priceFloor": "1.47",
+              "confirmedPrice": "1.50",
+              "expiresAt": "~clock+6h"
+            },
+            "submitted_at": "~clock+2m",
+            "verify_status": "verified",
+            "verified_at": "~clock+3m"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
               {
-                "id": "@proposal",
-                "source": "rules",
-                "tier": "scout-1",
-                "shares": "99",
-                "reason": "R4",
-                "reason_key": "R4:x",
-                "price_floor": "1.47",
-                "confirmed_price": "1.50",
-                "valid_until": "~clock+6h",
-                "status": "confirmed"
-              }
-            ],
-            "commands": [
-              {
-                "id": "@sell-command",
-                "kind": "sell",
-                "target": "@proposal",
-                "payload": {
-                  "proposalId": "@proposal",
-                  "shares": "99",
-                  "priceFloor": "1.47",
-                  "confirmedPrice": "1.50",
-                  "expiresAt": "~clock+6h"
-                },
-                "submitted_at": "~clock+2m",
-                "verify_status": "verified",
-                "verified_at": "~clock+3m"
+                "asset": "USDC",
+                "free": "1351.00",
+                "locked": "0",
+                "freeze": "0"
               }
             ]
           },
-          "mocks": {
-            "exchange": {
-              "POST /sapi/v1/asset/get-funding-asset": {
-                "body": [
-                  {
-                    "asset": "USDC",
-                    "free": "1351.00",
-                    "locked": "0",
-                    "freeze": "0"
-                  }
-                ]
-              },
-              "POST /sapi/v1/equity/order/place": {
-                "body": {
-                  "status": "S",
-                  "orderId": "o-2"
+          "POST /sapi/v1/equity/order/place": {
+            "body": {
+              "status": "S",
+              "orderId": "o-2"
+            }
+          },
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-2",
+              "status": "FILLED",
+              "filledQty": "99",
+              "avgFilledPrice": "1.48",
+              "fee": "0.50"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-pool-sell",
+                  "qty": "99",
+                  "price": "1.48"
                 }
-              },
-              "GET /sapi/v1/equity/order/detail": {
-                "body": {
-                  "orderId": "o-2",
-                  "status": "FILLED",
-                  "filledQty": "99",
-                  "avgFilledPrice": "1.48",
-                  "fee": "0.50"
-                }
-              },
-              "GET /sapi/v1/equity/trade/history": {
-                "body": {
-                  "total": 1,
-                  "rows": [
-                    {
-                      "executionId": "exec-pool-sell",
-                      "qty": "99",
-                      "price": "1.48"
-                    }
-                  ]
-                }
-              }
-            },
-            "market": {
-              "GET alpaca /v2/stocks/quotes/latest": {
-                "body": {
-                  "quotes": {
-                    "BTDR": {
-                      "t": "~clock+270s",
-                      "ap": 1.49,
-                      "as": 1,
-                      "bp": 1.47,
-                      "bs": 1
-                    }
-                  }
+              ]
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock+270s",
+                  "ap": 1.49,
+                  "as": 1,
+                  "bp": 1.47,
+                  "bs": 1
                 }
               }
             }
           }
         }
-      ]
+      }
     }
-  }
+  ]
 }

@@ -1094,8 +1094,7 @@
       "name": "close",
       "clock": "2027-02-02T01:30:00.000Z",
       "jobs": [
-        "rules.decide",
-        "follow.lock"
+        "rules.decide"
       ]
     },
     {

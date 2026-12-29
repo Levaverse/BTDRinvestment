@@ -17,6 +17,11 @@ const Step = z.object({
   seed: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).optional(),
   data: z.record(z.string(), z.unknown()).optional(),
   crashAt: z.string().optional(),
+  /**
+   * 这一步跑任务之前真的切换模式（地基返修收尾，a6 F30）：按顺序经 system-state.ts#transition 以 operator 身份切，
+   * 与 set-mode.sh 走同一个入口；at 是这次切换记在状态事件里的时刻（场景值，默认这一步的时钟）。同一个运行里每步只切一次。
+   */
+  transitions: z.array(z.object({ kind: z.literal("mode").default("mode"), to: z.enum(["watch", "shadow", "trial", "live"]), at: z.string().optional() })).optional(),
 });
 const Variant = z.object({
   seed: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).optional(),

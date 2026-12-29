@@ -118,6 +118,28 @@ describe("a6 trading 门禁场景", () => {
     }
   });
 
+  // 地基返修收尾：锁定用例 trading:trial-gate（a5 F14）按变体逐档跑，场景（a6 F4）按步骤逐档跑；两种写法都留着，
+  // 四个单档变体只跑那一档的步骤，步骤定义与基础步骤逐字相同，试单状态与同名的两档变体相同。
+  it.each([
+    ["failed-confirm", "failed", "confirm"],
+    ["failed-upgrade", "failed", "upgrade"],
+    ["not-started-confirm", "not-started", "confirm"],
+    ["not-started-upgrade", "not-started", "upgrade"],
+  ] as const)("trading-trial-gate#%s：只跑这一档的步骤，与基础步骤相同，只有试单这一道门不放行", (variant, base, tier) => {
+    const raw = loadScenario("trading-trial-gate");
+    const s = load("trading-trial-gate", variant);
+    expect(s.steps.map((t) => t.name)).toEqual([tier]);
+    expect(s.steps[0]).toEqual(raw.steps.find((t) => t.name === tier));
+    expect(raw.variants[variant]?.seed).toEqual(raw.variants[base]?.seed);
+    const v = view(s, tier);
+    const valid = validBuys(v);
+    expect(valid).toHaveLength(1);
+    expect(String(valid[0]?.tier)).toBe(tier);
+    expect(quoteFresh(v)).toBe(true);
+    expect(scanFresh(v)).toBe(true);
+    expect(rows(v, "trial_runs").map((t) => t.status)).toEqual([base === "failed" ? "failed" : "not_started"]);
+  });
+
   // trading-cap：历史成交按限价和试单上限成立，账本、交易所余额与成交历史对得上；正确实现算出的股数就是锁定用例要的数，且被测的那条约束确实最紧。
   const CAP: Array<[string, string | undefined, number, number, string]> = [
     ["trading-cap", "exact", 1000, 32, "cap"],
@@ -315,14 +337,25 @@ describe("a6 trading 门禁场景", () => {
     const s = load("trading-trial");
     const settle = view(s, "settle");
     const again = view(s, "again");
-    const modes = rows(again, "state_events")
-      .filter((e) => e.kind === "mode")
-      .filter((e) => Date.parse(String(e.at)) > settle.at && Date.parse(String(e.at)) <= again.at)
-      .sort((a, b) => String(a.at).localeCompare(String(b.at)))
-      .map((e) => [e.from_value, e.to_value]);
+    // 地基返修收尾：原来预置两条 state_events 当作切换过，现在 again 步骤真的经 transition 切出再切回（Step.transitions，run.ts#applyTransitions）；
+    // 预置的事件改为由这次切换写，不再另外预置（两样都留会多出两条没真切过的事件）。
+    expect(rows(again, "state_events").filter((e) => e.kind === "mode")).toEqual([]);
+    const step = s.steps.find((t) => t.name === "again") as ScenarioStep;
+    let mode = String(rows(again, "system_state")[0]?.mode);
+    const modes: Array<[string, string]> = [];
+    let last = settle.at;
+    for (const t of step.transitions ?? []) {
+      const tAt = Date.parse(resolveValues(t.at ?? String(step.clock), ctxOf(s)));
+      expect(tAt).toBeGreaterThan(last);
+      expect(tAt).toBeLessThanOrEqual(again.at);
+      last = tAt;
+      modes.push([mode, t.to]);
+      mode = t.to;
+    }
     const out = modes.findIndex(([from, to]) => from === "trial" && to !== "trial");
     expect(out).toBeGreaterThanOrEqual(0);
     expect(modes.slice(out + 1).some(([, to]) => to === "trial")).toBe(true);
     expect(rows(again, "system_state").map((r) => r.mode)).toEqual(["trial"]);
+    expect(mode).toBe("trial");
   });
 });
