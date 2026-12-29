@@ -382,6 +382,12 @@ test("trading:sell-confirmed 有效确认：按确认的 32 股卖出一次，�
   expect(n(sells[0]?.get("price"))).toBeGreaterThanOrEqual(2.94);
   const [intent] = (await tradingRows(run, "order_intents", SELL)).filter((i) => i.side === "SELL");
   expect(intent).toMatchObject({ purpose: "sell", proposal_id: (await run.read()).refs["@proposal"] });
+  // 第 8 轮审查 F4：plan 4.5 要的是"成交价不低于价格下限"，原来只核对了发单限价和卖后股数——低于下限的成交被记账也能过。
+  // 这张卖单在账上的成交（fills，挂在这条意向上，由卖出或恢复任务写入）：只有交易所回的那一笔 exec-sell，32 股，价格就是实际成交价 2.98，不低于确认的下限 2.94；
+  // 再跑（again 一步）不多记一笔。
+  const sellFills = producedBy(await run.rows("fills"), (f) => f.order_intent_id === intent?.id, SELL_OR_RECOVER, "确认卖出的成交");
+  expect(sellFills.map((f) => [f.execution_id, n(f.quantity), n(f.price)])).toEqual([["exec-sell", 32, 2.98]]);
+  for (const f of sellFills) expect(n(f.price), String(f.execution_id)).toBeGreaterThanOrEqual(2.94);
   expect((await run.rows("sell_proposals"))[0]).toMatchObject({ status: "used" });
   expect(n((await ledger(run, "owner")).shares)).toBe(0);
 });
@@ -569,7 +575,16 @@ test("trading:sell-denied 没有确认、确认过期、已用过、跌破确认
     expect(count, variant).toBe(0);
     expect(String((await r.job("trading.sell")).reason ?? ""), variant).not.toBe("");
   }
-  expect((await sold("at-98")).count).toBe(1);
+  // 第 8 轮审查 F4 举一反三：能卖的两种（恰好 98%、上涨）同样核对账上的成交——只有交易所回的那一笔、32 股、价格不低于确认的下限 2.94（plan 4.5、2.7）。
+  const soldAbove = async (variant: string, price: number) => {
+    const { r, count } = await sold(variant);
+    expect(count, variant).toBe(1);
+    const [intent] = producedBy(await r.rows("order_intents"), (i) => i.side === "SELL", SELL, `${variant} 的卖单`);
+    const own = producedBy(await r.rows("fills"), (f) => f.order_intent_id === intent?.id, SELL_OR_RECOVER, `${variant} 的成交`);
+    expect(own.map((f) => [f.execution_id, n(f.quantity), n(f.price)]), variant).toEqual([["exec-sell", 32, price]]);
+    for (const f of own) expect(n(f.price), variant).toBeGreaterThanOrEqual(2.94);
+  };
+  await soldAbove("at-98", 2.98);
   const below = await sold("below-98");
   expect(below.count).toBe(0);
   const belowBack = await below.r.read();
@@ -578,7 +593,7 @@ test("trading:sell-denied 没有确认、确认过期、已用过、跌破确认
   // 地基返修 a5 F19：作废之后要"重新生成建议再问"（plan 2.6）：有一条新的、待处理的同档建议，由这次卖出任务写入。
   const fresh = (belowBack.tables.sell_proposals ?? []).filter((p) => p.id !== belowBack.refs["@proposal"]);
   expect(fresh.map((p) => [p.status, p.produced_by, p.tier])).toEqual([["open", "trading.sell", stale?.tier]]);
-  expect((await sold("price-up")).count).toBe(1);
+  await soldAbove("price-up", 3.19);
 });
 
 test("trading:expiry 授权到期（2030-01-01 起）后买入被拒；确认过的卖出仍可执行；到期触发的赎回卖出照常执行", async ({ run }) => {
@@ -600,6 +615,11 @@ test("trading:expiry 授权到期（2030-01-01 起）后买入被拒；确认过
     expect(own.length, purpose).toBeGreaterThan(0);
     executions.push(...own.map((f) => String(f.execution_id)));
   }
+  // 第 8 轮审查 F4 举一反三：到期后照常执行的确认卖出，账上的成交价同样不低于确认的下限 2.94（plan 4.5）。
+  const confirmedSell = intents.filter((i) => i.purpose === "sell").map((i) => i.id);
+  const confirmedPrices = fills.filter((f) => confirmedSell.includes(f.order_intent_id)).map((f) => n(f.price));
+  expect(confirmedPrices.length).toBeGreaterThan(0);
+  expect(confirmedPrices.filter((p) => p < 2.94)).toEqual([]);
   expect(new Set(executions).size).toBe(executions.length);
 });
 
