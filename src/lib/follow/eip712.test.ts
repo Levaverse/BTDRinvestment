@@ -39,4 +39,13 @@ describe("赎回签名（W-30）", () => {
     expect(await verifyRedeem({ chainId: 8453, message: base, signature, submittedAt: new Date("2027-03-01T15:06:01Z"), expected })).toEqual({ ok: false, reason: "stale" });
     expect(await verifyRedeem({ chainId: 8453, message: base, signature: signature + "00".repeat(65), submittedAt: new Date("2027-03-01T15:01:00Z"), expected })).toEqual({ ok: false, reason: "signature-not-65-bytes" });
   });
+  it("地基返修 a3 F18：提交时间读不出、签名日期不是真实日期（2027-02-29），都拒绝", async () => {
+    const invalidSubmit = await sign(8453, base);
+    expect(await verifyRedeem({ chainId: 8453, message: base, signature: invalidSubmit, submittedAt: new Date(Number.NaN), expected })).toEqual({ ok: false, reason: "bad-submitted-at" });
+    const feb29 = { ...base, signedAt: "2027-02-29T15:00:00Z" };
+    const signature = await sign(8453, feb29);
+    expect(await verifyRedeem({ chainId: 8453, message: feb29, signature, submittedAt: new Date("2027-03-01T15:00:00Z"), expected })).toEqual({ ok: false, reason: "bad-signed-at" });
+    const fraction = { ...base, signedAt: "2027-03-01T15:00:00.250Z" };
+    expect(await verifyRedeem({ chainId: 8453, message: fraction, signature: await sign(8453, fraction), submittedAt: new Date("2027-03-01T15:01:00Z"), expected })).toMatchObject({ ok: true });
+  });
 });
