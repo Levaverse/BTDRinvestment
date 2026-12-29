@@ -279,8 +279,8 @@ describe("连接串不上命令行（第四次审查 F16）", () => {
   const load = async () => (await import(/* @vite-ignore */ join(DIR, "pg-env.mjs"))) as PgEnv;
   it("连接串拆成 PG* 变量；不认识的参数、不是 postgres 的地址都拒绝", async () => {
     const { pgEnv, childEnv } = await load();
-    expect(pgEnv("postgresql://prod_worker:p%40ss@ep-x.example.tech:5433/neondb?sslmode=require&channel_binding=require")).toEqual({
-      PGHOST: "ep-x.example.tech", PGPORT: "5433", PGUSER: "prod_worker", PGPASSWORD: "p@ss", PGDATABASE: "neondb", PGSSLMODE: "require", PGCHANNELBINDING: "require",
+    expect(pgEnv("postgresql://prod_worker:pw%40fixture@ep-fixture.invalid:5433/neondb?sslmode=require&channel_binding=require")).toEqual({
+      PGHOST: "ep-fixture.invalid", PGPORT: "5433", PGUSER: "prod_worker", PGPASSWORD: "pw@fixture", PGDATABASE: "neondb", PGSSLMODE: "require", PGCHANNELBINDING: "require",
     });
     expect(() => pgEnv("postgresql://u@h/db?host=/tmp")).toThrow(/不认识的参数 host/);
     expect(() => pgEnv("mysql://u@h/db")).toThrow();
@@ -290,11 +290,11 @@ describe("连接串不上命令行（第四次审查 F16）", () => {
   });
   it("子进程的命令行里没有连接串，连接信息只在环境变量里", () => {
     const probe = "console.log(JSON.stringify({argv: process.argv.slice(1), host: process.env.PGHOST, url: process.env.X_URL ?? null}))";
-    const r = spawnSync(process.execPath, [join(DIR, "pg-env.mjs"), "X_URL", "--", process.execPath, "-e", probe], { encoding: "utf8", env: { ...process.env, X_URL: "postgres://u:secret-pw@ep-y.example.tech/db" } });
+    const r = spawnSync(process.execPath, [join(DIR, "pg-env.mjs"), "X_URL", "--", process.execPath, "-e", probe], { encoding: "utf8", env: { ...process.env, X_URL: "postgres://u:pw-fixture@ep-probe.invalid/db" } });
     expect(r.status, r.stderr).toBe(0);
     const out = JSON.parse(r.stdout) as { argv: string[]; host: string; url: string | null };
-    expect(out).toEqual({ argv: [], host: "ep-y.example.tech", url: null });
-    expect(r.stdout + r.stderr).not.toContain("secret-pw");
+    expect(out).toEqual({ argv: [], host: "ep-probe.invalid", url: null });
+    expect(r.stdout + r.stderr).not.toContain("pw-fixture");
   });
   it("脚本里不再把连接串变量展开成 pg_dump、psql 的参数", () => {
     for (const f of readdirSync(DIR).filter((x) => x.endsWith(".sh"))) {
