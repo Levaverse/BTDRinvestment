@@ -1,9 +1,11 @@
 import { skipUnlessDelivered } from "../support/delivered";
+import type { Locator } from "@playwright/test";
 import { expect, expectHealthyPage, test } from "../support/fixtures";
 import type { Run } from "../support/run";
 import { fillSecret } from "../support/secret";
 import { code, wrongCode } from "../support/totp";
-import { easternMinute } from "../support/time";
+import type { LabelKey } from "../support/labels";
+import { easternMinute, nextSessionEnd } from "../support/time";
 import { nameOf, ui } from "../support/ui";
 
 skipUnlessDelivered("console");
@@ -13,6 +15,8 @@ skipUnlessDelivered("console");
 // 核验途中的中断点叫 console.commands.after-claim。页面都在 console 自己的路由里：/、/sell、/sell/<建议编号>、/controls、/followers、/payouts、/api/commands。
 type Row = Record<string, unknown>;
 const commandsFor = async (r: Run, target: string) => (await r.rows("commands")).filter((c) => c.target === target);
+/** 状态页的一块：包住名称表里这块标题的最内层 section（docs/wiring.md 场景约定"状态页的块"）。 */
+const block = (root: Locator, key: LabelKey) => root.locator("section").filter({ has: ui(root, key) }).last();
 
 async function openProposal(page: import("@playwright/test").Page, r: Run, ref: string): Promise<string> {
   const id = (await r.read()).refs[ref] ?? "";
@@ -50,8 +54,20 @@ test("console:status 首页看到模式、暂停状态、三档逐条条件（�
   for (const key of ["condition.met", "condition.unmet", "condition.pending", "condition.unknown"] as const) await expect(ui(main, key).first(), key).toBeVisible();
   await expect(main).toContainText("live");
   await expect(main).toContainText("32");
+  // 地基返修 a5 F20：三档逐条状态在"三档条件"那一块里，按场景预置的四条结果各一条，并带着各自的依据（静态图例不会有这些依据）。
+  const tiers = block(main, "status.tiers");
+  for (const key of ["condition.met", "condition.unmet", "condition.pending", "condition.unknown"] as const) await expect(ui(tiers, key), key).toHaveCount(1);
+  for (const basis of ["0001899123-27-000021", "V-13 未完成", "两家模型不一致"]) await expect(tiers, basis).toContainText(basis);
   // CR-008：心跳失败"在状态页可见"由这里证明（notify:heartbeat-body 只证明记为失败并写入通知）。
-  await expect(ui(main, "status.deliveryFailed").first()).toBeVisible();
+  // 地基返修 a5 F20：要在"异常"那一块里，而且确实来自场景预置的那条通知：换一个没有这条通知的场景，异常里就没有"送达失败"。
+  await expect(ui(block(main, "status.issues"), "status.deliveryFailed")).toBeVisible();
+  const quiet = await run.child("quiet");
+  await quiet.scenario("console-base");
+  await page.context().clearCookies();
+  await quiet.login("owner");
+  await page.goto("/");
+  await expect(ui(block(main, "status.issues"), "status.issues")).toBeVisible();
+  await expect(ui(main, "status.deliveryFailed")).toHaveCount(0);
 });
 
 test("console:sell-confirm 打开一条卖出建议看到档、股数、理由、价格下限、有效期；输入正确动态码点同意卖出，显示已提交等待核验，处理后显示已核验", async ({ page, run }) => {
@@ -105,10 +121,21 @@ test("console:totp-replay 同一个动态码再用一次被拒；两条指令同
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   await run.scenario("console-sell", { step: "crash" });
   expect((await run.jobIn("crash", "console.commands")).status).toBe("crashed");
-  await run.scenario("console-sell", { step: "rerun" });
-  const statuses = [(await commandsFor(run, first))[0]?.verify_status, (await commandsFor(run, second))[0]?.verify_status];
+  // 地基返修 a5 F22：核验在一个事务里完成，中断就整体回滚（plan 4.6）：两条都还没核验，周期没被占用，存下的码都还在。
+  const both = async () => [(await commandsFor(run, first))[0], (await commandsFor(run, second))[0]];
+  expect((await both()).map((c) => c?.verify_status)).toEqual(["pending", "pending"]);
+  expect(await run.rows("totp_uses")).toEqual([]);
+  expect(await run.rows("command_secrets")).toHaveLength(2);
+  // 两轮核验同时跑、抢同一个周期：只有一条有效，另一条明确被拒并写明原因；占用记录指向有效的那条。
+  await Promise.all([run.scenario("console-sell", { step: "rerun" }), run.scenario("console-sell", { step: "rerun", attempt: 2 })]);
+  const after = await both();
+  const statuses = after.map((c) => c?.verify_status);
   expect(statuses.filter((s) => s === "verified")).toHaveLength(1);
-  expect(await run.rows("totp_uses")).toHaveLength(1);
+  expect([...statuses].sort()).toEqual(["failed", "verified"]);
+  expect(String(after.find((c) => c?.verify_status === "failed")?.reason ?? "")).not.toBe("");
+  const uses = await run.rows("totp_uses");
+  expect(uses).toHaveLength(1);
+  expect(uses[0]?.command_id).toBe(after.find((c) => c?.verify_status === "verified")?.id);
   expect(await run.rows("command_secrets")).toEqual([]);
 });
 
@@ -157,6 +184,8 @@ test("console:bound 确认只对那一条建议有效，绑定股数、价格下
   const expires = new Date(String(payload.expiresAt));
   expect(expires.getTime()).toBeGreaterThan(Date.now());
   expect(["20:00", "21:00", "17:00", "18:00"]).toContain(expires.toISOString().slice(11, 16));
+  // 地基返修 a5 F21：不只是"未来某天的收盘时刻"：正好是数据库记下的提交时间之后的下一个常规时段结束（跨周末、休市、半日市按内置日历）。
+  expect(expires.toISOString()).toBe(nextSessionEnd(new Date(String(cmd?.submitted_at))).toISOString());
   for (const ref of ["@expired", "@used"]) {
     await openProposal(page, run, ref);
     await expect(ui(page.locator("main"), "sell.invalid"), ref).toBeVisible();
@@ -248,6 +277,17 @@ test("console:follower-approve 填 Privy 账号（格式不对显示格式不对
   await expect(rowA).toContainText("500.00");
   await expect(ui(rowA, "followers.revoke")).toHaveCount(0);
   await expect(ui(rowB, "followers.revoke")).toBeVisible();
+  // 地基返修 a5 F23：撤销批准真的能提交，而且同样要动态码：没填码不能提交；填码提交后是一条 revoke-follower 指令，核验后已核验。
+  await expect(ui(rowB, "followers.revoke")).toBeDisabled();
+  await fillSecret(ui(rowB, "followers.code"), code());
+  await ui(rowB, "followers.revoke").click();
+  await expect(ui(main, "followers.submitted").first()).toBeVisible();
+  const revoke = (await run.rows("commands")).filter((c) => c.kind === "revoke-follower");
+  expect(revoke).toHaveLength(1);
+  expect(revoke[0]).toMatchObject({ verify_status: "pending", produced_by: "console.web" });
+  expect(JSON.stringify([revoke[0]?.target, revoke[0]?.payload])).toMatch(new RegExp(`did:privy:mockfollowerb000000000000|${(await run.read()).refs["@follower-b"] ?? "@follower-b"}`));
+  await run.scenario("console-followers", { attempt: 3 });
+  expect((await run.rows("commands")).find((c) => c.kind === "revoke-follower")).toMatchObject({ verify_status: "verified" });
 });
 
 test("console:assign-transfer 跟投人页列出待核实的跟投登记和候选转账；选一笔、输动态码点指定给这位跟投人：已提交等待核验，核验后已核验；不选不能提交", async ({ page, run }) => {
@@ -318,6 +358,17 @@ test("console:payout-mark 付款单页列出待付款单；填交易编号、输
   await ui(open, "payouts.markPaid").click();
   await expect(ui(main, "payouts.waitingChain").first()).toBeVisible();
   expect((await run.rows("commands")).filter((c) => c.kind === "payout-proof")).toHaveLength(1);
+  // 地基返修 a5 F23：多付那张的"人工结清"真的能提交，而且要动态码：没填码不能提交；填码提交后是一条 settle-manually 指令，指向这张付款单，核验后已核验。
+  const over = main.locator("tr, li, section, article").filter({ has: ui(page, "payouts.settleManually") }).last();
+  await expect(ui(over, "payouts.settleManually")).toBeDisabled();
+  await fillSecret(ui(over, "payouts.code"), code());
+  await ui(over, "payouts.settleManually").click();
+  const settle = (await run.rows("commands")).filter((c) => c.kind === "settle-manually");
+  expect(settle).toHaveLength(1);
+  expect(settle[0]).toMatchObject({ verify_status: "pending", produced_by: "console.web" });
+  expect(JSON.stringify([settle[0]?.target, settle[0]?.payload])).toContain((await run.read()).refs["@payout-over"] ?? "@payout-over");
+  await run.scenario("console-payouts", { attempt: 2 });
+  expect((await run.rows("commands")).find((c) => c.kind === "settle-manually")).toMatchObject({ verify_status: "verified" });
 });
 
 test("console:payout-readdress 冻结的付款单可以登记新收款地址，要动态码；提交后已提交等待核验，核验后已核验；没有冻结的付款单看不到这个按钮", async ({ page, run }) => {

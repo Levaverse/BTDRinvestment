@@ -220,6 +220,7 @@ Claude 一方把 `POST /v1/messages` 返回的文字段拼起来读（`stop_reas
 - **合并仓位分摊**：每笔成交按持有人写 `follow_allocations`（`fill_id` 为成交的 `executionId`），股数与手续费都用最大余数法（`src/lib/money/index.ts#allocateLargestRemainder`），合计等于这笔成交。
 - **赎回卖出**：`order_intents.purpose` 为 `redeem-sell`，`redemption_id` 指向那条赎回。
 - **Mock 公链的区块时间**：公链适配器先按区块时间把窗口换成块号。场景只写了最终确认块（`rpc eth_getBlockByNumber`）时，Mock 按"最终确认块就是最新块、时间是场景时钟，往前每块 15 分钟"推出各块时间（`src/lib/adapters/transport.ts`）；场景里转账的块号只用来比是否最终确认。要别的时间线，就明确写 `rpc eth_getBlockByNumber:<块号或 latest>`。
+- **状态页的块**（地基返修 a5 F20）：首页的运行模式、三档条件、持仓、最近结论、异常各放在一个 `<section>` 里，块标题就是名称表里对应的 heading（`status.mode`、`status.tiers`、`status.positions`、`status.latest`、`status.issues`）；锁定用例按"包住这个标题的最内层 section"找这一块的内容，例如"送达失败"要出现在异常那一块，三档的逐条状态和依据要出现在三档条件那一块。
 - **页面上的时刻**：一律按美东时间显示，写成 `YYYY-MM-DD HH:mm`（24 小时制），例如卖出建议的有效期；锁定用例按这个写法找（`e2e/support/time.ts`）。
 - **指令被拒**：已核验的指令执行时被拒（例如付款凭证的交易编号已经核销过另一张付款单），那条指令的 `exec_status` 记 `failed`，`reason` 写简短原因（非空）；指令要改的数据保持不变。
 - **网页路由**：`console` 的页面是 `/`、`/sell`、`/sell/<建议编号>`、`/controls`、`/followers`、`/payouts`，提交指令走 `/api/commands`；`follow` 的是 `/strategy`、`/invest` 和 `/api/follow/**`（`GET /api/follow/me`、`GET /api/follow/followers/<编号>`、`POST /api/follow/claims`（跟投页点"已跟投"提交跟投登记，地基返修 a5 F9 补）、`POST /api/follow/redemptions`、`PUT /api/follow/payouts/<编号>`）。页面上的提交按钮经这些接口写入，验收登记 `e2e/support/required-tests.json` 的 `routes` 按它们逐条补录（E2 动作 8c）；地基页面的表单经服务端动作提交到页面自己的地址（`POST /login`、`POST /debug`）。
