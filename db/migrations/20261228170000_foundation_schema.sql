@@ -598,6 +598,8 @@ create table privy_accounts (
 
 create unique index order_intents_one_open on order_intents (scope) where status in ('reserved', 'sent', 'accepted', 'unknown');
 create unique index sell_proposals_one_open_reason on sell_proposals (scope, reason_key) where status in ('open', 'later');
+-- 第六轮审查 F2（plan 2.6 第 4 项"确认已核验、没用过"、2.7 第 1 步）：一条卖出指令只能确认一条建议；createProposal 先查，并发时由这个索引挡下后一个。
+create unique index sell_proposals_command_once on sell_proposals (scope, command_id) where command_id is not null;
 create unique index follow_claims_tx_once on follow_claims (scope, chain_id, tx_hash) where tx_hash is not null;
 create unique index follow_locks_one_current on follow_locks (scope) where is_current;
 create unique index redemptions_one_open on redemptions (scope, follower_id) where exec_status in ('pending', 'selling', 'payable');

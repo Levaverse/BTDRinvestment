@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createTestDb, type TestDb } from "@/lib/testing/pglite";
+import { createTestDb, rejected, type TestDb } from "@/lib/testing/pglite";
 import { CommandSchema, verifiedCommands } from "./command";
 import { activeDecision, DecisionSchema } from "./decision";
 import { DisclosureSchema, readComplete } from "./disclosure";
@@ -424,6 +424,35 @@ describe("读取函数（真实表结构）", () => {
       const ok = (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, payload) values ($1, 'console.web', 'manual-sell', 'verified', '{}') returning id", [t])).rows[0]?.id;
       expect(await createProposal(q, { ...base, producedBy: "console.manual", source: "manual", reasonKey: "m:4", status: "confirmed", commandId: ok })).toMatchObject({ status: "confirmed", source: "manual" });
       expect(await createProposal(q, { ...base, producedBy: "rules.sell", source: "rules", reasonKey: "r:2" })).toMatchObject({ status: "open" });
+    });
+  });
+
+  it("第六轮审查 F2：一条卖出指令只能确认一次——已执行、失败、跳过的指令，和已被别的建议用过的指令，都不能再生成已确认的建议（plan 2.6、2.7）", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-r6-proposal";
+      const o = (await q.query<{ id: string }>("insert into order_intents (scope, produced_by, intent_key, attempt, client_order_id, side, purpose, limit_price, quantity, status) values ($1, 'trading.buy', 'scout-1', 1, 'scout-1-1-eeeeeeeeeeeeeeeeeeeeeeeeee', 'BUY', 'buy', 3.06, 32, 'filled') returning id", [t])).rows[0]?.id;
+      await q.query("insert into fills (scope, produced_by, execution_id, order_intent_id, client_order_id, quantity, price, filled_at) values ($1, 'trading.buy', 'exec_r6', $2, 'x', 32, 3.05, '2027-01-06T15:02:00Z')", [t, o]);
+      const base = { scope: t, producedBy: "console.manual", source: "manual" as const, tier: "scout-1" as const, shares: "1", reason: "manual", priceFloor: null, validUntil: "2027-01-07T21:00:00Z", status: "confirmed" as const };
+      const cmd = async (exec: string) => (await q.query<{ id: string }>("insert into commands (scope, produced_by, kind, verify_status, exec_status, payload) values ($1, 'console.web', 'manual-sell', 'verified', $2, '{}') returning id", [t, exec])).rows[0]?.id;
+      // 已执行（审查给的复现）、执行失败、跳过：都算用过。
+      for (const exec of ["done", "failed", "skipped"]) {
+        await expect(createProposal(q, { ...base, reasonKey: `m:${exec}`, commandId: await cmd(exec) }), exec).rejects.toMatchObject({ code: "not-confirmed" });
+      }
+      expect((await q.query("select 1 from sell_proposals where scope = $1", [t])).rows).toHaveLength(0);
+      // 还没执行的：第一次能确认；同一条指令再拿来确认另一条（理由不同）被拒，不写入。
+      const fresh = await cmd("pending");
+      expect(await createProposal(q, { ...base, reasonKey: "m:first", commandId: fresh })).toMatchObject({ status: "confirmed" });
+      await expect(createProposal(q, { ...base, reasonKey: "m:second", commandId: fresh })).rejects.toMatchObject({ code: "not-confirmed" });
+      expect((await q.query("select reason_key from sell_proposals where scope = $1 and command_id = $2", [t, fresh])).rows).toEqual([{ reason_key: "m:first" }]);
+      // 并发的后一个由唯一索引挡下：绕过前面的检查直接写第二行，照样被拒；不同范围互不影响。
+      const ins = "insert into sell_proposals (scope, produced_by, source, tier, shares, reason, reason_key, valid_until, status, command_id) values ($1, 'console.manual', 'manual', 'scout-1', 1, 'manual', $2, '2027-01-07T21:00:00Z', 'confirmed', $3)";
+      expect(await rejected(q, ins, [t, "m:race", fresh])).toMatch(/duplicate key|sell_proposals_command_once/);
+      expect(await rejected(q, ins, ["e2e-contracts-r6-other", "m:race", fresh])).toBeNull();
+      // 两个请求都过了前面的检查（这里把"有没有被引用过"那一句藏起来模拟），后写的那个撞上索引，也拒绝为 not-confirmed。
+      const racing: typeof q = { query: (sql: string, params?: unknown[]) => (sql.startsWith("select 1 from sell_proposals where scope = $1 and command_id") ? Promise.resolve({ rows: [] }) : q.query(sql, params)) } as typeof q;
+      await q.query("savepoint race");
+      await expect(createProposal(racing, { ...base, reasonKey: "m:race-2", commandId: fresh })).rejects.toMatchObject({ code: "not-confirmed" });
+      await q.query("rollback to savepoint race");
     });
   });
 
