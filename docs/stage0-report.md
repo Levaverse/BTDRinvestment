@@ -446,7 +446,7 @@ suggest 项这一轮没做。
 3. **F4 是返修引出来的。** 它来自第二次审查 F14 的修法（`b1dd175`，给取行加上来源核对）。其余 14 条都落在前几轮没审到的地方（trading 场景、runner 脚本、Privy 登录范围），不是旧问题没修好。
 4. **收敛得慢。** 每轮的必修数：E1 两次 22、20（含建议），工作流第 1～3 轮 19、18、15。审查一次看 398 个文件，每轮抽到的地方不同。照这个趋势，再修一轮也可能还是 changes。
 5. **这台服务器的非交互 shell 里没有 `rg`**（`bash -c` 里退出 127；交互 shell 里的 `rg` 不是系统命令）。审查的 repro 写成 `! rg …` 的，没有 `rg` 时会**假通过**。下一轮跑 `repro_check` 之前要先装 ripgrep，否则 F10、F12、F15 会被误判成"复现不了"。
-6. **这台服务器上 `gh` 的令牌失效。** 只读的 `gh pr view 17` 返回 HTTP 401（没打印令牌）。图在本节点之后要跑 `failure_disarm`（`gh pr list`），会失败转到 `log → alert`：本地提交会留着，但不会推送，草稿 PR #17 的正文也不会更新。令牌续期是 C 类，要你在服务器上做（`gh auth login --with-token`，范围见手册 3.5.1）。
+6. **这次返修在驾驶舱外运行，`gh` 读不到本项目的令牌。** 只读的 `gh pr view 17` 返回 HTTP 401（没打印令牌）。（协调者更正，2026-12-29）原因不是机器账号的令牌过期：本项目的机器账号令牌只经驾驶舱服务的 systemd drop-in 注入（D-exit"服务的 GitHub 令牌换成了机器账号的"），这次返修因驾驶舱不能在已有 `origin/stage-0` 上开工作流，改在服务器上直接运行，`gh` 落到了 `agent` 默认的另一个账号上，那份令牌已失效、也不属于本项目。不要在服务器上重新 `gh auth login`（那是几个项目共用的环境）。推送和更新 PR #17 改由协调者在发起人本机用发起人的 GitHub 登录做。
 7. **分支状态：** 本地 `stage-0` = `ab60378`，比 `origin/stage-0`（`75aa149`）多 33 个提交，全部没推送，落后 0 个；已经包含 `origin/main` 的 `c29629f`。工作树里只有这一节的改动，没有改写任何提交。
 
 ### 9.3 要你决定的事
@@ -454,7 +454,7 @@ suggest 项这一轮没做。
 **要不要越过熔断，再修一轮。**
 
 - **(a) 推荐：批准再修一轮，只修 r3 的 15 条必修。** 理由：15 条都能复现，大多是小改动；trading 那六条是锁定用例，现在不修，`trading` 板块开工时一定会卡住（锁定用例只有地基或勘误 PR 能改），代价更大。做法：
-  1. 先装 ripgrep、给机器账号续 `gh` 令牌（9.2 第 5、6 条）。
+  1. 先装 ripgrep（9.2 第 5 条）；`gh` 的 401 见 9.2 第 6 条的更正，不用续令牌。
   2. 每条先对照计划节号核实（2.1、2.6、4.5、第 6 节、第 9 节、第 11 节、第 16 节），不是问题的写明理由，不硬改；是问题的先写在旧代码上失败的用例，再修。
   3. trading 锁定文件只追加或改正，逐条写进报告；F4 要恢复成"先按业务对象分开，再严格核对各自来源"，F14 的严格程度不放松。
   4. 修完重跑 `verify` 和 `review`。**再给 changes 就不自动修了**，改为你逐条判：接受为审查遗留（`suggest` 台账），或者留到 `trading` 开工前作锁定测试勘误（B 类 `locked-test-erratum`）。
@@ -464,23 +464,23 @@ suggest 项这一轮没做。
 ### 9.4 不批准时批次怎么继续
 
 - 地基不合进 `main`，计划里的业务板块都依赖地基，**第一批一个都不能提交**；`ledger.sh` 不用续做。
-- 不依赖地基合并、现在就可以做的：前几节"需要你决定"里还开着的几条（计划 4.7 的"25 件"改"26 件"；计划第 6 节 S-05 起的措辞；F17 的跳过算不算做完）；装 ripgrep、续 `gh` 令牌；第 6 节说的"在你自己的终端（不带 `GH_TOKEN`）跑 `.github/scripts/test`"；想好 `install.sh` 要用的 `CODEX_VERSION`。
+- 不依赖地基合并、现在就可以做的：前几节"需要你决定"里还开着的几条（计划 4.7 的"25 件"改"26 件"；计划第 6 节 S-05 起的措辞；F17 的跳过算不算做完）；装 ripgrep；第 6 节说的"在你自己的终端（不带 `GH_TOKEN`）跑 `.github/scripts/test`"；想好 `install.sh` 要用的 `CODEX_VERSION`。
 - 第 3 节里依赖地基代码的步骤（`bootstrap-test`、把 `stage0/github/workflows/` 移进 `.github/`、预览上的地基 e2e）要等地基合进 `main` 以后再做。
 
 ### 9.5 E2 交接（你决定以后）
 
-1. 在服务器上装 ripgrep，并以 `agent` 用机器账号令牌重新 `gh auth login --with-token`；只读的 `gh pr view 17` 能读出来才算好。
+1. 在服务器上装 ripgrep（`gh` 不用重新登录，见 9.2 第 6 条的更正）。
 2. 选 (a) 或 (b)：把决定和范围写进 `docs/decisions/foundation.md`（或者在任务说明里写明），然后用同一个任务名续做 `foundation-delivery`。这条人工单就是授权依据，没写的范围不算批准。续做的会话照旧：`git fetch origin`，因为本地比 `origin/stage-0` 多 33 个提交，**不执行** `git switch -C stage-0 origin/stage-0`，直接在 `ab60378` 之后（加上本节这次提交）往后追加。
 3. 修完、`corepack pnpm verify` 全绿、审查 approve 以后，图照常推送、复用草稿 PR #17、`submit-local` 交回执，然后按第 3 节走 E2、E3。高保障档，地基由你合进 `main`。
 4. 选 (c)：什么都不用做。9.4 的可做项可以先做；以后改主意，从第 2 步开始。
 
 ## 人工单
 
-- 类别：B（地基交付：更严清单审查修了三轮仍是 changes，审查脚本升级，退出 12）；附带 C（这台服务器上机器账号的 `gh` 令牌要续期）
+- 类别：B（地基交付：更严清单审查修了三轮仍是 changes，审查脚本升级，退出 12）
 - 待决定事项：要不要越过熔断，让 `stage-0` 再修一轮，修第 3 轮审查（被审提交 `ab60378`）的 15 条必修；还是只修其中的地基代码，或者暂缓
 - 推荐：(a) 批准再修一轮，范围只限这 15 条，每条先对照计划核实；trading 锁定文件只追加或改正；再给 changes 就不自动修，改由你逐条判（见 9.3）
-- 证据：`local/review/stage-0/latest.md`、`local/review/stage-0/r3/receipt.json`（strict，changes，退出 12）；15 条 repro 在 `ab60378` 上都能复现（9.2 第 1 条，`rg` 那四条用 `grep` 核对）；`gh pr view 17` 返回 HTTP 401；本地 `stage-0` 比 `origin/stage-0` 多 33 个提交，没推送
+- 证据：`local/review/stage-0/latest.md`、`local/review/stage-0/r3/receipt.json`（strict，changes，退出 12）；15 条 repro 在 `ab60378` 上都能复现（9.2 第 1 条，`rg` 那四条用 `grep` 核对）；本地 `stage-0` 比 `origin/stage-0` 多 33 个提交，由协调者推送（`gh` 的 401 见 9.2 第 6 条的更正）
 - 最迟决定时间：没有外部截止时间；建议 2026-12-31（UTC）前决定，因为不决定的话第一批一个板块都不能提交
-- 暂缓时继续项：前几节还开着的计划措辞决定（4.7 的 26 件、第 6 节 S-05、F17 的跳过）；装 ripgrep；续 `gh` 令牌；在自己的终端跑 `.github/scripts/test`；准备 `CODEX_VERSION`（见 9.4）
-- 恢复条件：ripgrep 已装、`gh pr view 17` 能读出来；决定和范围写进 `docs/decisions/foundation.md` 或任务说明；然后用同一个任务名续做 `foundation-delivery`（见 9.5）
+- 暂缓时继续项：前几节还开着的计划措辞决定（4.7 的 26 件、第 6 节 S-05、F17 的跳过）；装 ripgrep；在自己的终端跑 `.github/scripts/test`；准备 `CODEX_VERSION`（见 9.4）
+- 恢复条件：ripgrep 已装；决定和范围写进 `docs/decisions/foundation.md` 或任务说明；然后用同一个任务名续做 `foundation-delivery`（见 9.5）
 - 撤销办法：这次修复只在 `stage-0` 上追加提交，在你合进 `main` 之前都不生效；不想要哪一处，在 `stage-0` 上 `git revert` 那几个提交（不改写历史），或者放弃这轮修复，回到 `ab60378` 加本节这次提交的状态再决定
