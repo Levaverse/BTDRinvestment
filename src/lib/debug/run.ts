@@ -3,6 +3,7 @@ import { createAdapters, type MockLog, type MockSpec } from "@/lib/adapters";
 import { fixedClock } from "@/lib/adapters/clock";
 import { bindViewer } from "@/lib/auth/session";
 import { withWorkerTransaction, workerConnectionUrl } from "@/lib/db/admin";
+import { connectionHost } from "@/lib/db/core";
 import { chooseWebConnection } from "@/lib/db/slots";
 import type { Queryable } from "@/lib/db/types";
 import { loadRules, type Rules } from "@/lib/policy/rules";
@@ -203,16 +204,12 @@ export async function liveCounts(): Promise<Record<string, number>> {
   });
 }
 
-/** 预检用：数据库身份（角色名与项目编号，不含连接串）。 */
-/** 两条连接各自连着哪个项目（主机名第一段，去掉 -pooler）；按实际的连接选择规则取（integration 不进槽位，第三次审查 F9）。 */
+/**
+ * 预检用：两条连接各自连着哪个项目（实际主机名的第一段，去掉 -pooler）；按实际的连接选择规则取（integration 不进槽位，第三次审查 F9）。
+ * 主机按 pg 驱动的解析取：查询参数 host= 会覆盖网址里的主机名（a4 审计 F7），不用 URL.hostname。
+ */
 export function connectionProjects(env: Record<string, string | undefined> = process.env): { databaseProject: string | null; workerProject: string | null } {
-  const projectOf = (url: string | undefined): string | null => {
-    try {
-      return new URL(url ?? "").hostname.split(".")[0]?.replace(/-pooler$/, "") ?? null;
-    } catch {
-      return null;
-    }
-  };
+  const projectOf = (url: string | undefined): string | null => connectionHost(url)?.split(".")[0]?.replace(/-pooler$/, "") || null;
   return { databaseProject: projectOf(chooseWebConnection(env).url), workerProject: projectOf(workerConnectionUrl(env)) };
 }
 
