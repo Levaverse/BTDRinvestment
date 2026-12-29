@@ -7,6 +7,7 @@ import { connectionHost } from "@/lib/db/core";
 import { chooseWebConnection } from "@/lib/db/slots";
 import type { Queryable } from "@/lib/db/types";
 import { SCENARIO_CLOCK_REF } from "@/lib/contracts/follow";
+import { STEP_CLOCK_REF } from "@/lib/contracts/web-clock";
 import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
 import { SimulatedCrash, type Clock, type JobContext, type JsonValue } from "@/lib/runner/types";
@@ -181,11 +182,17 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
     };
     const report = await runCycle({ ctx, only: step.jobs });
     cycles.push(report);
+    // 第五轮审查 F2："~step-clock" 记下最近跑完的那一步的时钟，只给固定时钟的场景写（"now" 的场景不写，网页写入由数据库 now() 定）；
+    // e2e- 范围里网页经 W-36、W-37 提交指令和赎回时取它作提交时刻（src/lib/contracts/web-clock.ts#webSubmittedAt）。
+    if (!scenario.clockIsNow) refs[STEP_CLOCK_REF] = new Date(clockIso).toISOString();
     await system((db) =>
-      db.query("update e2e_runs set mock_log = mock_log || $2::jsonb, refs = refs || $3::jsonb where scope = $1 and status = 'active'", [
+      // "now" 的场景把同一运行里早先固定时钟场景留下的 "~step-clock" 去掉（$4），免得网页写入取到别的场景的时钟。
+      db.query("update e2e_runs set mock_log = mock_log || $2::jsonb, refs = (case when $4::boolean then refs - $5::text else refs end) || $3::jsonb where scope = $1 and status = 'active'", [
         scope,
         JSON.stringify([{ step: `${scenario.name}:${step.name}`, requests: log.requests.map((r) => ({ adapter: r.adapter, key: r.key, body: r.body?.slice(0, 2000) ?? null })), codex: log.codex.length, mail: log.mail.map((m) => ({ to: m.to, subject: m.subject, events: m.events ?? [] })) }]),
         JSON.stringify(refs),
+        scenario.clockIsNow === true,
+        STEP_CLOCK_REF,
       ]),
     );
   }

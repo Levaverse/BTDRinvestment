@@ -43,7 +43,11 @@ export const ScenarioSchema = z.object({
   /** 同一个场景的几种变体（逐条缺一项之类）：运行时点名一个，种子追加、data 与 mocks 合并、steps 有就替换。每个变体用自己的运行编号跑。 */
   variants: z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,40}$/), Variant).default({}),
 });
-export type Scenario = z.infer<typeof ScenarioSchema> & { clock: string };
+/**
+ * clockIsNow：场景（或点名的变体、继承来的父场景）的时钟写的是 "now"。第五轮审查 F2：只有固定时钟的场景，
+ * e2e- 范围的网页写入才取步骤时钟（src/lib/contracts/web-clock.ts#webSubmittedAt）；"now" 的场景照旧由数据库 now() 写，动态码按真实时间核验。
+ */
+export type Scenario = z.infer<typeof ScenarioSchema> & { clock: string; clockIsNow?: boolean };
 export type ScenarioStep = z.infer<typeof Step>;
 
 export const SCENARIO_DIR = join(process.cwd(), "e2e/fixtures/scenarios");
@@ -122,7 +126,7 @@ export function loadScenario(name: string, depth = 0): Scenario {
   if (own.name !== name) throw new ScenarioError(`场景文件名与 name 不一致：${name}`);
   if (!own.extends) {
     if (!own.clock) throw new ScenarioError(`场景 ${name} 没有时钟`);
-    return { ...own, clock: resolveClock(own.clock) };
+    return { ...own, clock: resolveClock(own.clock), clockIsNow: own.clock === "now" };
   }
   const parent = loadScenario(own.extends, depth + 1);
   const seed: Scenario["seed"] = { ...parent.seed };
@@ -130,6 +134,7 @@ export function loadScenario(name: string, depth = 0): Scenario {
   return {
     ...own,
     clock: own.clock ? resolveClock(own.clock) : parent.clock,
+    clockIsNow: own.clock ? own.clock === "now" : parent.clockIsNow === true,
     data: deepMerge(parent.data, own.data),
     seed,
     mocks: mergeMocks(parent.mocks, own.mocks),
@@ -145,7 +150,7 @@ export function applyVariant(s: Scenario, variant: string | undefined): Scenario
   if (!v) throw new ScenarioError(`场景 ${s.name} 没有变体 ${variant}`);
   const seed: Scenario["seed"] = { ...s.seed };
   for (const [table, rows] of Object.entries(v.seed ?? {})) seed[table] = [...(seed[table] ?? []), ...rows];
-  return { ...s, clock: v.clock ? resolveClock(v.clock) : s.clock, seed, data: deepMerge(s.data, v.data ?? {}), mocks: mergeMocks(s.mocks, v.mocks ?? {}), steps: v.steps ?? s.steps };
+  return { ...s, clock: v.clock ? resolveClock(v.clock) : s.clock, clockIsNow: v.clock ? v.clock === "now" : s.clockIsNow === true, seed, data: deepMerge(s.data, v.data ?? {}), mocks: mergeMocks(s.mocks, v.mocks ?? {}), steps: v.steps ?? s.steps };
 }
 
 /** 按范围推导的稳定 UUID：同一次运行里同一个名字永远得到同一个编号。 */

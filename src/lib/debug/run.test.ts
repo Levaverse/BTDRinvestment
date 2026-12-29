@@ -26,9 +26,16 @@ vi.mock("./scenario", async (importOriginal) => {
   });
   // 只有时钟的合成场景（登记时间取场景时钟的用例用；follow-claim 本身要预置 prices 板块的表）。
   const clockOnly = orig.ScenarioSchema.parse({ name: "synthetic-claim-clock", label: "场景时钟", module: "foundation", clock: "2027-02-03T15:00:00Z", seed: {}, steps: [{ name: "seed", jobs: [] }] });
-  const synthetics: Record<string, typeof synthetic & { clock: string }> = {
+  const synthetics: Record<string, import("./scenario").Scenario> = {
     "synthetic-transitions": { ...synthetic, clock: "2027-01-11T15:00:00Z" },
     "synthetic-claim-clock": { ...clockOnly, clock: "2027-02-03T15:00:00Z" },
+    // 第五轮审查 F2：固定时钟、两步（第二步自带时钟）；以及时钟写 "now" 的场景。
+    "synthetic-step-clock": {
+      ...orig.ScenarioSchema.parse({ name: "synthetic-step-clock", label: "步骤时钟", module: "foundation", clock: "2027-02-01T16:00:00Z", seed: {}, steps: [{ name: "start", jobs: [] }, { name: "later", clock: "~clock+30m", jobs: [] }] }),
+      clock: "2027-02-01T16:00:00Z",
+      clockIsNow: false,
+    },
+    "synthetic-now-clock": { ...orig.ScenarioSchema.parse({ name: "synthetic-now-clock", label: "真实时钟", module: "foundation", clock: "now", seed: {}, steps: [{ name: "start", jobs: [] }] }), clock: new Date().toISOString(), clockIsNow: true },
   };
   return { ...orig, loadScenario: (name: string) => synthetics[name] ?? orig.loadScenario(name) };
 });
@@ -36,6 +43,7 @@ vi.mock("./scenario", async (importOriginal) => {
 const { activeRunDb, cleanupRun, readBack, registerRun, runScenario, scenarioAdapters, SCENARIO_OPERATOR } = await import("./run");
 const { DebugRequestError } = await import("./errors");
 const { claimRegisteredAt } = await import("@/lib/contracts/follow");
+const { webSubmittedAt } = await import("@/lib/contracts/web-clock");
 
 beforeAll(async () => {
   tdb = await createTestDb("test");
@@ -68,6 +76,22 @@ describe("e2e- 范围的跟投登记时间取场景时钟（发起人 2026-12-29
     // 场景时钟不进 "@名字" 的编号推导，读回里能看到它。
     expect((await readBack(scope)).refs["~clock"]).toBe("2027-02-03T15:00:00Z");
     expect(await tdb.as("test_web", (q) => claimRegisteredAt(q, "live"))).toBeNull();
+  });
+});
+
+describe("e2e- 范围的网页提交时刻取固定时钟场景最近一步的时钟（第五轮审查 F2，W-36、W-37）", () => {
+  it("固定时钟：每跑完一步 webSubmittedAt 就是那一步的时钟；之后跑 \"now\" 的场景就清掉，回到数据库 now()；live 返回 null", async () => {
+    const scope = "e2e-r5-step-clock";
+    await registerRun(scope);
+    const read = () => tdb.as("test_web", (q) => webSubmittedAt(q, scope));
+    expect(await read()).toBeNull();
+    await runScenario({ scope, scenario: "synthetic-step-clock", step: "start" });
+    expect(await read()).toBe("2027-02-01T16:00:00.000Z");
+    await runScenario({ scope, scenario: "synthetic-step-clock", step: "later" });
+    expect(await read()).toBe("2027-02-01T16:30:00.000Z");
+    await runScenario({ scope, scenario: "synthetic-now-clock", step: "start" });
+    expect(await read()).toBeNull();
+    expect(await tdb.as("test_web", (q) => webSubmittedAt(q, "live"))).toBeNull();
   });
 });
 
