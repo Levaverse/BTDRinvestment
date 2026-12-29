@@ -166,6 +166,184 @@
         "trading.recover",
         "trading.buy"
       ]
+    },
+    {
+      "name": "confirm",
+      "clock": "2027-02-03T15:00:00Z",
+      "jobs": [
+        "trading.recover",
+        "trading.buy"
+      ],
+      "seed": {
+        "decisions": [
+          {
+            "id": "@decision-confirm",
+            "decision_date": "2027-02-02",
+            "rule_version": "rules.v1",
+            "results": [
+              {
+                "tier": "confirm",
+                "key": "rent-collected",
+                "state": "met",
+                "basis": "synthetic"
+              },
+              {
+                "tier": "confirm",
+                "key": "ai-cloud-margin-2q",
+                "state": "met",
+                "basis": "synthetic"
+              },
+              {
+                "tier": "confirm",
+                "key": "operating-cash-improved",
+                "state": "met",
+                "basis": "synthetic"
+              },
+              {
+                "tier": "confirm",
+                "key": "trend-confirmed",
+                "state": "met",
+                "basis": "synthetic"
+              }
+            ],
+            "condition_states": [],
+            "conclusion": "buy",
+            "tier": "confirm",
+            "tranche": 1,
+            "ratio": "0.40",
+            "valid_until": "2027-02-16",
+            "chase_cap": "3.45"
+          }
+        ],
+        "buy_rounds": [
+          {
+            "tier": "confirm",
+            "tranche": 1,
+            "opened_on": "2027-02-02",
+            "expires_on": "2027-02-16",
+            "status": "open",
+            "decision_id": "@decision-confirm",
+            "breakout": "3.00"
+          }
+        ],
+        "scan_receipts": [
+          {
+            "scanned_at": "2027-02-03T14:50:00.000Z",
+            "complete": true,
+            "latest_accession": "0001899123-27-000021",
+            "all_judged": true
+          }
+        ]
+      },
+      "mocks": {
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "2027-02-03T14:59:30.000Z",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "upgrade",
+      "clock": "2027-03-03T15:00:00Z",
+      "jobs": [
+        "trading.recover",
+        "trading.buy"
+      ],
+      "seed": {
+        "decisions": [
+          {
+            "id": "@decision-upgrade",
+            "decision_date": "2027-03-02",
+            "rule_version": "rules.v1",
+            "results": [
+              {
+                "tier": "upgrade",
+                "key": "current-ratio",
+                "state": "met",
+                "basis": "synthetic"
+              },
+              {
+                "tier": "upgrade",
+                "key": "share-growth",
+                "state": "met",
+                "basis": "synthetic"
+              },
+              {
+                "tier": "upgrade",
+                "key": "operating-cash-positive",
+                "state": "met",
+                "basis": "synthetic"
+              },
+              {
+                "tier": "upgrade",
+                "key": "revenue-improving",
+                "state": "met",
+                "basis": "synthetic"
+              },
+              {
+                "tier": "upgrade",
+                "key": "trend-confirmed",
+                "state": "met",
+                "basis": "synthetic"
+              }
+            ],
+            "condition_states": [],
+            "conclusion": "buy",
+            "tier": "upgrade",
+            "tranche": 1,
+            "ratio": "0.40",
+            "valid_until": "2027-03-16",
+            "chase_cap": "3.45"
+          }
+        ],
+        "buy_rounds": [
+          {
+            "tier": "upgrade",
+            "tranche": 1,
+            "opened_on": "2027-03-02",
+            "expires_on": "2027-03-16",
+            "status": "open",
+            "decision_id": "@decision-upgrade",
+            "breakout": "3.00"
+          }
+        ],
+        "scan_receipts": [
+          {
+            "scanned_at": "2027-03-03T14:50:00.000Z",
+            "complete": true,
+            "latest_accession": "0001899123-27-000021",
+            "all_judged": true
+          }
+        ]
+      },
+      "mocks": {
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "2027-03-03T14:59:30.000Z",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "variants": {

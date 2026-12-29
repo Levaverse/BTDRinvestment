@@ -1,0 +1,201 @@
+import Decimal from "decimal.js";
+import { describe, expect, it } from "vitest";
+import { allocateLargestRemainder } from "@/lib/money";
+import { applyVariant, loadScenario, resolveValues, type Scenario, type ScenarioStep } from "./scenario";
+
+// 地基返修（a6）：follow-* 场景的夹具要和 plan 2.9、4.8 对得上（a6 通查 F20、F21、F22、F27）。
+// 只看夹具本身：锁定用例 e2e/acceptance/follow.spec.ts 按步骤名跑这些场景，这里核对它跑到的每一步里预置的数据是否成立。
+type Row = Record<string, unknown>;
+const SCOPE = "e2e-a6-follow";
+const at = (v: unknown) => new Date(String(v)).getTime();
+
+function resolved(s: Scenario) {
+  const refs: Record<string, string> = {};
+  const ctx = { scope: SCOPE, clock: s.clock, refs, data: s.data };
+  const stepClock = (st: ScenarioStep) => (st.clock ? resolveValues(st.clock, ctx) : s.clock);
+  return { refs, ctx, seed: resolveValues(s.seed, ctx), stepClock, stepSeed: (st: ScenarioStep) => resolveValues(st.seed ?? {}, ctx) };
+}
+const stepNamed = (s: Scenario, name: string) => {
+  const st = s.steps.find((x) => x.name === name);
+  if (!st) throw new Error(`场景 ${s.name} 没有步骤 ${name}`);
+  return st;
+};
+
+describe("follow-lock：截止、等待转入、冻结（a6 F20、F21）", () => {
+  const s = loadScenario("follow-lock");
+  const r = resolved(s);
+  // 锁定用例：close 之后 closed_at 必须正好是这一刻（plan 2.9：截止时间就是先锋仓首次满足的那条决策的写入时间）。
+  const CUTOFF = at("2027-02-02T01:30:00.000Z");
+  // 锁定用例在 freeze 之前依次跑的步骤。
+  const beforeFreeze = ["close", "waiting", "restart"].map((n) => stepNamed(s, n));
+  const freeze = stepNamed(s, "freeze");
+
+  it("F20 close 由 rules.decide 写决策，时钟就是截止时刻；夹具不预置决策", () => {
+    const close = stepNamed(s, "close");
+    expect(close.jobs).toContain("rules.decide");
+    expect(at(r.stepClock(close))).toBe(CUTOFF);
+    expect(s.seed.decisions ?? []).toEqual([]);
+    for (const st of s.steps) expect(st.seed?.decisions ?? [], st.name).toEqual([]);
+  });
+
+  it("F20 转入子账户不预置：没有预置的充值入账，登记不预置成已转入，由等待期间的已核验指令经 follow.commands 写入", () => {
+    expect(s.seed.follow_deposits ?? []).toEqual([]);
+    for (const st of s.steps) expect(st.seed?.follow_deposits ?? [], st.name).toEqual([]);
+    expect((r.seed.follow_claims ?? []).filter((c) => c.status === "moved_in")).toEqual([]);
+    const movers = beforeFreeze.filter((st) => (st.seed?.commands ?? []).some((c) => c.kind === "moved-in"));
+    expect(movers.length).toBeGreaterThan(0);
+    for (const st of movers) {
+      expect(st.jobs, st.name).toContain("follow.commands");
+      const now = at(r.stepClock(st));
+      // 截止之后、冻结之前：等待的那 1 个交易日里转入（plan 2.9"已冻结"）。
+      expect(now, st.name).toBeGreaterThan(CUTOFF);
+      expect(now, st.name).toBeLessThan(at(r.stepClock(freeze)));
+      for (const c of r.stepSeed(st).commands ?? []) {
+        expect(c.verify_status).toBe("verified");
+        expect(at(c.submitted_at)).toBeLessThanOrEqual(at(c.verified_at));
+        expect(at(c.verified_at)).toBeLessThanOrEqual(now);
+      }
+    }
+  });
+
+  const deposits = () => {
+    const hisrec = (s.mocks.exchange as Record<string, { body: Row[] }> | undefined)?.["GET /sapi/v1/capital/deposit/hisrec"]?.body ?? [];
+    const cmds = beforeFreeze.flatMap((st) => (r.stepSeed(st).commands ?? []).filter((c) => c.kind === "moved-in").map((c) => ({ c, now: at(r.stepClock(st)) })));
+    return { hisrec, cmds };
+  };
+
+  it("F21 截止后 1 秒到账的 B 也在等待期内转进了子账户：充值记录成功、金额不超过登记，只能靠截止时间排除", () => {
+    const claims = r.seed.follow_claims ?? [];
+    const late = claims.find((c) => at(c.block_time) === CUTOFF + 1000);
+    const early = claims.find((c) => at(c.block_time) === CUTOFF - 1000);
+    expect(late).toBeDefined();
+    expect(early).toBeDefined();
+    const { hisrec, cmds } = deposits();
+    for (const claim of [early, late]) {
+      const mine = cmds.filter(({ c }) => (c.payload as Row).claimId === claim?.id);
+      expect(mine, String(claim?.id)).toHaveLength(1);
+      const tx = String((mine[0]?.c.payload as Row).binanceTxId);
+      const rec = hisrec.find((d) => d.txId === tx);
+      expect(rec, tx).toBeDefined();
+      expect(rec).toMatchObject({ status: 1, travelRuleStatus: 0, coin: "USDC" });
+      expect(new Decimal(String(rec?.amount)).lte(String(claim?.amount))).toBe(true);
+      // 记录在转账到达发起人钱包之后、指令提交之前。
+      expect(Number(rec?.insertTime)).toBeGreaterThan(at(claim?.block_time));
+      expect(Number(rec?.insertTime)).toBeLessThanOrEqual(at(mine[0]?.c.submitted_at));
+    }
+    // 截止前到达的 A 按到账金额算进快照：锁定用例要 A 500.00。
+    const aTx = String((cmds.find(({ c }) => (c.payload as Row).claimId === early?.id)?.c.payload as Row).binanceTxId);
+    expect(Number(hisrec.find((d) => d.txId === aTx)?.amount)).toBe(500);
+    // 两条充值记录各自独立，不会被当成"已被别的登记用过"。
+    expect(new Set(hisrec.map((d) => d.id)).size).toBe(hisrec.length);
+  });
+
+  it("F21 截止前到达却没转入的 C 没有转入指令；退款正好是 B 300、C 200", () => {
+    const claims = r.seed.follow_claims ?? [];
+    const { cmds } = deposits();
+    const moved = new Set(cmds.map(({ c }) => String((c.payload as Row).claimId)));
+    const notMoved = claims.filter((c) => !moved.has(String(c.id)));
+    expect(notMoved.map((c) => at(c.block_time) < CUTOFF)).toEqual([true]);
+    const late = claims.filter((c) => at(c.block_time) >= CUTOFF);
+    expect([...notMoved, ...late].map((c) => Number(c.amount)).sort((x, y) => x - y)).toEqual([200, 300]);
+  });
+});
+
+describe("follow-passive：被动赎回前的持有人账本（a6 F22）", () => {
+  const base = loadScenario("follow-passive");
+  for (const v of Object.keys(base.variants)) {
+    it(`F22 follow-passive#${v}：持有人账本的股数和现金等于分摊合计`, () => {
+      const s = applyVariant(base, v);
+      const seed = resolved(s).seed;
+      const ledger = seed.holder_ledger ?? [];
+      expect(new Set(ledger.map((x) => x.holder)).size, "每人一行").toBe(ledger.length);
+      const lock = (seed.follow_locks ?? [])[0];
+      const principal = new Map(((lock?.shares ?? []) as Row[]).map((x) => [String(x.holder), new Decimal(String(x.principal))]));
+      const orders = new Map((seed.order_intents ?? []).map((o) => [String(o.id), o]));
+      const fills = new Map((seed.fills ?? []).map((f) => [String(f.execution_id), f]));
+      for (const [holder, p] of principal) {
+        const mine = (seed.follow_allocations ?? []).filter((x) => x.holder === holder);
+        const shares = mine.reduce((acc, x) => acc.plus(String(x.shares)), new Decimal(0));
+        const cash = mine.reduce((acc, x) => {
+          const side = orders.get(String(fills.get(String(x.fill_id))?.order_intent_id))?.side;
+          const amount = new Decimal(String(x.amount));
+          return (side === "SELL" ? acc.plus(amount) : acc.minus(amount)).minus(String(x.fee));
+        }, p);
+        const row = ledger.find((x) => x.holder === holder);
+        expect(new Decimal(String(row?.shares ?? 0)).toFixed(), `${holder} 股数`).toBe(shares.toFixed());
+        expect(new Decimal(String(row?.available ?? 0)).toFixed(6), `${holder} 可用`).toBe(cash.toFixed(6));
+      }
+    });
+  }
+  it("F22 只有 cleared 变体里 A 名下是 0 股（已清仓），其余变体 A 仍有 33 股", () => {
+    const a = (v: string) => {
+      const s = applyVariant(base, v);
+      const r = resolved(s);
+      return Number((r.seed.holder_ledger ?? []).find((x) => x.holder === r.refs["@follower-a"])?.shares);
+    };
+    expect([a("cleared"), a("expiry"), a("end-follow")]).toEqual([0, 33, 33]);
+  });
+});
+
+describe("follow-view：A 名下 33 股出自发得出去的买单（a6 F27）", () => {
+  const s = loadScenario("follow-view");
+  const r = resolved(s);
+  const lock = (r.seed.follow_locks ?? [])[0] as Row;
+  const total = new Decimal(String(lock.total_principal));
+  const shares = (lock.shares ?? []) as Array<{ holder: string; numerator: string; denominator: string }>;
+  const buys = (r.seed.order_intents ?? []).filter((o) => o.side === "BUY");
+  const fillOf = (o: Row) => (r.seed.fills ?? []).filter((f) => f.order_intent_id === o.id);
+
+  it("F27 每张买单不超过这一档的金额：股数 ≤（档金额 − 0.50）÷ 限价，成交额加手续费不超过档金额", () => {
+    expect(buys.length).toBeGreaterThan(0);
+    for (const o of buys) {
+      // plan 2.2：先锋仓两笔各 10%（确认仓、升级仓 40%）。
+      const ratio = String(o.intent_key).startsWith("scout-") ? "0.10" : "0.40";
+      const budget = total.mul(ratio);
+      const max = budget.minus("0.50").div(String(o.limit_price)).floor();
+      expect(new Decimal(String(o.quantity)).lte(max), `${String(o.intent_key)} 股数`).toBe(true);
+      const spent = fillOf(o).reduce((acc, f) => acc.plus(new Decimal(String(f.quantity)).mul(String(f.price))), new Decimal(0)).plus(String(o.fee));
+      expect(spent.lte(budget), `${String(o.intent_key)} 金额`).toBe(true);
+      for (const f of fillOf(o)) expect(new Decimal(String(f.price)).lte(String(o.limit_price))).toBe(true);
+    }
+  });
+
+  it("F27 先锋仓第二笔在第一笔成交满 28 天后；成交都在冻结之后、场景时钟之前，批准在截止之前", () => {
+    const fillAt = (key: string) => at(fillOf(buys.find((o) => o.intent_key === key) ?? {})[0]?.filled_at);
+    if (buys.some((o) => o.intent_key === "scout-2")) expect(fillAt("scout-2") - fillAt("scout-1")).toBeGreaterThanOrEqual(28 * 86_400_000);
+    for (const f of r.seed.fills ?? []) {
+      expect(at(f.filled_at)).toBeGreaterThan(at(lock.frozen_at));
+      expect(at(f.filled_at)).toBeLessThan(at(s.clock));
+    }
+    for (const f of r.seed.followers ?? []) expect(at(f.approved_at)).toBeLessThan(at(lock.closed_at));
+  });
+
+  it("F27 按快照用最大余数法分摊后 A 正好 33 股（锁定用例的 33 股、99.00），预置的分摊与账本一致", () => {
+    const a = r.refs["@follower-a"];
+    let aShares = new Decimal(0);
+    for (const o of buys) {
+      for (const f of fillOf(o)) {
+        const want = allocateLargestRemainder(String(f.quantity), shares, shares[0]?.denominator ?? "0", "1");
+        const rows = (r.seed.follow_allocations ?? []).filter((x) => x.fill_id === f.execution_id);
+        for (const row of rows) expect(new Decimal(String(row.shares)).toFixed(), String(row.holder)).toBe(new Decimal(want[String(row.holder)] ?? "0").toFixed());
+        aShares = aShares.plus(want[String(a)] ?? "0");
+      }
+    }
+    expect(aShares.toNumber()).toBe(33);
+    const row = (r.seed.holder_ledger ?? []).find((x) => x.holder === a);
+    expect(Number(row?.shares)).toBe(33);
+    const spent = (r.seed.follow_allocations ?? []).filter((x) => x.holder === a).reduce((acc, x) => acc.plus(String(x.amount)).plus(String(x.fee)), new Decimal(0));
+    expect(new Decimal(String(row?.available)).toFixed(6)).toBe(new Decimal(500).minus(spent).toFixed(6));
+  });
+});
+
+describe("follow-moved-in#used：先用掉这条充值记录的是另一条真实的登记（a6 F23 夹具部分）", () => {
+  it("F23 variant used 里已入账的 dep_0101 指向一条存在的、别人的已转入登记", () => {
+    const s = applyVariant(loadScenario("follow-moved-in"), "used");
+    const r = resolved(s);
+    const used = (r.seed.follow_deposits ?? []).find((d) => d.binance_deposit_id === "dep_0101");
+    const claim = (r.seed.follow_claims ?? []).find((c) => c.id === used?.claim_id);
+    expect(claim).toMatchObject({ status: "moved_in", follower_id: used?.follower_id });
+    expect(claim?.follower_id).not.toBe(r.refs["@follower-a"]);
+  });
+});

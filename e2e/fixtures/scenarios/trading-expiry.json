@@ -19,30 +19,30 @@
         "rule_version": "rules.v1",
         "results": [
           {
-            "tier": "scout-1",
-            "key": "phase1-delivered",
+            "tier": "confirm",
+            "key": "trend-confirmed",
             "state": "met",
             "basis": "0001899123-27-000021"
           }
         ],
         "condition_states": [],
         "conclusion": "buy",
-        "tier": "scout-1",
+        "tier": "confirm",
         "tranche": 1,
-        "ratio": "0.10",
+        "ratio": "0.40",
         "valid_until": "2030-01-14",
-        "chase_cap": "3.77"
+        "chase_cap": "3.45"
       }
     ],
     "buy_rounds": [
       {
-        "tier": "scout-1",
+        "tier": "confirm",
         "tranche": 1,
-        "opened_on": "2027-01-05",
-        "expires_on": "2027-01-19",
+        "opened_on": "2029-12-31",
+        "expires_on": "2030-01-14",
         "status": "open",
         "decision_id": "@decision",
-        "event_close": "2.90"
+        "breakout": "3.00"
       }
     ],
     "scan_receipts": [
@@ -62,12 +62,12 @@
     "holder_ledger": [
       {
         "holder": "owner",
-        "available": "800.000000",
+        "available": "900.670000",
         "shares": "66"
       },
       {
         "holder": "@follower-a",
-        "available": "400.000000",
+        "available": "450.330000",
         "shares": "33"
       }
     ],
@@ -232,7 +232,7 @@
         "body": [
           {
             "asset": "USDC",
-            "free": "902.23",
+            "free": "1351.00",
             "locked": "0",
             "freeze": "0"
           }
@@ -306,7 +306,53 @@
       "jobs": [
         "trading.recover",
         "trading.sell"
-      ]
+      ],
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/equity/order/place": {
+            "body": {
+              "status": "S",
+              "orderId": "o-sell"
+            }
+          },
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-sell",
+              "status": "FILLED",
+              "filledQty": "33",
+              "avgFilledPrice": "2.98",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-sell",
+                  "qty": "33",
+                  "price": "2.98"
+                }
+              ]
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock+270s",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
     },
     {
       "name": "redeem",
@@ -314,7 +360,53 @@
       "jobs": [
         "trading.recover",
         "trading.redeem-sell"
-      ]
+      ],
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/equity/order/place": {
+            "body": {
+              "status": "S",
+              "orderId": "o-redeem"
+            }
+          },
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-redeem",
+              "status": "FILLED",
+              "filledQty": "22",
+              "avgFilledPrice": "2.98",
+              "fee": "0.11"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-redeem",
+                  "qty": "22",
+                  "price": "2.98"
+                }
+              ]
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock+570s",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

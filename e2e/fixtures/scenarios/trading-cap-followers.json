@@ -2,7 +2,7 @@
   "name": "trading-cap-followers",
   "label": "累计上限（发起人 1000 加跟投 500）",
   "module": "trading",
-  "clock": "2027-01-06T15:00:00Z",
+  "clock": "2027-01-08T15:00:00Z",
   "seed": {
     "system_state": [
       {
@@ -19,10 +19,28 @@
         "rule_version": "rules.v1",
         "results": [
           {
-            "tier": "scout-1",
-            "key": "phase1-delivered",
+            "tier": "confirm",
+            "key": "rent-collected",
             "state": "met",
-            "basis": "0001899123-27-000021"
+            "basis": "synthetic"
+          },
+          {
+            "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "met",
+            "basis": "synthetic"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "met",
+            "basis": "synthetic"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "met",
+            "basis": "synthetic"
           }
         ],
         "condition_states": [],
@@ -36,13 +54,13 @@
     ],
     "buy_rounds": [
       {
-        "tier": "scout-1",
+        "tier": "confirm",
         "tranche": 1,
         "opened_on": "2027-01-05",
         "expires_on": "2027-01-19",
         "status": "open",
         "decision_id": "@decision",
-        "event_close": "2.90"
+        "breakout": "3.00"
       }
     ],
     "scan_receipts": [
@@ -62,37 +80,141 @@
     "holder_ledger": [
       {
         "holder": "owner",
-        "available": "1000.000000",
-        "shares": "0"
+        "available": "80.930000",
+        "shares": "301"
       },
       {
         "holder": "@follower-a",
-        "available": "500.000000",
-        "shares": "0"
+        "available": "41.990000",
+        "shares": "150"
       }
     ],
     "order_intents": [
       {
-        "id": "@prior",
+        "id": "@trial-buy",
         "intent_key": "trial-buy",
         "attempt": 1,
-        "client_order_id": "trial-buy-1-0000000000000000000000",
+        "client_order_id": "trial-buy-1-000000000000000000000000",
         "side": "BUY",
         "purpose": "trial-buy",
-        "limit_price": "3.00",
-        "quantity": "1",
+        "limit_price": "3.06",
+        "quantity": "8",
         "status": "filled",
         "fee": "0.50"
+      },
+      {
+        "id": "@trial-sell",
+        "intent_key": "trial-sell",
+        "attempt": 1,
+        "client_order_id": "trial-sell-1-00000000000000000000000",
+        "side": "SELL",
+        "purpose": "trial-sell",
+        "limit_price": "2.94",
+        "quantity": "8",
+        "status": "filled",
+        "fee": "0.54"
+      },
+      {
+        "id": "@scout-1",
+        "intent_key": "scout-1",
+        "attempt": 1,
+        "client_order_id": "scout-1-1-00000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "48",
+        "status": "filled",
+        "fee": "0.25",
+        "lock_version": 1
+      },
+      {
+        "id": "@scout-2",
+        "intent_key": "scout-2",
+        "attempt": 1,
+        "client_order_id": "scout-2-1-00000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "48",
+        "status": "filled",
+        "fee": "0.25",
+        "lock_version": 1
+      },
+      {
+        "id": "@upgrade",
+        "intent_key": "upgrade",
+        "attempt": 1,
+        "client_order_id": "upgrade-1-00000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "195",
+        "status": "filled",
+        "fee": "0.50",
+        "lock_version": 1
+      },
+      {
+        "id": "@confirm-1",
+        "intent_key": "confirm",
+        "attempt": 1,
+        "client_order_id": "confirm-1-00000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "191",
+        "status": "partial_canceled",
+        "fee": "0.53",
+        "lock_version": 1
       }
     ],
     "fills": [
       {
-        "execution_id": "exec-prior",
-        "order_intent_id": "@prior",
-        "client_order_id": "trial-buy-1",
-        "quantity": "1",
-        "price": "1401.08",
-        "filled_at": "2026-12-20T15:00:00.000Z"
+        "execution_id": "exec-trial-buy",
+        "order_intent_id": "@trial-buy",
+        "client_order_id": "trial-buy-1-000000000000000000000000",
+        "quantity": "8",
+        "price": "3.00",
+        "filled_at": "2026-09-15T15:00:00.000Z"
+      },
+      {
+        "execution_id": "exec-trial-sell",
+        "order_intent_id": "@trial-sell",
+        "client_order_id": "trial-sell-1-00000000000000000000000",
+        "quantity": "8",
+        "price": "3.13",
+        "filled_at": "2026-09-16T15:00:00.000Z"
+      },
+      {
+        "execution_id": "exec-scout-1",
+        "order_intent_id": "@scout-1",
+        "client_order_id": "scout-1-1-00000000000000000000000000",
+        "quantity": "48",
+        "price": "3.05",
+        "filled_at": "2026-09-22T15:00:00.000Z"
+      },
+      {
+        "execution_id": "exec-scout-2",
+        "order_intent_id": "@scout-2",
+        "client_order_id": "scout-2-1-00000000000000000000000000",
+        "quantity": "48",
+        "price": "3.05",
+        "filled_at": "2026-10-27T15:00:00.000Z"
+      },
+      {
+        "execution_id": "exec-upgrade",
+        "order_intent_id": "@upgrade",
+        "client_order_id": "upgrade-1-00000000000000000000000000",
+        "quantity": "195",
+        "price": "3.05",
+        "filled_at": "2026-12-01T15:00:00.000Z"
+      },
+      {
+        "execution_id": "exec-confirm-1",
+        "order_intent_id": "@confirm-1",
+        "client_order_id": "confirm-1-00000000000000000000000000",
+        "quantity": "160",
+        "price": "3.05",
+        "filled_at": "2027-01-06T15:30:00.000Z"
       }
     ],
     "followers": [
@@ -101,7 +223,7 @@
         "privy_user_id": "did:privy:mockfollowera000000000000",
         "signer_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
         "email": "a@example.com",
-        "approved_at": "2026-12-01T00:00:00.000Z",
+        "approved_at": "2026-08-01T00:00:00.000Z",
         "status": "approved"
       }
     ],
@@ -127,7 +249,75 @@
             "denominator": "1500.000000",
             "share": "0.333333333333"
           }
-        ]
+        ],
+        "closed_at": "2026-09-18T01:30:00.000Z",
+        "frozen_at": "2026-09-21T01:30:00.000Z"
+      }
+    ],
+    "follow_allocations": [
+      {
+        "fill_id": "exec-scout-1",
+        "holder": "owner",
+        "shares": "32",
+        "amount": "97.600000",
+        "fee": "0.17",
+        "lock_version": 1
+      },
+      {
+        "fill_id": "exec-scout-1",
+        "holder": "@follower-a",
+        "shares": "16",
+        "amount": "48.800000",
+        "fee": "0.08",
+        "lock_version": 1
+      },
+      {
+        "fill_id": "exec-scout-2",
+        "holder": "owner",
+        "shares": "32",
+        "amount": "97.600000",
+        "fee": "0.17",
+        "lock_version": 1
+      },
+      {
+        "fill_id": "exec-scout-2",
+        "holder": "@follower-a",
+        "shares": "16",
+        "amount": "48.800000",
+        "fee": "0.08",
+        "lock_version": 1
+      },
+      {
+        "fill_id": "exec-upgrade",
+        "holder": "owner",
+        "shares": "130",
+        "amount": "396.500000",
+        "fee": "0.33",
+        "lock_version": 1
+      },
+      {
+        "fill_id": "exec-upgrade",
+        "holder": "@follower-a",
+        "shares": "65",
+        "amount": "198.250000",
+        "fee": "0.17",
+        "lock_version": 1
+      },
+      {
+        "fill_id": "exec-confirm-1",
+        "holder": "owner",
+        "shares": "107",
+        "amount": "326.350000",
+        "fee": "0.35",
+        "lock_version": 1
+      },
+      {
+        "fill_id": "exec-confirm-1",
+        "holder": "@follower-a",
+        "shares": "53",
+        "amount": "161.650000",
+        "fee": "0.18",
+        "lock_version": 1
       }
     ]
   },
@@ -170,7 +360,7 @@
         "body": [
           {
             "asset": "USDC",
-            "free": "1000.00",
+            "free": "122.92",
             "locked": "0",
             "freeze": "0"
           }

@@ -1013,18 +1013,6 @@
         "fee": "0.330000",
         "lock_version": 1
       }
-    ],
-    "holder_ledger": [
-      {
-        "holder": "@follower-a",
-        "available": "399.180000",
-        "shares": "33"
-      },
-      {
-        "holder": "owner",
-        "available": "798.37",
-        "shares": "66"
-      }
     ]
   },
   "steps": [
@@ -1080,11 +1068,37 @@
             "fee": "0.330000",
             "lock_version": 1
           }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "@follower-a",
+            "available": "498.010000",
+            "shares": "0"
+          },
+          {
+            "holder": "owner",
+            "available": "996.040000",
+            "shares": "0"
+          }
         ]
       }
     },
     "expiry": {
-      "clock": "2030-01-01T05:00:00.000Z"
+      "clock": "2030-01-01T05:00:00.000Z",
+      "seed": {
+        "holder_ledger": [
+          {
+            "holder": "@follower-a",
+            "available": "399.180000",
+            "shares": "33"
+          },
+          {
+            "holder": "owner",
+            "available": "798.37",
+            "shares": "66"
+          }
+        ]
+      }
     },
     "end-follow": {
       "seed": {
@@ -1096,6 +1110,18 @@
             "submitted_at": "~clock-10m",
             "verify_status": "verified",
             "verified_at": "~clock-5m"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "@follower-a",
+            "available": "399.180000",
+            "shares": "33"
+          },
+          {
+            "holder": "owner",
+            "available": "798.37",
+            "shares": "66"
           }
         ]
       }

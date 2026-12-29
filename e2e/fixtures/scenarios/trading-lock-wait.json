@@ -4,14 +4,6 @@
   "module": "trading",
   "clock": "2027-01-06T15:00:00Z",
   "seed": {
-    "system_state": [
-      {
-        "mode": "live",
-        "pause_level": "none",
-        "updated_by": "fixture",
-        "follow_ever_on": true
-      }
-    ],
     "decisions": [
       {
         "id": "@decision",
@@ -195,6 +187,14 @@
             "state": "closed",
             "closed_at": "~clock-14h"
           }
+        ],
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture",
+            "follow_ever_on": true
+          }
         ]
       }
     },
@@ -207,11 +207,28 @@
             "state": "frozen",
             "shares": []
           }
+        ],
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture",
+            "follow_ever_on": true
+          }
         ]
       }
     },
     "no-snapshot": {
-      "seed": {}
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture",
+            "follow_ever_on": false
+          }
+        ]
+      }
     }
   }
 }

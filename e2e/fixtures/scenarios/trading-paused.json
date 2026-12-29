@@ -54,8 +54,8 @@
     "holder_ledger": [
       {
         "holder": "owner",
-        "available": "902.230000",
-        "shares": "32"
+        "available": "969.400000",
+        "shares": "10"
       }
     ],
     "order_intents": [
@@ -68,8 +68,8 @@
         "purpose": "buy",
         "limit_price": "3.06",
         "quantity": "32",
-        "status": "filled",
-        "fee": "0.17"
+        "status": "partial_canceled",
+        "fee": "0.10"
       }
     ],
     "fills": [
@@ -77,7 +77,7 @@
         "execution_id": "exec-1",
         "order_intent_id": "@o-buy",
         "client_order_id": "scout-1-1-0000000000000000000000000",
-        "quantity": "32",
+        "quantity": "10",
         "price": "3.05",
         "filled_at": "2027-01-05T15:30:00.000Z"
       }
@@ -87,7 +87,7 @@
         "id": "@proposal",
         "source": "rules",
         "tier": "scout-1",
-        "shares": "32",
+        "shares": "10",
         "reason": "R4",
         "reason_key": "R4:x",
         "price_floor": "2.94",
@@ -103,7 +103,7 @@
         "target": "@proposal",
         "payload": {
           "proposalId": "@proposal",
-          "shares": "32",
+          "shares": "10",
           "priceFloor": "2.94",
           "confirmedPrice": "3.00",
           "expiresAt": "~clock+6h"
@@ -153,7 +153,7 @@
         "body": [
           {
             "asset": "USDC",
-            "free": "902.23",
+            "free": "969.40",
             "locked": "0",
             "freeze": "0"
           }
@@ -174,9 +174,9 @@
         "body": {
           "orderId": "o-1",
           "status": "FILLED",
-          "filledQty": "32",
+          "filledQty": "10",
           "avgFilledPrice": "2.98",
-          "fee": "0.17"
+          "fee": "0.10"
         }
       },
       "GET /sapi/v1/equity/trade/history": {
@@ -185,7 +185,7 @@
           "rows": [
             {
               "executionId": "exec-sell",
-              "qty": "32",
+              "qty": "10",
               "price": "2.98"
             }
           ]

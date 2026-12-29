@@ -284,6 +284,16 @@
                 }
               ]
             }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "984.58",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
           }
         },
         "market": {
@@ -359,6 +369,16 @@
                 }
               ]
             }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "990.41",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
           }
         },
         "market": {
@@ -444,6 +464,16 @@
                 }
               ]
             }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "990.41",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
           }
         },
         "market": {
@@ -539,6 +569,16 @@
                 }
               ]
             }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "990.41",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
           }
         },
         "market": {

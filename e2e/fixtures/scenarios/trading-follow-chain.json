@@ -1542,6 +1542,32 @@
           }
         }
       }
+    },
+    "edgar": {
+      "GET /submissions": {
+        "body": {
+          "filings": {
+            "recent": {
+              "accessionNumber": [
+                "0001899123-27-000041"
+              ],
+              "form": [
+                "6-K"
+              ],
+              "filingDate": [
+                "2027-02-01"
+              ],
+              "acceptanceDateTime": [
+                "2027-02-01T13:00:00.000Z"
+              ],
+              "primaryDocument": [
+                "synthetic6k.htm"
+              ]
+            },
+            "files": []
+          }
+        }
+      }
     }
   },
   "steps": [
@@ -1599,6 +1625,7 @@
       "name": "buy",
       "clock": "2027-02-03T15:00:00Z",
       "jobs": [
+        "disclosures.scan",
         "trading.recover",
         "trading.buy"
       ],
@@ -1674,7 +1701,7 @@
           },
           "GET /sapi/v1/equity/order/detail": {
             "body": {
-              "orderId": "o-1",
+              "orderId": "o-2",
               "status": "FILLED",
               "filledQty": "33",
               "avgFilledPrice": "2.95",
@@ -1691,6 +1718,22 @@
                   "price": "2.95"
                 }
               ]
+            }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "1351.00",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "POST /sapi/v1/equity/order/place": {
+            "body": {
+              "status": "S",
+              "orderId": "o-2"
             }
           }
         },
@@ -1762,6 +1805,18 @@
               }
             }
           }
+        },
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "1448.18",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          }
         }
       }
     },
@@ -1822,6 +1877,18 @@
                 }
               }
             }
+          }
+        },
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "1448.18",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
           }
         }
       }
