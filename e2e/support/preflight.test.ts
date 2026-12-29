@@ -30,3 +30,13 @@ describe("写入前预检", () => {
     expect(healthProblems({ ...health, environment: "production" }, {})).toEqual(["环境是 production"]);
   });
 });
+
+describe("槽位核对以 CI 的预期为准（第三次审查 F8）", () => {
+  it("CI 给了预期槽位和代际，部署却自报 shared：中止", () => {
+    expect(healthProblems({ ...health, previewSchemaMode: "shared" }, { CI: "true", EXPECTED_PREVIEW_SLOT: "02", EXPECTED_PREVIEW_GENERATION: "4" }).length).toBeGreaterThan(0);
+    expect(healthProblems(health, { CI: "true", EXPECTED_PREVIEW_SLOT: "02", EXPECTED_PREVIEW_GENERATION: "4" }).length).toBeGreaterThan(0);
+  });
+  it("integration 部署不进槽位：照旧不核对", () => {
+    expect(healthProblems({ ...health, previewSchemaMode: "shared" }, { CI: "true", INTEGRATION: "true", EXPECTED_PREVIEW_SLOT: "02", EXPECTED_PREVIEW_GENERATION: "4" })).toEqual([]);
+  });
+});

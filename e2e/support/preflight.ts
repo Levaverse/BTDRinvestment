@@ -23,7 +23,10 @@ export function healthProblems(health: Health, env: PreflightEnv): string[] {
   const real = Object.entries(adapters).filter(([, mode]) => mode !== "mock").map(([name]) => name);
   if (Object.keys(adapters).length === 0 || real.length) out.push(`有适配器不是 Mock：${real.join("、") || "读不到适配器"}`);
   if (health.auth !== "mock") out.push("登录适配器不是 mock");
-  if (health.previewSchemaMode === "slots" && env.INTEGRATION !== "true") {
+  // 要不要核对槽位，以可信工作流给的预期为准：CI 给了预期槽位或代际，部署却自报不是槽位模式，同样中止（第三次审查 F8）。
+  const expectsSlot = Boolean(env.EXPECTED_PREVIEW_SLOT || env.EXPECTED_PREVIEW_GENERATION) && env.INTEGRATION !== "true";
+  if (expectsSlot && health.previewSchemaMode !== "slots") out.push(`CI 预期这次部署用预览槽位，部署却报告 ${String(health.previewSchemaMode ?? "没有")}`);
+  else if (health.previewSchemaMode === "slots" && env.INTEGRATION !== "true") {
     if (!health.slot || !health.generation) out.push("槽位模式下没有槽位或代际");
     else if (env.EXPECTED_PREVIEW_SLOT || env.EXPECTED_PREVIEW_GENERATION) {
       if (slotNumber(health.slot) !== slotNumber(env.EXPECTED_PREVIEW_SLOT)) out.push("预览槽位与 preview-schema 状态登记的不一致");
