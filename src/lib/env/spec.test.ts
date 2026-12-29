@@ -40,4 +40,18 @@ describe("启动时的环境变量校验", () => {
     expect(checkEnv({ VERCEL_ENV: "preview", LOCAL_DATABASE_ROLE: "on" }).some((p) => p.fatal)).toBe(true);
     expect(checkEnv({ LOCAL_DATABASE_ROLE: "on" }).some((p) => p.fatal)).toBe(false);
   });
+  it("CI 和普通预览只许 mock：sandbox、privy 只给 manual-test（第四次审查 F26）", () => {
+    const fatal = (env: Record<string, string>) => checkEnv(env).some((p) => p.fatal);
+    expect(fatal({ CI: "true", ADAPTER_MODE: "sandbox" })).toBe(true);
+    expect(fatal({ CI: "true", AUTH_ADAPTER: "privy" })).toBe(true);
+    expect(fatal({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "feature", ADAPTER_MODE: "sandbox" })).toBe(true);
+    expect(fatal({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "integration", ADAPTER_MODE: "sandbox" })).toBe(true);
+    expect(fatal({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "feature", AUTH_ADAPTER: "privy" })).toBe(true);
+    expect(fatal({ VERCEL_ENV: "preview", ADAPTER_MODE: "sandbox" })).toBe(true);
+    expect(fatal({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "manual-test", ADAPTER_MODE: "sandbox", AUTH_ADAPTER: "privy" })).toBe(false);
+    expect(fatal({ VERCEL_ENV: "production", AUTH_ADAPTER: "privy" })).toBe(false);
+    expect(fatal({ CI: "true", ADAPTER_MODE: "mock", AUTH_ADAPTER: "mock" })).toBe(false);
+    // 本机只提醒，不拒绝启动。
+    expect(checkEnv({ ADAPTER_MODE: "sandbox" }).filter((p) => p.name === "ADAPTER_MODE").map((p) => p.fatal)).toEqual([false]);
+  });
 });
