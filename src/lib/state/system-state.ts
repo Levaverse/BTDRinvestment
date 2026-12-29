@@ -42,11 +42,15 @@ export async function transition(db: Queryable, req: TransitionRequest): Promise
   }
   if (req.kind === "resume") {
     if (req.actor === "auto") return { ok: false, reason: "auto-cannot-resume", state };
-    const cmd = (await db.query<{ id: string }>(
-      "select id from commands where scope = $1 and id = $2 and kind = 'resume' and verify_status = 'verified' and exec_status = 'pending' for update",
+    const cmd = (await db.query<{ id: string; submitted_at: Date | string; payload: unknown }>(
+      "select id, submitted_at, payload from commands where scope = $1 and id = $2 and kind = 'resume' and verify_status = 'verified' and exec_status = 'pending' for update",
       [req.scope, req.commandId],
     )).rows[0];
     if (!cmd) return { ok: false, reason: "resume-needs-verified-command", state };
+    // 发起人要看过当前的暂停原因才能恢复（plan 1.5、4.6，第四次审查 F20）：这条恢复指令必须晚于最新的一条暂停原因。
+    // 依据是指令的提交时间（数据库写的），或者网页提交时记下的、页面上列出的最新暂停原因时间 payload.pauseSeenAt，取较晚的一个。
+    // 早于最新暂停的确认（例如新的全停发生之前就核验好、还没执行的恢复）一律拒绝，状态不变，也不把新红线记成已知晓。
+    if (!seenLatestPause(state, cmd)) return { ok: false, reason: "resume-older-than-pause", state };
     const acknowledged = [...state.acknowledgedFlags];
     for (const r of state.pauseReasons) if (r.flag && r.basis && !acknowledged.some((a) => a.flag === r.flag && a.basis === r.basis)) acknowledged.push({ flag: r.flag, basis: r.basis, at });
     await db.query(
@@ -66,6 +70,16 @@ export async function transition(db: Queryable, req: TransitionRequest): Promise
   await db.query("update system_state set follow_switch = $2, follow_ever_on = follow_ever_on or $2 <> 'off', updated_at = $3, updated_by = $4 where scope = $1", [req.scope, req.to, at, req.producedBy]);
   await record(db, req.scope, req.producedBy, "follow-switch", state.followSwitch, req.to, req.reason, req.actor, null);
   return { ok: true, changed: state.followSwitch !== req.to, state: await loadState(db, req.scope, req.producedBy) };
+}
+
+const timeOf = (v: unknown): number => (typeof v === "string" || v instanceof Date ? new Date(v).getTime() : NaN);
+
+function seenLatestPause(state: SystemState, cmd: { submitted_at: Date | string; payload: unknown }): boolean {
+  const latest = Math.max(...state.pauseReasons.map((r) => timeOf(r.at)).filter(Number.isFinite));
+  if (!Number.isFinite(latest)) return true;
+  const payload = typeof cmd.payload === "object" && cmd.payload !== null ? (cmd.payload as Record<string, unknown>) : {};
+  const seen = Math.max(...[timeOf(cmd.submitted_at), timeOf(payload.pauseSeenAt)].filter(Number.isFinite));
+  return Number.isFinite(seen) && seen >= latest;
 }
 
 /** 某条红线的某个依据是否已被发起人知晓（恢复时记下的）：同一依据不再触发暂停，有新依据才重新触发。 */

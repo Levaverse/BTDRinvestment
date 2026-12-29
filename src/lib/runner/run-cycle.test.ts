@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Queryable } from "@/lib/db/types";
-import { cycleHealthy, type JobRun } from "./job-runs";
+import { cycleHealthy, expectedVersusActual, type JobRun } from "./job-runs";
 import { guardEgress } from "@/lib/adapters/http";
-import { REQUEST_COUNTS_JOB, runCycle } from "./run-cycle";
+import { REQUEST_COUNTS_JOB, runCycle, shortReason } from "./run-cycle";
 import type { JobContext, JobDefinition } from "./types";
 
 // 第二次审查 F16、F17。
@@ -62,5 +62,52 @@ describe("每轮记下各服务的请求数（第三次审查 F18，plan 3.1）"
     const report = await runCycle({ ctx: ctxWith(db), jobs: [calling] });
     expect(report.requests?.blocked).toEqual({ edgar: 1 });
     expect(inserts).toEqual([]);
+  });
+});
+
+describe("失败原因只留受控类别（第四次审查 F21、第三次审查 F11）", () => {
+  it("异常原文里的动态码、短口令、连接串都不进原因", () => {
+    const code = "1".repeat(6);
+    for (const message of [`otp=${code}`, `code ${code}`, `otp-${code}`, "password hunter2 rejected", "postgresql://u:p@h/db", "Bearer abc.def"]) {
+      const r = shortReason(new Error(message));
+      expect(r, message).toBe("Error");
+      expect(r).not.toContain(code);
+    }
+    expect(shortReason(`otp=${code}`)).toBe("Error");
+    expect(shortReason({ toString: () => code })).toBe("Error");
+  });
+  it("消息本身是原因代码的保留；类名照留", () => {
+    expect(shortReason(new Error("result-not-recorded"))).toBe("Error: result-not-recorded");
+    expect(shortReason(new Error("http-404"))).toBe("Error: http-404");
+    expect(shortReason(new TypeError("x"))).toBe("TypeError: x");
+    const named = new Error("w22-pending-pause-check-failed");
+    named.name = "Bad name; 123456";
+    expect(shortReason(named)).toBe("Error: w22-pending-pause-check-failed");
+  });
+});
+
+describe("应跑清单与重跑（第四次审查 F22、F23）", () => {
+  it("给出应跑清单时，清单里的任务一律按应跑算：库里写着 expected = false 的失败也让这一轮不健康", async () => {
+    const db = { query: async () => ({ rows: [{ job: "rules.decide", expected: false, status: "failed" }, { job: "prices.daily", expected: true, status: "ok" }] }) } as unknown as Queryable;
+    const runs = await expectedVersusActual(db, "live", "cycle", ["rules.decide", "prices.daily"]);
+    expect(runs.find((r) => r.job === "rules.decide")?.expected).toBe(true);
+    expect(cycleHealthy(runs)).toBe(false);
+    const pendingRow = { query: async () => ({ rows: [{ job: "rules.decide", expected: false, status: "pending" }] }) } as unknown as Queryable;
+    expect((await expectedVersusActual(pendingRow, "live", "cycle", ["rules.decide"]))[0]?.status).toBe("missed");
+  });
+  it("同一个 cycleId 重跑：登记把上次的 ok 清回 pending；这次写回失败，库里读到的是漏跑，不是上次的成功", async () => {
+    const row = { job: "prices.daily", expected: true, status: "ok" as string, reason: null as string | null };
+    const db = {
+      query: async (sql: string) => {
+        if (sql.trim().startsWith("insert") && /on conflict \(scope, cycle_id, job\) do update set expected = true, status = 'pending'/.test(sql)) row.status = "pending";
+        if (sql.trim().startsWith("update")) throw new Error("write failed");
+        return { rows: [row], rowCount: 1 };
+      },
+    } as unknown as Queryable;
+    const report = await runCycle({ ctx: ctxWith(db), jobs: [{ ...job, run: async () => ({ status: "failed" }) }] });
+    expect(report.jobs[0]?.status).toBe("failed");
+    const runs = await expectedVersusActual(db, "e2e-cycle-1", "cycle-1");
+    expect(runs[0]?.status).toBe("missed");
+    expect(cycleHealthy(runs)).toBe(false);
   });
 });

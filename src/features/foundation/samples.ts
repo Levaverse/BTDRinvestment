@@ -8,6 +8,7 @@ import { credit, LedgerRejected, moveToPayable, readLedger, reserve } from "@/li
 import { enqueue } from "@/lib/notify/outbox";
 import { enabledChains, judgeChains, receiveConfig } from "@/lib/policy/receive";
 import type { JobContext, JobResult, JsonValue } from "@/lib/runner/types";
+import { effectivePause, hasPendingPause } from "@/lib/state/pending-pause";
 import { transition } from "@/lib/state/system-state";
 import { day } from "@/lib/contracts/common";
 import { insertRow } from "@/lib/debug/seed";
@@ -198,22 +199,55 @@ export const jobsSample: Sample = async (ctx) => {
   return { status: "ok", details: { cycleId, runs: runs.map((r) => ({ job: r.job, status: r.status, reason: r.reason })), healthy: cycleHealthy(runs) } };
 };
 
-/** 状态样板（W-03、W-22）：停买可以升级为全停；自动任务不能解除；带核验过的恢复指令才能解除。 */
+/**
+ * 状态样板（W-03、W-22）：停买可以升级为全停；自动任务不能解除；带核验过的恢复指令才能解除。
+ * 两次暂停记在恢复指令提交之前（场景里指令在时钟前 10 分钟提交，暂停在前 15 分钟）：恢复要晚于最新的暂停（第四次审查 F20）。
+ * 同一个事务里还做两段自检，结果不进 details（锁定用例按 details 整体比对），不过就抛错，任务记失败、details 对不上：
+ *   W-03：早于最新暂停就核验好的恢复指令被拒（resume-older-than-pause），状态不变；
+ *   W-22（第四次审查 F29）：一条未处理的暂停指令让 hasPendingPause 为真、effectivePause 为全停；读不到数据库两者都按有暂停。
+ *   两段自检写的数据都在保存点里回滚，不留残留。
+ */
+const NO_COMMAND = "00000000-0000-4000-8000-000000000000";
 export const stateSample: Sample = async (ctx) => {
   const P = "foundation.state-sample";
   const now = ctx.now;
+  const pausedAt = new Date(now.getTime() - 15 * 60_000);
+  const commandId = (v: JsonValue | undefined) => str(v) || NO_COMMAND;
   return ctx.db(async (db) => {
-    const a = await transition(db, { kind: "pause", scope: ctx.scope, level: "buy", reason: "sample", actor: "auto", producedBy: P, now });
-    const b = await transition(db, { kind: "pause", scope: ctx.scope, level: "all", reason: "sample", actor: "auto", producedBy: P, now });
-    const c = await transition(db, { kind: "resume", scope: ctx.scope, commandId: str(data(ctx).pendingResume), actor: "auto", producedBy: P, now });
-    const d = await transition(db, { kind: "resume", scope: ctx.scope, commandId: str(data(ctx).pendingResume), actor: "owner", producedBy: P, now });
-    const e = await transition(db, { kind: "resume", scope: ctx.scope, commandId: str(data(ctx).verifiedResume), actor: "owner", producedBy: P, now });
+    const a = await transition(db, { kind: "pause", scope: ctx.scope, level: "buy", reason: "sample", actor: "auto", producedBy: P, now: pausedAt });
+    const b = await transition(db, { kind: "pause", scope: ctx.scope, level: "all", reason: "sample", actor: "auto", producedBy: P, now: pausedAt });
+    await db.query("savepoint stale_resume");
+    const stale = (await db.query<{ id: string }>(
+      "insert into commands (scope, produced_by, kind, submitted_at, verify_status, verified_at) values ($1, $2, 'resume', $3, 'verified', $3) returning id",
+      [ctx.scope, P, new Date(pausedAt.getTime() - 60_000).toISOString()],
+    )).rows[0]?.id ?? NO_COMMAND;
+    const staleResult = await transition(db, { kind: "resume", scope: ctx.scope, commandId: stale, actor: "owner", producedBy: P, now });
+    await db.query("rollback to savepoint stale_resume");
+    if (staleResult.ok || staleResult.reason !== "resume-older-than-pause" || staleResult.state.pauseLevel !== "all") throw new Error("w03-stale-resume-accepted");
+    const c = await transition(db, { kind: "resume", scope: ctx.scope, commandId: commandId(data(ctx).pendingResume), actor: "auto", producedBy: P, now });
+    const d = await transition(db, { kind: "resume", scope: ctx.scope, commandId: commandId(data(ctx).pendingResume), actor: "owner", producedBy: P, now });
+    const e = await transition(db, { kind: "resume", scope: ctx.scope, commandId: commandId(data(ctx).verifiedResume), actor: "owner", producedBy: P, now });
+    await pendingPauseSelfCheck(db, ctx.scope, P, e.state.pauseLevel);
     return {
       status: "ok",
       details: { afterBuy: a.state.pauseLevel, afterAll: b.state.pauseLevel, autoResume: c.ok ? "resumed" : c.reason, unverifiedResume: d.ok ? "resumed" : d.reason, verifiedResume: e.ok ? e.state.pauseLevel : e.reason },
     };
   });
 };
+
+async function pendingPauseSelfCheck(db: Queryable, scope: string, producedBy: string, level: "none" | "buy" | "all"): Promise<void> {
+  const already = await hasPendingPause(db, scope);
+  const before = await effectivePause(db, scope);
+  await db.query("savepoint pending_pause");
+  await db.query("insert into commands (scope, produced_by, kind) values ($1, $2, 'pause')", [scope, producedBy]);
+  const pending = await hasPendingPause(db, scope);
+  const withPending = await effectivePause(db, scope);
+  await db.query("rollback to savepoint pending_pause");
+  const unreadable: Queryable = { query: async () => { throw new Error("database-unreachable"); } };
+  const offline = [await hasPendingPause(unreadable, scope), await effectivePause(unreadable, scope)] as const;
+  const ok = before === (already ? "all" : level) && pending && withPending === "all" && offline[0] && offline[1] === "all";
+  if (!ok) throw new Error("w22-pending-pause-check-failed");
+}
 
 /** 发件箱样板（W-04）：同一事件键写入两次只有一条；参数不合契约时抛错，不写入。 */
 export const outboxSample: Sample = async (ctx) => {
@@ -337,7 +371,11 @@ export const noEgress: Sample = async (ctx) => {
       errors[name] = (error instanceof Error ? error.message : String(error)).slice(0, 120);
     }
   };
-  for (const [name, fn] of Object.entries({ selfCheck, edgarSample, marketSample, exchangeSample, receiveSample, chainSample, signatureSample, outboxSample })) await attempt(name, () => fn(ctx));
+  // 全部样板都跑一遍（plan 3.3"跑完全部样板场景"，第四次审查 F30：账本、状态、EDGAR 失败、漏跑、表读写、网页角色也算）。
+  const samples: Record<string, Sample> = {
+    selfCheck, edgarSample, edgarFailure, marketSample, exchangeSample, receiveSample, chainSample, signatureSample, ledgerSample, stateSample, outboxSample, jobsSample, tablesRoundtrip, webRoleProbe,
+  };
+  for (const [name, fn] of Object.entries(samples)) await attempt(name, () => fn(ctx));
   const mail: JsonValue[] = [];
   await attempt("mailer", async () => {
     for (const n of [1, 2, 3]) mail.push((await ctx.adapters.mailer.send({ to: "owner@example.com", subject: `no-egress ${n}`, text: "synthetic" })).outcome);

@@ -1,6 +1,8 @@
 import { assertEnv } from "@/lib/env/validate";
 import { runCycle, shortReason } from "@/lib/runner/run-cycle";
 import { acquireRunnerLock, lockUrlProblem } from "@/lib/runner/lock";
+import { lastCycle, missedSlots, recordMissedSlots } from "@/lib/runner/missed";
+import { allJobs } from "@/lib/runner/registry";
 import { liveContext } from "./context";
 
 // 生产 runner 的一轮（systemd 定时器每 5 分钟启动一次，btdr-runner.service）。
@@ -24,7 +26,19 @@ async function main(): Promise<number> {
   }
   try {
     const ctx = liveContext({ now: new Date(), ensureRunnerLock: () => lock.held() });
-    const report = await runCycle({ ctx });
+    const jobs = allJobs();
+    // 上一轮之后错过的 5 分钟时刻（上一轮还没跑完、或 runner 停着）先登记成应跑未跑，漏跑查得出来（第四次审查 F24）。
+    try {
+      const recorded = await ctx.db(async (db) => {
+        const last = await lastCycle(db, ctx.scope, ctx.cycleId);
+        if (!last) return 0;
+        return recordMissedSlots(db, ctx.scope, missedSlots({ last: last.at, lastFinished: last.finished, now: ctx.now, jobs, base: ctx }), ctx.now);
+      });
+      if (recorded) console.log(`[runner] ${ctx.cycleId} missed-slots ${recorded}`);
+    } catch (error) {
+      console.error(`[runner] ${ctx.cycleId} missed-slots not recorded ${shortReason(error)}`);
+    }
+    const report = await runCycle({ ctx, jobs });
     for (const j of report.jobs) console.log(`[runner] ${report.cycleId} ${j.job} ${j.status}${j.reason ? " " + j.reason : ""}`);
     console.log(`[runner] ${report.cycleId} requests ${JSON.stringify(report.requests ?? {})}`);
     return report.jobs.some((j) => j.status === "failed" || j.status === "crashed") ? 1 : 0;

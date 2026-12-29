@@ -21,7 +21,12 @@ say "== 目录"
 install -d -m 755 -o root -g root "$BASE_DIR" "$RELEASES_DIR"
 install -d -m 700 -o root -g root "$ETC_DIR"
 install -d -m 750 -o "$RUNNER_USER" -g "$RUNNER_USER" "$STATE_DIR"
+# 备份目录不在 runner 能写的目录下面（第四次审查 F15）：$STATE_DIR 归 runner，放在它里面 runner 就能把整个目录挪走、换成自己的。
 install -d -m 700 -o root -g root "$BACKUP_DIR"
+case "$BACKUP_DIR/" in "$STATE_DIR"/*) die "BACKUP_DIR 不能放在 $STATE_DIR 下面" ;; esac
+if [ -d "$STATE_DIR/backups" ]; then
+  say "注意：旧的备份目录 $STATE_DIR/backups 还在；它在 runner 可写的目录下，里面的文件不再可信。核对校验值后由发起人决定搬到 $BACKUP_DIR 还是删掉。"
+fi
 install -d -m 700 -o "$CODEX_USER" -g "$CODEX_USER" "$CODEX_HOME_DIR" "$CODEX_HOME_DIR/work" "$CODEX_HOME_DIR/.codex"
 [ -f "$ENV_FILE" ] || { install -m 600 -o root -g root /dev/null "$ENV_FILE"; say "已建空的 $ENV_FILE：按运行手册填变量"; }
 [ -f "$EVIDENCE_FILE" ] || { printf '{}\n' > "$EVIDENCE_FILE"; chmod 600 "$EVIDENCE_FILE"; }

@@ -37,6 +37,19 @@ export function checkEnv(env: Env = process.env): EnvProblem[] {
   if (env.AUTH_ADAPTER && !["mock", "privy"].includes(env.AUTH_ADAPTER)) {
     problems.push({ name: "AUTH_ADAPTER", fatal: true, message: "只能是 mock 或 privy" });
   }
+  // CI 和普通预览只用 Mock；sandbox（会真的调 EDGAR 等外部服务）和真实 Privy 登录只给 manual-test（plan 3.1、3.3、第 9 节，第四次审查 F26）。
+  // 本机按计划也是 mock，设了别的只提醒：D1 探针等脚本显式读 .env.local，不经过这里。
+  const ci = env.CI === "true" || env.GITHUB_ACTIONS === "true";
+  const manualTest = where === "preview" && env.VERCEL_GIT_COMMIT_REF === "manual-test";
+  const mockOnly = ci || (where === "preview" && !manualTest);
+  if (env.ADAPTER_MODE === "sandbox" && !onRunner) {
+    if (mockOnly) problems.push({ name: "ADAPTER_MODE", fatal: true, message: "CI 和普通预览只用 mock；sandbox 只给 manual-test 分支" });
+    else if (where === "local") problems.push({ name: "ADAPTER_MODE", fatal: false, message: "本机按计划用 mock；sandbox 会发出真实外呼" });
+  }
+  if (env.AUTH_ADAPTER === "privy" && !onRunner) {
+    if (mockOnly) problems.push({ name: "AUTH_ADAPTER", fatal: true, message: "CI 和普通预览只用 Mock 登录；privy 只给 manual-test 分支和生产" });
+    else if (where === "local") problems.push({ name: "AUTH_ADAPTER", fatal: false, message: "本机按计划用 mock 登录" });
+  }
   if (env.PREVIEW_SCHEMA_MODE && !["slots", "shared"].includes(env.PREVIEW_SCHEMA_MODE)) {
     problems.push({ name: "PREVIEW_SCHEMA_MODE", fatal: true, message: "只能是 slots、shared 或不设" });
   }

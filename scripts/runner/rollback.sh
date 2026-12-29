@@ -14,14 +14,13 @@ else
   target="$(readlink -f "$PREVIOUS_LINK")"
 fi
 [ -d "$target" ] || die "$target 不存在"
-floor="$(env_value FOLLOW_ROLLBACK_FLOOR)"
 sha="$(basename "$target")"
-if [ -n "$floor" ] && ! git -C "$REPO_DIR" merge-base --is-ancestor "$floor" "$sha"; then
-  die "$sha 早于跟投回退下限 $floor"
-fi
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "$target 不是按提交号命名的发布目录"
+check_rollback_floor "$sha"
 
 "$(dirname "$0")/check-isolation.sh" || die "隔离检查没过"
-systemctl stop btdr-runner.timer btdr-runner.service 2>/dev/null || true
+# 停不下来或停完不是 inactive 就拒绝，不切发布链接（第四次审查 F8）。
+stop_runner
 cur="$(readlink -f "$CURRENT_LINK")"
 ln -sfn "$target" "$CURRENT_LINK.new" && mv -Tf "$CURRENT_LINK.new" "$CURRENT_LINK"
 ln -sfn "$cur" "$PREVIOUS_LINK.new" && mv -Tf "$PREVIOUS_LINK.new" "$PREVIOUS_LINK"

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { JobContext } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
-import { edgarFailure, edgarSample, jobsSample, noEgress } from "./samples";
+import { edgarFailure, edgarSample, jobsSample, noEgress, stateSample } from "./samples";
 
 // EDGAR 样板（审查返修 R2-F8、R2-F9、R1-F8）：只在 PGlite 上跑，EDGAR 用桩。
 let db: TestDb;
@@ -72,5 +72,41 @@ describe("noEgress（W-18，第三次审查 F13）", () => {
     expect(r.details?.ran).toEqual(expect.arrayContaining(["mailer", "heartbeat", "codex-mock"]));
     expect(r.details?.ran).not.toContain("selfCheck");
     expect(Object.keys(r.details?.errors as object)).toContain("selfCheck");
+    // 全部样板都跑过（第四次审查 F30）：账本、状态、EDGAR 失败、漏跑、表读写、网页角色也在，跑成了记进 ran，抛错记进 errors。
+    const touched = [...(r.details?.ran as string[]), ...Object.keys(r.details?.errors as object)];
+    for (const name of ["edgarFailure", "ledgerSample", "stateSample", "jobsSample", "tablesRoundtrip", "webRoleProbe"]) expect(touched, name).toContain(name);
+  });
+});
+
+describe("stateSample（W-03、W-22，第四次审查 F20、F29）", () => {
+  // 和锁定场景 state.json 一样：时钟 16:00，两条恢复指令都在 15:50 提交，核验过的那条 15:55 核验。
+  const clock = new Date("2027-01-05T16:00:00Z");
+  const seed = async (s: string) =>
+    db.as("test_migrator", async (q) => {
+      const ins = (verified: boolean) =>
+        q.query<{ id: string }>(
+          "insert into commands (scope, produced_by, kind, submitted_at, verify_status, verified_at) values ($1, 'fixture', 'resume', $2, $3, $4) returning id",
+          [s, "2027-01-05T15:50:00Z", verified ? "verified" : "pending", verified ? "2027-01-05T15:55:00Z" : null],
+        );
+      return { pending: (await ins(false)).rows[0]?.id ?? "", ok: (await ins(true)).rows[0]?.id ?? "" };
+    });
+  it("details 与锁定用例 foundation:state-transitions 一致；两段自检通过且不留残留", async () => {
+    const s = "e2e-state-sample";
+    const ids = await seed(s);
+    const ctx = { ...ctxFor(s, { real: false }), now: clock, scenario: { name: "state", step: "main", data: { pendingResume: ids.pending, verifiedResume: ids.ok } } } as unknown as JobContext;
+    const r = await stateSample(ctx);
+    expect(r).toEqual({ status: "ok", details: { afterBuy: "buy", afterAll: "all", autoResume: "auto-cannot-resume", unverifiedResume: "resume-needs-verified-command", verifiedResume: "none" } });
+    const rows = await db.as("test_migrator", async (q) => ({
+      commands: (await q.query<{ id: string; kind: string; exec_status: string }>("select id, kind, exec_status from commands where scope = $1", [s])).rows,
+      events: (await q.query<{ kind: string }>("select kind from state_events where scope = $1", [s])).rows.map((e) => e.kind).sort(),
+    }));
+    // 自检插入的过期恢复指令和暂停指令都在保存点里回滚了：只剩场景预置的两条。
+    expect(rows.commands.map((c) => [c.id, c.exec_status]).sort()).toEqual([[ids.ok, "done"], [ids.pending, "pending"]].sort());
+    expect(rows.events).toEqual(["pause", "pause", "resume"]);
+  });
+  it("没有场景给的指令编号（例如在 no-egress 里跑）：不抛错，恢复按找不到指令拒绝", async () => {
+    const ctx = { ...ctxFor("e2e-state-bare", { real: false }), now: clock, scenario: { name: "x", step: "main", data: {} } } as unknown as JobContext;
+    const r = await stateSample(ctx);
+    expect(r.details).toMatchObject({ afterAll: "all", verifiedResume: "resume-needs-verified-command" });
   });
 });

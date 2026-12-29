@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Queryable } from "@/lib/db/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
-import { cleanShadowDays, readDelivered, SHADOW_DAY_JOBS } from "./evidence";
+import { AUTH_MARKER, cleanShadowDays, heartbeatSince, parseAdminInput, readDelivered, SCAN_JOB, SCAN_SLOTS, scanSlot, SHADOW_DAY_JOBS, trialEvidence } from "./evidence";
 
 describe("交付开关（审查返修 R1-F10/R2-F2）", () => {
   it("仓库里的开关是 {\"delivered\": …} 对象：foundation 判为已交付，其余为未交付", () => {
@@ -46,8 +46,21 @@ describe("连续正常的 shadow 交易日（审查返修 R1-F11/R2-F3）", () =
         [s, `${day}T23:00:00Z`, `c-${day}-${job}`, job, expected, status, status === "pending" ? null : `${day}T23:05:00Z`],
       ),
     );
-  const fullDay = async (s: string, day: string) => {
+  // 美东时刻（一月是 UTC-5）开始、5 分钟后结束的一次成功扫描。
+  const scan = (s: string, day: string, hhmm: string) => {
+    const start = new Date(`${day}T${hhmm}:00-05:00`);
+    return owner((q) =>
+      q.query(
+        "insert into job_runs (scope, produced_by, created_at, cycle_id, job, expected, status, started_at, finished_at) values ($1, 'fixture', $2, $3, $4, true, 'ok', $2, $5)",
+        [s, start.toISOString(), `c-${day}-${hhmm}-scan`, SCAN_JOB, new Date(start.getTime() + 5 * 60_000).toISOString()],
+      ),
+    );
+  };
+  const scansAt = ["08:05", "12:05", "16:35", "20:05"];
+  // 一个正常的 shadow 交易日：三个日常任务各成功一次，四个扫描时段各扫过一次（第四次审查 F4 起扫描也是必要证据）。
+  const fullDay = async (s: string, day: string, skipScan?: string) => {
     for (const job of SHADOW_DAY_JOBS) await run(s, day, job);
+    for (const t of scansAt) if (t !== skipScan) await scan(s, day, t);
   };
 
   beforeAll(async () => {
@@ -95,7 +108,97 @@ describe("连续正常的 shadow 交易日（审查返修 R1-F11/R2-F3）", () =
     expect(await owner((q) => cleanShadowDays(q, failed, NOW))).toBe(0);
   });
 
+  it("三天日常任务都在、却一次披露都没扫：0 天（第四次审查 F4）", async () => {
+    const s = scope();
+    await shadowSince(s);
+    for (const d of DAYS) for (const job of SHADOW_DAY_JOBS) await run(s, d, job);
+    expect(await owner((q) => cleanShadowDays(q, s, NOW))).toBe(0);
+  });
+
+  it("某天缺一个扫描时段（16:30 那段停机）就截断；早于 08:00 的扫描不顶任何时段", async () => {
+    const gap = scope();
+    await shadowSince(gap);
+    await fullDay(gap, DAYS[0] as string);
+    await fullDay(gap, DAYS[1] as string, "16:35");
+    await fullDay(gap, DAYS[2] as string);
+    expect(await owner((q) => cleanShadowDays(q, gap, NOW))).toBe(1);
+
+    const early = scope();
+    await shadowSince(early);
+    for (const d of DAYS) await fullDay(early, d, d === DAYS[2] ? "08:05" : undefined);
+    await scan(early, DAYS[2] as string, "07:30");
+    expect(await owner((q) => cleanShadowDays(q, early, NOW))).toBe(0);
+    expect([scanSlot("07:59"), scanSlot("08:00"), scanSlot("16:29"), scanSlot("16:30"), scanSlot("23:59")]).toEqual([-1, 0, 1, 2, 3]);
+    expect(SCAN_SLOTS).toHaveLength(4);
+  });
+
   it("没切过 shadow：0 天", async () => {
     expect(await owner((q) => cleanShadowDays(q, scope(), NOW))).toBe(0);
+  });
+});
+
+describe("进 live 的试单证据（第四次审查 F3）", () => {
+  let db: TestDb;
+  let n = 0;
+  const scope = () => `e2e-trial-${++n}`;
+  const owner = <T,>(fn: (q: Queryable) => Promise<T>) => db.as("test_migrator", fn);
+  const trial = (s: string, status: string, at: string) =>
+    owner((q) => q.query("insert into trial_runs (scope, produced_by, status, updated_at) values ($1, 'fixture', $2, $3)", [s, status, at]));
+  const reconcile = (s: string, status: string, at: string) =>
+    owner((q) => q.query("insert into job_runs (scope, produced_by, cycle_id, job, status, finished_at) values ($1, 'fixture', $2, 'trading.reconcile', $3, $4)", [s, `c-${at}`, status, at]));
+  beforeAll(async () => {
+    db = await createTestDb("test");
+  }, 120_000);
+  afterAll(() => db.close());
+
+  it("对账成功但早于试单记成通过：不算账实相符（旧实现只看最近一次对账是不是 ok）", async () => {
+    const s = scope();
+    await reconcile(s, "ok", "2027-01-01T02:00:00Z");
+    await trial(s, "passed", "2027-01-02T15:00:00Z");
+    expect(await owner((q) => trialEvidence(q, s))).toEqual({ status: "passed", ledgerMatches: false });
+  });
+  it("试单通过之后又对账成功：相符；之后最近一次对账失败：不相符", async () => {
+    const s = scope();
+    await trial(s, "passed", "2027-01-02T15:00:00Z");
+    await reconcile(s, "ok", "2027-01-03T02:00:00Z");
+    expect(await owner((q) => trialEvidence(q, s))).toEqual({ status: "passed", ledgerMatches: true });
+    await reconcile(s, "failed", "2027-01-04T02:00:00Z");
+    expect((await owner((q) => trialEvidence(q, s))).ledgerMatches).toBe(false);
+  });
+  it("试单还没通过、或没有试单：不相符", async () => {
+    const s = scope();
+    await trial(s, "awaiting_settlement", "2027-01-02T15:00:00Z");
+    await reconcile(s, "ok", "2027-01-03T02:00:00Z");
+    expect(await owner((q) => trialEvidence(q, s))).toEqual({ status: "awaiting_settlement", ledgerMatches: false });
+    expect(await owner((q) => trialEvidence(q, scope()))).toEqual({ status: null, ledgerMatches: false });
+  });
+  it("心跳变绿只认 since 之后成功的心跳任务记录（第四次审查 F7）", async () => {
+    const s = scope();
+    const hb = (status: string, at: string) =>
+      owner((q) => q.query("insert into job_runs (scope, produced_by, cycle_id, job, status, finished_at) values ($1, 'fixture', $2, 'notify.heartbeat', $3, $4)", [s, `hb-${at}`, status, at]));
+    await hb("ok", "2027-01-05T14:00:00Z");
+    await hb("failed", "2027-01-05T16:00:00Z");
+    expect(await owner((q) => heartbeatSince(q, s, new Date("2027-01-05T15:00:00Z")))).toBe(false);
+    await hb("ok", "2027-01-05T17:00:00Z");
+    expect(await owner((q) => heartbeatSince(q, s, new Date("2027-01-05T15:00:00Z")))).toBe(true);
+  });
+});
+
+describe("管理命令的标准输入（第四次审查 F2）", () => {
+  const md = "| P16-1 | 自动买入 | runner | BTDR | 交易密钥 | 1000 | 2026-01-01 | 2030-01-01 | | 发起人 |";
+  it("没有 origin/main 那一段就是没有授权；只收日期和提交号形状的核对记录", () => {
+    expect(parseAdminInput('{"V-2":"2027-01-04","migration":"' + "a".repeat(40) + '","note":"x","n":1}')).toEqual({ attest: { "V-2": "2027-01-04", migration: "a".repeat(40) }, authorizationsMain: null });
+    expect(parseAdminInput("")).toEqual({ attest: {}, authorizationsMain: null });
+  });
+  it("有标记行时，后面的整段是 main 上的授权清单", () => {
+    const parsed = parseAdminInput(`{"V-11":"2027-02-01"}\n${AUTH_MARKER}\n# 授权清单\n${md}\n`);
+    expect(parsed.attest).toEqual({ "V-11": "2027-02-01" });
+    expect(parsed.authorizationsMain).toContain(md);
+    expect(parseAdminInput(`{}\n${AUTH_MARKER}\n  \n`).authorizationsMain).toBeNull();
+  });
+  it("admin.ts 不再读发布目录里的授权清单副本", () => {
+    const text = readFileSync(join(process.cwd(), "src/runner/admin.ts"), "utf8");
+    expect(text).not.toMatch(/docs\/ops\/authorizations\.md/);
+    expect(text).not.toMatch(/heartbeat\.ping/);
   });
 });

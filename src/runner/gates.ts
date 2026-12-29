@@ -71,6 +71,17 @@ export function modeGate(target: Mode, e: GateEvidence): string[] {
   return unmet;
 }
 
+/**
+ * deploy.sh 每次部署、启动 runner 之前（plan 第 11 节第 5 步、1.3"进入 watch"）：六个板块已交付，这次部署的提交有生产迁移收据。
+ * 不靠 --first-start 区分首次部署（第四次审查 F10）：每次都核对。心跳为绿要等启动之后看（admin.ts heartbeat-since）。
+ */
+export function deployGate(e: GateEvidence): string[] {
+  const unmet: string[] = [];
+  for (const m of WATCH_MODULES) if (!e.delivered[m]) unmet.push(`${m} 还没交付`);
+  if (!e.productionMigrated) unmet.push("这次部署的提交没有生产迁移收据（evidence.json 的 migration 不是这个提交号）");
+  return unmet;
+}
+
 export function followGate(target: FollowSwitch, e: GateEvidence): string[] {
   if (target === "off") return [];
   const unmet: string[] = [];
@@ -80,6 +91,8 @@ export function followGate(target: FollowSwitch, e: GateEvidence): string[] {
     if (!e.authorizations["P16-4"]) unmet.push("授权清单里没有第 16 节第 4 行（V-11）");
     // test 只对配置里登记的那一个测试账号开放（plan 1.3、Q6）；没登记就不能开（第二次审查 F10）。
     if (e.followTestAccount !== true) unmet.push("runner.env 里没有登记跟投测试账号（FOLLOW_TEST_PRIVY_USER_ID）");
+    // V-11 只跑一次（plan 第 10 节、第 16 节第 4 行）：中断后续跑可以再开 test，已有通过记录就不再开（第四次审查 F6）。
+    if (e.attestations["V-11"]) unmet.push("V-11 已有通过记录：只跑一次，不再打开 test");
     return unmet;
   }
   if (!e.attestations["V-11"]) unmet.push("跟投主网全链路（V-11）没有通过记录");
@@ -107,11 +120,14 @@ function matchesPlan(id: keyof typeof PLAN_ROWS, row: { operation: string; actor
   if (!/runner/i.test(row.actor)) return false;
   if (!/交易密钥/.test(row.permission)) return false;
   if (!want.resource.test(row.resource) || /测试/.test(row.resource)) return false;
-  const amount = /(\d+(?:\.\d+)?)/.exec(row.limit.replace(/,/g, ""));
-  if (!amount) return false;
-  const n = Number(amount[1]);
-  if (!(n > 0)) return false;
-  return want.maxLimit === undefined || n <= want.maxLimit;
+  // 上限一格里的每个数字都要看（第四次审查 F1）：「1 次，含费上限 300 USDC」的第一个数字是次数，不是金额。
+  // 紧跟"次"的是次数，其余是金额；至少要写出一个大于 0 的金额。有金额上限的行（试单、V-11）要求格子里出现的数字
+  // （次数也算）都不超过上限：分不清哪个是金额时按最大的算，宁可拒绝。
+  const found = [...row.limit.replace(/,/g, "").matchAll(/(\d+(?:\.\d+)?)(\s*次)?/g)];
+  const numbers = found.map((m) => Number(m[1]));
+  const amounts = found.filter((m) => !m[2]).map((m) => Number(m[1]));
+  if (!amounts.some((n) => n > 0)) return false;
+  return want.maxLimit === undefined || Math.max(...numbers) <= want.maxLimit;
 }
 
 /**
