@@ -26,7 +26,8 @@ describe("写入前预检", () => {
     expect(identityProblems({ databaseRole: "test_web", databaseProject: "ep-test-1" }, env)).toEqual(["后台连接的数据库角色是 undefined", "后台连接的数据库不是仓库变量登记的测试项目"]);
   });
   it("槽位模式：槽位或代际和预期不一致、CI 没给预期值都中止；一致才通过", () => {
-    const slots = { ...health, previewSchemaMode: "slots", slot: "pr_slot_03", generation: "7" };
+    // 第五轮审查 F4 改正：样例补上健康探针在槽位模式下必报的 sharedDatabaseVars: []（src/lib/health.ts 一直报这一项）；期望值不变。
+    const slots = { ...health, previewSchemaMode: "slots", slot: "pr_slot_03", generation: "7", sharedDatabaseVars: [] };
     expect(healthProblems(slots, { ...shaEnv, CI: "true", EXPECTED_PREVIEW_SLOT: "3", EXPECTED_PREVIEW_GENERATION: "7" })).toEqual([]);
     expect(healthProblems(slots, { ...shaEnv, CI: "true", EXPECTED_PREVIEW_SLOT: "3", EXPECTED_PREVIEW_GENERATION: "8" })).toHaveLength(1);
     expect(healthProblems(slots, { ...shaEnv, CI: "true", EXPECTED_PREVIEW_SLOT: "4", EXPECTED_PREVIEW_GENERATION: "7" })).toHaveLength(1);
@@ -120,5 +121,30 @@ describe("健康探针报的项目编号也和仓库变量比（a1 F28、a4 F7�
     expect(healthProblems({ ...withProjects, databaseProject: "ep-prod-9" }, e)).toEqual(["健康探针报的网页连接项目不是仓库变量登记的测试项目"]);
     expect(healthProblems({ ...withProjects, workerProject: null }, e)).toEqual(["健康探针报的后台连接项目不是仓库变量登记的测试项目"]);
     expect(healthProblems(health, e)).toEqual(["健康探针报的网页连接项目不是仓库变量登记的测试项目", "健康探针报的后台连接项目不是仓库变量登记的测试项目"]);
+  });
+});
+
+describe("槽位模式的 PR 预览不带共享库凭据（附录 B.4，第五轮审查 F4）", () => {
+  const slots = { ...health, previewSchemaMode: "slots", slot: "pr_slot_01", generation: "1", sharedDatabaseVars: [] };
+  const ciEnv = { ...shaEnv, CI: "1", EXPECTED_PREVIEW_SLOT: "1", EXPECTED_PREVIEW_GENERATION: "1" };
+  it("sharedDatabaseVars 为 []：通过", () => {
+    expect(healthProblems(slots, ciEnv)).toEqual([]);
+  });
+  it("报了 DATABASE_URL 或 WORKER_DATABASE_URL：中止，并写出名称", () => {
+    expect(healthProblems({ ...slots, sharedDatabaseVars: ["DATABASE_URL"] }, ciEnv)).toEqual([
+      "槽位模式的 PR 预览带着共享库凭据：DATABASE_URL（附录 B.4 要求 sharedDatabaseVars 为 []）",
+    ]);
+    expect(healthProblems({ ...slots, sharedDatabaseVars: ["DATABASE_URL", "WORKER_DATABASE_URL"] }, ciEnv)).toHaveLength(1);
+    expect(healthProblems({ ...slots, sharedDatabaseVars: ["WORKER_DATABASE_URL"] }, { ...shaEnv })).toHaveLength(1);
+  });
+  it("没报 sharedDatabaseVars 或不是数组：确认不了，中止", () => {
+    const { sharedDatabaseVars: _omit, ...noVars } = slots;
+    void _omit;
+    expect(healthProblems(noVars, ciEnv)).toEqual(["槽位模式下健康探针没报 sharedDatabaseVars，确认不了 PR 预览没带共享库凭据"]);
+    expect(healthProblems({ ...slots, sharedDatabaseVars: "DATABASE_URL" }, ciEnv)).toHaveLength(1);
+  });
+  it("integration 部署用共享测试库：带 DATABASE_URL 照旧放行", () => {
+    expect(healthProblems({ ...slots, sharedDatabaseVars: ["DATABASE_URL", "WORKER_DATABASE_URL"] }, { ...shaEnv, CI: "1", INTEGRATION: "true" })).toEqual([]);
+    expect(healthProblems({ ...health, previewSchemaMode: "shared", sharedDatabaseVars: ["DATABASE_URL"] }, shaEnv)).toEqual([]);
   });
 });

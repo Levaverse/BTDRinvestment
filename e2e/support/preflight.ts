@@ -4,6 +4,7 @@
 // CI 里开了槽位却没给预期值，同样中止。
 // 地基返修（a5）：plan 3.1 要"每个适配器都是 Mock"，所以按完整名单核对，缺一个也中止（R3 F14）；
 // 目标是远程部署（CI，或 BASE_URL 指向本机以外）时提交号必须给、必须相符；测试项目的预期主机任何时候都必须给（.env.example：缺了整轮中止）。
+// 第五轮审查 F4：槽位模式（非 integration）下 sharedDatabaseVars 必须报、必须是 []，否则中止。
 import { ADAPTERS } from "../../src/lib/adapters/mode";
 
 export type Health = Record<string, unknown>;
@@ -62,6 +63,11 @@ export function healthProblems(health: Health, env: PreflightEnv): string[] {
   const expectsSlot = Boolean(env.EXPECTED_PREVIEW_SLOT || env.EXPECTED_PREVIEW_GENERATION) && env.INTEGRATION !== "true";
   if (expectsSlot && health.previewSchemaMode !== "slots") out.push(`CI 预期这次部署用预览槽位，部署却报告 ${String(health.previewSchemaMode ?? "没有")}`);
   else if (health.previewSchemaMode === "slots" && env.INTEGRATION !== "true") {
+    // 第五轮审查 F4：附录 B.4 规定槽位模式的 PR 预览不带共享库凭据，健康探针的 sharedDatabaseVars 必须是 []；
+    // 报了任何一个名称（DATABASE_URL、WORKER_DATABASE_URL），或者没报这一项（确认不了），写入型验收都中止。
+    const shared = health.sharedDatabaseVars;
+    if (!Array.isArray(shared)) out.push("槽位模式下健康探针没报 sharedDatabaseVars，确认不了 PR 预览没带共享库凭据");
+    else if (shared.length) out.push(`槽位模式的 PR 预览带着共享库凭据：${shared.map(String).join("、")}（附录 B.4 要求 sharedDatabaseVars 为 []）`);
     if (!health.slot || !health.generation) out.push("槽位模式下没有槽位或代际");
     else if (env.EXPECTED_PREVIEW_SLOT || env.EXPECTED_PREVIEW_GENERATION) {
       if (slotNumber(health.slot) !== slotNumber(env.EXPECTED_PREVIEW_SLOT)) out.push("预览槽位与 preview-schema 状态登记的不一致");
