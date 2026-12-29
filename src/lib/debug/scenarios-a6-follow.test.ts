@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { allocateLargestRemainder } from "@/lib/money";
 import { createChain } from "@/lib/adapters/chain";
 import { mockTransport, type Script } from "@/lib/adapters/transport";
+import { expectedEta } from "../../../e2e/support/follow";
 import { applyVariant, loadScenario, mergeMocks, resolveValues, type Scenario, type ScenarioStep } from "./scenario";
 
 // 地基返修（a6）：follow-* 场景的夹具要和 plan 2.9、4.8 对得上（a6 通查 F20、F21、F22、F27）。
@@ -212,30 +213,78 @@ describe("follow-moved-in#used：先用掉这条充值记录的是另一条真�
 });
 
 // ---- 地基返修收尾（a6 返修报告"需要别的线配合"第 5 项，审计 F24）：Mock 公链可以声明高于最终确认块的链头 ----
-describe("follow-claim：区块已经出了、还没最终确认（a6 F24）", () => {
+describe("follow-claim：固定时钟上的公链时间线（a6 F24、F25，发起人 2026-12-29 定，报告第 6 条）", () => {
   const s = loadScenario("follow-claim");
-  const r = resolved(s);
-  const chainOf = (st: ScenarioStep) => (mergeMocks(resolveValues(s.mocks, r.ctx), resolveValues(st.mocks ?? {}, r.ctx)).chain as Record<string, Script>)["8453"] as Script;
   const GOOD = "0x" + "e1ff".padStart(64, "0");
   const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-  const search = (st: ScenarioStep) => {
-    const now = new Date(r.stepClock(st));
-    const base = at(r.ctx.clock);
-    // 认领窗口：点"已跟投"前 20 分钟到点击后 1 小时（CR-005）；锁定用例在场景时钟这一刻登记。
-    return createChain(() => mockTransport(chainOf(st), () => now), { real: false }).usdcTransfersTo({
+  const tx = (tail: string) => "0x" + tail.padStart(64, "0");
+  const search = (sc: Scenario, st: ScenarioStep) => {
+    const rs = resolved(sc);
+    const now = new Date(rs.stepClock(st));
+    const base = at(rs.ctx.clock);
+    const chain = (mergeMocks(resolveValues(sc.mocks, rs.ctx), resolveValues(st.mocks ?? {}, rs.ctx)).chain as Record<string, Script>)["8453"] as Script;
+    // 认领窗口：点"已跟投"前 20 分钟到点击后 1 小时（CR-005）；登记时间就是场景时钟（e2e- 范围取场景时钟）。
+    return createChain(() => mockTransport(chain, () => now), { real: false }).usdcTransfersTo({
       chainId: 8453, to: "0x00000000000000000000000000000000000000b0", usdc: USDC,
       windowStart: new Date(base - 20 * 60_000).toISOString(), windowEnd: new Date(base + 60 * 60_000).toISOString(), amount: "500.00",
     });
   };
-  it("seen 步：链头 0x34 高于最终确认块 0x20，那笔转账（0x30）在查询范围里，只是没确认", async () => {
-    const res = await search(stepNamed(s, "seen"));
-    expect(res).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, blockNumber: 0x30, finalized: false }], windowFinalized: false, toBlock: 0x34 } });
-    if (!res.ok) return;
-    expect(res.value.transfers).toHaveLength(1);
-    expect(res.value.fromBlock ?? Infinity).toBeLessThanOrEqual(0x30);
+  it("场景时钟固定在常规时段：2027-02-03（周三）美东 10:00，锁定用例按这一刻算预计时间", () => {
+    expect(s.clock).toBe("2027-02-03T15:00:00Z");
+    expect(expectedEta(30, new Date(s.clock))).toBe("预计约 5 分钟内看到你的转账，再约 30 分钟确认到账");
   });
-  it("final 步：同一笔已最终确认", async () => {
-    expect(await search(stepNamed(s, "final"))).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, finalized: true }] } });
+  it("seen 步（15:55）：链头 0x30（15:45）就是那笔转账所在的块，最终确认块 0x2e（15:15），已看到、没确认，窗口也没结束", async () => {
+    const res = await search(s, stepNamed(s, "seen"));
+    expect(res).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, blockNumber: 0x30, blockTime: "2027-02-03T15:45:00.000Z", finalized: false }], windowFinalized: false, fromBlock: 0x2c, toBlock: 0x30 } });
+    if (res.ok) expect(res.value.transfers).toHaveLength(1);
+  });
+  it("final 步（16:32）：窗口到 16:00 的块 0x31 已最终确认，同一笔已确认；窗口前（0x2b）、窗口后（0x32）、别的币、别的地址都不算", async () => {
+    const res = await search(s, stepNamed(s, "final"));
+    expect(res).toMatchObject({ ok: true, value: { transfers: [{ txHash: GOOD, blockNumber: 0x30, finalized: true }], windowFinalized: true, fromBlock: 0x2c, toBlock: 0x31 } });
+    if (res.ok) expect(res.value.transfers).toHaveLength(1);
+  });
+  it("none 变体：窗口结束且已最终确认时一笔都没有；two 变体：同额两笔都在窗口里", async () => {
+    const none = applyVariant(s, "none");
+    for (const name of ["after-window", "after-window-2", "assigned", "assigned-again"]) {
+      expect(await search(none, stepNamed(none, name)), name).toMatchObject({ ok: true, value: { transfers: [], windowFinalized: true } });
+    }
+    const two = applyVariant(s, "two");
+    const res = await search(two, stepNamed(two, "after-window"));
+    expect(res).toMatchObject({ ok: true, value: { windowFinalized: true } });
+    if (res.ok) expect(res.value.transfers.map((t) => t.txHash)).toEqual([tx("e1f1"), tx("e1f2")]);
+  });
+  it("每一步的各块时间都按创世时刻固定（块 n = 03:45Z + n × 15 分钟），不随步骤时钟变；转账时间等于所在块的时间", async () => {
+    for (const sc of [s, ...Object.keys(s.variants).map((v) => applyVariant(s, v))]) {
+      const rs = resolved(sc);
+      for (const st of sc.steps) {
+        const chain = ((mergeMocks(resolveValues(sc.mocks, rs.ctx), resolveValues(st.mocks ?? {}, rs.ctx)).chain ?? {}) as Record<string, Script>)["8453"];
+        if (!chain) continue;
+        const t = mockTransport(chain, () => new Date(rs.stepClock(st)));
+        const block = async (tag: string) => JSON.parse((await t({ key: `rpc eth_getBlockByNumber:${tag}`, method: "POST", url: "x", headers: {}, timeoutMs: 1 })).text).result as { timestamp: string } | null;
+        expect(Number.parseInt((await block("0x30"))?.timestamp ?? "", 16) * 1000, `${sc.name} ${st.name}`).toBe(at("2027-02-03T15:45:00Z"));
+        expect(Number.parseInt((await block("0x2b"))?.timestamp ?? "", 16) * 1000).toBe(at("2027-02-03T14:30:00Z"));
+        const listed = JSON.parse((await t({ key: "rpc alchemy_getAssetTransfers", method: "POST", url: "x", headers: {}, body: JSON.stringify({ params: [{ fromBlock: "0x0" }] }), timeoutMs: 1 })).text) as { result: { transfers: Array<{ blockNum: string; metadata: { blockTimestamp: string } }> } };
+        for (const x of listed.result.transfers) expect(at(x.metadata.blockTimestamp)).toBe(at("2027-02-03T03:45:00Z") + Number.parseInt(x.blockNum, 16) * 900_000);
+      }
+    }
+  });
+  it("follow-* 带公链的场景都写了 mock timeline（固定时间线）：每一步链头不晚于步骤时钟，转账时间等于所在块的时间", async () => {
+    for (const name of ["follow-claim", "follow-claim-once", "follow-payout-verify"]) {
+      const base = loadScenario(name);
+      for (const sc of [base, ...Object.keys(base.variants).map((v) => applyVariant(base, v))]) {
+        const rs = resolved(sc);
+        for (const st of sc.steps) {
+          const chains = (mergeMocks(resolveValues(sc.mocks, rs.ctx), resolveValues(st.mocks ?? {}, rs.ctx)).chain ?? {}) as Record<string, Script>;
+          for (const [id, script] of Object.entries(chains)) {
+            const where = `${sc.name} ${st.name} ${id}`;
+            expect(script["mock timeline"], where).toBeDefined();
+            const t = mockTransport(script, () => new Date(rs.stepClock(st)));
+            await t({ key: "rpc eth_getBlockByNumber:latest", method: "POST", url: "x", timeoutMs: 1 });
+            await t({ key: "rpc alchemy_getAssetTransfers", method: "POST", url: "x", body: JSON.stringify({ params: [{ fromBlock: "0x0" }] }), timeoutMs: 1 });
+          }
+        }
+      }
+    }
   });
   it("跟投相关场景的每一步：列出的转账所在的块都已经出了（不高于这一步的链头）", () => {
     for (const name of ["follow-claim", "follow-claim-once", "follow-payout-verify", "trading-follow-chain"]) {

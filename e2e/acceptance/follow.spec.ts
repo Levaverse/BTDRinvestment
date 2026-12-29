@@ -17,6 +17,8 @@ type Row = Record<string, unknown>;
 const RECEIVER = "0x00000000000000000000000000000000000000B0";
 const KEY_A = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 const ref = async (r: Run, name: string) => (await r.read()).refs[name] ?? "";
+/** 场景 follow-claim 的时钟：2027-02-03（周三）美东 10:00，常规时段（报告第 6 条）。 */
+const CLAIM_AT = new Date("2027-02-03T15:00:00Z");
 
 test("follow:auth 没登录打开展示页和跟投页都转到登录页；没批准的人只看到申请说明，接口返回 403；跟投人 A 读 B 的数据返回 403", async ({ page, run }) => {
   await run.scenario("follow-base");
@@ -169,11 +171,14 @@ test("follow:claim 常规时段登记 Base、500.00：显示正在查找和预�
     await ui(page, "invest.claim").click();
     const main = page.locator("main");
     await expect(ui(main, "invest.claimSearching")).toBeVisible();
-    await expect(main).toContainText(expectedEta(30));
+    // 改正（发起人 2026-12-29 定，报告第 6 条、a6 F25）：场景 follow-claim 的时钟固定在常规时段 CLAIM_AT，
+    // e2e- 范围的登记时间取场景时钟，预计时间按这一刻算，不再取决于 CI 什么时候跑。
+    await expect(main).toContainText(expectedEta(30, CLAIM_AT));
     await expect(ui(main, "invest.mailNotice")).toBeVisible();
     const claims = await r.rows("follow_claims");
     expect(claims).toHaveLength(1);
     expect(claims[0]).toMatchObject({ status: "searching", amount: "500.000000" });
+    expect(new Date(String(claims[0]?.registered_at)).toISOString()).toBe(CLAIM_AT.toISOString());
     return String(claims[0]?.id);
   };
   const good = await run.child("good");

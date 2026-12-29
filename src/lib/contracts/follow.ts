@@ -53,6 +53,25 @@ export async function approvedFollowers(db: Queryable, scope: string): Promise<F
   );
 }
 
+/** e2e_runs.refs 里记场景时钟的键（src/lib/debug/run.ts 每次跑场景时写）。 */
+export const SCENARIO_CLOCK_REF = "~clock";
+
+/**
+ * 跟投登记的登记时间（W-01 一带，发起人 2026-12-29 定，报告第 6 条）：`live` 返回 null，由数据库 `now()` 写
+ * （live 的写入策略要求 `registered_at = now()`）；`e2e-` 范围取这次运行最近一次场景的时钟（`e2e_runs.refs` 的 "~clock"），
+ * 这样"常规时段登记"之类的结果不取决于 CI 什么时候跑；运行没登记或没跑过场景也返回 null。
+ * follow 的登记接口写 `registered_at = coalesce($n::timestamptz, now())`，页面上的预计时间也按同一个时刻算。
+ */
+export async function claimRegisteredAt(db: Queryable, scope: string): Promise<string | null> {
+  if (!scope.startsWith("e2e-")) return null;
+  const r = await db.query<{ clock: string | null }>("select refs ->> $2 as clock from e2e_runs where scope = $1", [scope, SCENARIO_CLOCK_REF]);
+  const clock = r.rows[0]?.clock ?? null;
+  if (clock === null) return null;
+  const at = new Date(clock);
+  if (Number.isNaN(at.getTime())) throw new Error("场景时钟读不出");
+  return at.toISOString();
+}
+
 const OPEN_CLAIM = ["searching", "seen", "pending_review", "confirmed"];
 export async function openClaims(db: Queryable, scope: string): Promise<FollowClaim[]> {
   const found = await db.query<Row>("select * from follow_claims where scope = $1 and status = any($2::text[]) order by registered_at, id", [scope, OPEN_CLAIM]);

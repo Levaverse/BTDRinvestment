@@ -6,6 +6,7 @@ import { withWorkerTransaction, workerConnectionUrl } from "@/lib/db/admin";
 import { connectionHost } from "@/lib/db/core";
 import { chooseWebConnection } from "@/lib/db/slots";
 import type { Queryable } from "@/lib/db/types";
+import { SCENARIO_CLOCK_REF } from "@/lib/contracts/follow";
 import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
 import { SimulatedCrash, type Clock, type JobContext, type JsonValue } from "@/lib/runner/types";
@@ -129,7 +130,9 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
   // 先核对请求本身（点名的步骤存在），再写任何数据：无效的请求不能先灌种子、记 seeded（a4 审计 F11）。
   const steps = typeof input.step === "string" ? scenario.steps.filter((s) => s.name === input.step) : scenario.steps;
   if (steps.length === 0) throw new DebugRequestError(400, "no-such-step");
-  const refs: Record<string, string> = {};
+  // "~clock" 记下这次运行最近一次场景的时钟（"now" 已换成当时的时刻）：e2e- 范围里网页写跟投登记时取它作登记时间
+  // （src/lib/contracts/follow.ts#claimRegisteredAt，发起人 2026-12-29 定，报告第 6 条）。它不是 "@名字"，不参与编号推导。
+  const refs: Record<string, string> = { [SCENARIO_CLOCK_REF]: scenario.clock };
   const ctxValues = { scope, clock: scenario.clock, refs };
   const seed = resolveValues(scenario.seed, ctxValues);
   const baseData = resolveValues(deepMerge(scenario.data, input.data ?? {}), ctxValues);

@@ -24,11 +24,18 @@ vi.mock("./scenario", async (importOriginal) => {
     seed: { system_state: [{ mode: "trial", pause_level: "none", updated_by: "fixture" }] },
     steps: [{ name: "again", jobs: [], transitions: [{ to: "watch", at: "2027-01-08T21:00:00.000Z" }, { to: "trial", at: "~clock-30m" }] }],
   });
-  return { ...orig, loadScenario: (name: string) => (name === "synthetic-transitions" ? { ...synthetic, clock: "2027-01-11T15:00:00Z" } : orig.loadScenario(name)) };
+  // 只有时钟的合成场景（登记时间取场景时钟的用例用；follow-claim 本身要预置 prices 板块的表）。
+  const clockOnly = orig.ScenarioSchema.parse({ name: "synthetic-claim-clock", label: "场景时钟", module: "foundation", clock: "2027-02-03T15:00:00Z", seed: {}, steps: [{ name: "seed", jobs: [] }] });
+  const synthetics: Record<string, typeof synthetic & { clock: string }> = {
+    "synthetic-transitions": { ...synthetic, clock: "2027-01-11T15:00:00Z" },
+    "synthetic-claim-clock": { ...clockOnly, clock: "2027-02-03T15:00:00Z" },
+  };
+  return { ...orig, loadScenario: (name: string) => synthetics[name] ?? orig.loadScenario(name) };
 });
 
 const { activeRunDb, cleanupRun, readBack, registerRun, runScenario, scenarioAdapters, SCENARIO_OPERATOR } = await import("./run");
 const { DebugRequestError } = await import("./errors");
+const { claimRegisteredAt } = await import("@/lib/contracts/follow");
 
 beforeAll(async () => {
   tdb = await createTestDb("test");
@@ -47,6 +54,20 @@ describe("runScenario", () => {
     expect(await count("sell_proposals", scope)).toBe(0);
     const run = await tdb.as("test_migrator", async (q) => (await q.query<{ seeded: string[] }>("select seeded from e2e_runs where scope = $1", [scope])).rows[0]);
     expect(run?.seeded).toEqual([]);
+  });
+});
+
+describe("e2e- 范围的跟投登记时间取场景时钟（发起人 2026-12-29 定，报告第 6 条）", () => {
+  it("跑过场景后 claimRegisteredAt 返回这次运行的场景时钟；没跑过场景、live 都返回 null（由数据库 now() 写）", async () => {
+    const scope = "e2e-decision-claim-clock";
+    await registerRun(scope);
+    const read = () => tdb.as("test_web", (q) => claimRegisteredAt(q, scope));
+    expect(await read()).toBeNull();
+    await runScenario({ scope, scenario: "synthetic-claim-clock", step: "seed" });
+    expect(await read()).toBe("2027-02-03T15:00:00.000Z");
+    // 场景时钟不进 "@名字" 的编号推导，读回里能看到它。
+    expect((await readBack(scope)).refs["~clock"]).toBe("2027-02-03T15:00:00Z");
+    expect(await tdb.as("test_web", (q) => claimRegisteredAt(q, "live"))).toBeNull();
   });
 });
 

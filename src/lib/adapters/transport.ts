@@ -31,6 +31,11 @@ export class UnscriptedRequestError extends Error {
  *   - 场景可以写一个高于 F 的链头：`rpc eth_getBlockByNumber:latest` 只写 `number`、不写 `timestamp`，L 就取它，F 不变。
  *     这样能表达"区块已经出了、还没最终确认"（地基返修收尾，a6 返修报告 F24）。L 低于 F 是场景写错，直接报错。
  * 锁定场景里的块号主要用来比"是否最终确认"；场景要别的时间线，就把那几个块（带 timestamp）明确写出来。
+ *
+ * 固定时间线（发起人 2026-12-29 定，报告第 6 条）：场景写了 `"mock timeline": { "body": { "genesis": "<ISO 时刻>" } }` 时
+ * （这个键不是请求，只给 Mock 读），没明确写出的块时间不再跟着步骤时钟走，一律是"创世时刻 + 块号 × 15 分钟"，每一步都一样。
+ * 这时链头 L 的时间不能晚于这一步的时钟（否则是场景写错，直接报错）；`alchemy_getAssetTransfers` 只回应请求里
+ * fromBlock 到 toBlock、且不高于链头的转账，每笔转账的 blockTimestamp 必须等于它所在块的时间（不等也是场景写错）。
  */
 export const MOCK_CHAIN_BLOCK_SECONDS = 900;
 const pickAt = (entry: ScriptedResponse | ScriptedResponse[] | undefined, now: Date): ScriptedResponse | undefined =>
@@ -43,18 +48,81 @@ function declaredHead(script: Script, now: Date): number | null {
   const n = Number.parseInt(String(r.number ?? ""), 16);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
-function syntheticBlock(script: Script, key: string, now: Date): ScriptedResponse | undefined {
-  const m = /^rpc eth_getBlockByNumber:(latest|0x[0-9a-f]+)$/.exec(key);
+/** 时刻写法：十六进制秒（真实接口的写法）或 ISO 时刻（场景里好读，例如 blockTimestamp）。读不出返回 null。 */
+function secondsOf(v: unknown): number | null {
+  if (typeof v !== "string") return null;
+  if (/^0x[0-9a-f]+$/i.test(v)) return Number.parseInt(v, 16);
+  const ms = new Date(v).getTime();
+  return Number.isNaN(ms) || !/^\d{4}-\d{2}-\d{2}T/.test(v) ? null : Math.floor(ms / 1000);
+}
+/** 固定时间线的键（不是请求键）。 */
+export const MOCK_TIMELINE_KEY = "mock timeline";
+/** 固定时间线的创世时刻（秒）：场景写了 "mock timeline" 才有。 */
+function genesisSeconds(script: Script, now: Date): number | null {
+  const entry = pickAt(script[MOCK_TIMELINE_KEY], now);
+  if (!entry) return null;
+  const ts = secondsOf((entry.body as { genesis?: unknown } | undefined)?.genesis);
+  if (ts === null) throw new Error("Mock 公链：mock timeline 的 genesis 读不出");
+  return ts;
+}
+/** 链头与最终确认块；场景没写最终确认块时返回 null。 */
+function chainTips(script: Script, now: Date): { head: number; finalized: number } | null {
   const finalizedEntry = script["rpc eth_getBlockByNumber"];
-  if (!m || finalizedEntry === undefined) return undefined;
+  if (finalizedEntry === undefined) return null;
   const f = Number.parseInt(String(resultOf(pickAt(finalizedEntry, now))?.number ?? ""), 16);
-  if (!Number.isSafeInteger(f) || f <= 0) return undefined;
+  if (!Number.isSafeInteger(f) || f <= 0) return null;
   const head = declaredHead(script, now) ?? f;
   if (head < f) throw new Error(`Mock 公链：链头 0x${head.toString(16)} 低于最终确认块 0x${f.toString(16)}`);
+  return { head, finalized: f };
+}
+/** 某块的时间（秒）：固定时间线按创世时刻往后数，否则按"链头是现在、往前每块 15 分钟"。 */
+function blockSeconds(script: Script, n: number, now: Date, head: number): number {
+  const genesis = genesisSeconds(script, now);
+  if (genesis !== null) return genesis + n * MOCK_CHAIN_BLOCK_SECONDS;
+  return Math.floor(now.getTime() / 1000) - (head - n) * MOCK_CHAIN_BLOCK_SECONDS;
+}
+function syntheticBlock(script: Script, key: string, now: Date): ScriptedResponse | undefined {
+  const m = /^rpc eth_getBlockByNumber:(latest|0x[0-9a-f]+)$/.exec(key);
+  if (!m) return undefined;
+  const tips = chainTips(script, now);
+  if (!tips) return undefined;
+  const { head } = tips;
+  if (genesisSeconds(script, now) !== null && blockSeconds(script, head, now, head) > Math.floor(now.getTime() / 1000)) {
+    throw new Error(`Mock 公链：链头 0x${head.toString(16)} 的时间晚于这一步的时钟 ${now.toISOString()}`);
+  }
   const n = m[1] === "latest" ? head : Number.parseInt(m[1] as string, 16);
   if (n > head) return { body: { jsonrpc: "2.0", id: 1, result: null } };
-  const ts = Math.floor(now.getTime() / 1000) - (head - n) * MOCK_CHAIN_BLOCK_SECONDS;
+  const ts = blockSeconds(script, n, now, head);
   return { body: { jsonrpc: "2.0", id: 1, result: { number: "0x" + n.toString(16), timestamp: "0x" + ts.toString(16) } } };
+}
+/** 固定时间线下的转账查询：只回应请求的块范围（且不高于链头），核对每笔转账的时间和它所在块一致。 */
+function transfersInRange(script: Script, picked: ScriptedResponse, reqBody: string | undefined, now: Date): ScriptedResponse {
+  const tips = chainTips(script, now);
+  if (!tips || genesisSeconds(script, now) === null) return picked;
+  const params = (() => {
+    try {
+      return ((JSON.parse(reqBody ?? "{}") as { params?: unknown[] }).params?.[0] ?? {}) as { fromBlock?: unknown; toBlock?: unknown };
+    } catch {
+      return {};
+    }
+  })();
+  const from = typeof params.fromBlock === "string" ? Number.parseInt(params.fromBlock, 16) : 0;
+  const to = Math.min(typeof params.toBlock === "string" ? Number.parseInt(params.toBlock, 16) : tips.head, tips.head);
+  const body = picked.body as { result?: { transfers?: Array<{ blockNum?: unknown; metadata?: { blockTimestamp?: unknown } }> } } & Record<string, unknown>;
+  const transfers = body?.result?.transfers;
+  if (!Array.isArray(transfers)) return picked;
+  for (const t of transfers) {
+    const n = Number.parseInt(String(t.blockNum ?? ""), 16);
+    const at = secondsOf(t.metadata?.blockTimestamp);
+    if (!Number.isSafeInteger(n) || at === null || at !== blockSeconds(script, n, now, tips.head)) {
+      throw new Error(`Mock 公链：转账的时间和它所在块 ${String(t.blockNum)} 的时间对不上`);
+    }
+  }
+  const kept = transfers.filter((t) => {
+    const n = Number.parseInt(String(t.blockNum), 16);
+    return n >= from && n <= to;
+  });
+  return { ...picked, body: { ...body, result: { ...body.result, transfers: kept } } };
 }
 
 export function mockTransport(script: Script, now: () => Date, calls: Array<{ key: string; body?: string }> = []): Transport {
@@ -85,6 +153,7 @@ export function mockTransport(script: Script, now: () => Date, calls: Array<{ ke
       picked = entry;
     }
     if (!picked) throw new UnscriptedRequestError(req.key);
+    if (req.key === "rpc alchemy_getAssetTransfers") picked = transfersInRange(script, picked, req.body, now());
     if (picked.timeout) return { status: 0, headers: {}, text: "", timedOut: true };
     const text = picked.rawBody !== undefined ? picked.rawBody : picked.body === undefined ? "" : JSON.stringify(picked.body);
     return { status: picked.http ?? 200, headers: { "content-type": picked.rawBody !== undefined ? "text/plain" : "application/json", ...(picked.headers ?? {}) }, text };
