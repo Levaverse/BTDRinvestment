@@ -27,7 +27,7 @@
 - `cycleHealthy`：推迟不算做完，跳过算做完（plan 1.4）。撤回：改 `src/lib/runner/job-runs.ts`。
 - `permissions()` 默认核对交易密钥；V-2 传 `"read"`。
 - F3 用追加迁移里的限制性策略收紧，不改已有迁移。
-- 写入前预检的后台角色也接受网页角色（预览没设 `WORKER_DATABASE_URL` 时会回落）。
+- 写入前预检的后台角色也接受网页角色（预览没设 `WORKER_DATABASE_URL` 时会回落）。（作废：a4 F13 起预检只认计划第 6 节的成对角色；第 8 轮 F2 起连共享测试库的预览也不再回落，见下面"第 8 轮审查返修"。）
 - F13 等发起人决定；分支没有 `switch -C`（会丢掉 9 个没推送的本地提交）。
 
 ## 第三次审查返修里的小决定（2026-12-29，可撤回）
@@ -149,3 +149,11 @@
   - **需要地基变更（由发起人定）**：要页面给出明确的拒绝文字，需要在计划第 14 节加一个名称（建议 `sell.rejected` | 卖出确认页 | text | 动态码无效，请重新输入），再按附录 B.4 生成冻结副本，锁定用例追加一句 `await expect(ui(main, "sell.rejected")).toBeVisible()`。`docs/plan.md` 本线不能改，先搁置。
 - **F4 地基 spec 的交付开关**：`skipUnlessDelivered("foundation")` 放在 `foundation.spec.ts` 顶层；首页健康的例外名单写死在 `e2e/support/delivered-gate.ts`（只有 `foundation: ["foundation:home-health"]`），地基开关关着时其余地基用例在 `beforeEach` 里跳过、首页健康照跑；业务板块照旧在文件这一层整份跳过。不另开一份首页健康的 spec：锁定 spec 只能是 `e2e/acceptance/<板块ID>.spec.ts`，`e2e/features/foundation/` 只在地基自己的 PR 里跑。附录 B.4 写的是"每份非地基的 spec 顶部只调用一次"，更严清单 S3 写的是"每份锁定 spec"；照更严的做，`required-tests.mjs` 对地基不查这一条，不冲突。撤回：删掉那一行调用，`delivered.ts` 改回只有 `test.skip`。
 
+
+## 第 8 轮审查返修（2026-12-29，可撤回）
+
+- **F1 工作流单测读哪一份**：`src/lib/testing/stage0-workflows.test.ts` 先看 `stage0/github/workflows/e2e.yml` 在不在，在就读它，不在就读 `.github/workflows/e2e.yml`。没有改成"只读 `.github/`"：E2 之前那里是模板原样，没有地基加的步骤，测试会变红。撤回：改回写死的暂存路径（E2 之后会让 `pnpm verify` 变红）。
+- **F2 共享测试库预览的后台连接**：`workerConnectionUrl` 在 `VERCEL_ENV=preview` 且没进槽位（`stage-0` 启用槽位之前、`PREVIEW_SCHEMA_MODE` 不设或 `shared`，以及原来就有的 `integration`、`manual-test`）时，必须有 `WORKER_DATABASE_URL`，缺了就报错，不回落到网页连接。依据：计划 3.1 连接表（`stage-0` 启用槽位之前走共享测试库）与第 6 节角色表（共享测试库的 `test_web` 配 `test_worker`）；预检本来就不接受 `test_web` 当后台。本机照旧回落（本机复验库靠 `LOCAL_DATABASE_ROLE` 切到 `test_worker`），槽位模式的 PR 预览照旧用槽位连接。`/api/health` 的 `workerProject` 这时报 `null`，预检按"后台连接项目不符"中止，不会先写一半。撤回：去掉 `src/lib/db/admin.ts` 条件里的 `|| !slotsActive(env)`，同时把交接报告第 3.1 节改回（不建议：会让写入型验收整轮中止）。
+- **F3 漏读提醒认哪一封**：新增场景约定"漏读提醒"（`docs/wiring.md`）：`disclosures.inbox` 的 `disclosure-missed` 提醒在 `params.messageId` 记 IR 邮件的 `Message-ID` 原样。选 `Message-ID` 而不是标题：它不是原文内容，且唯一；事件键的字符集（小写、数字、`:._-`）放不下 `<`、`@`，所以放在 `params`。场景 `disclosures-ir-first` 原来就分 `early`、`main` 两步，没改。撤回：删这条约定和用例里按 `messageId` 的两句（只剩"只有一条"，会放过提醒错一封的实现）。
+  - 举一反三：`follow-move-in-reminder` 原来没有 24 小时之前的一步，追加 `early`（时钟 −3h：到账 22 小时、登记 23 小时，两种读法都不满 24 小时），整份跑时它排在最前、不影响原来两步。
+- **F4 确认卖出的成交价**：用例按"挂在这张卖单上的成交"核对，只认交易所回的 `exec-sell` 一笔、32 股、2.98，且不低于下限 2.94。没有顺带断言卖后现金：计划没写卖出所得怎样记进账本（`trading:buy` 只定了买入一侧"成交明细加手续费"），写死 997.42 等于替 `trading` 定规则。

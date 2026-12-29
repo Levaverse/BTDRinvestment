@@ -733,3 +733,36 @@ suggest 项这一轮没做。
 1. 要不要给"动态码没通过"一个页面名称（F3，需要地基变更）：计划第 14 节名称表没有这样的名称，所以 `console:totp-late` 在页面上只能断言"不再显示等待核验、也不显示已核验"。建议加一行 `sell.rejected` | 卖出确认页 | text | 动态码无效，请重新输入，再生成冻结副本，锁定用例追加一句显示它。`docs/plan.md` 本线不能改，先搁置；不加的话现在的断言照样成立。
 2. `console` 交付时照"契约补充·W-21"写 `manual-sell` 指令的 `payload`：`tier`、`shares`、`priceFloor`、`confirmedPrice`、`expiresAt` 五项，建议用同样的值、调用时传任务时钟；`follow` 调 `judgePayoutDetail` 时两边都要填 `to`、`chainId`、`usdc`。
 3. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。
+
+## 第 8 轮审查返修（自动）
+
+第 8 轮审查（`local/review/stage-0/r8/receipt.json`，被审提交 `37e7dc7`，结论 `changes`）有 4 条必修（F1–F4），这一轮全部修掉。本轮由服务器上的循环自动发起，协调者不在场。从 `37e7dc7` 起只往后追加提交，没有改写已有提交。每条都先跑审查给的复现命令（四条在 `37e7dc7` 上都失败，问题确实存在），再改，再补修好后通过的用例；修完四条复现命令都通过。以计划为准：F2 按计划 3.1 连接表和第 6 节角色表改正了交接说明和实现。
+
+| # | 事项 | 结论 | 改动文件 | 用例 | 提交 |
+|---|---|---|---|---|---|
+| F1 | E2 动作 3 把 `stage0/github/workflows/e2e.yml` 移走之后，`stage0-workflows.test.ts` 加载时还去读暂存路径，交接后 `pnpm verify` 变红 | 已修。先看暂存文件在不在：在就读它（E2 之前 `.github/` 里是模板原样，没有地基加的步骤），不在就读移过去的 `.github/workflows/e2e.yml`。本机按 E2 动作 3 实际演练过一次：把两份暂存工作流复制进 `.github/workflows/`、删掉 `stage0/`，这份单测 12 条全过，之后原样还原。 | `src/lib/testing/stage0-workflows.test.ts` | "E2 动作 3 之后照样能跑（第 8 轮审查 F1）"三条：`F1 暂存文件还在时读暂存的那一份`、`F1 移走 stage0/ 之后读 .github/workflows/e2e.yml，内容就是地基加的那一份`、`F1 本文件不再在模块加载时写死暂存路径去读` | `9778eca` |
+| F2 | 第 3.1 节说 `WORKER_DATABASE_URL` 可以不设；共享测试库的地基预览于是回落到 `test_web`，写入型验收的预检因后台角色不符整轮中止 | 已修，以计划为准。计划 3.1 连接表写明 `stage-0`（启用槽位之前）连共享测试库，第 6 节角色表规定共享测试库的 `test_web` 配 `test_worker`。① 交接说明第 3.1 节第 4 步改为**必须设**，并写明没设时会怎样；② 实现：`workerConnectionUrl` 在没进槽位的预览（`PREVIEW_SCHEMA_MODE` 不设或 `shared`）缺这个变量就报错，不再回落到 `test_web`（原来只有 `integration`、`manual-test` 报错）；本机照旧回落（复验库靠 `LOCAL_DATABASE_ROLE` 切到 `test_worker`），槽位模式的 PR 预览照旧用槽位连接；③ 报告第 2 节第 15 条、`src/lib/env/spec.ts` 与 `.env.example` 的"缺了怎样"同步。改正了两条原先期望回落的单测（`admin.test.ts` 一条、`health.test.ts` 一条），用例里写了改正的理由；没有放松任何期望。 | `src/lib/db/admin.ts`、`src/lib/db/admin.test.ts`、`src/lib/health.test.ts`、`src/lib/env/spec.ts`、`.env.example`、`e2e/support/preflight.test.ts`、`docs/stage0-report.md` | `F2 连共享测试库的预览（stage-0 启用槽位之前）缺 WORKER_DATABASE_URL 时报错，不回落到 test_web`、`F2 本机没设后台连接时照旧回落到网页连接…`、`后台连接：…槽位模式的 PR 预览报槽位连接；生产不报`（改正）、`F2 后台连接回落成 test_web 时预检中止…`、`F2 交接报告把 WORKER_DATABASE_URL 写成必须设，不许省略` | `5acc8a8` |
+| F3 | `disclosures:ir-missing` 只看场景结束时有一条提醒：24 小时内就提醒了已补披露的邮件、却漏掉真正超时的那封，也能通过 | 已修，照计划 4.2"IR 邮件有而 EDGAR 24 小时内没有，产生一条提醒"。场景 `disclosures-ir-first` 本来就分两步，没改。用例改为逐步跑：`early`（邮件 `<ir-0002>` 到了 10 小时，EDGAR 还没有）之后必须**没有**提醒；`main` 之后只有一条，`params.messageId` 是真正超时的 `<ir-0001>`（到达 25 小时，EDGAR 仍没有），不是 24 小时内已补上 6-K 的 `<ir-0002>`；再跑一次 `main` 不重复。认是哪一封需要约定，接线表"场景约定"新增一条"漏读提醒"：`params.messageId` 记那封邮件的 `Message-ID` 原样。 | `e2e/acceptance/disclosures.spec.ts`、`docs/wiring.md` | `disclosures:ir-missing`（追加断言） | `c16cb81` |
+| F4 | `trading:sell-confirmed` 只核对发单限价和卖后股数，没有核对计划 4.5 要求的成交价不低于下限 | 已修，照计划 4.5"成交价不低于价格下限"。追加：挂在这张卖单上的成交（`fills.order_intent_id` 等于这条卖出意向，由 `trading.sell` 或 `trading.recover` 写入）只有交易所回的 `exec-sell` 一笔，32 股，价格就是实际成交价 2.98，不低于确认的下限 2.94；再跑的 `again` 一步不多记一笔。 | `e2e/acceptance/trading.spec.ts` | `trading:sell-confirmed`（追加断言） | `004d284` |
+
+**举一反三，这次顺带补的**
+1. F1 同一类（E2 交接之后还在读 `stage0/` 的地方）：全仓库搜了引用 `stage0/` 的代码和配置，只剩 `eslint.config.mjs` 的忽略项 `stage0/**`，目录删掉后它不起作用，不会出错；`.github/scripts/test/workflow-shape-cases.mjs` 在工作流移进去之后要同步核对，这一条照旧是维护者的 E2 动作（审查建议项 R5-F5，`.github/` 不归本轮改）。
+2. F2 同一份交接清单（第 3.1 节 Vercel Preview 的变量）逐项和预检（`e2e/support/preflight.ts`）、计划第 9 节对照：`DATABASE_URL`、`DEBUG_TOKEN`、`MOCK_SESSION_SECRET`、`AUTH_ADAPTER=mock`、`ADAPTER_MODE=mock`、`HEALTH_DEEP_ENABLED=1` 和仓库变量 `EXPECTED_DATABASE_HOST` 都一致，没有别的"可以不设"却会让预检中止的变量。顺带补上计划 3.1、第 9 节要求、而清单里原来没写的一步：启用槽位时把 `DATABASE_URL`、`WORKER_DATABASE_URL` 改成只给 `integration`、`manual-test` 的分支级变量并轮换旧密码，`manual-test` 另设分支级 `PREVIEW_SCHEMA_MODE=shared`（也就是审查建议项 R7-F5）。
+3. F2 同一个函数的调用方：`/api/health` 的 `workerProject`（`src/lib/health.ts`）和调试接口的身份读回（`src/lib/debug/run.ts#connectionProjects`、`#databaseIdentity`）都经 `workerConnectionUrl` 取连接，报错时前者报 `null`、后者让读回失败，预检都会中止，不会先写一半；`health.test.ts` 补了 `stage-0` 与槽位模式两种情况。
+4. F3 同一类锁定用例（时间窗口之前不该发生的事只看了最终结果）：`follow:moved-in` 的到账提醒原来只看跑完后有一条，场景 `follow-move-in-reminder` 追加 `early` 一步（时钟 −3h：到账 22 小时、登记 23 小时，两种读法都不满 24 小时），用例逐步核对 `early` 之后没有提醒、`first` 之后一条、`again` 之后仍是一条（提交 `457ec8c`）。`disclosures` 的其余六条（`unread-pause`、`resume`、`incomplete` 等）已经是逐步核对，不用补。
+5. F4 同一类锁定用例（执行确认过的卖出）：`trading:sell-denied` 能卖的两种（恰好 98%、上涨）原来只数发单次数，追加：账上只有 `exec-sell` 一笔、32 股、成交价分别为 2.98、3.19，都不低于下限 2.94；`trading:expiry` 到期后照常执行的确认卖出，成交价同样不低于 2.94（提交 `004d284`）。`trading:paused` 的确认卖出核对的是暂停闸门，场景的成交与 `sell-confirmed` 相同，没有另加。
+
+本节和决策文件"第 8 轮审查返修"一节，在本节所在的提交里。决策文件里第二次审查返修那条"写入前预检的后台角色也接受网页角色"标为作废。审查里其余建议项（R1-F20 到 R7-F6，R7-F5 已顺带补上）照旧延后，这一轮没动。
+
+**跑过的检查**（本机，不启动开发服务器，不跑 e2e）：`corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（typecheck、lint、63 个测试文件 1182 条、`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=33 findings=0`）；`node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=488 gaps=0 todo=0 unresolved=0`。改了的锁定用例这一轮没有在浏览器里跑（全量 e2e 只由 CI 跑）。
+
+**需要你决定**
+
+无。
+
+**需要你做的**
+1. Vercel 测试项目的 Preview 环境要有 `WORKER_DATABASE_URL`（`test_worker` 的池化连接串）（F2）。之前照原来的说明没设这个变量的，补上再重新部署 `stage-0`：本轮之后，没有它的共享库预览后台任务会报错，`/api/health` 的 `workerProject` 为 `null`，写入型验收在预检就中止。这个变量本来就在清单里，不是新变量。
+2. 启用槽位时照第 3.1 节第 4 步新补的那一条，把两条共享库凭据收窄到 `integration`、`manual-test`，并给 `manual-test` 设 `PREVIEW_SCHEMA_MODE=shared`。
+3. E2 动作 3 照旧：两份工作流 `mv` 进 `.github/workflows/`、删掉 `stage0/` 之后，`pnpm verify` 不会再因这份单测变红（F1）。
+4. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。
+5. `disclosures` 交付时按"场景约定·漏读提醒"在 `params.messageId` 写邮件的 `Message-ID`（F3）。
