@@ -79,6 +79,7 @@
         "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
         "amount": "200.00",
         "status": "mismatch",
+        "mismatch_reason": "short",
         "kind": "redemption",
         "redemption_id": "@payout-short-r",
         "tx_hash": "0xc2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"

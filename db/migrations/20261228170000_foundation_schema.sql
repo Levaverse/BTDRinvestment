@@ -534,6 +534,11 @@ create table payouts (
   status text not null check (status in ('pending', 'awaiting_chain', 'paid', 'mismatch', 'overpaid', 'frozen', 'void', 'settled')),
   tx_hash text,
   kind text not null default 'redemption' check (kind in ('redemption', 'refund', 'topup')),
+  -- 第六轮审查 F1（计划 4.8 follow:payout-verify、2.9 Q8）："金额不符"带原因：少付（short）核销了这笔转账、按差额生成补付单；
+  -- 收款地址、链、币种不对，转账早于付款单，金额或时间读不出，也是"金额不符"，但不核销、不生成补付单，交易编号不记在付款单上。
+  mismatch_reason text check (mismatch_reason in ('short', 'wrong-address', 'wrong-chain', 'wrong-token', 'before-sheet', 'unreadable')),
+  check ((status = 'mismatch') = (mismatch_reason is not null)),
+  check (mismatch_reason is null or mismatch_reason = 'short' or tx_hash is null),
   check (scope = 'live' or scope like 'e2e-%')
 );
 create table chain_checks (
@@ -597,8 +602,8 @@ create unique index follow_claims_tx_once on follow_claims (scope, chain_id, tx_
 create unique index follow_locks_one_current on follow_locks (scope) where is_current;
 create unique index redemptions_one_open on redemptions (scope, follower_id) where exec_status in ('pending', 'selling', 'payable');
 -- a4 审计 F4（原追加迁移 20261229082335，2026-12-29 并回引导迁移）：plan 2.9 Q8"一笔链上转账只能核销一张付款单"。少付（mismatch）时这笔转账已经核销了部分金额
--- （另生成补付单补差额），所以 mismatch 也算"已核销"：awaiting_chain（核对中，占着）、paid、mismatch、overpaid、settled。核对没通过、不核销的凭证
--- （收款地址、链、币种对不上，转账早于付款单等）不记 mismatch：付款单回到 pending，这笔交易编号不被占用；mismatch 只表示金额少付（plan 2.9"少付：显示'金额不符'"）。
+-- （另生成补付单补差额），所以少付的 mismatch 也算"已核销"：awaiting_chain（核对中，占着）、paid、mismatch、overpaid、settled。第六轮审查 F1 改正（照计划 4.8）：
+-- 收款地址或链不对、转账早于付款单等核对没通过的凭证也记 mismatch（mismatch_reason 不是 short），但不核销——表上的检查保证它们不记 tx_hash，所以不占这个唯一索引。
 create unique index payouts_tx_applied_once on payouts (scope, chain_id, tx_hash) where tx_hash is not null and status in ('awaiting_chain', 'paid', 'mismatch', 'overpaid', 'settled');
 create unique index payouts_one_current on payouts (scope, coalesce(redemption_id, refund_deposit_id, refund_claim_id), kind, version);
 create index commands_pending on commands (scope, kind, exec_status);

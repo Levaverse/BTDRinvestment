@@ -1081,6 +1081,7 @@ export type Database = {
           "follower_id": string | null;
           "id": string;
           "kind": string;
+          "mismatch_reason": string | null;
           "payout_address": string;
           "previous_id": string | null;
           "produced_by": string;
@@ -1101,6 +1102,7 @@ export type Database = {
           "follower_id"?: string | null;
           "id"?: string;
           "kind"?: string;
+          "mismatch_reason"?: string | null;
           "payout_address": string;
           "previous_id"?: string | null;
           "produced_by": string;
@@ -1121,6 +1123,7 @@ export type Database = {
           "follower_id"?: string | null;
           "id"?: string;
           "kind"?: string;
+          "mismatch_reason"?: string | null;
           "payout_address"?: string;
           "previous_id"?: string | null;
           "produced_by"?: string;

@@ -233,15 +233,38 @@ describe("测试库（test_web、test_worker）", () => {
     expect(r.rows.map((x) => x.rel).sort()).toEqual([...foundationTables()].sort());
   });
 
-  it("a4-F4 少付（mismatch）用过的转账不能再核销另一张付款单；回到 pending 的未核销凭证不占用", async () => {
+  it("a4-F4 少付（mismatch）用过的转账不能再核销另一张付款单；没核销的凭证不占用", async () => {
     await db.as("test_worker", async (q) => {
-      const sql = "insert into payouts (scope, produced_by, payout_address, chain_id, usdc_contract, amount, status, tx_hash) values ($1, 'fixture', 'payout-test', 1, 'contract-test', 10, $2, $3)";
-      expect(await rejected(q, sql, ["e2e-probe-2", "mismatch", "tx-under"])).toBeNull();
-      expect(await rejected(q, sql, ["e2e-probe-2", "paid", "tx-under"])).toMatch(/duplicate key/);
-      expect(await rejected(q, sql, ["e2e-probe-2", "pending", "tx-rejected"])).toBeNull();
-      expect(await rejected(q, sql, ["e2e-probe-2", "paid", "tx-rejected"])).toBeNull();
+      // 第六轮审查 F1：payouts 加了 mismatch_reason（status 为 mismatch 时必填），原来这条的少付行补上 short；其余断言不变。
+      const sql = "insert into payouts (scope, produced_by, payout_address, chain_id, usdc_contract, amount, status, tx_hash, mismatch_reason) values ($1, 'fixture', 'payout-test', 1, 'contract-test', 10, $2, $3, $4)";
+      expect(await rejected(q, sql, ["e2e-probe-2", "mismatch", "tx-under", "short"])).toBeNull();
+      expect(await rejected(q, sql, ["e2e-probe-2", "paid", "tx-under", null])).toMatch(/duplicate key/);
+      expect(await rejected(q, sql, ["e2e-probe-2", "pending", "tx-rejected", null])).toBeNull();
+      expect(await rejected(q, sql, ["e2e-probe-2", "paid", "tx-rejected", null])).toBeNull();
       // 不同范围互不影响。
-      expect(await rejected(q, sql, ["e2e-probe-3", "paid", "tx-under"])).toBeNull();
+      expect(await rejected(q, sql, ["e2e-probe-3", "paid", "tx-under", null])).toBeNull();
+    }, { commit: false });
+  });
+
+  it("第六轮审查 F1：收款地址或链不对、早于付款单也记金额不符（计划 4.8），但不核销——不记交易编号、不占唯一索引，也不挡这笔转账核销对的付款单", async () => {
+    await db.as("test_worker", async (q) => {
+      const sql = "insert into payouts (scope, produced_by, payout_address, chain_id, usdc_contract, amount, status, tx_hash, mismatch_reason) values ($1, 'fixture', 'payout-test', 1, 'contract-test', 10, $2, $3, $4)";
+      const s = "e2e-probe-f1";
+      // 不核销的金额不符：不能记交易编号。
+      for (const reason of ["wrong-address", "wrong-chain", "wrong-token", "before-sheet", "unreadable"]) {
+        expect(await rejected(q, sql, [s, "mismatch", "tx-wrong", reason]), reason).toMatch(/check constraint/);
+        expect(await rejected(q, sql, [s, "mismatch", null, reason]), reason).toBeNull();
+      }
+      // 金额不符必须写原因；别的状态不写原因；原因只能是这六种。
+      expect(await rejected(q, sql, [s, "mismatch", null, null])).toMatch(/check constraint/);
+      expect(await rejected(q, sql, [s, "paid", "tx-paid", "short"])).toMatch(/check constraint/);
+      expect(await rejected(q, sql, [s, "pending", null, "wrong-address"])).toMatch(/check constraint/);
+      expect(await rejected(q, sql, [s, "mismatch", null, "other"])).toMatch(/check constraint/);
+      // 那笔转错地址的转账还能核销它真正对得上的付款单；少付核销过的就不能再核销。
+      expect(await rejected(q, sql, [s, "paid", "tx-wrong", null])).toBeNull();
+      expect(await rejected(q, sql, [s, "mismatch", "tx-short", "short"])).toBeNull();
+      expect(await rejected(q, sql, [s, "paid", "tx-short", null])).toMatch(/duplicate key/);
+      expect(await rejected(q, sql, [s, "mismatch", "tx-short", "short"])).toMatch(/duplicate key/);
     }, { commit: false });
   });
 });

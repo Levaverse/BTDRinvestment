@@ -121,32 +121,56 @@ const USDC_AMOUNT = /^\d+\.\d{6}$/;
 const validTime = (v: string): boolean => typeof v === "string" && v !== "" && !Number.isNaN(new Date(v).getTime());
 
 /**
- * CH-06：付款核对——收款地址、链、币种对得上，转账时间晚于付款单生成，金额正好等于应付才"已付"；少付"金额不符"，多付"多付"。
- * 第五轮审查 F1：核对没通过的（收款地址、链、币种不符，转账早于付款单，金额或时间读不出）返回 "rejected"——不核销，
- * 付款单回到 `pending`，这笔交易编号不被占用（docs/wiring.md W-29、迁移里的 `payouts_tx_applied_once`）；`mismatch` 只留给少付。
+ * CH-06：付款核对（计划 2.9 Q8、4.8 follow:payout-verify）——收款地址、链、币种对得上，转账时间晚于付款单生成，金额正好等于应付才"已付"；
+ * 多付"多付"；其余都是"金额不符"：
+ * - 少付（`short`）：这笔转账算核销，按差额生成补付单（`topup`）。
+ * - 收款地址不对（`wrong-address`）、链不对（`wrong-chain`）、币种不对（`wrong-token`）、转账早于付款单（`before-sheet`）、
+ *   金额或时间读不出（`unreadable`）：也是"金额不符"，但不核销、不生成补付单，交易编号不记在付款单上（`applies: false`）。
+ * 第六轮审查 F1 改正：第五轮把后一类改成返回 "rejected"（不核销、付款单回到 pending），与计划 4.8 原文"收款地址或链不对、
+ * 时间早于付款单生成，变'金额不符'"相反；协调者按"计划为准"定，改回 "mismatch"，原因见 `judgePayoutDetail` 的 `reason`。
  * transfer.value 用公链适配器（usdcTransfersTo 的 TransferCandidate.value）的格式：USDC 金额、正好 6 位小数，例如 "619.000000"；
- * 不是这个格式（例如链上的原始整数）的不当作已付，也不当作少付。
+ * 不是这个格式（例如链上的原始整数）的不当作已付，也不当作少付（`unreadable`）。
  * chainId、usdc 两边都给时必须相同；只有一边给了也算对不上（核对不了链和币种就不核销）。
  */
-export type PayoutVerdict = "paid" | "mismatch" | "overpaid" | "rejected";
+export type PayoutVerdict = "paid" | "mismatch" | "overpaid";
+export type PayoutMismatchReason = "short" | "wrong-address" | "wrong-chain" | "wrong-token" | "before-sheet" | "unreadable";
+export type PayoutJudgement = {
+  verdict: PayoutVerdict;
+  /** 只在 verdict 为 "mismatch" 时有值，写进 payouts.mismatch_reason。 */
+  reason: PayoutMismatchReason | null;
+  /** 这笔转账是否核销这张付款单（记 tx_hash、占 payouts_tx_applied_once）：已付、多付、少付是；其余"金额不符"不是。 */
+  applies: boolean;
+  /** 少付时的差额（补付单金额），其余为 null。 */
+  topup: string | null;
+};
 type PayoutSide = { to: string; chainId?: number; usdc?: string };
-const sameChainAndToken = (a: PayoutSide, b: PayoutSide): boolean => {
-  if ((a.chainId === undefined) !== (b.chainId === undefined) || a.chainId !== b.chainId) return false;
+const sameAddress = (a: string, b: string): boolean => isAddress(a) && isAddress(b) && getAddress(a) === getAddress(b);
+const sameChain = (a: PayoutSide, b: PayoutSide): boolean => (a.chainId === undefined) === (b.chainId === undefined) && a.chainId === b.chainId;
+const sameToken = (a: PayoutSide, b: PayoutSide): boolean => {
   if ((a.usdc === undefined) !== (b.usdc === undefined)) return false;
   if (a.usdc === undefined || b.usdc === undefined) return true;
-  return isAddress(a.usdc) && isAddress(b.usdc) && getAddress(a.usdc) === getAddress(b.usdc);
+  return sameAddress(a.usdc, b.usdc);
 };
+const notApplied = (reason: Exclude<PayoutMismatchReason, "short">): PayoutJudgement => ({ verdict: "mismatch", reason, applies: false, topup: null });
+export function judgePayoutDetail(
+  payout: PayoutSide & { amount: string; createdAt: string },
+  transfer: PayoutSide & { value: string; blockTime: string },
+): PayoutJudgement {
+  if (!sameAddress(transfer.to, payout.to)) return notApplied("wrong-address");
+  if (!sameChain(payout, transfer)) return notApplied("wrong-chain");
+  if (!sameToken(payout, transfer)) return notApplied("wrong-token");
+  if (!validTime(transfer.blockTime) || !validTime(payout.createdAt)) return notApplied("unreadable");
+  if (new Date(transfer.blockTime) <= new Date(payout.createdAt)) return notApplied("before-sheet");
+  if (typeof transfer.value !== "string" || !USDC_AMOUNT.test(transfer.value)) return notApplied("unreadable");
+  const paid = new Decimal(transfer.value);
+  const due = new Decimal(payout.amount);
+  if (paid.eq(due)) return { verdict: "paid", reason: null, applies: true, topup: null };
+  if (paid.gt(due)) return { verdict: "overpaid", reason: null, applies: true, topup: null };
+  return { verdict: "mismatch", reason: "short", applies: true, topup: due.minus(paid).toFixed() };
+}
 export function judgePayout(
   payout: PayoutSide & { amount: string; createdAt: string },
   transfer: PayoutSide & { value: string; blockTime: string },
 ): PayoutVerdict {
-  if (!isAddress(transfer.to) || !isAddress(payout.to) || getAddress(transfer.to) !== getAddress(payout.to)) return "rejected";
-  if (!sameChainAndToken(payout, transfer)) return "rejected";
-  if (!validTime(transfer.blockTime) || !validTime(payout.createdAt)) return "rejected";
-  if (new Date(transfer.blockTime) <= new Date(payout.createdAt)) return "rejected";
-  if (typeof transfer.value !== "string" || !USDC_AMOUNT.test(transfer.value)) return "rejected";
-  const paid = new Decimal(transfer.value);
-  const due = new Decimal(payout.amount);
-  if (paid.eq(due)) return "paid";
-  return paid.lt(due) ? "mismatch" : "overpaid";
+  return judgePayoutDetail(payout, transfer).verdict;
 }

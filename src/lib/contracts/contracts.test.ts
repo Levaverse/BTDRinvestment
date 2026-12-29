@@ -386,6 +386,28 @@ describe("读取函数（真实表结构）", () => {
     });
   });
 
+  it("第六轮审查 F1：金额不符的付款单读回时带原因；少付带交易编号，地址不对、早于付款单的不带（计划 4.8）", async () => {
+    await w(async (q) => {
+      const t = "e2e-contracts-r6-mismatch";
+      const addr = "0x00000000000000000000000000000000000000c3";
+      const usdc = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+      const ins = "insert into payouts (scope, produced_by, version, payout_address, chain_id, usdc_contract, amount, status, mismatch_reason, tx_hash, redemption_id) values ($1, 'follow.payout', 1, $2, 8453, $3, 619, 'mismatch', $4, $5, $6)";
+      await q.query(ins, [t, addr, usdc, "short", "0x" + "f2".repeat(32), "00000000-0000-4000-8000-0000000000b1"]);
+      await q.query(ins, [t, addr, usdc, "wrong-address", null, "00000000-0000-4000-8000-0000000000b2"]);
+      await q.query(ins, [t, addr, usdc, "before-sheet", null, "00000000-0000-4000-8000-0000000000b3"]);
+      for (const read of [openPayouts, payoutHistory]) {
+        const got = (await read(q, t)).map((p) => [p.status, p.mismatchReason, p.txHash]).sort();
+        expect(got).toEqual([["mismatch", "before-sheet", null], ["mismatch", "short", "0x" + "f2".repeat(32)], ["mismatch", "wrong-address", null]]);
+      }
+    });
+    // 契约本身也拦：金额不符不带原因、别的状态带原因、不核销的带交易编号，都不合契约。
+    const ok = samples.payout;
+    expect(PayoutSchema.safeParse({ ...ok, status: "mismatch", mismatchReason: "short", txHash: "0x01" }).success).toBe(true);
+    expect(PayoutSchema.safeParse({ ...ok, status: "mismatch", mismatchReason: null }).success).toBe(false);
+    expect(PayoutSchema.safeParse({ ...ok, status: "paid", mismatchReason: "short" }).success).toBe(false);
+    expect(PayoutSchema.safeParse({ ...ok, status: "mismatch", mismatchReason: "wrong-chain", txHash: "0x01" }).success).toBe(false);
+  });
+
   it("地基返修 a3 F17：规则建议不能直接写成已确认；只有主动卖出、带一条已核验的卖出指令时才能", async () => {
     await w(async (q) => {
       const t = "e2e-contracts-a3-proposal";
