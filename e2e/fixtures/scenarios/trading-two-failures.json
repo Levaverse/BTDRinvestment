@@ -180,6 +180,16 @@
         "trading.recover",
         "trading.buy"
       ],
+      "seed": {
+        "scan_receipts": [
+          {
+            "scanned_at": "~clock+1430m",
+            "complete": true,
+            "latest_accession": "0001899123-27-000021",
+            "all_judged": true
+          }
+        ]
+      },
       "mocks": {
         "market": {
           "GET alpaca /v2/stocks/quotes/latest": {

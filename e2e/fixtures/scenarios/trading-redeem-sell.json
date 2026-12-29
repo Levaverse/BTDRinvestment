@@ -21,12 +21,12 @@
     "holder_ledger": [
       {
         "holder": "owner",
-        "available": "800.000000",
+        "available": "900.670000",
         "shares": "66"
       },
       {
         "holder": "@follower-a",
-        "available": "400.000000",
+        "available": "450.330000",
         "shares": "33"
       }
     ],
@@ -160,7 +160,7 @@
         "body": [
           {
             "asset": "USDC",
-            "free": "1000.00",
+            "free": "1351.00",
             "locked": "0",
             "freeze": "0"
           }
@@ -382,6 +382,16 @@
               "askPrice": "3.02",
               "askQty": "100"
             }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "1410.03",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
           }
         },
         "market": {

@@ -3269,7 +3269,36 @@
         "trading.recover",
         "trading.buy",
         "notify.deliver"
-      ]
+      ],
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "902.23",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "2027-02-03T15:29:30Z",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

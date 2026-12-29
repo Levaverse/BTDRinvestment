@@ -13,12 +13,12 @@
     "holder_ledger": [
       {
         "holder": "owner",
-        "available": "800.000000",
+        "available": "900.670000",
         "shares": "66"
       },
       {
         "holder": "@follower-a",
-        "available": "400.000000",
+        "available": "450.330000",
         "shares": "33"
       }
     ],
@@ -142,7 +142,7 @@
         "body": [
           {
             "asset": "USDC",
-            "free": "1000.00",
+            "free": "1351.00",
             "locked": "0",
             "freeze": "0"
           }
@@ -346,6 +346,27 @@
             "status": "accepted"
           }
         ]
+      },
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": [
+            {
+              "match": "clientOrderId=confirm-1-",
+              "body": {
+                "orderId": "o-open",
+                "status": "ACCEPTED",
+                "filledQty": "0"
+              }
+            },
+            {
+              "http": 400,
+              "body": {
+                "code": -2013,
+                "msg": "synthetic order does not exist"
+              }
+            }
+          ]
+        }
       }
     }
   }
