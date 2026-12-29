@@ -3,9 +3,59 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Queryable } from "@/lib/db/types";
 
-// 单元测试用的真实 PostgreSQL（PGlite，编译成 WASM 的 PostgreSQL）：照 migrate.yml 的复验库做法建角色，
-// 再以 <范围>_migrator 身份执行同一份迁移（角色占位按范围替换），所以 test_web、prod_web 等角色的行级权限与远端一致。
+// 单元测试用的真实 PostgreSQL：默认是 PGlite（编译成 WASM 的 PostgreSQL），verify 在任何工作树里都能直接跑；
+// 设了 TEST_POSTGRES_URL（只许本机回环地址，CI 里是 PostgreSQL 服务容器，plan 3.3）就连真正的 PostgreSQL 服务端。
+// 两种都照 migrate.yml 的复验库做法建角色，再以 <范围>_migrator 身份执行同一份迁移（角色占位按范围替换），
+// 所以 test_web、prod_web 等角色的行级权限与远端一致。连服务端时每次 createTestDb 先清掉上一次建的 schema 和角色，
+// 所以同一个库里的测试要一个文件一个文件地跑（CI 用 --no-file-parallelism）。
 export type Scope = "test" | "prod";
+
+/** 测试里直接用到的那部分数据库接口（PGlite 与 pg 的客户端都按这个形状包一层）。 */
+export type TestBackend = {
+  query<R = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<{ rows: R[]; affectedRows?: number }>;
+  exec(sql: string): Promise<unknown>;
+  close(): Promise<void>;
+};
+
+const ROLES = ["test_migrator", "test_web", "test_worker", "prod_migrator", "prod_web", "prod_worker"];
+const SCHEMAS = ["business_test", "business_prod", "business_test_backup", "business_prod_backup"];
+
+/** 只许连本机（CI 的服务容器也是 localhost）：这里会删 schema 和角色，绝不能指到共享库。 */
+export function localPostgresUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return /^postgres(ql)?:$/.test(u.protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** 清掉上一次建的 schema 与角色（服务端模式）。角色是整个集群共用的，先 drop owned 再 drop role。 */
+export const RESET_SQL = [
+  `drop schema if exists ${SCHEMAS.join(", ")} cascade;`,
+  ...ROLES.map((r) => `do $$ begin if exists (select 1 from pg_roles where rolname = '${r}') then execute 'drop owned by ${r} cascade'; execute 'drop role ${r}'; end if; end $$;`),
+].join("\n");
+
+async function openBackend(): Promise<TestBackend> {
+  const url = process.env.TEST_POSTGRES_URL;
+  if (!url) {
+    const pg = new PGlite();
+    return { query: (sql, params) => pg.query(sql, params), exec: (sql) => pg.exec(sql), close: () => pg.close() };
+  }
+  if (!localPostgresUrl(url)) throw new Error("TEST_POSTGRES_URL 只许指向本机的 PostgreSQL（localhost、127.0.0.1）");
+  const { Client } = await import("pg");
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  await client.query(RESET_SQL);
+  return {
+    query: async (sql, params) => {
+      const r = await client.query(sql, params);
+      return { rows: r.rows, affectedRows: r.rowCount ?? undefined };
+    },
+    exec: (sql) => client.query(sql),
+    close: () => client.end(),
+  };
+}
 
 const ROOT = process.cwd();
 
@@ -19,7 +69,7 @@ export function migrationSql(file: string, scope: Scope): string {
 }
 
 export type TestDb = {
-  pg: PGlite;
+  pg: TestBackend;
   scope: Scope;
   schema: string;
   /** 以某个角色在一个事务里执行；fn 抛错就回滚。viewer、followerId 写进 app.viewer、app.follower_id。 */
@@ -27,16 +77,17 @@ export type TestDb = {
   close(): Promise<void>;
 };
 
-export async function createTestDb(scope: Scope = "test"): Promise<TestDb> {
-  const pg = new PGlite();
+/** extraMigrations：在仓库的迁移之后再执行的 SQL（测试"以后的板块追加迁移"时用），同样以迁移角色执行。 */
+export async function createTestDb(scope: Scope = "test", opts: { extraMigrations?: string[] } = {}): Promise<TestDb> {
+  const pg = await openBackend();
   await pg.exec(readFileSync(join(ROOT, ".github/scripts/local-roles.sql"), "utf8"));
   const schema = `business_${scope}`;
-  for (const file of migrationFiles()) {
-    await pg.exec(`begin; set local role ${scope}_migrator; set local search_path to ${schema}, pg_catalog;\n${migrationSql(file, scope)}\ncommit;`);
+  for (const sql of [...migrationFiles().map((file) => migrationSql(file, scope)), ...(opts.extraMigrations ?? [])]) {
+    await pg.exec(`begin; set local role ${scope}_migrator; set local search_path to ${schema}, pg_catalog;\n${sql}\ncommit;`);
   }
   const wrap = (): Queryable => ({
     query: async <R,>(sql: string, params?: unknown[]) => {
-      const result = await pg.query<R>(sql, params as unknown[] | undefined);
+      const result = await pg.query<R>(sql, params);
       return { rows: result.rows, rowCount: result.affectedRows ?? result.rows.length };
     },
   });

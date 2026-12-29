@@ -22,6 +22,7 @@ export const ENV_VARS: readonly EnvVar[] = [
   { name: "PREVIEW_SLOT_DATABASE_URL", who: "开启预览槽位后 PR 预览的连接（preview_web，池化）", where: ["preview"], serverOnly: true, missing: "开启槽位时 PR 预览报错，不回落到共享测试库" },
   { name: "PREVIEW_SCHEMA_MODE", who: "预览槽位开关：slots 或不设（integration 照旧走共享库）", where: ["preview", "github"], serverOnly: true, missing: "按 shared 处理" },
   { name: "LOCAL_DATABASE_ROLE", who: "只给本机 PGlite 复验库：设 on 时网页事务切到 test_web、后台事务切到 test_worker", where: ["local"], serverOnly: true, missing: "不切角色；只在回环地址的库上生效" },
+  { name: "TEST_POSTGRES_URL", who: "只给 CI 的权限测试：本机 PostgreSQL 服务容器的超级用户连接（只许 localhost）；设了就用它代替 PGlite 跑单元测试", where: ["github"], serverOnly: true, missing: "单元测试用 PGlite" },
   { name: "DEBUG_TOKEN", who: "调试接口 x-debug-token 与预览登录页的调试口令；仓库 secret 与 Vercel Preview 同名", where: ["local", "preview", "github", "e2e"], serverOnly: true, missing: "/debug 与 /api/debug/* 一律 404" },
   { name: "MOCK_SESSION_SECRET", who: "Mock 登录签名 Cookie 的密钥（至少 32 字符）", where: ["local", "preview"], serverOnly: true, missing: "Mock 登录不可用" },
   { name: "AUTH_ADAPTER", who: "登录适配器：mock 或 privy；预览默认 mock，manual-test 与生产设 privy", where: ["local", "preview", "production"], serverOnly: true, missing: "非生产按 mock；生产按 privy（生产里 Mock 登录永远 404）" },

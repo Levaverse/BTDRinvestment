@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [main, integration]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 地基返修（审查 R1-F18，plan 3.3）：权限测试在 PostgreSQL 服务容器里用 prod_web、prod_worker、test_web、test_worker 实跑。
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm verify
+      - name: 权限测试（PostgreSQL 服务容器）
+        run: corepack pnpm exec vitest run src/lib/db/rls.test.ts --no-file-parallelism
+        env:
+          TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - run: corepack pnpm secrets

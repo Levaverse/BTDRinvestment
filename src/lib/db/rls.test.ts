@@ -1,5 +1,35 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createTestDb, rejected, type TestDb } from "@/lib/testing/pglite";
+
+/**
+ * 表结构规则：地基迁移建的 38 张表都在；每张表（含各板块以后追加的，例如 prices 的 price_readings）都有 scope 与 produced_by，
+ * 唯一键都含 scope。不按总表数卡，板块追加表不会让地基测试变红（审查返修 R2-F20）。返回不满足的地方。
+ */
+async function tableShapeProblems(db: TestDb): Promise<string[]> {
+  const problems: string[] = [];
+  const rows = await db.pg.query<{ table_name: string; cols: string[] }>(`
+    select table_name, array_agg(column_name::text) as cols from information_schema.columns
+    where table_schema = $1 and table_name in (select table_name from information_schema.tables where table_schema = $1 and table_type = 'BASE TABLE')
+    group by table_name`, [db.schema]);
+  const foundation = foundationTables();
+  if (foundation.length !== 38) problems.push(`地基迁移建了 ${foundation.length} 张表`);
+  const present = new Set(rows.rows.map((r) => r.table_name));
+  for (const t of foundation) if (!present.has(t)) problems.push(`${t} 不在`);
+  for (const r of rows.rows) for (const col of ["scope", "produced_by"]) if (!r.cols.includes(col)) problems.push(`${r.table_name} 没有 ${col}`);
+  const uniques = await db.pg.query<{ def: string; rel: string }>(`
+    select pg_get_indexdef(i.indexrelid) as def, c.relname as rel from pg_index i join pg_class c on c.oid = i.indrelid
+    join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and i.indisunique and not i.indisprimary`, [db.schema]);
+  for (const u of uniques.rows) if (!/\bscope\b/.test(u.def)) problems.push(`${u.rel} 的唯一键不含 scope`);
+  return problems;
+}
+
+/** 地基迁移文件里建的表（按 create table 数）。 */
+function foundationTables(): string[] {
+  const sql = readFileSync(join(process.cwd(), "db/migrations/20261228170000_foundation_schema.sql"), "utf8");
+  return [...sql.matchAll(/^create table (\w+)/gm)].map((m) => m[1] as string);
+}
 
 // plan 3.1"行级权限"的角色表，在真实 PostgreSQL（PGlite）里用 prod_web、prod_worker、test_web、test_worker 实跑。
 // 模板的迁移脚本没有类型声明：按路径动态导入，再标注它的签名。
@@ -153,18 +183,27 @@ describe("测试库（test_web、test_worker）", () => {
   });
 
   it("每张表都有 scope 与 produced_by 两列，唯一键都含 scope", async () => {
-    const rows = await db.pg.query<{ table_name: string; cols: string[] }>(`
-      select table_name, array_agg(column_name::text) as cols from information_schema.columns
-      where table_schema = 'business_test' and table_name in (select table_name from information_schema.tables where table_schema = 'business_test' and table_type = 'BASE TABLE')
-      group by table_name`);
-    expect(rows.rows.length).toBe(38);
-    for (const r of rows.rows) {
-      expect(r.cols, r.table_name).toContain("scope");
-      expect(r.cols, r.table_name).toContain("produced_by");
-    }
-    const uniques = await db.pg.query<{ def: string; rel: string }>(`
-      select pg_get_indexdef(i.indexrelid) as def, c.relname as rel from pg_index i join pg_class c on c.oid = i.indrelid
-      join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'business_test' and i.indisunique and not i.indisprimary`);
-    for (const u of uniques.rows) expect(u.def, u.rel).toMatch(/\bscope\b/);
+    expect(await tableShapeProblems(db)).toEqual([]);
   });
+});
+
+describe("板块追加迁移之后（审查返修 R2-F20）", () => {
+  const extra = (unique: string) => `create table price_readings (id uuid primary key default gen_random_uuid(), scope text not null, produced_by text not null, trading_day date not null, ${unique}, check (scope = 'live' or scope like 'e2e-%'));
+    alter table price_readings enable row level security;`;
+  it("追加一张合规的表：表结构检查照样通过（旧实现按总数 38 卡，会变红）", async () => {
+    const db = await createTestDb("test", { extraMigrations: [extra("unique (scope, trading_day)")] });
+    try {
+      expect(await tableShapeProblems(db)).toEqual([]);
+    } finally {
+      await db.close();
+    }
+  }, 120_000);
+  it("追加的表唯一键不含 scope：照样拦下", async () => {
+    const db = await createTestDb("test", { extraMigrations: [extra("unique (trading_day)")] });
+    try {
+      expect(await tableShapeProblems(db)).toEqual([expect.stringMatching(/^price_readings.*唯一键不含 scope$/)]);
+    } finally {
+      await db.close();
+    }
+  }, 120_000);
 });
