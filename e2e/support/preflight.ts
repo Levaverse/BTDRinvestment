@@ -1,0 +1,46 @@
+// 写入前预检的判断（e2e/support/global-setup.ts 调用）。纯函数，方便单测。
+// 网页连接和场景真正写入用的后台连接都要核对：角色是测试角色、项目是登记的测试项目（第二次审查 F19）。
+// 开了预览槽位（非 integration）时，槽位和代际要和 CI 从 preview-schema 状态里取出的预期值（EXPECTED_PREVIEW_SLOT、EXPECTED_PREVIEW_GENERATION）一致；
+// CI 里开了槽位却没给预期值，同样中止。
+export type Health = Record<string, unknown>;
+export type Identity = { databaseRole?: string; databaseProject?: string | null; workerRole?: string; workerProject?: string | null };
+export type PreflightEnv = Record<string, string | undefined>;
+
+const WEB_ROLES = ["test_web", "preview_web"];
+// 预览没设 WORKER_DATABASE_URL 时后台事务回落到网页连接（docs/stage0-report.md 第 2 节第 15 条），所以网页角色也认。
+const WORKER_ROLES = ["test_worker", "preview_worker", "test_web", "preview_web"];
+
+const slotNumber = (v: unknown): number | null => {
+  const m = /^(?:pr_slot_)?0*(\d+)$/.exec(String(v ?? ""));
+  return m ? Number(m[1]) : null;
+};
+
+export function healthProblems(health: Health, env: PreflightEnv): string[] {
+  const out: string[] = [];
+  if (!["preview", "local"].includes(String(health.environment))) out.push(`环境是 ${String(health.environment)}`);
+  if (env.DEPLOYMENT_SHA && health.revision !== env.DEPLOYMENT_SHA) out.push("部署的提交号与 DEPLOYMENT_SHA 不一致");
+  const adapters = (health.adapters ?? {}) as Record<string, string>;
+  const real = Object.entries(adapters).filter(([, mode]) => mode !== "mock").map(([name]) => name);
+  if (Object.keys(adapters).length === 0 || real.length) out.push(`有适配器不是 Mock：${real.join("、") || "读不到适配器"}`);
+  if (health.auth !== "mock") out.push("登录适配器不是 mock");
+  if (health.previewSchemaMode === "slots" && env.INTEGRATION !== "true") {
+    if (!health.slot || !health.generation) out.push("槽位模式下没有槽位或代际");
+    else if (env.EXPECTED_PREVIEW_SLOT || env.EXPECTED_PREVIEW_GENERATION) {
+      if (slotNumber(health.slot) !== slotNumber(env.EXPECTED_PREVIEW_SLOT)) out.push("预览槽位与 preview-schema 状态登记的不一致");
+      if (String(health.generation) !== String(env.EXPECTED_PREVIEW_GENERATION ?? "")) out.push("预览槽位的代际与 preview-schema 状态登记的不一致（槽位可能已经换给别的提交）");
+    } else if (env.CI) out.push("CI 里开了槽位却没有 EXPECTED_PREVIEW_SLOT、EXPECTED_PREVIEW_GENERATION，核对不了槽位和代际");
+  }
+  return out;
+}
+
+export function identityProblems(identity: Identity, env: PreflightEnv): string[] {
+  const out: string[] = [];
+  if (!WEB_ROLES.includes(String(identity.databaseRole))) out.push(`网页连接的数据库角色是 ${String(identity.databaseRole)}`);
+  if (!WORKER_ROLES.includes(String(identity.workerRole))) out.push(`后台连接的数据库角色是 ${String(identity.workerRole)}`);
+  const expected = env.EXPECTED_DATABASE_HOST?.split(".")[0]?.replace(/-pooler$/, "");
+  if (expected) {
+    if (identity.databaseProject !== expected) out.push("网页连接的数据库不是仓库变量登记的测试项目");
+    if (identity.workerProject !== expected) out.push("后台连接的数据库不是仓库变量登记的测试项目");
+  } else if (env.CI) out.push("CI 里没有 EXPECTED_DATABASE_HOST，核对不了测试项目");
+  return out;
+}

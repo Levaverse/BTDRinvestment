@@ -2,7 +2,7 @@ import "server-only";
 import { createAdapters, type MockLog, type MockSpec } from "@/lib/adapters";
 import { fixedClock } from "@/lib/adapters/clock";
 import { bindViewer } from "@/lib/auth/session";
-import { withWorkerTransaction } from "@/lib/db/admin";
+import { withWorkerTransaction, workerConnectionUrl } from "@/lib/db/admin";
 import type { Queryable } from "@/lib/db/types";
 import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
@@ -203,15 +203,18 @@ export async function liveCounts(): Promise<Record<string, number>> {
 }
 
 /** 预检用：数据库身份（角色名与项目编号，不含连接串）。 */
-export async function databaseIdentity(): Promise<{ databaseRole: string; databaseProject: string | null }> {
+/** 写入前预检（e2e/support/global-setup.ts）要核对的两条连接：网页事务和场景真正写入用的后台事务，各自的登录角色与项目编号。 */
+export async function databaseIdentity(): Promise<{ databaseRole: string; databaseProject: string | null; workerRole: string; workerProject: string | null }> {
   const { withWebTransaction } = await import("@/lib/db/server");
   const role = await withWebTransaction(async (db) => (await db.query<{ r: string }>("select current_user::text as r")).rows[0]?.r ?? "", { readOnly: true });
-  let project: string | null = null;
-  try {
-    const host = new URL(process.env.PREVIEW_SLOT_DATABASE_URL && process.env.PREVIEW_SCHEMA_MODE === "slots" ? process.env.PREVIEW_SLOT_DATABASE_URL : process.env.DATABASE_URL ?? "").hostname;
-    project = host.split(".")[0]?.replace(/-pooler$/, "") ?? null;
-  } catch {
-    project = null;
-  }
-  return { databaseRole: role, databaseProject: project };
+  const workerRole = await withWorkerTransaction(async (db) => (await db.query<{ r: string }>("select current_user::text as r")).rows[0]?.r ?? "", { readOnly: true });
+  const projectOf = (url: string | undefined): string | null => {
+    try {
+      return new URL(url ?? "").hostname.split(".")[0]?.replace(/-pooler$/, "") ?? null;
+    } catch {
+      return null;
+    }
+  };
+  const webUrl = process.env.PREVIEW_SLOT_DATABASE_URL && process.env.PREVIEW_SCHEMA_MODE === "slots" ? process.env.PREVIEW_SLOT_DATABASE_URL : process.env.DATABASE_URL;
+  return { databaseRole: role, databaseProject: projectOf(webUrl), workerRole, workerProject: projectOf(workerConnectionUrl()) };
 }
