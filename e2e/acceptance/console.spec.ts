@@ -3,7 +3,7 @@ import type { Locator } from "@playwright/test";
 import { expect, expectHealthyPage, test } from "../support/fixtures";
 import type { Run } from "../support/run";
 import { fillSecret } from "../support/secret";
-import { code, wrongCode } from "../support/totp";
+import { code, totpSequence, wrongCode } from "../support/totp";
 import type { LabelKey } from "../support/labels";
 import { easternMinute, nextSessionEnd } from "../support/time";
 import { nameOf, ui } from "../support/ui";
@@ -339,7 +339,10 @@ test("console:follower-approve 填 Privy 账号（格式不对显示格式不对
   await expect(ui(main, "followers.badFormat")).toBeVisible();
   await expect(ui(page, "followers.approve")).toBeDisabled();
   await ui(page, "followers.account").fill("did:privy:newfollower00000000000000");
-  await fillSecret(ui(page, "followers.code"), code());
+  // 第 10 轮审查 F1（改正，不放松断言）：这条用例批准、撤销两条指令都要核验通过；plan 4.6 核验时"占用这个周期（唯一约束）"，
+  // 两次都用 code() 落在同一个 30 秒周期时，照计划实现的核验会拒掉撤销那条。改为从同一个序列取码：周期不同、递增，都在提交时刻前后一个周期内。
+  const codes = totpSequence();
+  await fillSecret(ui(page, "followers.code"), await codes.next());
   await ui(page, "followers.approve").click();
   await expect(ui(main, "followers.submitted")).toBeVisible();
   await run.scenario("console-followers", { attempt: 2 });
@@ -353,7 +356,7 @@ test("console:follower-approve 填 Privy 账号（格式不对显示格式不对
   await expect(ui(rowB, "followers.revoke")).toBeVisible();
   // 地基返修 a5 F23：撤销批准真的能提交，而且同样要动态码：没填码不能提交；填码提交后是一条 revoke-follower 指令，核验后已核验。
   await expect(ui(rowB, "followers.revoke")).toBeDisabled();
-  await fillSecret(ui(rowB, "followers.code"), code());
+  await fillSecret(ui(rowB, "followers.code"), await codes.next());
   await ui(rowB, "followers.revoke").click();
   await expect(ui(main, "followers.submitted").first()).toBeVisible();
   const revoke = (await run.rows("commands")).filter((c) => c.kind === "revoke-follower");
@@ -428,14 +431,17 @@ test("console:payout-mark 付款单页列出待付款单；填交易编号、输
   await ui(open, "payouts.markPaid").click();
   expect((await run.rows("commands")).filter((c) => c.kind === "payout-proof")).toEqual([]);
   await ui(open, "payouts.txid").fill("0x" + "d9".repeat(32));
-  await fillSecret(ui(open, "payouts.code"), code());
+  // 第 10 轮审查 F1 举一反三（改正，不放松断言）：提交付款凭证、人工结清两条指令都要核验，用同一个周期的码时后一条按 plan 4.6 会被拒；
+  // 改为从同一个序列取码（上面历史交易编号那一次由页面直接拒绝、不落指令，不占周期，照旧用 code()）。
+  const codes = totpSequence();
+  await fillSecret(ui(open, "payouts.code"), await codes.next());
   await ui(open, "payouts.markPaid").click();
   await expect(ui(main, "payouts.waitingChain").first()).toBeVisible();
   expect((await run.rows("commands")).filter((c) => c.kind === "payout-proof")).toHaveLength(1);
   // 地基返修 a5 F23：多付那张的"人工结清"真的能提交，而且要动态码：没填码不能提交；填码提交后是一条 settle-manually 指令，指向这张付款单，核验后已核验。
   const over = main.locator("tr, li, section, article").filter({ has: ui(page, "payouts.settleManually") }).last();
   await expect(ui(over, "payouts.settleManually")).toBeDisabled();
-  await fillSecret(ui(over, "payouts.code"), code());
+  await fillSecret(ui(over, "payouts.code"), await codes.next());
   await ui(over, "payouts.settleManually").click();
   const settle = (await run.rows("commands")).filter((c) => c.kind === "settle-manually");
   expect(settle).toHaveLength(1);
