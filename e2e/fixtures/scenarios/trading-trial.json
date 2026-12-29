@@ -369,6 +369,26 @@
             }
           }
         }
+      },
+      "seed": {
+        "state_events": [
+          {
+            "kind": "mode",
+            "from_value": "trial",
+            "to_value": "watch",
+            "reason": "set-mode.sh",
+            "actor": "operator",
+            "at": "2027-01-08T21:00:00.000Z"
+          },
+          {
+            "kind": "mode",
+            "from_value": "watch",
+            "to_value": "trial",
+            "reason": "set-mode.sh",
+            "actor": "operator",
+            "at": "2027-01-11T14:30:00.000Z"
+          }
+        ]
       }
     }
   ]

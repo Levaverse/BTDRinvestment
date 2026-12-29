@@ -1058,7 +1058,7 @@
               "orderId": "o-1",
               "status": "FILLED",
               "filledQty": "32",
-              "avgFilledPrice": "2.98",
+              "avgFilledPrice": "3.19",
               "fee": "0.17"
             }
           },
@@ -1069,7 +1069,7 @@
                 {
                   "executionId": "exec-sell",
                   "qty": "32",
-                  "price": "2.98"
+                  "price": "3.19"
                 }
               ]
             }

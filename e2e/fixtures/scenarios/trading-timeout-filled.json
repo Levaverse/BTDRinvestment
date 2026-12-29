@@ -119,15 +119,25 @@
       "POST /sapi/v1/equity/order/place": {
         "timeout": true
       },
-      "GET /sapi/v1/equity/order/detail": {
-        "body": {
-          "orderId": "o-1",
-          "status": "FILLED",
-          "filledQty": "32",
-          "avgFilledPrice": "3.05",
-          "fee": "0.17"
+      "GET /sapi/v1/equity/order/detail": [
+        {
+          "match": "clientOrderId=scout-1-1-",
+          "body": {
+            "orderId": "o-1",
+            "status": "FILLED",
+            "filledQty": "32",
+            "avgFilledPrice": "3.05",
+            "fee": "0.17"
+          }
+        },
+        {
+          "http": 400,
+          "body": {
+            "code": -2013,
+            "msg": "synthetic order does not exist"
+          }
         }
-      },
+      ],
       "GET /sapi/v1/equity/trade/history": {
         "body": {
           "total": 1,
