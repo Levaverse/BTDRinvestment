@@ -60,11 +60,20 @@ export function receiptConfirms(receipt: unknown, expected: { usdc: string; to: 
   });
 }
 
-/** CH-06：付款核对——收款地址、金额正好等于应付、转账时间晚于付款单生成；少付"金额不符"，多付"多付"。 */
+const USDC_AMOUNT = /^\d+\.\d{6}$/;
+const validTime = (v: string): boolean => typeof v === "string" && v !== "" && !Number.isNaN(new Date(v).getTime());
+
+/**
+ * CH-06：付款核对——收款地址、金额正好等于应付、转账时间晚于付款单生成；少付"金额不符"，多付"多付"。
+ * transfer.value 用公链适配器（usdcTransfersTo 的 TransferCandidate.value）的格式：USDC 金额、正好 6 位小数，例如 "619.000000"；
+ * 不是这个格式（例如链上的原始整数）、时间读不出的，一律"金额不符"，不当作已付。
+ */
 export function judgePayout(payout: { to: string; amount: string; createdAt: string }, transfer: { to: string; value: string; blockTime: string }): "paid" | "mismatch" | "overpaid" {
-  if (!isAddress(transfer.to) || getAddress(transfer.to) !== getAddress(payout.to)) return "mismatch";
+  if (!isAddress(transfer.to) || !isAddress(payout.to) || getAddress(transfer.to) !== getAddress(payout.to)) return "mismatch";
+  if (!validTime(transfer.blockTime) || !validTime(payout.createdAt)) return "mismatch";
   if (new Date(transfer.blockTime) <= new Date(payout.createdAt)) return "mismatch";
-  const paid = new Decimal(transfer.value).div(1_000_000);
+  if (typeof transfer.value !== "string" || !USDC_AMOUNT.test(transfer.value)) return "mismatch";
+  const paid = new Decimal(transfer.value);
   const due = new Decimal(payout.amount);
   if (paid.eq(due)) return "paid";
   return paid.lt(due) ? "mismatch" : "overpaid";

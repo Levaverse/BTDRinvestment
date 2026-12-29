@@ -113,6 +113,9 @@ describe("读取函数（真实表结构）", () => {
       await q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, all_judged) values ($1, 'disclosures.scan', '2027-01-06T14:45:00Z', true, true)", [s]);
       expect(await latestScan(q, s, new Date("2027-01-06T15:00:00Z"))).toMatchObject({ complete: true });
       expect(await latestScan(q, s, new Date("2027-01-06T15:16:00Z"))).toEqual({ status: "unavailable", reason: "scan-stale" });
+      // 审查返修 R1-F7/R2-F12：扫描时间晚于现在的不算有效凭证。
+      expect(await latestScan(q, s, new Date("2027-01-06T14:44:59Z"))).toEqual({ status: "unavailable", reason: "scan-future" });
+      expect(await latestScan(q, s, new Date("2027-01-06T14:45:00Z"))).toMatchObject({ complete: true });
     });
   });
 

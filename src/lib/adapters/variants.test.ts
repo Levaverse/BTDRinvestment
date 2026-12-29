@@ -600,13 +600,22 @@ const cases: Array<[string, string, () => unknown]> = [
     expect(CIRCLE_NATIVE_USDC[8453]).toMatch(/^0x833589/i);
   }],
   ["CH-06", "付款正好等于应付才算已付；少付金额不符；早于付款单不核销", () => {
-    const exact = S<{ payout: { to: string; amount: string; createdAt: string }; transfer: { to: string; value: string; blockTime: string } }>("ch-payout-exact");
+    // 样例里的 value 是链上的原始整数；先像适配器一样换成 6 位小数的 USDC 金额再核对（审查返修 R1-F5）。
+    type Sample = { payout: { to: string; amount: string; createdAt: string }; transfer: { to: string; value: string; blockTime: string } };
+    const asAdapter = (x: Sample): Sample => ({ ...x, transfer: { ...x.transfer, value: hexToUsdc("0x" + BigInt(x.transfer.value).toString(16)) ?? "" } });
+    const exact = asAdapter(S<Sample>("ch-payout-exact"));
+    expect(exact.transfer.value).toBe("619.000000");
     expect(judgePayout(exact.payout, exact.transfer)).toBe("paid");
-    const short = S<typeof exact>("ch-payout-short");
+    const short = asAdapter(S<Sample>("ch-payout-short"));
     expect(judgePayout(short.payout, short.transfer)).toBe("mismatch");
-    const before = S<typeof exact>("ch-payout-before-sheet");
+    const before = asAdapter(S<Sample>("ch-payout-before-sheet"));
     expect(judgePayout(before.payout, before.transfer)).toBe("mismatch");
-    expect(judgePayout(exact.payout, { ...exact.transfer, value: "619010000" })).toBe("overpaid");
+    expect(judgePayout(exact.payout, { ...exact.transfer, value: "619.010000" })).toBe("overpaid");
+    // 原始整数不当作金额；时间读不出不当作晚于付款单（审查返修 R1-F5、R2-F11）。
+    expect(judgePayout(exact.payout, { ...exact.transfer, value: "619000000" })).toBe("mismatch");
+    expect(judgePayout(exact.payout, { ...exact.transfer, value: "619" })).toBe("mismatch");
+    expect(judgePayout(exact.payout, { ...exact.transfer, blockTime: "invalid" })).toBe("mismatch");
+    expect(judgePayout({ ...exact.payout, createdAt: "invalid" }, exact.transfer)).toBe("mismatch");
   }],
 ];
 

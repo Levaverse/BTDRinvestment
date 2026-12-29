@@ -15,6 +15,9 @@ export type ChainAdapter = {
   usdcTransfersTo(q: { chainId: number; to: string; usdc: string; windowStart: string; windowEnd: string; amount?: string }): Promise<ChainResult<ChainTransfer[]>>;
 };
 
+/** 一次查找最多翻多少页（每页最多 1000 条）；超过就判为不可用。 */
+export const MAX_TRANSFER_PAGES = 50;
+
 export function createChain(transports: (chainId: number) => Transport | null, opts: { real: boolean; endpoints?: Record<string, string> }): ChainAdapter {
   const cache = new Map<number, Transport | null>();
   const transportFor = (chainId: number) => {
@@ -45,7 +48,7 @@ export function createChain(transports: (chainId: number) => Transport | null, o
       if (!chain.ok) return chain;
       const pages: TransferCandidate[][] = [];
       let pageKey: string | null = null;
-      for (let i = 0; i < 50; i++) {
+      for (let i = 0; i < MAX_TRANSFER_PAGES; i++) {
         const params: Record<string, unknown> = { toAddress: getAddress(q.to), contractAddresses: [getAddress(q.usdc)], category: ["erc20"], fromBlock: "0x0", toBlock: "latest", withMetadata: true, maxCount: "0x3e8", excludeZeroValue: true };
         if (pageKey) params.pageKey = pageKey;
         const r = await rpc(q.chainId, "alchemy_getAssetTransfers", [params]);
@@ -56,6 +59,8 @@ export function createChain(transports: (chainId: number) => Transport | null, o
         pageKey = page.pageKey;
         if (!pageKey) break;
       }
+      // 翻到保护上限还有下一页：结果不完整，可能漏掉同额候选，按"不可用"处理，不认领（plan 3.1"翻到最后一页"）。
+      if (pageKey) return { ok: false, reason: "unavailable" };
       const finalizedBlock = await rpc(q.chainId, "eth_getBlockByNumber", ["finalized", false]);
       if (!finalizedBlock.ok) return finalizedBlock;
       const finalized = hexToNumber((finalizedBlock.body.result as { number?: unknown } | null)?.number);
