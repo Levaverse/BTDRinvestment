@@ -35,7 +35,7 @@ const ADDED: Record<string, { consumers: string[]; cases: string[]; why: string 
   "W-15": { consumers: ["follow"], cases: ["follow:settlement"], why: "G-g2-07 提现费与可提现" },
   "W-16": { consumers: ["trading"], cases: ["trading:follow-chain"], why: "G-g1-05 buy 步的扫描" },
   "W-19": { consumers: ["console"], cases: ["console:status"], why: "G-e1c-06 失败与中断的任务" },
-  "W-20": { consumers: ["trading"], cases: ["trading:follow-chain", "trading:pool-allocation", "trading:lock-wait"], why: "G-g1-05、G-g1-02 下单前的扫描回执" },
+  "W-20": { consumers: ["trading"], cases: ["trading:follow-chain", "trading:pool-allocation", "trading:lock-wait", "trading:permissions"], why: "G-g1-05、G-g1-02 下单前的扫描回执" },
   "W-21": { consumers: ["trading"], cases: ["trading:sell-denied"], why: "G-g1-03 作废并重问" },
   "W-22": { consumers: ["trading"], cases: TRADING_ORDER_JOBS, why: "G-e1c-05 下单前判暂停" },
   "W-26": { consumers: ["trading"], cases: ["trading:redeem-sell", "trading:redeem-guard", "trading:expiry"], why: "G-e1c-04 冻结快照的版本" },
