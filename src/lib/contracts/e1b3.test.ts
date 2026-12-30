@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Queryable } from "@/lib/db/types";
-import { credit, moveToPayable, payOutForPayout, payOutForPayoutOnChain, readLedger, redemptionSettlement, settleRedemptionLedger } from "@/lib/ledger/holder-ledger";
+import { credit, moveToPayable, payOutForPayout, payOutForPayoutOnChain, payOutForPayoutSheet, readLedger, redemptionSettlement, settleRedemptionLedger } from "@/lib/ledger/holder-ledger";
 import { enqueueAt, notificationTime } from "@/lib/notify/outbox";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 
@@ -39,8 +39,9 @@ describe("G3-a-08 W-04 notificationTime / enqueueAt：不存在的日历日期�
 
 describe("G3-a-04 W-33、W-29 payOutForPayoutOnChain：按（付款单、链、交易编号）绑定过账", () => {
   const tx = "0x" + "c4".repeat(32);
-  const sheet = async (q: Queryable, scope: string, id: string, chainId: number, amount = "619.00") =>
-    q.query("insert into payouts (id, scope, produced_by, payout_address, chain_id, usdc_contract, amount, status) values ($1, $2, 'fixture', 'payout-test', $3, 'contract-test', $4, 'awaiting_chain')", [id, scope, chainId, amount]);
+  // 付款单写明归属（follower_id）：E1b 收尾补修后过账要核对它。
+  const sheet = async (q: Queryable, scope: string, id: string, chainId: number, follower: string, amount = "619.00") =>
+    q.query("insert into payouts (id, scope, produced_by, follower_id, payout_address, chain_id, usdc_contract, amount, status) values ($1, $2, 'fixture', $5, 'payout-test', $3, 'contract-test', $4, 'awaiting_chain')", [id, scope, chainId, amount, follower]);
   const input = (scope: string, holder: string, payoutId: string, chainId: number, txHash = tx) =>
     ({ scope, holder, payoutId, chainId, txHash, sheetAmount: "619.00", transferred: "619.00", withdrawFee: "1.00", lockVersion: 1, producedBy: "follow.payouts" });
   const ids = { a: "00000000-0000-4000-8000-00000000c401", b: "00000000-0000-4000-8000-00000000c402", c: "00000000-0000-4000-8000-00000000c403" };
@@ -52,9 +53,9 @@ describe("G3-a-04 W-33、W-29 payOutForPayoutOnChain：按（付款单、链、�
         await credit(q, { ...base(s, h, `dep-${h}`), amount: "1240" });
         await moveToPayable(q, { ...base(s, h, `sale-${h}`), amount: "1240" });
       }
-      await sheet(q, s, ids.a, 8453);
-      await sheet(q, s, ids.b, 42161);
-      await sheet(q, s, ids.c, 8453);
+      await sheet(q, s, ids.a, 8453, A);
+      await sheet(q, s, ids.b, 42161, B);
+      await sheet(q, s, ids.c, 8453, B);
       expect(await payOutForPayoutOnChain(q, input(s, A, ids.a, 8453))).toEqual({ applied: true, posted: "620.000000" });
       // 同一张单、同一笔交易重跑：duplicate，不再扣。
       expect(await payOutForPayoutOnChain(q, input(s, A, ids.a, 8453, tx.toUpperCase().replace("0X", "0x")))).toEqual({ applied: false, duplicate: true, posted: "620.000000" });
@@ -98,6 +99,66 @@ describe("G3-a-09 W-33 redemptionSettlement：写入参数叫 at，读回的结�
       expect(r).not.toHaveProperty("at");
       await settleRedemptionLedger(q, { ...input, at: new Date("2027-03-06T15:00:00Z") });
       expect(await redemptionSettlement(q, s, "r-g3a09")).toMatchObject({ settledAt: "2027-03-05T15:00:00.000Z" });
+    });
+  });
+});
+
+// E1b 收尾核对（chk3 G3-a-04 没补好）：同单同链同交易重跑时换一个持有人，不能再过一次账。流水的唯一键带持有人
+// （scope, holder, kind, ref），只靠 ref 查重挡不住；还要核对付款单归属（payouts.follower_id 就是这位持有人）。
+describe("G3-a-04 收尾：付款单归属与同一凭证只过账一次（换持有人重跑、付款单不属于此人、付款单没有归属）", () => {
+  const tx = "0x" + "d4".repeat(32);
+  const C = "00000000-0000-4000-8000-0000000004c1";
+  const ids = { a: "00000000-0000-4000-8000-00000000d401", b: "00000000-0000-4000-8000-00000000d402", n: "00000000-0000-4000-8000-00000000d403", r: "00000000-0000-4000-8000-00000000d404" };
+  const sheet = (q: Queryable, scope: string, id: string, follower: string | null, kind = "redemption") =>
+    q.query("insert into payouts (id, scope, produced_by, follower_id, payout_address, chain_id, usdc_contract, amount, status, kind) values ($1, $2, 'fixture', $3, 'payout-test', 8453, 'contract-test', '619.00', 'awaiting_chain', $4)", [id, scope, follower, kind]);
+  const input = (scope: string, holder: string, payoutId: string, txHash = tx) =>
+    ({ scope, holder, payoutId, chainId: 8453, txHash, sheetAmount: "619.00", transferred: "619.00", withdrawFee: "1.00", lockVersion: 1, producedBy: "follow.payouts" });
+
+  it("payOutForPayoutOnChain：A 的单过账后换 B、C 重跑一律 payout-mismatch；不属于此人或没有归属的单先拒；账本只有一条流水", async () => {
+    await w(async (q) => {
+      const s = "e2e-g3a04-own";
+      for (const h of [A, B, C]) {
+        await credit(q, { ...base(s, h, `dep-${h}`), amount: "1240" });
+        await moveToPayable(q, { ...base(s, h, `sale-${h}`), amount: "1240" });
+      }
+      await sheet(q, s, ids.a, A);
+      await sheet(q, s, ids.b, A);
+      await sheet(q, s, ids.n, null);
+      expect(await payOutForPayoutOnChain(q, input(s, A, ids.a))).toEqual({ applied: true, posted: "620.000000" });
+      // 同单同链同交易重跑，换一个持有人：不能再过账。
+      await expect(payOutForPayoutOnChain(q, input(s, B, ids.a))).rejects.toMatchObject({ code: "payout-mismatch" });
+      await expect(payOutForPayoutOnChain(q, input(s, C, ids.a, tx.toUpperCase().replace("0X", "0x")))).rejects.toMatchObject({ code: "payout-mismatch" });
+      // 还没过过账的单，过账给不是它归属的持有人：拒绝。
+      await expect(payOutForPayoutOnChain(q, input(s, B, ids.b, "0x" + "d5".repeat(32)))).rejects.toMatchObject({ code: "payout-mismatch" });
+      // 付款单没有归属的跟投人：读不出归属，保守拒绝。
+      await expect(payOutForPayoutOnChain(q, input(s, A, ids.n, "0x" + "d6".repeat(32)))).rejects.toMatchObject({ code: "payout-mismatch" });
+      // 原持有人重跑照旧 duplicate。
+      expect(await payOutForPayoutOnChain(q, input(s, A, ids.a))).toEqual({ applied: false, duplicate: true, posted: "620.000000" });
+      const outs = (await q.query<{ holder: string; ref: string }>("select holder, ref from holder_ledger_moves where scope = $1 and kind = 'pay_out'", [s])).rows;
+      expect(outs).toEqual([{ holder: A, ref: `payout:${ids.a}:${tx}` }]);
+      expect(await row(q, s, A)).toMatchObject({ payable: "620.000000", paidOut: "620.000000" });
+      for (const h of [B, C]) expect(await row(q, s, h)).toMatchObject({ payable: "1240.000000", paidOut: "0.000000" });
+    });
+  });
+
+  it("payOutForPayout（原出口）与 payOutForPayoutSheet（退款单）：同一凭证换持有人重跑同样拒绝", async () => {
+    await w(async (q) => {
+      const s = "e2e-g3a04-own2";
+      await credit(q, { ...base(s, "owner", "dep-o"), amount: "100" });
+      for (const h of [A, B]) {
+        await credit(q, { ...base(s, h, `dep-${h}`), amount: "1240" });
+        await moveToPayable(q, { ...base(s, h, `sale-${h}`), amount: "1240" });
+      }
+      const old = { scope: s, payoutId: ids.a, txHash: tx, sheetAmount: "619.00", transferred: "619.00", withdrawFee: "1.00", lockVersion: 1, producedBy: "follow.payouts" };
+      expect(await payOutForPayout(q, { ...old, holder: A })).toEqual({ applied: true, posted: "620.000000" });
+      await expect(payOutForPayout(q, { ...old, holder: B })).rejects.toMatchObject({ code: "payout-mismatch" });
+      await sheet(q, s, ids.r, A, "refund");
+      const pay = (holder: string) => ({ scope: s, holder, payoutId: ids.r, chainId: 8453, txHash: "0x" + "d7".repeat(32), transferred: "619.00", actualWithdrawFee: "1.00", lockVersion: 1, producedBy: "follow.payouts" });
+      expect(await payOutForPayoutSheet(q, pay(A))).toMatchObject({ applied: true, kind: "refund", posted: "619.000000" });
+      await expect(payOutForPayoutSheet(q, pay(B))).rejects.toMatchObject({ code: "payout-mismatch" });
+      const outs = (await q.query<{ holder: string; ref: string }>("select holder, ref from holder_ledger_moves where scope = $1 and kind = 'pay_out' order by ref", [s])).rows;
+      expect(outs.map((r) => r.holder).sort()).toEqual([A, A, "owner"].sort());
+      expect(await row(q, s, B)).toMatchObject({ payable: "1240.000000", paidOut: "0.000000" });
     });
   });
 });

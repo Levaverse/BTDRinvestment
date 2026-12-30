@@ -274,3 +274,12 @@
   - 小决定二：发起人承担的提现费从发起人的**可用**转进**已付出**（`holder = owner`、`kind = pay_out`、`ref = payout-fee:<付款单编号>:<交易编号>`），不加流水种类、不加迁移：plan 2.8 CR-002 的"已付出（付款和退款，含提现费）"要含这笔钱，子账户合计才对得上。发起人可用不够时整笔拒绝 `insufficient`、跟投人一侧也不写，`follow` 记失败、下一轮再核。撤回：删发起人一侧那一段（提现费不进账本，对账时由发起人手工说明差额）。
   - 小决定三：**补付这次提现实际收的提现费也记在发起人名下**。答复只定了"跟投人不再收第二次"，但交易所对补付那次提现照收手续费，已付出要含它，跟投人一侧又不能扣，只能是发起人；少付本来也是发起人付款时造成的。撤回：`PAYOUT_FEE_BEARER.topup` 不变（跟投人一侧仍为 0），对 `topup` 跳过发起人一侧的过账。
   - 小决定四：实际提现费 `actualWithdrawFee` 由调用方传（登记凭证时那条链的 W-15 `NetworkConfig.withdrawFee`），为 0 时不写发起人流水；赎回单不用它（以结算快照为准，网络费在结算后变了也不追补跟投人）。撤回：改为另读交易所的提现记录里的实际手续费（要新的适配器出口，属地基变更）。
+
+## E1b 收尾补修（2026-12-30，可撤回）
+
+E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G3-b-02、G3-c-02 三条没补好；逐条补修的结论在 `docs/contract-gaps.md`"第三轮"一节这三条之后的"收尾核对后补"。
+
+- **G3-a-04 核对付款单归属，`follower_id` 为空也拒绝**：`payOutForPayoutOnChain`（连带 `payOutForPayoutSheet`）要求 `payouts.follower_id` 等于 `holder`（不分大小写），同一组（单、交易）已记给另一位持有人时拒绝 `payout-mismatch`；`payOutForPayout` 不读付款单，只补"同一组换持有人"的拒绝。锁定场景里的付款单都带 `follower_id`；地基单测的付款单 fixture 补上 `follower_id`（改正 fixture，期望不变）。撤回：删 `sheetOf` 的归属判断和两处"另一位持有人"判断（会重新允许换持有人重复过账）。
+- **G3-b-02 规定固定的原因码，并用 `details.decisionId` 与库时钟核对**：取代第三轮"只写出当天日期"的小决定。第二轮 `skipped` 的 `reason` 恰好是 `decision-exists:<YYYY-MM-DD>`，`details.decisionId` 指向当天那一条决策，那条决策的 `created_at` 在第一轮与第二轮的 `job_runs.created_at` 之间（三者都是数据库 `now()`；runner 在单独事务里先登记应跑任务，任务写的行一定更晚）。核对写成 `e2e/support/rules-once.ts#onceADayAgainProblems`，单测各种不该通过的跳过。`rules` 还没交付，不影响已交付的板块。撤回：锁定用例回到 `includes("2027-01-05")`，删 `rules-once.ts` 与契约补充的收尾一句。
+- **G3-c-02 部署上用 `node:worker_threads` 新线程跑 `restart` 起的那一段**，取代第三轮"不在部署上另起进程、改交付门禁"的小决定。工作线程有自己的 V8 隔离区与模块实例，等价于换进程（同一个函数实例里，不要求 runner 参与，不改调试入口与 runner 的分工）；没用子进程：Vercel 函数包里没有可以单独起的源码入口，Turbopack 认 `new Worker(new URL(...))` 并把工作线程入口连同依赖单独打包（本地 `corepack pnpm build` 产物里有 `[worker thread]-src_lib_debug_restart-worker_ts_*` 入口块，`server-only` 的抛错版没有进任何服务端块）。返回体加 `instance`、`isolation` 两项（只加字段，原有字段不变）；分段时先核对整个请求再写数据。单元测试里 `isolated` 换成 `freshModuleIsolation`（`vi.resetModules`），消息协议另用一个真的工作线程核对；第三轮的字符串门禁换成 `e2e/support/notify-restart.test.ts`（`notify` 交付后在 `verify` 里真的跑五步）。新增地基场景 `foundation-restart`，追加在 `foundation:run-scenario` 里核对部署上的真实路径（不新开用例编号）。撤回：路由与 `/debug` 动作改回直接调 `runScenario`，删 `restart-isolation.ts`、`restart-worker.ts`、`foundation-restart.json` 与两份锁定用例里追加的 `isolation` 断言。
+  - 风险（要发起人知道）：工作线程在 Vercel 上能否正常起，本地只能证明到"构建产物里有这个入口、入口块能在 Node 的工作线程里加载并回错误分类"；部署上的实跑由 CI 的 `foundation:run-scenario` 在两个视口证明。若 CI 红在这一处，属于这一条的问题，不是 `notify` 的。

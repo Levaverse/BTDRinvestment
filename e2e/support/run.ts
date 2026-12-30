@@ -12,7 +12,10 @@ export function makeScope(info: TestInfo): string {
 export type JobRow = { job: string; status: string; reason: string | null; details: Record<string, unknown>; cycle_id: string; produced_by: string; finished_at: string | null };
 export type ReadBack = { scope: string; status: string; refs: Record<string, string>; mockLog: Array<{ step: string; requests: Array<{ adapter: string; key: string; body: string | null }>; codex: number; mail: Array<{ to: string; subject: string; events: string[] }> }>; tables: Record<string, Array<Record<string, unknown>>> };
 export type CycleReport = { cycleId: string; jobs: Array<{ job: string; status: string; reason: string | null }> };
-export type RunResult = { scope: string; scenario: string; refs: Record<string, string>; cycles: CycleReport[] };
+// instance、isolation（E1b 收尾补修，chk3 G3-c-02）：跑这次请求的执行单元（thread 是工作线程号，主线程为 0；calls 是这份模块实例里第几次运行），
+// 以及哪几步在新的工作线程里跑过（restart: true 起的那一段；没有 restart 步时不出现）。
+export type RunInstance = { thread: number; calls: number };
+export type RunResult = { scope: string; scenario: string; refs: Record<string, string>; cycles: CycleReport[]; instance: RunInstance; isolation?: Array<{ steps: string[]; instance: RunInstance }> };
 export type Identity = "owner" | "follower" | "followerB" | "other";
 
 /** 调试接口（/api/debug/run）的客户端：请求经 page.request，所以登录 Cookie 与页面共享。 */

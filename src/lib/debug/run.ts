@@ -1,4 +1,5 @@
 import "server-only";
+import { threadId } from "node:worker_threads";
 import { createAdapters, type Adapters, type MockLog, type MockSpec } from "@/lib/adapters";
 import { fixedClock } from "@/lib/adapters/clock";
 import { bindViewer } from "@/lib/auth/session";
@@ -117,10 +118,26 @@ async function applyTransitions(scope: string, key: string, list: Array<{ to: "w
   });
 }
 
-export type RunResult = { scope: string; scenario: string; refs: Record<string, string>; cycles: CycleReport[] };
+/**
+ * instance：跑这次请求的执行单元（E1b 收尾补修，chk3 G3-c-02）。thread 是 node:worker_threads 的 threadId（主线程为 0），
+ * calls 是这份模块实例里 runScenario 被调用的次数（含这一次）。restart 步经 src/lib/debug/restart-isolation.ts 在新的工作线程里跑：
+ * 新线程有自己的 V8 隔离区和模块实例，读回的 thread 大于 0、calls 是 1，证明之前各步的进程内存没有带过来。
+ * isolation：这次请求里哪几步在新的隔离执行单元里跑过（没有 restart 步时不出现）。
+ */
+export type RunInstance = { thread: number; calls: number };
+export type RunResult = {
+  scope: string; scenario: string; refs: Record<string, string>; cycles: CycleReport[]; instance: RunInstance;
+  isolation?: Array<{ steps: string[]; instance: RunInstance }>;
+};
+export type RunInput = { scope: unknown; scenario: unknown; variant?: unknown; step?: unknown; attempt?: unknown; data?: Record<string, unknown>; steps?: unknown };
 
-/** 运行一个场景：第一次先灌它的种子，再按顺序跑步骤（给了 step 就只跑那一步）。 */
-export async function runScenario(input: { scope: unknown; scenario: unknown; variant?: unknown; step?: unknown; attempt?: unknown; data?: Record<string, unknown> }): Promise<RunResult> {
+let callsInThisInstance = 0;
+
+/**
+ * 核对一次运行请求、选出要跑的步骤，不写任何数据（a4 审计 F11）。steps 是内部入参（路由的请求格式里没有它，
+ * 只由 restart-isolation.ts 分段时传）：按给的名字依次选步骤；给了 step 就只跑那一步；都没给就跑全部。
+ */
+export async function selectRun(input: RunInput): Promise<{ scope: string; scenario: Scenario; steps: Scenario["steps"] }> {
   const scope = await ensureRegistered(input.scope);
   if (typeof input.scenario !== "string") throw new DebugRequestError(400, "scenario-required");
   let scenario: Scenario;
@@ -130,13 +147,31 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
     throw new DebugRequestError(400, error instanceof Error ? error.message : "bad-scenario");
   }
   // 先核对请求本身（点名的步骤存在），再写任何数据：无效的请求不能先灌种子、记 seeded（a4 审计 F11）。
-  const steps = typeof input.step === "string" ? scenario.steps.filter((s) => s.name === input.step) : scenario.steps;
+  let steps: Scenario["steps"];
+  if (Array.isArray(input.steps)) {
+    const picked = input.steps.map((name) => scenario.steps.find((s) => s.name === name));
+    if (picked.length === 0 || picked.some((s) => s === undefined)) throw new DebugRequestError(400, "no-such-step");
+    steps = picked as Scenario["steps"];
+  } else {
+    steps = typeof input.step === "string" ? scenario.steps.filter((s) => s.name === input.step) : scenario.steps;
+  }
   if (steps.length === 0) throw new DebugRequestError(400, "no-such-step");
   // 点名的任务都已在各板块的 jobs.ts 里登记（E1b G-g1-07、G-g1-05）：上游板块还没交付时（例如 disclosures.scan、rules.decide），
   // 照样先拒绝再写数据，回 400 与缺的任务名，不先灌种子、记 seeded 再由 runCycle 抛出没有分类的错误（路由只能回 500 internal）。
   const known = new Set(allJobs().map((j) => j.name));
   const undelivered = [...new Set(steps.flatMap((s) => s.jobs ?? []))].filter((name) => !known.has(name));
   if (undelivered.length) throw new DebugRequestError(400, `jobs-not-delivered:${undelivered.join(",")}`);
+  return { scope, scenario, steps };
+}
+
+/**
+ * 运行一个场景：第一次先灌它的种子，再按顺序跑步骤（给了 step 就只跑那一步）。在当前执行单元里跑，不看 restart 标记；
+ * 调试入口经 restart-isolation.ts#runScenarioRequest 调它，restart: true 的步骤由那里换到新的工作线程。
+ */
+export async function runScenario(input: RunInput): Promise<RunResult> {
+  callsInThisInstance += 1;
+  const instance: RunInstance = { thread: threadId, calls: callsInThisInstance };
+  const { scope, scenario, steps } = await selectRun(input);
   // "~clock" 记下这次运行最近一次场景的时钟（"now" 已换成当时的时刻）：e2e- 范围里网页写跟投登记时取它作登记时间
   // （src/lib/contracts/follow.ts#claimRegisteredAt，发起人 2026-12-29 定，报告第 6 条）。它不是 "@名字"，不参与编号推导。
   const refs: Record<string, string> = { [SCENARIO_CLOCK_REF]: scenario.clock };
@@ -202,7 +237,7 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
       ]),
     );
   }
-  return { scope, scenario: scenario.name, refs, cycles };
+  return { scope, scenario: scenario.name, refs, cycles, instance };
 }
 
 const REDACT: Record<string, string[]> = { command_secrets: ["code"], disclosure_documents: ["body"] };

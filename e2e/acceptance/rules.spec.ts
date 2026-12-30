@@ -1,6 +1,7 @@
 import { skipUnlessDelivered } from "../support/delivered";
 import { expect, test } from "../support/fixtures";
 import type { Run } from "../support/run";
+import { onceADayAgainProblems } from "../support/rules-once";
 
 skipUnlessDelivered("rules");
 
@@ -196,7 +197,10 @@ test("rules:once-a-day 同一天重复运行只有一条结论", async ({ run })
   await ranOk(run, "first");
   const again = await run.jobIn("again", "rules.decide");
   expect(["ok", "skipped"], "again rules.decide").toContain(again.status);
-  expect(again.status === "ok" || String(again.reason ?? "").includes("2027-01-05"), `again rules.decide skipped 的原因：${String(again.reason)}`).toBe(true);
+  // E1b 收尾补修（chk3 G3-b-02）：只看 reason 含当天日期挡不住别的跳过原因。skipped 要确因当天已有决策：reason 恰好是
+  // decision-exists:2027-01-05、details.decisionId 指向当天那一条决策、那条决策写在第一轮登记之后第二轮登记之前（e2e/support/rules-once.ts）。
+  const first = await run.jobIn("first", "rules.decide");
+  expect(onceADayAgainProblems({ date: "2027-01-05", first, again, decisions: await run.rows("decisions") }), "again rules.decide").toEqual([]);
   expect(again.produced_by, "again rules.decide").toBe("foundation.run-cycle");
   expect(again.finished_at, "again rules.decide").toBeTruthy();
   expect((await run.rows("decisions")).filter((d) => day(d.decision_date) === "2027-01-05")).toHaveLength(1);

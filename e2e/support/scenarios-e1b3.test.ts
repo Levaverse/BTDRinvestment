@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadScenario } from "@/lib/debug/scenario";
@@ -126,7 +126,11 @@ describe("锁定用例的两处改正（G3-b-02、G3-b-04，发起人照推荐�
     expect(b).toContain('await ranOk(run, "first");');
     expect(b).toContain('const again = await run.jobIn("again", "rules.decide");');
     expect(b).toContain('expect(["ok", "skipped"], "again rules.decide").toContain(again.status);');
-    expect(b).toContain('again.status === "ok" || String(again.reason ?? "").includes("2027-01-05")');
+    // E1b 收尾补修（chk3 G3-b-02）：只看 reason 含当天日期的宽松核对换成 onceADayAgainProblems（固定原因、details 指向当天决策、决策写在第二轮之前）。
+    expect(b).not.toContain('String(again.reason ?? "").includes("2027-01-05")');
+    expect(b).toContain('const first = await run.jobIn("first", "rules.decide");');
+    expect(b).toContain('expect(onceADayAgainProblems({ date: "2027-01-05", first, again, decisions: await run.rows("decisions") }), "again rules.decide").toEqual([]);');
+    expect(supplement()).toContain("`reason` 恰好是 `decision-exists:<YYYY-MM-DD>`");
     expect(b).toContain('expect(again.produced_by, "again rules.decide").toBe("foundation.run-cycle");');
     expect(b).toContain('expect(again.finished_at, "again rules.decide").toBeTruthy();');
     expect(b).toContain('expect((await run.rows("decisions")).filter((d) => day(d.decision_date) === "2027-01-05")).toHaveLength(1);');
@@ -152,35 +156,18 @@ describe("锁定用例的两处改正（G3-b-02、G3-b-04，发起人照推荐�
   });
 });
 
-// G3-c-02：部署上换不了进程，"重启后计数不丢"由 notify 的单元测试经 runStepsWithRestart 证明。原来只写"notify 交付时补"，这里改成门禁。
-/** notify 交付了却没有重启证明时返回问题；files 是 src/features/notify 下单元测试的 [路径, 正文]。 */
-export function restartProofProblems(delivered: boolean, files: Array<[string, string]>): string[] {
-  if (!delivered) return [];
-  const ok = files.some(([, text]) => text.includes("runStepsWithRestart") && text.includes('"notify-fallback"') && text.includes('"restart"'));
-  return ok ? [] : ["notify 已交付，但 src/features/notify/ 下没有经 runStepsWithRestart 跑 notify-fallback 的 restart 步的单元测试（plan 4.7：第 3 次失败后重启，计数不丢）"];
-}
-function testFiles(dir: string): Array<[string, string]> {
-  if (!existsSync(join(ROOT, dir))) return [];
-  const out: Array<[string, string]> = [];
-  for (const name of readdirSync(join(ROOT, dir))) {
-    const p = `${dir}/${name}`;
-    if (statSync(join(ROOT, p)).isDirectory()) out.push(...testFiles(p));
-    else if (name.endsWith(".test.ts")) out.push([p, read(p)]);
-  }
-  return out;
-}
-describe("G3-c-02 notify:fallback 重启证明的交付门禁", () => {
-  it("判定函数：没交付不要求；交付了要有经 runStepsWithRestart 跑 notify-fallback restart 步的测试", () => {
-    expect(restartProofProblems(false, [])).toEqual([]);
-    expect(restartProofProblems(true, [])).toHaveLength(1);
-    expect(restartProofProblems(true, [["src/features/notify/a.test.ts", 'await runScenario({ scenario: "notify-fallback", step: "restart" })']])).toHaveLength(1);
-    expect(restartProofProblems(true, [["src/features/notify/a.test.ts", 'await runStepsWithRestart({ scope, scenario: "notify-fallback" }, ["s1", "s2", "restart"])']])).toEqual([]);
-  });
-  it("按 delivered/notify.json 的实际值核对 src/features/notify/ 下的单元测试", () => {
-    const delivered = (JSON.parse(read("e2e/acceptance/delivered/notify.json")) as { delivered?: unknown }).delivered === true;
-    expect(restartProofProblems(delivered, testFiles("src/features/notify"))).toEqual([]);
-    // 门禁写进了接线说明（任务名一节的 restart 一段与第三轮契约补充）。
-    expect(read("docs/wiring.md")).toContain("E1b 第三轮 G3-c-02");
-    expect(supplement()).toContain("`notify:fallback` 重启证明的交付门禁");
+// G3-c-02：第三轮这里是查字符串的交付门禁（src/features/notify/ 下要有点名 runStepsWithRestart、notify-fallback、restart 的单测），
+// E1b 收尾核对（chk3）指出注释也能满足。收尾补修换成实际执行：调试入口把 restart 步放进新的工作线程（src/lib/debug/restart-isolation.ts），
+// 锁定验收读回 isolation 核对部署上的真实路径；notify 交付后 e2e/support/notify-restart.test.ts 在 verify 里真的跑 notify-fallback
+// 五步并断言计数保留、心跳恢复。这里只核对两处接线还在，证明本身在那两处。
+describe("G3-c-02 notify:fallback 的重启证明（收尾补修：实际执行，替换第三轮的字符串门禁）", () => {
+  it("调试入口与 /debug 的运行按钮都经 runScenarioRequest；锁定验收读回 restart 步的 isolation", () => {
+    expect(read("src/app/api/debug/run/route.ts")).toMatch(/return Response\.json\(await runScenarioRequest\(body\)\)/);
+    expect(read("src/app/debug/actions.ts")).toMatch(/await runScenarioRequest\(\{ scope, scenario:/);
+    expect(read("src/lib/debug/restart-isolation.ts")).toContain('new Worker(new URL("./restart-worker.ts", import.meta.url)');
+    expect(testBody("notify", "notify:fallback")).toContain("expect(restarted.isolation?.[0]?.instance.thread).toBeGreaterThan(0);");
+    expect(testBody("foundation", "foundation:run-scenario")).toContain("expect(fresh.isolation?.[0]?.instance.thread).toBeGreaterThan(0);");
+    expect(existsSync(join(ROOT, "e2e/support/notify-restart.test.ts"))).toBe(true);
+    expect(supplement()).toContain("`notify:fallback` 的 restart 步换新的执行单元");
   });
 });

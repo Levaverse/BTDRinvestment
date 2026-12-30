@@ -26,3 +26,14 @@ export async function runStepsWithRestart(input: Input, steps: string[]): Promis
   }
   return out;
 }
+
+/**
+ * E1b 收尾补修（chk3 G3-c-02）：调试入口 runScenarioRequest 的 isolated 在单元测试里的替身。部署上 restart 起的那一段在新的
+ * 工作线程里跑（src/lib/debug/restart-isolation.ts#runInWorker）；vitest 里起不了打包后的工作线程，这里 vi.resetModules() 后
+ * 重新导入调试入口再跑那一段，模块内存同样从头开始，数据库（vi.mock 的后台连接）与已登记的范围照旧。
+ */
+export const freshModuleIsolation = async (input: Parameters<typeof runScenario>[0] & { steps: string[] }): Promise<Report> => {
+  vi.resetModules();
+  const entry = await import("@/lib/debug/run");
+  return entry.runScenario(input);
+};

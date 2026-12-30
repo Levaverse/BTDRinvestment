@@ -359,7 +359,7 @@ describe("G2-g4-08 重复轮次与负向分支核对任务成功", () => {
     // E1b 第三轮返修（G3-b-02，照推荐改正）：第二轮允许以带当天日期原因的 skipped 结束；两轮都核对状态、来源和结束时刻。
     const once = testBody("rules", "rules:once-a-day");
     expect(once).toContain('await ranOk(run, "first");');
-    for (const kept of ['expect(["ok", "skipped"], "again rules.decide").toContain(again.status);', 'String(again.reason ?? "").includes("2027-01-05")', 'expect(again.produced_by, "again rules.decide").toBe("foundation.run-cycle");', 'expect(again.finished_at, "again rules.decide").toBeTruthy();']) expect(once).toContain(kept);
+    for (const kept of ['expect(["ok", "skipped"], "again rules.decide").toContain(again.status);', 'expect(onceADayAgainProblems({ date: "2027-01-05", first, again, decisions: await run.rows("decisions") }), "again rules.decide").toEqual([]);', 'expect(again.produced_by, "again rules.decide").toBe("foundation.run-cycle");', 'expect(again.finished_at, "again rules.decide").toBeTruthy();']) expect(once).toContain(kept);
     for (const id of ["rules:sell-scout", "rules:sell-others"]) expect(testBody("rules", id), id).toContain('await ranOk(r, "main");');
   });
 });

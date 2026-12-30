@@ -109,6 +109,20 @@ test("foundation:run-scenario 在 /debug 选场景地基自检并运行，任务
     healthy: false,
   });
   expect((await missed.rows("job_runs")).find((r) => r.job === "prices.daily")).toMatchObject({ status: "pending", expected: true });
+  // E1b 收尾补修（chk3 G3-c-02）：场景里 restart: true 的步骤在部署上换新的执行单元。普通步骤在函数的主线程里跑（thread 为 0）；
+  // restart 步在新的工作线程里跑（thread 大于 0），那份模块实例里是第一次运行（calls 为 1），任务照样由 runner 记下、成功。
+  const restart = await run.child("restart");
+  const plain = await restart.scenario("foundation-restart", { step: "main" });
+  expect(plain.isolation).toBeUndefined();
+  expect(plain.instance.thread).toBe(0);
+  const fresh = await restart.scenario("foundation-restart", { step: "restart" });
+  expect(fresh.isolation?.map((x) => x.steps)).toEqual([["restart"]]);
+  expect(fresh.isolation?.[0]?.instance.thread).toBeGreaterThan(0);
+  expect(fresh.isolation?.[0]?.instance.calls).toBe(1);
+  expect(fresh.cycles.map((c) => c.cycleId.split(":")[1])).toEqual(["restart"]);
+  const restartJob = await restart.jobIn("restart", "foundation.self-check");
+  expect(restartJob.status).toBe("ok");
+  expect(restartJob.produced_by).toBe("foundation.run-cycle");
 });
 
 test("foundation:run-scope-denied 用调试接口请求 live 范围返回 400，不写入任何数据", async ({ run }) => {

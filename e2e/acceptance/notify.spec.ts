@@ -50,7 +50,12 @@ test("notify:fallback 跨三个不同事件各明确失败一次：这一轮不�
   // 只有结果不明后重发的那一封（e2）标题注明"可能重复"（邮件带的事件键见 docs/wiring.md"邮件带的事件键"）。
   const s2 = await mailsIn(run, "s2");
   expect(s2.filter((m) => m.subject.includes("可能重复")).map((m) => m.events)).toEqual([["e2"]]);
-  await run.scenario("notify-fallback", { step: "restart" });
+  const restarted = await run.scenario("notify-fallback", { step: "restart" });
+  // E1b 收尾补修（chk3 G3-c-02，plan 4.7"第 3 次失败后重启"）：restart 步在部署上换新的执行单元——调试入口把它放进新的工作线程
+  // （src/lib/debug/restart-isolation.ts），新的模块实例里这是第一次运行，之前各步的进程内存带不过来。
+  expect(restarted.isolation?.map((x) => x.steps)).toEqual([["restart"]]);
+  expect(restarted.isolation?.[0]?.instance.thread).toBeGreaterThan(0);
+  expect(restarted.isolation?.[0]?.instance.calls).toBe(1);
   // E1b 返修（l2，G-g5-05）：restart、s5 两步在心跳之前各跑一次 foundation.self-check，这一轮除心跳自身之外有应跑且成功的任务
   // （W-19 cycleHealthy 要求至少一个应跑任务）；restart 不发心跳只能是因为跨事件的失败计数没丢，s5 恰好一次心跳证明成功投递后恢复。
   expect((await run.jobIn("restart", "foundation.self-check")).status).toBe("ok");

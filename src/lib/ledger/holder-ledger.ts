@@ -414,11 +414,12 @@ export async function payOutForPayout(
   await db.query("savepoint holder_ledger_payout");
   try {
     await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [m.scope, m.holder]);
-    const prior = (await db.query<{ ref: string }>(
-      "select ref from holder_ledger_moves where scope = $1 and kind = 'pay_out' and (ref like $2 or ref like $3)",
+    const prior = (await db.query<{ ref: string; holder: string }>(
+      "select ref, holder from holder_ledger_moves where scope = $1 and kind = 'pay_out' and (ref like $2 or ref like $3)",
       [m.scope, `payout:${m.payoutId}:%`, `payout:%:${tx}`],
     )).rows;
-    if (prior.some((r) => r.ref !== ref)) throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 或交易 ${tx} 已经按另一组核销过账`);
+    // E1b 收尾补修（G3-a-04）：流水唯一键带持有人，同一组（单、交易）换一个持有人也算"另一组"，拒绝，不再过一次账。
+    if (prior.some((r) => r.ref !== ref || r.holder !== m.holder)) throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 或交易 ${tx} 已经按另一组核销过账`);
     const result = await apply(db, "pay_out", { scope: m.scope, holder: m.holder, ref, reason: `付款单核销：${m.payoutId}`, lockVersion: m.lockVersion, producedBy: m.producedBy }, posted, "0", "payable = payable - $4::numeric, paid_out = paid_out + $4::numeric", [posted]);
     await db.query("release savepoint holder_ledger_payout");
     return { ...result, posted };
@@ -435,7 +436,9 @@ export async function payOutForPayout(
 //   - 流水的关联单号格式不变（payout:<付款单编号>:<交易编号（小写）>），同一单同一交易重跑 duplicate；
 //   - 同一张单已按另一笔交易过账，拒绝 payout-mismatch；同一交易编号已过账给另一张单时，只有那张单读得到、而且在另一条链上才放行，
 //     同链或读不到一律 payout-mismatch（保守：宁可拒绝，不重复过账）；
-//   - 金额、提现费、应付不够（insufficient）的规则与 payOutForPayout 相同，都不写。
+//   - 金额、提现费、应付不够（insufficient）的规则与 payOutForPayout 相同，都不写；
+//   - E1b 收尾补修：付款单的 follower_id 要等于 holder（没有归属也拒绝），同一组（单、交易）已记给另一位持有人也拒绝——
+//     流水唯一键是（范围、持有人、种类、关联单号），不核对归属时换一个持有人重跑会再过一次账。
 // payOutForPayout 原样保留（签名、行为都不变）：它对异链同编号是更严的拒绝，不会重复过账。follow.payouts 核销凭证时改用这个出口。
 export async function payOutForPayoutOnChain(
   db: Queryable,
@@ -447,19 +450,29 @@ export async function payOutForPayoutOnChain(
   const tx = m.txHash.toLowerCase();
   const ref = `payout:${m.payoutId}:${tx}`;
   const posted = Decimal.min(m.sheetAmount, m.transferred).plus(m.withdrawFee).toFixed(6);
-  const chainOf = async (payoutId: string): Promise<number | null> => {
-    const r = (await db.query<{ chain_id: number }>("select chain_id from payouts where scope = $1 and id::text = $2", [m.scope, payoutId])).rows[0];
-    return r ? Number(r.chain_id) : null;
+  const sheetOf = async (payoutId: string): Promise<{ chainId: number; follower: string | null } | null> => {
+    const r = (await db.query<{ chain_id: number; follower_id: string | null }>(
+      "select chain_id, follower_id::text as follower_id from payouts where scope = $1 and id::text = $2", [m.scope, payoutId],
+    )).rows[0];
+    return r ? { chainId: Number(r.chain_id), follower: r.follower_id } : null;
   };
+  const chainOf = async (payoutId: string): Promise<number | null> => (await sheetOf(payoutId))?.chainId ?? null;
   await db.query("savepoint holder_ledger_payout_chain");
   try {
     await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [m.scope, m.holder]);
-    if ((await chainOf(m.payoutId)) !== m.chainId) throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 读不到，或不在链 ${m.chainId} 上`);
-    const prior = (await db.query<{ ref: string }>(
-      "select ref from holder_ledger_moves where scope = $1 and kind = 'pay_out' and (ref like $2 or ref like $3)",
+    const own = await sheetOf(m.payoutId);
+    if (own?.chainId !== m.chainId) throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 读不到，或不在链 ${m.chainId} 上`);
+    // E1b 收尾补修（G3-a-04）：付款单要归属这位持有人（payouts.follower_id）；没有归属的单读不出该记给谁，保守拒绝。
+    if (own.follower === null || own.follower.toLowerCase() !== m.holder.toLowerCase()) {
+      throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 不属于持有人 ${m.holder}`);
+    }
+    const prior = (await db.query<{ ref: string; holder: string }>(
+      "select ref, holder from holder_ledger_moves where scope = $1 and kind = 'pay_out' and (ref like $2 or ref like $3)",
       [m.scope, `payout:${m.payoutId}:%`, `payout:%:${tx}`],
     )).rows;
     for (const r of prior) {
+      // 同一组（单、交易）已记给另一位持有人：拒绝（流水唯一键带持有人，不拦就会再过一次账）。
+      if (r.ref === ref && r.holder !== m.holder) throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 的交易 ${tx} 已经过账给另一位持有人`);
       if (r.ref === ref) continue;
       const other = r.ref.slice("payout:".length, r.ref.lastIndexOf(":"));
       const sameTxOtherSheet = r.ref.endsWith(`:${tx}`) && other !== m.payoutId;
