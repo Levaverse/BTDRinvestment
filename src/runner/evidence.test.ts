@@ -7,10 +7,16 @@ import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 import { AUTH_MARKER, cleanShadowDays, heartbeatSince, parseAdminInput, readDelivered, SCAN_JOB, SCAN_SLOTS, scanSlot, SHADOW_DAY_JOBS, trialEvidence } from "./evidence";
 
 describe("交付开关（审查返修 R1-F10/R2-F2）", () => {
-  it("仓库里的开关是 {\"delivered\": …} 对象：foundation 判为已交付，其余为未交付", () => {
-    const d = readDelivered(join(process.cwd(), "e2e/acceptance/delivered"));
+  it("仓库里的开关是 {\"delivered\": …} 对象：foundation 判为已交付，其余按各自文件读", () => {
+    const dir = join(process.cwd(), "e2e/acceptance/delivered");
+    const d = readDelivered(dir);
     expect(d.foundation).toBe(true);
-    expect(d.prices).toBe(false);
+    // E1b 第二轮收尾：原来写死 prices 为 false，prices 一交付（把自己的开关改成 true）这条就变红。
+    // 改成逐个与文件内容对照：只认 delivered 正好为 true，与哪个板块交付没有无关。
+    for (const [m, v] of Object.entries(d)) {
+      const raw = JSON.parse(readFileSync(join(dir, `${m}.json`), "utf8")) as { delivered?: unknown };
+      expect(v, m).toBe(raw.delivered === true);
+    }
     expect(Object.keys(d).sort()).toHaveLength(9);
   });
   it("只认 delivered 正好为 true；裸 true、字符串、坏 JSON、未登记的板块名都不算", () => {

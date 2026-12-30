@@ -13,6 +13,9 @@ vi.mock("@/lib/db/admin", () => ({
   workerConnectionUrl: () => undefined,
 }));
 
+// 合成的"没交付的任务"名（vi.mock 的工厂会被提到文件最前，常量也要经 vi.hoisted 提前）。
+const { UNDELIVERED_A, UNDELIVERED_B } = vi.hoisted(() => ({ UNDELIVERED_A: "synthetic.undelivered-scan", UNDELIVERED_B: "synthetic.undelivered-decide" }));
+
 // 合成场景（只给步骤级模式切换的用例用）：其余场景照旧从文件读。
 vi.mock("./scenario", async (importOriginal) => {
   const orig = await importOriginal<typeof import("./scenario")>();
@@ -35,9 +38,11 @@ vi.mock("./scenario", async (importOriginal) => {
       clock: "2027-02-01T16:00:00Z",
       clockIsNow: false,
     },
-    // E1b G-g1-07：点名了还没交付的任务（业务板块的 jobs.ts 还是空的），种子写一行，看拒绝时有没有先灌进去。
+    // E1b G-g1-07：点名了还没交付的任务，种子写一行，看拒绝时有没有先灌进去。
+    // E1b 第二轮收尾（E1c rules 参考实现发现）：原来点名的是 disclosures.scan、rules.decide，板块一交付 jobs.ts 这条就变红（交付条件"verify 全绿"达不到）。
+    // 改成任何板块都不会登记的合成任务名（不是任务名表里的名字，前缀也不是板块 ID），用例只证明"点名的任务不在 allJobs() 里就先拒绝"，不依赖哪个板块交付没有。
     "synthetic-undelivered": {
-      ...orig.ScenarioSchema.parse({ name: "synthetic-undelivered", label: "未交付的任务", module: "foundation", clock: "2027-01-05T15:00:00Z", seed: { system_state: [{ mode: "live", pause_level: "none", updated_by: "fixture" }] }, steps: [{ name: "scan", jobs: ["foundation.self-check", "disclosures.scan"] }, { name: "decide", jobs: ["rules.decide"] }] }),
+      ...orig.ScenarioSchema.parse({ name: "synthetic-undelivered", label: "未交付的任务", module: "foundation", clock: "2027-01-05T15:00:00Z", seed: { system_state: [{ mode: "live", pause_level: "none", updated_by: "fixture" }] }, steps: [{ name: "scan", jobs: ["foundation.self-check", UNDELIVERED_A] }, { name: "decide", jobs: [UNDELIVERED_B] }] }),
       clock: "2027-01-05T15:00:00Z",
     },
     "synthetic-now-clock": { ...orig.ScenarioSchema.parse({ name: "synthetic-now-clock", label: "真实时钟", module: "foundation", clock: "now", seed: {}, steps: [{ name: "start", jobs: [] }] }), clock: new Date().toISOString(), clockIsNow: true },
@@ -204,9 +209,13 @@ describe("场景点名的任务还没交付：先拒绝，不灌种子（E1b G-g
   it("G-g1-07 400 jobs-not-delivered，列出缺的任务名；不写种子、不记 seeded、不留 job_runs", async () => {
     const scope = "e2e-g1-07-undelivered";
     await registerRun(scope);
-    await expect(runScenario({ scope, scenario: "synthetic-undelivered" })).rejects.toMatchObject({ status: 400, message: "jobs-not-delivered:disclosures.scan,rules.decide" });
+    // 前提由测试自己保证：这两个合成名确实不在 allJobs() 里（与哪个板块交付没有无关）。
+    const { allJobs } = await import("@/lib/runner/registry");
+    expect(allJobs().map((j) => j.name)).not.toEqual(expect.arrayContaining([UNDELIVERED_A]));
+    expect(allJobs().map((j) => j.name)).not.toEqual(expect.arrayContaining([UNDELIVERED_B]));
+    await expect(runScenario({ scope, scenario: "synthetic-undelivered" })).rejects.toMatchObject({ status: 400, message: `jobs-not-delivered:${UNDELIVERED_A},${UNDELIVERED_B}` });
     // 只跑一步时只看这一步点名的任务。
-    await expect(runScenario({ scope, scenario: "synthetic-undelivered", step: "decide" })).rejects.toMatchObject({ status: 400, message: "jobs-not-delivered:rules.decide" });
+    await expect(runScenario({ scope, scenario: "synthetic-undelivered", step: "decide" })).rejects.toMatchObject({ status: 400, message: `jobs-not-delivered:${UNDELIVERED_B}` });
     expect(await count("system_state", scope)).toBe(0);
     expect(await count("job_runs", scope)).toBe(0);
     const run = await tdb.as("test_migrator", async (q) => (await q.query<{ seeded: string[] }>("select seeded from e2e_runs where scope = $1", [scope])).rows[0]);

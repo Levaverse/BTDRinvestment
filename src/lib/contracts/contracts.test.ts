@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Queryable } from "@/lib/db/types";
-import { createTestDb, rejected, type TestDb } from "@/lib/testing/pglite";
+import { createBootstrapTestDb, createTestDb, rejected, type TestDb } from "@/lib/testing/pglite";
 import { CommandSchema, verifiedCommands } from "./command";
 import { activeDecision, DecisionSchema } from "./decision";
 import { DisclosureSchema, readComplete } from "./disclosure";
@@ -48,8 +48,15 @@ describe("读取函数（真实表结构）", () => {
   });
 
   it("行情表还没建时返回无法判断", async () => {
-    await w(async (q) => expect(await latestReading(q, s)).toEqual({ status: "unavailable", reason: "price-readings-missing" }));
-  });
+    // E1b 第二轮 G2-g6-01（收尾）：缺表对照放在只装引导迁移的库里。prices 的正式迁移进了 db/migrations 之后，
+    // 上面全部迁移的库里就有这张表，读不到 price-readings-missing；对照的前提（没有这张表）要由测试自己保证，不靠 prices 还没交付。
+    const bare = await createBootstrapTestDb("test");
+    try {
+      await bare.as("test_worker", async (q) => expect(await latestReading(q, s)).toEqual({ status: "unavailable", reason: "price-readings-missing" }));
+    } finally {
+      await bare.close();
+    }
+  }, 120_000);
 
   it("只返回确认的事实；有效的买入决策过期或规则版本不符就不返回", async () => {
     await w(async (q) => {

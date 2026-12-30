@@ -96,6 +96,19 @@ describe("分段板块：开关关着时，命令行显式 --grep 选中的用�
   });
 });
 
+/** 让 ./delivered 读到的交付开关由测试指定（只换 e2e/acceptance/delivered/<板块>.json 这几份，别的文件照常读）。 */
+function flags(values: Record<string, boolean>): void {
+  vi.doMock("node:fs", async (importOriginal) => {
+    const fs = await importOriginal<typeof import("node:fs")>();
+    const readFileSync = ((path: Parameters<typeof fs.readFileSync>[0], ...rest: unknown[]) => {
+      const m = /[\\/]e2e[\\/]acceptance[\\/]delivered[\\/]([a-z][a-z0-9-]*)\.json$/.exec(String(path));
+      if (m && m[1] && m[1] in values) return JSON.stringify({ delivered: values[m[1]] });
+      return (fs.readFileSync as (...a: unknown[]) => unknown)(path, ...rest);
+    }) as typeof fs.readFileSync;
+    return { ...fs, default: { ...fs, readFileSync }, readFileSync };
+  });
+}
+
 describe("skipUnlessDelivered 对分段板块的接线（第 9 轮审查 F1）", () => {
   it("F1 开关关着时登记一个回调式跳过：在用例里读运行器的命令行，--grep 选中就照跑，没有就跳过；不会在加载时一律跳过", async () => {
     vi.resetModules();
@@ -110,6 +123,8 @@ describe("skipUnlessDelivered 对分段板块的接线（第 9 轮审查 F1）",
         info: () => ({ title: "console:bound 确认只对那一条建议有效", config: { argv } }),
       },
     }));
+    // E1b 第二轮收尾：开关的值由测试自己给（console 关着），不读仓库里的 console.json，console 交付后这条照样成立。
+    flags({ console: false });
     const { skipUnlessDelivered } = await import("./delivered");
     skipUnlessDelivered("console");
     expect(calls).toHaveLength(1);
@@ -122,14 +137,30 @@ describe("skipUnlessDelivered 对分段板块的接线（第 9 轮审查 F1）",
     argv = runner();
     expect((condition as () => boolean)()).toBe(true);
     vi.doUnmock("./fixtures");
+    vi.doUnmock("node:fs");
   });
   it("F1 不分段的业务板块照旧在加载时整份跳过（布尔条件）", async () => {
     vi.resetModules();
     const calls: unknown[][] = [];
     vi.doMock("./fixtures", () => ({ test: { skip: (...args: unknown[]) => calls.push(args) } }));
+    flags({ prices: false });
     const { skipUnlessDelivered } = await import("./delivered");
     skipUnlessDelivered("prices");
     expect(calls).toEqual([[true, expect.stringContaining("prices")]]);
     vi.doUnmock("./fixtures");
+    vi.doUnmock("node:fs");
+  });
+  it("开关打开时：分段板块什么都不登记，不分段的板块登记的跳过条件为 false（E1b 第二轮收尾，与仓库里的开关值无关）", async () => {
+    vi.resetModules();
+    const calls: unknown[][] = [];
+    vi.doMock("./fixtures", () => ({ test: { skip: (...args: unknown[]) => calls.push(args) } }));
+    flags({ console: true, prices: true });
+    const { skipUnlessDelivered } = await import("./delivered");
+    skipUnlessDelivered("console");
+    expect(calls).toEqual([]);
+    skipUnlessDelivered("prices");
+    expect(calls).toEqual([[false, expect.stringContaining("prices")]]);
+    vi.doUnmock("./fixtures");
+    vi.doUnmock("node:fs");
   });
 });
