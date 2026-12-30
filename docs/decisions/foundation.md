@@ -304,3 +304,10 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - **R1-F20 要求 read committed，不另建计数表**（`src/lib/auth/session.ts#admitAccountTx`）：取锁后核对隔离级别，不是 read committed 就抛 `AdmissionIsolationError`，计数和新增合成一条带条件的插入。另建计数表要新迁移、新的行级策略和清理同步，范围大，撤回也难，所以没选。撤回办法：删掉隔离级别核对，改回先数再插。
 - **两连接用例单独成文件**（`src/lib/auth/admit-concurrency.test.ts`），在 `ci.yml` 服务容器那一步点名跑；没有放进 `run-gate-concurrency.test.ts`（那个文件讲的是写入与清理）。撤回办法：把两条用例挪进那个文件，从 `ci.yml` 删掉点名。
 - **6 条转欠账的登记写法照发起人给的**（`docs/review-risks.md` RK-037 到 RK-042），偏离规则 6 的取值。撤回办法见 `docs/stage0-report.md`"AI 代你决定"。
+
+## 合并前最终审查 r14 的返修（2026-12-30，可撤回）
+
+- **F1 slot 作业自己定要不要槽位，不改 deploy 作业**（`.github/workflows/e2e.yml` 的 `need` 一步）：deploy 作业要与模板逐字相同、不能多导出 `slot`，所以照 deploy 认 PR 的同一套筛选在 slot 作业里重算（分支名不联网，提交号时读一次这个提交的 PR），后三步只在 `required == 'true'` 时跑。撤回办法：删掉 `need` 一步和 `required` 输出，三步的条件改回按 `github.event.deployment.ref` 判 stage-0。
+- **F1 browser 只在"定下要槽位之后失败"时不跑**：slot 作业在定之前失败（读 PR 失败）时 browser 照跑，预期值为空，槽位模式的预览由开跑前核对中止（`e2e/support/preflight.ts`），不会假绿。撤回办法：删掉 browser 的 `if`，恢复"slot 作业失败就不跑"。
+- **F2 份额按"分子 / 分母"断言**（`follow:approved-view` 追加的正则，小数位、全角斜杠、千分位不限）：计划 2.9 份额存分子分母，夹具给 500 与 1800；百分数写法（参考实现的 `27.77%`）不再通过。撤回办法：正则另加百分数写法 `27\.7[78]\s*%`，或删掉这一条追加的断言。
+- **F5 第一批的最小用例放在一个文件**（`src/lib/testing/first-batch-shared.test.ts`），共用一个测试库；板块自己的那一段（disclosures 写表、console 核验指令）用一句 SQL 代替。撤回办法：拆成按板块的三份，`ci.yml` 那一步跟着改点名。
