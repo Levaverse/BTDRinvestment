@@ -4,6 +4,23 @@
   "extends": "console-base",
   "module": "console",
   "seed": {
+    "job_runs": [
+      {
+        "cycle_id": "console-bound:confirm-quote",
+        "job": "trading.reconcile",
+        "expected": true,
+        "status": "ok",
+        "details": {
+          "confirmQuote": {
+            "price": "3.00",
+            "capturedAt": "~clock",
+            "source": "fixture-synthetic"
+          }
+        },
+        "started_at": "~clock",
+        "finished_at": "~clock"
+      }
+    ],
     "sell_proposals": [
       {
         "id": "@expired",

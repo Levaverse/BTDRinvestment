@@ -7,6 +7,8 @@ import { code, totpSequence, wrongCode } from "../support/totp";
 import type { LabelKey } from "../support/labels";
 import { easternMinute, nextSessionEnd } from "../support/time";
 import { nameOf, ui } from "../support/ui";
+import { manualSellProblems } from "../support/manual-sell";
+import { clickAndAwaitCommand } from "../support/web-submit";
 
 skipUnlessDelivered("console");
 
@@ -204,7 +206,8 @@ test("console:totp-lock 连错 5 次后，正确的码 1 小时内也被拒，�
     await page.reload();
   }
   await fillSecret(ui(page, "sell.code"), code());
-  await ui(page, "sell.approve").click();
+  // E1b 第二轮返修（l2，G2-g3-05）：等这一次 W-36 的成功响应再跑核验任务，不让任务抢在指令落库之前。
+  await clickAndAwaitCommand(page, ui(page, "sell.approve"));
   await run.scenario("console-sell", { step: "verify", attempt: 10 });
   const cmds = await commandsFor(run, id);
   expect(cmds.filter((c) => c.verify_status === "verified")).toEqual([]);
@@ -250,16 +253,27 @@ test("console:bound 确认只对那一条建议有效，绑定股数、价格下
   await run.login("owner");
   const id = await openProposal(page, run, "@proposal-1");
   await fillSecret(ui(page, "sell.code"), code());
-  await ui(page, "sell.approve").click();
+  // E1b 第二轮返修（l2，G2-g3-01 的场景一半）：等这一次 W-36 的成功响应再读指令。
+  await clickAndAwaitCommand(page, ui(page, "sell.approve"));
   await expect(ui(page.locator("main"), "sell.submitted")).toBeVisible();
   const [cmd] = await commandsFor(run, id);
   const payload = (cmd?.payload ?? {}) as Row;
   expect(payload).toMatchObject({ proposalId: id, shares: "32", priceFloor: "2.94" });
+  // E1b 第二轮返修（l2，G2-g3-01）：确认规则建议也要带确认时价格（W-11 answerProposal 要 payload.confirmedPrice 为正）。
+  // console-bound 和 console-sell 一样预置一条 120 秒内的合成确认报价（3.00，trading.reconcile 那一行），页面经 latestConfirmQuote 读到它。
+  expect(Number(payload.confirmedPrice)).toBe(3);
   const expires = new Date(String(payload.expiresAt));
   expect(expires.getTime()).toBeGreaterThan(Date.now());
   expect(["20:00", "21:00", "17:00", "18:00"]).toContain(expires.toISOString().slice(11, 16));
   // 地基返修 a5 F21：不只是"未来某天的收盘时刻"：正好是数据库记下的提交时间之后的下一个常规时段结束（跨周末、休市、半日市按内置日历）。
   expect(expires.toISOString()).toBe(nextSessionEnd(new Date(String(cmd?.submitted_at))).toISOString());
+  // E1b 第二轮返修（l2，G2-g3-01）：核验之后这条建议记下担保它的指令、确认时价格和价格下限（W-11 answerProposal），只对这一条有效。
+  await run.scenario("console-bound", { attempt: 2 });
+  const bound = (await run.rows("sell_proposals")).filter((p) => p.command_id === cmd?.id);
+  expect(bound.map((p) => p.id)).toEqual([id]);
+  expect(bound[0]).toMatchObject({ status: "confirmed" });
+  expect(Number(bound[0]?.confirmed_price)).toBe(3);
+  expect(Number(bound[0]?.price_floor)).toBe(2.94);
   for (const ref of ["@expired", "@used"]) {
     await openProposal(page, run, ref);
     await expect(ui(page.locator("main"), "sell.invalid"), ref).toBeVisible();
@@ -271,9 +285,10 @@ test("console:later-reject 点稍后或拒绝，不要动态码，建议状态�
   await run.scenario("console-sell", { step: "verify" });
   await run.login("owner");
   const later = await openProposal(page, run, "@proposal-1");
-  await ui(page, "sell.later").click();
+  // E1b 第二轮返修（l2，G2-g3-05）：两次点击都等到 W-36 的成功响应（免码指令同样 202），再跳到下一页、跑核验任务。
+  await clickAndAwaitCommand(page, ui(page, "sell.later"));
   const reject = await openProposal(page, run, "@proposal-2");
-  await ui(page, "sell.reject").click();
+  await clickAndAwaitCommand(page, ui(page, "sell.reject"));
   await run.scenario("console-sell", { step: "verify", attempt: 2 });
   const proposals = await run.rows("sell_proposals");
   expect(proposals.find((p) => p.id === later)?.status).toBe("later");
@@ -293,12 +308,22 @@ test("console:manual-sell 在主动卖出选档、填股数、输动态码，生
   await expect(ui(page, "manualSell.submit")).toBeDisabled();
   await ui(page, "manualSell.shares").fill("10");
   await fillSecret(ui(page, "sell.code"), code());
-  await ui(page, "manualSell.submit").click();
+  // E1b 第二轮返修（l2，G2-g3-05）：等这一次 W-36 的成功响应再读表、跑核验任务。
+  await clickAndAwaitCommand(page, ui(page, "manualSell.submit"));
+  const tablesNow = async () => {
+    const t = (await run.read()).tables;
+    return { sell_proposals: t.sell_proposals ?? [], commands: t.commands ?? [] };
+  };
+  const before = await tablesNow();
   await run.scenario("console-sell", { step: "verify", attempt: 2 });
   const manual = (await run.rows("sell_proposals")).filter((p) => p.source === "manual");
   expect(manual).toHaveLength(1);
   expect(manual[0]).toMatchObject({ tier: "scout-1", status: "confirmed" });
   expect(Number(manual[0]?.shares)).toBe(10);
+  // E1b 第二轮返修（l2，G2-g3-06，RK-030，发起人照推荐批准追加）：核验任务之前没有主动卖出确认；之后那一条由 console.commands 写入，
+  // command_id 指向这次提交、已核验的 manual-sell 指令，确认价、价格下限、有效期与指令 payload 一致（docs/wiring.md"契约补充·W-21"）。
+  // 只预置一条相同的建议、跳过核验任务的实现在这里失败（e2e/support/scenarios-e1b2-l2.test.ts 的反例）。
+  expect(manualSellProblems({ before, after: await tablesNow() })).toEqual([]);
 });
 
 test("console:pause 点暂停全部交易，不要动态码；后台还没处理时，页面已显示暂停已生效", async ({ page, run }) => {
@@ -322,7 +347,8 @@ test("console:resume 恢复要动态码；页面先列出暂停原因和红线�
   await expect(main).toContainText("余额与账本不符");
   await expect(main).toContainText("0001899123-27-000022");
   await fillSecret(ui(page, "controls.code"), code());
-  await ui(page, "controls.resume").click();
+  // E1b 第二轮返修（l2，G2-g3-05）：等这一次 W-36 的成功响应再跑核验与执行任务。
+  await clickAndAwaitCommand(page, ui(page, "controls.resume"));
   await run.scenario("console-controls", { attempt: 2 });
   const [state] = await run.rows("system_state");
   expect(state).toMatchObject({ pause_level: "none" });
@@ -432,7 +458,8 @@ test("console:end-follow 点结束跟投，页面列出受影响的跟投人数�
   const confirm = ui(page, "followers.end").last();
   await expect(confirm).toBeDisabled();
   await fillSecret(ui(page, "followers.code").last(), code());
-  await confirm.click();
+  // E1b 第二轮返修（l2，G2-g3-05）：等这一次 W-36 的成功响应再跑核验任务。
+  await clickAndAwaitCommand(page, confirm);
   await run.scenario("console-followers", { attempt: 2 });
   await page.reload();
   expect((await run.rows("commands")).find((c) => c.kind === "end-follow")).toMatchObject({ verify_status: "verified" });
@@ -463,7 +490,8 @@ test("console:payout-mark 付款单页列出待付款单；填交易编号、输
   const over = main.locator("tr, li, section, article").filter({ has: ui(page, "payouts.settleManually") }).last();
   await expect(ui(over, "payouts.settleManually")).toBeDisabled();
   await fillSecret(ui(over, "payouts.code"), await codes.next());
-  await ui(over, "payouts.settleManually").click();
+  // E1b 第二轮返修（l2，G2-g3-05）：等这一次 W-36 的成功响应再读表。
+  await clickAndAwaitCommand(page, ui(over, "payouts.settleManually"));
   const settle = (await run.rows("commands")).filter((c) => c.kind === "settle-manually");
   expect(settle).toHaveLength(1);
   expect(settle[0]).toMatchObject({ verify_status: "pending", produced_by: "console.web" });
