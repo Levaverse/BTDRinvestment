@@ -10,6 +10,7 @@ import { SCENARIO_CLOCK_REF } from "@/lib/contracts/follow";
 import { STEP_CLOCK_REF } from "@/lib/contracts/web-clock";
 import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
+import { allJobs } from "@/lib/runner/registry";
 import { SimulatedCrash, type Clock, type JobContext, type JsonValue } from "@/lib/runner/types";
 import { isE2eScope } from "@/lib/runtime";
 import { transition } from "@/lib/state/system-state";
@@ -131,6 +132,11 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
   // 先核对请求本身（点名的步骤存在），再写任何数据：无效的请求不能先灌种子、记 seeded（a4 审计 F11）。
   const steps = typeof input.step === "string" ? scenario.steps.filter((s) => s.name === input.step) : scenario.steps;
   if (steps.length === 0) throw new DebugRequestError(400, "no-such-step");
+  // 点名的任务都已在各板块的 jobs.ts 里登记（E1b G-g1-07、G-g1-05）：上游板块还没交付时（例如 disclosures.scan、rules.decide），
+  // 照样先拒绝再写数据，回 400 与缺的任务名，不先灌种子、记 seeded 再由 runCycle 抛出没有分类的错误（路由只能回 500 internal）。
+  const known = new Set(allJobs().map((j) => j.name));
+  const undelivered = [...new Set(steps.flatMap((s) => s.jobs ?? []))].filter((name) => !known.has(name));
+  if (undelivered.length) throw new DebugRequestError(400, `jobs-not-delivered:${undelivered.join(",")}`);
   // "~clock" 记下这次运行最近一次场景的时钟（"now" 已换成当时的时刻）：e2e- 范围里网页写跟投登记时取它作登记时间
   // （src/lib/contracts/follow.ts#claimRegisteredAt，发起人 2026-12-29 定，报告第 6 条）。它不是 "@名字"，不参与编号推导。
   const refs: Record<string, string> = { [SCENARIO_CLOCK_REF]: scenario.clock };

@@ -35,6 +35,8 @@ vi.mock("./scenario", async (importOriginal) => {
       clock: "2027-02-01T16:00:00Z",
       clockIsNow: false,
     },
+    // E1b G-g1-07：点名了还没交付的任务（业务板块的 jobs.ts 还是空的），种子写一行，看拒绝时有没有先灌进去。
+    "synthetic-undelivered": orig.ScenarioSchema.parse({ name: "synthetic-undelivered", label: "未交付的任务", module: "foundation", clock: "2027-01-05T15:00:00Z", seed: { system_state: [{ mode: "live", pause_level: "none", updated_by: "fixture" }] }, steps: [{ name: "scan", jobs: ["foundation.self-check", "disclosures.scan"] }, { name: "decide", jobs: ["rules.decide"] }] }),
     "synthetic-now-clock": { ...orig.ScenarioSchema.parse({ name: "synthetic-now-clock", label: "真实时钟", module: "foundation", clock: "now", seed: {}, steps: [{ name: "start", jobs: [] }] }), clock: new Date().toISOString(), clockIsNow: true },
   };
   return { ...orig, loadScenario: (name: string) => synthetics[name] ?? orig.loadScenario(name) };
@@ -192,5 +194,26 @@ describe("读回里 date 列按业务日返回（E1b G-g4-02）", () => {
       if (saved === undefined) delete process.env.TZ;
       else process.env.TZ = saved;
     }
+  });
+});
+
+describe("场景点名的任务还没交付：先拒绝，不灌种子（E1b G-g1-07、G-g1-05）", () => {
+  it("G-g1-07 400 jobs-not-delivered，列出缺的任务名；不写种子、不记 seeded、不留 job_runs", async () => {
+    const scope = "e2e-g1-07-undelivered";
+    await registerRun(scope);
+    await expect(runScenario({ scope, scenario: "synthetic-undelivered" })).rejects.toMatchObject({ status: 400, message: "jobs-not-delivered:disclosures.scan,rules.decide" });
+    // 只跑一步时只看这一步点名的任务。
+    await expect(runScenario({ scope, scenario: "synthetic-undelivered", step: "decide" })).rejects.toMatchObject({ status: 400, message: "jobs-not-delivered:rules.decide" });
+    expect(await count("system_state", scope)).toBe(0);
+    expect(await count("job_runs", scope)).toBe(0);
+    const run = await tdb.as("test_migrator", async (q) => (await q.query<{ seeded: string[] }>("select seeded from e2e_runs where scope = $1", [scope])).rows[0]);
+    expect(run?.seeded).toEqual([]);
+    await cleanupRun(scope);
+  });
+  it("G-g1-07 错误类型是 DebugRequestError（路由回 400 和这条简因，不是 500 internal）", async () => {
+    const scope = "e2e-g1-07-type";
+    await registerRun(scope);
+    await expect(runScenario({ scope, scenario: "synthetic-undelivered" })).rejects.toBeInstanceOf(DebugRequestError);
+    await cleanupRun(scope);
   });
 });
