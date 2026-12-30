@@ -233,6 +233,20 @@ Claude 一方把 `POST /v1/messages` 返回的文字段拼起来读（`stop_reas
 - **指令被拒**：已核验的指令执行时被拒（例如付款凭证的交易编号已经核销过另一张付款单），那条指令的 `exec_status` 记 `failed`，`reason` 写简短原因（非空）；指令要改的数据保持不变。
 - **网页路由**：`console` 的页面是 `/`、`/sell`、`/sell/<建议编号>`、`/controls`、`/followers`、`/payouts`，提交指令走 `/api/commands`；`follow` 的是 `/strategy`、`/invest` 和 `/api/follow/**`（`GET /api/follow/me`、`GET /api/follow/followers/<编号>`、`POST /api/follow/claims`（跟投页点"已跟投"提交跟投登记，地基返修 a5 F9 补）、`POST /api/follow/redemptions`、`PUT /api/follow/payouts/<编号>`）。页面上的提交按钮经这些接口写入，验收登记 `e2e/support/required-tests.json` 的 `routes` 按它们逐条补录（E2 动作 8c）；地基页面的表单经服务端动作提交到页面自己的地址（`POST /login`、`POST /debug`）。
 - **price_readings**：由 `prices` 自己的迁移建（plan 3.1）；列至少有 `src/lib/contracts/price-reading.ts` 开头写的那些。表建好之前，预置了 `price_readings` 的场景运行时返回"场景要预置的表不存在"。
+- **卖出分摊的符号**（E1b 返修 l2，G-g1-04，发起人批准最小勘误）：`fills.quantity` 恒为正（表约束 `quantity > 0`），订单与分摊的 `fee` 为正；`follow_allocations.shares` 买入为正、卖出（确认卖出、赎回卖出）为负，一笔卖出成交的分摊股数合计等于成交数量的负值，`amount` 为股数绝对值 × 成交价（W-28 `holderAllocation` 照此核对）。`trading:pool-allocation`、`trading:follow-chain` 按负股数核对卖出分摊，绝对值仍按最大余数法。
+- **预置完整披露的正文**（E1b 返修 l2，G-g1-06）：场景预置 `disclosures.complete = true`、之后的步骤要经 W-06 `readComplete` 读它时（例如买入前的扫描），同时预置同编号的 `disclosure_documents`：`complete = true`，`body` 是合成正文，`sha256` 是正文 UTF-8 字节的 SHA-256，`bytes` 是字节数；预置事实的 `quote` 逐字出现在正文里；EDGAR Mock 对同一编号的 `GET /index.json:<编号>`、`GET /document/<编号>/<文件名>` 返回同一份正文。`trading-follow-chain` 起点照此。只读 W-07 事实的 `rules-*` 场景不在此列。
+- **展示页的过期买入决策**（E1b 返修 l2，G-g2-09）：`follow-showcase@expired-buy` 追加一条 2027-01-20 的买入决策（`valid_until` 2027-01-27，轮次已过期），场景时钟 2027-02-01；`follow:public-view` 另开一个运行核对访客照样看到这个日期（W-32 不按有效期或结论过滤），页面上也没有它的追高上限和股数。
+- **跟投人批准与撤销**（E1b 返修 l2，G-g3-04，发起人按推荐答复）：`console:follower-approve` 用 `console-follower-approve`（继承 `console-followers`，追加从未登记的跟投人 C，签名钱包 `0x…f3`）。按 plan 2.9，只有没有任何 `follow_claims`、也没有计入本金的跟投人有"撤销批准"；B 有登记、没计入本金，名单里没有撤销按钮，直接 `POST /api/commands` 提交 `revoke-follower`（`target` 为 B 的编号）返回 409，`commands`、`command_secrets` 都不写。
+- **rules 场景的 V-13**（E1b 返修 l2，G-g4-06）：`rules-scout` 基准场景写 `data.rulesOverride.v13: null`，不随规则文件里正式录入的 V-13 记录变化；`with-v13` 变体提供合成记录。要"有 V-13"的场景都明确写 `rulesOverride.v13`。
+- **事实的单位**（E1b 返修 l2，G-g4-07）：场景预置的 `facts.unit` 一律写上面"事实键"表里的单位，不写 `n/a`；`src/lib/debug/scenarios-e1b-l2.test.ts` 对全部场景和变体逐行核对。
+- **2026-12 真实读数**（E1b 返修 l2，G-g4-08）：`rules-current` 按 CR-007 登记的 V-6 实测值：流动比率 `0.8165`、总股本同比 `24.56`（%）、剔除预付款后的经营现金流 `-257887000`（美元）。
+- **已核验的恢复指令**（E1b 返修 l2，G-g4-09）：`rules-red-flag-ack-resume` 从停买开始，预置一条已核验、未执行的 `resume` 指令（W-10 无上游时"场景预置已核验指令"），`payload.pauseSeenAt` 等于那条暂停原因的 `at`。`rules.decide` 在当日判断前经 W-10 `verifiedCommands(…, ["resume"])` 读到它，经 W-03 `transition`（`kind: "resume"`、`actor: "owner"`）执行；`transition` 对同一指令只执行一次，`console.commands` 先执行了也一样。执行后原依据记进 `acknowledged_flags`，同依据不再写停买事件；`new-basis` 变体的新依据由 `rules.decide` 写停买事件。
+- **只触发 R3 的变体**（E1b 返修 l2，G-g4-10）：`rules-red-flags@R3-only` 的随市增发净筹 0.4 亿美元（不到 R4 的 1 亿）、`atm_new_or_expanded` 为 `false`、`other_offering` 为 `true`，第一天只触发 R3；`day-2` 的更正披露让剔除预付款后的经营现金流高于利息加维护支出，R3 不再成立，仍停买、没有恢复事件。原 `R3` 变体不动。
+- **回放的对照场景**（E1b 返修 l2，G-g4-11）：`rules-replay-late-trend` 与 `rules-replay` 只差 2027-01-11 到 01-15 的周线信号（改为 `false`、突破点为空），第一个趋势确认日从 2027-01-11 移到 2027-01-19。两轮回放的 `job_runs` 都由 runner 写（`produced_by` 为 `foundation.run-cycle`），场景不预置任务结果。
+- **通知的产生时间**（E1b 返修 l2，G-g5-04）：固定时钟的场景预置 `notifications` 时写 `created_at`（相对场景时钟，如 `~clock-1m`），不让数据库的实时时间决定投递候选；时钟为 `now` 的场景可以不写。
+- **心跳那一轮的应跑任务**（E1b 返修 l2，G-g5-05）：心跳只在本轮除心跳自身外有应跑任务、且都成功时发（W-19 `cycleHealthy` 要求至少一个应跑任务）。场景里跑 `notify.heartbeat` 的步骤，心跳之前至少再跑一个任务；没有别的业务任务就跑 `foundation.self-check`（`notify-fallback` 的 `restart`、`s5`）。
+- **等你处理的超期提醒**（E1b 返修 l2，G-g5-06，发起人定：保留 plan 4.7）："超过 48 小时没解决的问题"是立即发邮件的一类，夜里也照常投递一次；"不在夜里反复重试"指夜里不追加重试轮次。明确失败下一轮再试，用满 2 次记 `given_up`（见"送达状态"）。`notify-waiting-owner`：night（59 小时）第 1 次失败记 `failed`，next-day（71 小时）第 2 次失败记 `given_up`；"处理已超期"（`overdue-issue`，状态级）单独一条。
+- **用例里另开的运行**（E1b 返修 l2，G-g7-05，发起人批准）：锁定用例自己 `new Run(...)` 并登记的运行，登记成功后立刻 `run.children.push(...)`，由公共夹具在用例结束时一起清理并读回；`e2e/support/acceptance-runs.test.ts` 静态核对。
 
 ## 契约补充（地基返修，2026-12-29）
 
