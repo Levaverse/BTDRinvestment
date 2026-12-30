@@ -143,4 +143,68 @@ describe("答复落地 W-33、W-29 payOutForPayoutSheet：提现费按付款单�
       expect(await moves(q, s)).toEqual([{ holder: B, ref: `payout:${zero}:${tx("f1")}`, amount: "100.000000" }]);
     });
   });
+
+  // 合并前全量审查预跑（3.2b r13）F1：同一凭证首次按零手续费过账后，重试带上非零手续费，原来会在发起人名下补记一笔、扣他的可用，
+  // 接口却回 duplicate。重复核销必须保持账本不变（plan 2.8、2.9；退款单、补付单的提现费由发起人承担的答复只管第一次过账）。
+  it("r13-F1 重复核销保持账本不变：首次零手续费，重试带非零手续费（退款单、补付单）；首次非零，重试换手续费；回的是第一次记下的金额", async () => {
+    await w(async (q) => {
+      const s = "e2e-fee-retry";
+      await credit(q, { ...base(s, "owner", "dep-o"), amount: "10" });
+      await holdForReview(q, { ...base(s, B, "dep-b"), amount: "300" });
+      await resolveReview(q, { ...base(s, B, "dep-b"), amount: "300", outcome: "refund" });
+      const refund = "00000000-0000-4000-8000-000000000601";
+      const top = "00000000-0000-4000-8000-000000000602";
+      const paid = "00000000-0000-4000-8000-000000000603";
+      await sheet(q, s, B, refund, "refund", "100.00");
+      await sheet(q, s, B, top, "topup", "100.00");
+      await sheet(q, s, B, paid, "refund", "100.00");
+      for (const id of [refund, top]) {
+        const t = id === refund ? tx("a1") : tx("a2");
+        expect(await payOutForPayoutSheet(q, pay(s, B, id, t, "100.00", "0"))).toMatchObject({ applied: true, posted: "100.000000", ownerFee: "0.000000" });
+        const before = await readLedger(q, s);
+        for (const fee of ["1", "0.50", "0"]) {
+          expect(await payOutForPayoutSheet(q, pay(s, B, id, t, "100.00", fee))).toEqual({ applied: false, duplicate: true, posted: "100.000000", kind: id === refund ? "refund" : "topup", followerFee: "0.000000", ownerFee: "0.000000" });
+        }
+        expect(await readLedger(q, s)).toEqual(before);
+      }
+      // 首次已记发起人提现费 1.00：重试换成 2.00、0、少付的金额，都回 duplicate 与第一次记下的金额，账本不变。
+      expect(await payOutForPayoutSheet(q, pay(s, B, paid, tx("a3"), "100.00", "1.00"))).toMatchObject({ applied: true, posted: "100.000000", ownerFee: "1.000000" });
+      const before = await readLedger(q, s);
+      for (const [transferred, fee] of [["100.00", "2.00"], ["100.00", "0"], ["99.00", "1.00"]] as const) {
+        expect(await payOutForPayoutSheet(q, pay(s, B, paid, tx("a3"), transferred, fee))).toEqual({ applied: false, duplicate: true, posted: "100.000000", kind: "refund", followerFee: "0.000000", ownerFee: "1.000000" });
+      }
+      expect(await readLedger(q, s)).toEqual(before);
+      expect(await row(q, s, "owner")).toMatchObject({ available: "9.000000", paidOut: "1.000000" });
+      expect((await moves(q, s)).filter((x) => x.holder === "owner")).toEqual([{ holder: "owner", ref: `payout-fee:${paid}:${tx("a3")}`, amount: "1.000000" }]);
+    });
+  });
+
+  it("r13-F1 审查给的复现：首次零手续费、重试手续费 1，发起人 paid_out 仍为 0", async () => {
+    await w(async (q) => {
+      const s = "e2e-fee";
+      const h = "00000000-0000-4000-8000-000000000001";
+      await q.query("insert into holder_ledger(scope,produced_by,holder,available,payable) values($1,$2,$3,0,5),($1,$2,$4,10,0)", [s, "x", h, "owner"]);
+      await q.query("insert into payouts(id,scope,produced_by,follower_id,payout_address,chain_id,usdc_contract,amount,status,kind) values($4,$1,$2,$3,$2,1,$2,5,$5,$6)", [s, "x", h, h, "awaiting_chain", "refund"]);
+      const m = { scope: s, holder: h, payoutId: h, chainId: 1, txHash: "0x" + "a".repeat(64), transferred: "5", lockVersion: 1, producedBy: "x" };
+      for (const f of ["0", "1"]) await payOutForPayoutSheet(q, { ...m, actualWithdrawFee: f });
+      expect((await q.query("select 1 from holder_ledger where scope = $1 and paid_out = 1", [s])).rows).toEqual([]);
+      expect(await row(q, s, "owner")).toMatchObject({ available: "10.000000", paidOut: "0.000000" });
+    });
+  });
+
+  it("r13-F1 举一反三：发起人一侧已有这组的提现费流水、跟投人一侧却没有（账本不一致）：整笔拒绝 payout-mismatch，两边都不写", async () => {
+    await w(async (q) => {
+      const s = "e2e-fee-onesided";
+      await credit(q, { ...base(s, "owner", "dep-o"), amount: "10" });
+      await holdForReview(q, { ...base(s, B, "dep-b"), amount: "100" });
+      await resolveReview(q, { ...base(s, B, "dep-b"), amount: "100", outcome: "refund" });
+      const id = "00000000-0000-4000-8000-000000000611";
+      await sheet(q, s, B, id, "refund", "100.00");
+      await q.query("insert into holder_ledger_moves (scope, produced_by, holder, kind, ref, amount, shares, reason, lock_version) values ($1, 'fixture', 'owner', 'pay_out', $2, 1, 0, 'fixture', 1)", [s, `payout-fee:${id}:${tx("b1")}`]);
+      const before = await readLedger(q, s);
+      await expect(payOutForPayoutSheet(q, pay(s, B, id, tx("b1"), "100.00", "1.00"))).rejects.toMatchObject({ code: "payout-mismatch" });
+      expect(await readLedger(q, s)).toEqual(before);
+      expect((await moves(q, s)).filter((x) => x.holder === B)).toEqual([]);
+    });
+  });
 });

@@ -531,12 +531,26 @@ export async function payOutForPayoutSheet(
       scope: m.scope, holder: m.holder, payoutId: m.payoutId, chainId: m.chainId, txHash: m.txHash,
       sheetAmount: sheet.amount, transferred: m.transferred, withdrawFee: followerFee, lockVersion: m.lockVersion, producedBy: m.producedBy,
     });
+    const ownerRef = `${OWNER_FEE_PREFIX}${m.payoutId}:${tx}`;
+    if (!result.applied) {
+      // 合并前全量审查预跑（3.2b r13）F1：跟投人一侧已按这一组（单、交易）过过账，就是重复核销，两边都不再写——
+      // 原来这里照样按这次传入的提现费给发起人补记：首次按 0 过账（发起人一侧没写），重试带上非零提现费就会扣发起人的可用，接口却回 duplicate。
+      // 回的金额取第一次记下的（跟投人一侧的 pay_out、发起人一侧的 payout-fee；没写过发起人一侧按 0），不按这次的入参重算。
+      const recorded = async (holder: string, ref: string) =>
+        (await db.query<{ amount: string }>("select amount::text as amount from holder_ledger_moves where scope = $1 and holder = $2 and kind = 'pay_out' and ref = $3", [m.scope, holder, ref])).rows[0]?.amount ?? null;
+      const posted = (await recorded(m.holder, `payout:${m.payoutId}:${tx}`)) ?? result.posted;
+      const ownerRecorded = (await recorded("owner", ownerRef)) ?? "0";
+      await db.query("release savepoint holder_ledger_payout_sheet");
+      return { applied: false, duplicate: true, posted: fx6(posted), kind, followerFee: fx6(followerFee), ownerFee: fx6(ownerRecorded) };
+    }
     if (new Decimal(ownerFee).gt(0)) {
-      await apply(
+      const owner = await apply(
         db, "pay_out",
-        { scope: m.scope, holder: "owner", ref: `${OWNER_FEE_PREFIX}${m.payoutId}:${tx}`, reason: `提现费由发起人承担：${kind} 付款单 ${m.payoutId}`, lockVersion: m.lockVersion, producedBy: m.producedBy },
+        { scope: m.scope, holder: "owner", ref: ownerRef, reason: `提现费由发起人承担：${kind} 付款单 ${m.payoutId}`, lockVersion: m.lockVersion, producedBy: m.producedBy },
         ownerFee, "0", "available = available - $4::numeric, paid_out = paid_out + $4::numeric", [ownerFee],
       );
+      // 同类入口举一反三：跟投人一侧这次才写、发起人一侧却已有这组的提现费流水（不该出现），按账本不一致整笔拒绝，不只记一边。
+      if (!owner.applied) throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 的交易 ${tx} 发起人一侧已记过提现费，跟投人一侧却没有：账本不一致`);
     }
     await db.query("release savepoint holder_ledger_payout_sheet");
     return { ...result, kind, followerFee: fx6(followerFee), ownerFee: fx6(ownerFee) };
