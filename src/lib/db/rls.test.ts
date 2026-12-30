@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appendMigrationProblems, bootstrapMigrationFiles, createBootstrapTestDb, createTestDb, migrationFiles, rejected, type TestDb } from "@/lib/testing/pglite";
+import { priceReadingsCompatSql } from "@/lib/testing/price-readings-compat";
 
 /**
  * 表结构规则：地基迁移建的 38 张表都在；每张表（含各板块以后追加的，例如 prices 的 price_readings）都有 scope 与 produced_by，
@@ -296,6 +297,29 @@ describe("板块追加迁移之后（审查返修 R2-F20）", () => {
     const db = await createBootstrapTestDb("test", { extraMigrations: [extra("unique (trading_day)")] });
     try {
       expect(await tableShapeProblems(db)).toEqual([expect.stringMatching(/^price_readings.*唯一键不含 scope$/)]);
+    } finally {
+      await db.close();
+    }
+  }, 120_000);
+});
+
+describe("板块追加迁移的行级权限对照（G2-g6-02 举一反三）", () => {
+  const assertOn = (db: TestDb) => assertTables({ query: (sql: string, p?: unknown[]) => db.pg.query(sql, p) }, db.schema, db.scope);
+  it("G2-g6-02 追加的表没开行级权限：模板的表检查拦下", async () => {
+    const sql = `create table price_readings (id uuid primary key default gen_random_uuid(), scope text not null, produced_by text not null, trading_day date not null, unique (scope, trading_day), check (scope = 'live' or scope like 'e2e-%'));
+      grant select on price_readings to :"web_role";`.replaceAll(':"web_role"', "test_web");
+    const db = await createBootstrapTestDb("test", { extraMigrations: [sql] });
+    try {
+      await expect(assertOn(db)).rejects.toThrow(/Fix RLS.*price_readings/);
+    } finally {
+      await db.close();
+    }
+  }, 120_000);
+  it("G2-g6-02 开了行级权限、策略同时看 scope 与 current_user 的追加表（W-05 兼容表）：模板的表检查通过", async () => {
+    const db = await createBootstrapTestDb("test", { extraMigrations: [priceReadingsCompatSql("test")] });
+    try {
+      await expect(assertOn(db)).resolves.toBeUndefined();
+      expect(await tableShapeProblems(db)).toEqual([]);
     } finally {
       await db.close();
     }
