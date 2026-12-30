@@ -25,7 +25,7 @@ describe("持有人账本：赎回分成（W-33 补充，E1b l1 G-g2-06）", () 
     const rows = await db.as("test_worker", (q) => readLedger(q, scope));
     const a = rows.find((r) => r.holder === A);
     const owner = rows.find((r) => r.holder === "owner");
-    const sum = (r: typeof a) => ["available", "reserved", "payable", "pendingReview", "paidOut"].reduce((acc, k) => acc + Number((r as Record<string, string>)[k]), 0);
+    const sum = (r: typeof a) => (["available", "reserved", "payable", "pendingReview", "paidOut"] as const).reduce((acc, k) => acc + Number(r?.[k]), 0);
     return { aTotal: sum(a).toFixed(6), aPayable: a?.payable, ownerAvailable: owner?.available };
   };
 

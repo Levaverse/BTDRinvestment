@@ -34,7 +34,7 @@ export type ScanCoverageReason = "new-disclosure" | "disclosure-undated" | "disc
 
 export async function latestScanCovering(db: Queryable, scope: string, now: Date, freshMinutes = 30): Promise<ScanReceipt | Unavailable> {
   const receipt = await latestScan(db, scope, now, freshMinutes);
-  if (receipt.status === "unavailable") return receipt;
+  if ("status" in receipt) return receipt;
   const r = (await db.query<{ unread_accessions: string[] | null }>("select unread_accessions from scan_receipts where scope = $1 order by scanned_at desc limit 1", [scope])).rows[0];
   const unread = new Set(r?.unread_accessions ?? []);
   const rows = (await db.query<{ accession: string; filed_at: unknown; complete: boolean }>("select accession, filed_at, complete from disclosures where scope = $1", [scope])).rows;

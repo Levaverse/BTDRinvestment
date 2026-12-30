@@ -36,7 +36,10 @@ vi.mock("./scenario", async (importOriginal) => {
       clockIsNow: false,
     },
     // E1b G-g1-07：点名了还没交付的任务（业务板块的 jobs.ts 还是空的），种子写一行，看拒绝时有没有先灌进去。
-    "synthetic-undelivered": orig.ScenarioSchema.parse({ name: "synthetic-undelivered", label: "未交付的任务", module: "foundation", clock: "2027-01-05T15:00:00Z", seed: { system_state: [{ mode: "live", pause_level: "none", updated_by: "fixture" }] }, steps: [{ name: "scan", jobs: ["foundation.self-check", "disclosures.scan"] }, { name: "decide", jobs: ["rules.decide"] }] }),
+    "synthetic-undelivered": {
+      ...orig.ScenarioSchema.parse({ name: "synthetic-undelivered", label: "未交付的任务", module: "foundation", clock: "2027-01-05T15:00:00Z", seed: { system_state: [{ mode: "live", pause_level: "none", updated_by: "fixture" }] }, steps: [{ name: "scan", jobs: ["foundation.self-check", "disclosures.scan"] }, { name: "decide", jobs: ["rules.decide"] }] }),
+      clock: "2027-01-05T15:00:00Z",
+    },
     "synthetic-now-clock": { ...orig.ScenarioSchema.parse({ name: "synthetic-now-clock", label: "真实时钟", module: "foundation", clock: "now", seed: {}, steps: [{ name: "start", jobs: [] }] }), clock: new Date().toISOString(), clockIsNow: true },
   };
   return { ...orig, loadScenario: (name: string) => synthetics[name] ?? orig.loadScenario(name) };

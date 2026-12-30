@@ -4,7 +4,8 @@ import { priceReadingsCompatSql } from "@/lib/testing/price-readings-compat";
 
 // scripts/w05-compat.mjs（E1b G-g4-01）：只打印 SQL，不连数据库；和单元测试装的是同一份兼容表。纯 JS 模块，按路径动态导入。
 type Script = { main(argv: string[]): { code: number; out: string }; SOURCE: string; DROP: string };
-const load = async () => (await import(/* @vite-ignore */ "./w05-compat.mjs")) as Script;
+const SCRIPT = "./w05-compat.mjs";
+const load = async () => (await import(/* @vite-ignore */ SCRIPT)) as Script;
 
 describe("scripts/w05-compat.mjs", () => {
   it("G-g4-01 默认按 test 角色打印，包在一个事务里；内容与单元测试装的同一份", async () => {

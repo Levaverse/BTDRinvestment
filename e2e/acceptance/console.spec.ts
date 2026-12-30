@@ -370,8 +370,8 @@ test("console:follower-approve 填 Privy 账号（格式不对显示格式不对
   expect(denied.status()).toBe(409);
   const afterDenied = await run.read();
   expect((afterDenied.tables.commands ?? []).filter((c) => c.kind === "revoke-follower")).toEqual([]);
-  expect((afterDenied.tables.commands ?? []).length).toBe((beforeDenied.tables.commands ?? []).length);
-  expect((afterDenied.tables.command_secrets ?? []).length).toBe((beforeDenied.tables.command_secrets ?? []).length);
+  expect(afterDenied.tables.commands ?? []).toHaveLength((beforeDenied.tables.commands ?? []).length);
+  expect(afterDenied.tables.command_secrets ?? []).toHaveLength((beforeDenied.tables.command_secrets ?? []).length);
   // 从未登记的 C 才有撤销批准。
   await expect(ui(rowC, "followers.revoke")).toBeVisible();
   // 地基返修 a5 F23：撤销批准真的能提交，而且同样要动态码：没填码不能提交；填码提交后是一条 revoke-follower 指令，核验后已核验。
