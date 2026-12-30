@@ -446,7 +446,7 @@ G2-g6-06 推荐答案：批准追加两步拆合股场景，核对已落库的�
 
 - G2-g7-01：已补：e3753cc
 - G2-g7-02：已补：5c6eca7（l3 的演练）、c567be6（`docs/review-risks.md` RK-004 的检查入口与 E2 记录位置）
-- G2-g7-03：已补：c992f99（地基一侧：`e1c-preseeded.test.ts` 的反例写法）。`rules` 的参考实现候选树已有（分支 `ref/rules`，提交 `d3e5a67`，本机 `local/ref/rules/`，不入库），记进报告的 E1c 说明；`rules:scout-buy` 第三种反例的双视口实跑要等 E2 动作 1 到 5，见报告"还开着的事项"
+- G2-g7-03：部分补。地基一侧已补：c992f99（`e1c-preseeded.test.ts` 的反例写法）。双视口实跑已有记录，但反例的核对没有判合格。同一基线是候选树 `ref/rules` 的 `05e525675c305f65931b6d6874737dc6e4b4893a`（基 `6e9d566`，本机 `local/ref/rules/`，不入库）。正例：`rules:scout-buy` 在 ref-verify 里桌面、手机都通过（`counted=yes`）。反例：改受保护的夹具 ref-verify 不许，所以在 ref-verify 之外单独实跑；桌面、手机都失败在 `e2e/acceptance/rules.spec.ts:18:25` 的 `expect(d.produced_by).toBe("rules.decide")`，报 `Received: "fixture"`。Codex 核对结论是**退回**：实现补丁除了不写决策，还改了任务详情，并跳过了已有决策查询、到期更新、通知和跟投截止；预置补丁、报告一致性、作为证据三项合格。还开着：把实现补丁收窄以后，在同一基线上重跑并重新核对，同时核对 `job_runs`。详见 `docs/stage0-report.md`"E1c / 第三种反例"
 - G2-g7-04：已补：173ba23
 - G2-g7-05：已补：073b466
 - G2-g7-06：已补：74f3ea3、a01c5f5（同 G2-g3-03 的出口，覆盖 W-35 到 W-37）、c567be6（两连接并发证明）

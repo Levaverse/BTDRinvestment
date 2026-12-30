@@ -1298,7 +1298,7 @@ F5 的用例（文件 `src/lib/testing/first-batch-shared.test.ts`，`describe`"
 
 ## E1c
 
-档位是高保障（`docs/tier.md`），E1c 至少要验证 2 个板块。这一次在一次性测试库上用 `node .ai/bin/ref-verify.mjs run` 实跑了 3 个板块，都是 `counted=yes`，退出码 0。登记已照手册 E1c 第 8 步写进 `e2e/support/required-tests.json`：这 3 个板块实际验证的用例（`result.json` 的 `verifiedCases`）共 62 条，`verified.state` 改为 `reference`；同一板块的 `at`、`impl`、`evidence`、`cases` 完全相同；`skip` 的 3 条仍是 `unverified`。登记之外，代码、spec、夹具、场景一处都没改。第 5 节的列表是 E1c 之前写的；现在还是 `unverified` 的业务用例有 54 条：第 5 节里另外 5 个板块的全部用例，加上下面"skip"里的 3 条。
+档位是高保障（`docs/tier.md`），E1c 至少要验证 2 个板块。上一次登记的基是 `02429c2`。之后地基又按最终审查 r14 返修过，其中 F1、F2、F5 改了代码，所以上次登记的 62 条 `reference` 都过期了。这一次在新地基 `6e9d566` 上，用 `node .ai/bin/ref-verify.mjs run` 把 3 个板块重跑了一遍，都是 `counted=yes`，退出码 0。然后照手册 E1c 第 8 步重新登记 `e2e/support/required-tests.json`：这 3 个板块的 `reference` 用例共 62 条（就是各自 `result.json` 的 `verifiedCases`），`verified` 的 `at`、`impl`、`evidence`、`cases` 换成这次的值，同一板块的写法完全一样；`skip` 的 3 条仍是 `unverified`；别的字段都没动。`cases` 名单和上次相同，所以实际变的只有 `at`、`impl`、`evidence`。除了登记，代码、spec、夹具、场景一处都没改。现在还是 `unverified` 的业务用例仍是 54 条：第 5 节里另外 5 个板块的全部用例，加上下面"skip"里的 3 条。
 
 ### 选了哪几个板块、为什么
 
@@ -1308,34 +1308,36 @@ F5 的用例（文件 `src/lib/testing/first-batch-shared.test.ts`，`describe`"
 
 ### 结果
 
-三个板块的 `base` 都是 `02429c22b2c241f5c27bf3aa728564cd90cccc74`（`stage-0` 头，这次登记的上一个提交）。`impl` 是参考实现提交，在不推送的候选分支 `ref/<板块>` 上。反例由另一家模型写（Codex CLI，openai 家族；参考实现是 anthropic 家族写的），补丁经它只读核对。下面注明了几条最后一版没有再经它核对的。
+三个板块的 `base` 都是 `6e9d566ab2b2d1e88130311a53d6f704977b8950`（`stage-0` 头，也就是这次登记的上一个提交）。`impl` 是参考实现在新地基上的提交，在不推送的候选分支 `ref/<板块>` 上。反例由另一家模型写或核对（Codex CLI，openai 家族；参考实现是 anthropic 家族写的），每个补丁最后一次核对的结论见下面"补丁核对记录"。
 
 | 板块 | `impl`（ref-plan.json 的 head） | REF-VERIFY 末行（原样） |
 |---|---|---|
-| rules | `6219a12a098550463554eeb5341404e7b406bfc5` | `REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes` |
-| trading | `a4123eba7c04db05b4c4aa00f62518a176fe66b2` | `REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes` |
-| follow | `1a5c72423cc929e343a275a667685688377d18eb` | `REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes` |
+| rules | `05e525675c305f65931b6d6874737dc6e4b4893a` | `REF-VERIFY module=rules base=6e9d566ab2b2 head=05e525675c30 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes` |
+| trading | `3ca7d9a2c2527e7cf0bd995ce595157f0e29acc3` | `REF-VERIFY module=trading base=6e9d566ab2b2 head=3ca7d9a2c252 cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes` |
+| follow | `73178b6d45415446d330645e8773015902857ee4` | `REF-VERIFY module=follow base=6e9d566ab2b2 head=73178b6d4541 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes` |
+
+末行取自每个板块最后一次运行：rules、trading 是第 1 次（`run1`），follow 是第 2 次（`run2`）。`run*-exit` 记的是退出码 0、结束时间和同一行，但整个文件只有 184 个字节，那一行在 `counte`（rules）、`coun`（trading）、`count`（follow）处截断，`counted=yes` 没有留下来；所以登记照同一次运行日志 `run*.log` 里的完整末行写，`run*-exit` 里的那段是它的开头。follow 的第 1 次运行（head `042a6da`）是 `counted=no`：`follow:approved-view` 在两个视口都没过 r14-F2 追加的份额断言（`toContainText` 失败）。参考实现改过之后（head `73178b6`）跑第 2 次，通过了。
 
 正例：三个板块验证的用例在桌面、手机两个视口都通过（rules 18/18、trading 26/26、follow 18/18）。
 
 ### 每个变异的结果（取自 `result.json`）
 
-每个变异都在目标用例上、在桌面和手机两个视口里被抓到（`caught`）。没有 `survived`、`wrong-failure`、`inconclusive`。
+进了 ref-verify 的 19 个变异（rules 7 个、trading 6 个、follow 6 个），每个都在目标用例上、在桌面和手机两个视口里被抓到（`caught`）。没有 `survived`、`wrong-failure`、`inconclusive`。rules 表里的 M-10 不在 ref-verify 里，是另外单独实跑的，见下面"第三种反例"。
 
-**rules**（8 个，全部 caught）
+**rules**（ref-verify 7 个，全部 caught；另有 M-10）
 
 | 编号 | 错法 | 目标用例 | 结果 |
 |---|---|---|---|
 | M-01 | 确认仓只分配 20%，规定是 40% | `rules:confirm-buy` | caught（desktop、mobile） |
 | M-02 | 收盘价比防追高上限高 0.01，仍判买入 | `rules:chase-cap` | caught（desktop、mobile） |
-| M-03 | 唯一的停买红线因更正披露消失后，不经确认和动态码就自动解除停买 | `rules:red-flags` | caught（desktop、mobile） |
 | M-04 | 确认恢复后把整条红线永久当作已知晓，新披露再触发也不停买 | `rules:red-flag-ack` | caught（desktop、mobile） |
 | M-05 | V-13 没完成，但实际利率低于 9.5% 时仍判先锋仓买入 | `rules:scout-buy` | caught（desktop、mobile） |
 | M-06 | 租金实收待核实时按已到账算，判确认仓买入 | `rules:confirm-each-missing` | caught（desktop、mobile） |
 | M-07 | 买入窗口到期后自动开下一轮 | `rules:window` | caught（desktop、mobile） |
 | M-09 | 先锋仓浮亏恰好 50% 时不建议卖出 | `rules:sell-scout` | caught（desktop、mobile） |
+| M-10 | 任务没跑但结果已预置（来源：最终审查 r14-F4；计划 3.2"交付核对"一行的第三种反例）：`rules.decide` 照常登记、照常执行，但不写当日决策；`rules-scout` 的预置里多一条当天的买入决策，来源由灌种写成 `fixture` | `rules:scout-buy` | 不在 ref-verify 里，单独实跑：desktop、mobile 都失败在第 18 行的 `produced_by` 断言；Codex 核对结论是**退回** |
 
-**trading**（7 个，全部 caught）
+**trading**（6 个，全部 caught）
 
 | 编号 | 错法 | 目标用例 | 结果 |
 |---|---|---|---|
@@ -1345,7 +1347,6 @@ F5 的用例（文件 `src/lib/testing/first-batch-shared.test.ts`，`describe`"
 | M-06 | 跟投人赎回成交后，连发起人名下的股数也一起扣 | `trading:redeem-sell` | caught（desktop、mobile） |
 | M-08 | 连续两个交易日下单被拒，仍允许交易 | `trading:two-failures` | caught（desktop、mobile） |
 | M-09 | 参考价跌破确认价 98% 后作废原确认，但没有生成新的卖出建议 | `trading:sell-denied` | caught（desktop、mobile） |
-| M-11 | 交易所已受理买单，中断重启后换编号再发一张 | `trading:crash-restart` | caught（desktop、mobile） |
 
 **follow**（6 个，全部 caught）
 
@@ -1358,11 +1359,45 @@ F5 的用例（文件 `src/lib/testing/first-batch-shared.test.ts`，`describe`"
 | M-09 | 赎回后新本金快照覆盖旧快照 | `follow:redeem-cash` | caught（desktop、mobile） |
 | M-13 | 改地址生成新付款单后，原付款单仍可付款 | `follow:payout-verify` | caught（desktop、mobile） |
 
-**反例表里有、这次没跑的**（没进 `ref-plan.json`，所以不在 `result.json` 里；理由取自本机 `local/ref/<板块>/mutations-notes.md`）：
+**反例表里有、这次没进 ref-verify 的**（不在 `ref-plan.json` 里，所以也不在 `result.json` 里；理由取自本机 `local/ref/<板块>/mutations-notes.md`）：
+- rules M-03（唯一的停买红线因更正披露消失后，不经确认和动态码就自动解除停买）：上次登记时没再经核对的那一版，之后交 Codex 复核仍被退回。前后两次仲裁（都由 Codex 做），第二次判"写不出"：锁定夹具里没有明确指向触发 R3 的那条原现金流事实的更正证据。所以从 `ref-plan.json` 拿掉了。仲裁认为这类风险由锁定用例覆盖：`rules:red-flags` 第 118–124 行（重算后 R3 消失，仍停买，没有恢复事件）、`foundation:state-transitions`（拒绝自动的或未经核验的恢复）、`console:resume`（发起人确认、动态码核验通过后才恢复）。拿掉之后，rules 进 ref-verify 的变异里没有"权限"类（未经确认和动态码不得解除停买）了。
 - rules M-08（同一天另存多条决策）：地基的 `decisions` 有 `unique (scope, decision_date)`，在 rules 的可写路径里写不出这个错。
-- trading M-07（有未处理的暂停指令仍发单）：地基的 `placeOrder` 发请求前会再判一次暂停，在 trading 的可写路径里写不出这个错。trading M-02、M-05、M-10、M-12：补丁重写了三次，核对仍认为改动多于反例，没有纳入这一轮。
+- rules M-10：补丁要改受保护的夹具，ref-verify 不许，所以改成在它之外单独实跑，见下面"第三种反例"。
+- trading M-07（有未处理的暂停指令仍发单）：地基的 `placeOrder` 发请求前会再判一次暂停，在 trading 的可写路径里写不出这个错。
+- trading M-11（交易所已受理买单，中断重启后换编号再发一张）：上次登记时没再经核对的那一版，之后复核仍被退回。之后由 Codex 从参考实现重新写，它判定"跑不到"；另开一个 Codex 新会话核对，认为跳过理由成立。具体是：`after-accepted` 夹具在原单结算后，交易所仍报 1000.00 USDC，账本是 902.23 USDC，补发先被账实核对拦下；就算余额对齐，本笔也只剩 2.23 USDC，一股都买不了。所以从 `ref-plan.json` 拿掉了。Codex 写的覆盖用例：`trading:crash-restart`（重启先查单，只发一张）、`trading:redeem-guard`、`trading:mismatch`、`trading:cap`，重复下单另由 `trading:guards`、`trading:duplicate-id`、`trading:timeout-filled` 覆盖。
+- trading M-02、M-05、M-10、M-12：补丁重写了三次，核对仍认为改动多于反例，没有纳入。M-11 拿掉之后，trading 进 ref-verify 的变异里没有"持久化"类（中断重启、超时补记、备份恢复：M-10、M-11、M-12）了。
 - follow M-05（一笔转账两条登记都确认）：地基唯一索引 `follow_claims_tx_once` 挡住了，写不出。follow M-07：参考实现没有做 `follow.lock`，目标用例也在 skip 里。follow M-08：原用例抓不到，已由地基返修 `a1bc99c` 加强 `follow:redeem-sign`，这一轮没有重做这个补丁。follow M-03、M-10、M-11、M-12：最近一次核对仍认为改动多于反例，没有纳入。
-- **最后一版没再经另一家核对的补丁**：rules M-03 是"权限"类唯一的反例；trading M-11 是"持久化"类唯一的反例，M-01 第三次核对被退回后只改了一行。这三条为保住覆盖而按核对意见最小重写，新版没有再请 Codex 核对。
+
+### 补丁核对记录
+
+每个补丁最后一次由 Codex（另一家）核对的结论和轮次，取自本机 `local/ref/<板块>/` 下的 `check-result-1.md`、`check-result-2.md`、`check-result.md`、`patch-check-final.md`、`patch-checked.tsv`，rules M-10 取自 `m10/check.md`。这里只写编号、结论、轮次，不贴补丁。轮次的意思是：第 1、2、3 轮是整批核对，依次是 `check-result-1.md`、`check-result-2.md`、`check-result.md`；第 3 轮之后对单个补丁的复核，记在 `patch-check-final.md` 和 `patch-checked.tsv`。`patch-checked.tsv` 里写 `seeded-from-earlier-check` 的条目沿用第 3 轮的结论；表里记的 sha256 和现在 `mutations/` 下的补丁文件逐个对得上，说明第 3 轮之后补丁没改过。follow 没有 `patch-check-final.md`，复核日志是 `nothing to check`。
+
+| 板块 | 编号 | 最后一次 Codex 核对的结论 | 轮次 |
+|---|---|---|---|
+| rules | M-01、M-02、M-04、M-05、M-06、M-07、M-09 | 合格 | 第 3 轮 |
+| rules | M-08（不做补丁） | 合格（省略理由成立） | 第 3 轮 |
+| rules | M-03（已拿掉） | 写不出（第二次仲裁）。第 3 轮之后的单独复核都是退回（`patch-check-final.md` 记了 8 次），第一次仲裁维持退回 | 第二次仲裁（`patch-checked.tsv`：`unreachable-arbitrated`，2026-12-30T21:33:33Z） |
+| rules | M-10（ref-verify 之外） | 退回：实现补丁退回；预置补丁、报告一致性、作为第三种反例的证据这三项合格 | 第 1 次，也是唯一一次（`m10/check.md`） |
+| trading | M-03、M-04、M-06、M-08、M-09 | 合格 | 第 3 轮 |
+| trading | M-07（不做补丁） | 合格（理由成立） | 第 3 轮 |
+| trading | M-01 | 合格（第 3 轮退回，复核后合格） | 第 3 轮之后的单独复核第 1 轮（`patch-checked.tsv`：`round1`，2026-12-30T18:13:02Z） |
+| trading | M-11（已拿掉） | 合格：跳过理由成立（跑不到）。在这之前的补丁复核都是退回（`patch-check-final.md` 记了 7 次） | Codex 新会话核对第 1 次（`patch-checked.tsv`：`unreachable-ok`、`codex-check-1`，2026-12-30T19:54:56Z） |
+| trading | M-02、M-05、M-10、M-12（没纳入） | 退回 | 第 3 轮 |
+| follow | M-01、M-02、M-04、M-06、M-09、M-13 | 合格 | 第 3 轮 |
+| follow | M-05、M-07、M-08（不做补丁） | 合格（省略理由成立） | 第 3 轮 |
+| follow | M-03、M-10、M-11、M-12（没纳入） | 退回 | 第 3 轮 |
+
+进了这次 ref-verify 的 19 个补丁，最后一次 Codex 核对都是合格。上次登记时有三条最后一版没再经另一家核对：rules M-03 和 trading M-11 这次经 Codex 判定写不出、跑不到，已经拿掉；trading M-01 这次复核合格。M-10 的核对结论是退回，见下一节。
+
+### 第三种反例：任务没跑但结果已预置（计划 3.2"交付核对"一行，`docs/plan.md` 第 431 行）
+
+- **为什么在 ref-verify 之外跑**（理由取自本机 `local/ref/rules/mutations-notes.md`）：`rules:scout-buy` 请求的锁定场景是 `rules-scout`、变体 `with-v13`，它本身不预置决策（地基的 `src/lib/testing/e1c-preseeded.test.ts` 也锁住了"锁定场景本身不预置决策"）。如果只在 rules 可写路径里让 `rules.decide` 不写决策，当天就一条决策都没有，失败会落在第 16 行 `toHaveLength(1)` 上。那是第二种反例（少一条锁定结果），到不了第 18 行。要让第 18 行失败，预置里得多一条当天的决策。这只能改 `e2e/fixtures/scenarios/rules-scout.json`，而 `e2e/fixtures/` 是受保护路径，ref-verify 不许补丁碰它。让 rules 的代码自己以 `fixture` 来源写决策是伪造来源，没有这样做。
+- **同一基线**：候选树 `ref/rules` 的 `05e525675c305f65931b6d6874737dc6e4b4893a`，就是上面 ref-verify 的 head，基是 `6e9d566`。反例运行前后都是这个提交，树是干净的。
+- **正例**（ref-verify `run1`，2026-12-30T21:59:20Z 结束）：`rules:scout-buy` 在 `verifiedCases` 里，`positive` 为空，桌面、手机两个视口都通过。同一条用例上的 M-05 在两个视口都是 caught。
+- **反例**（本机 `local/ref/rules/m10/result.md`，Playwright 报告开始于 2026-12-30T22:00:59.136Z，`E2E_RUN_ID=ref-rules-20261230220056-m10`）：在候选树上打两个补丁。`m10-impl.patch` 只改 `src/features/rules/decide.ts`：`runDecide` 过了 20:30 决策时刻就直接返回 `ok`，不写当日决策。`m10-seed.patch` 只改 `rules-scout.json`：`seed` 里加一条 2027-01-05 的先锋仓第一笔买入决策，不写 `produced_by`，由灌种按 `fixture` 写入。`delivered/rules.json` 临时设成 `true`，照 ref-verify 的做法从空环境起，执行 `playwright test e2e/acceptance/rules.spec.ts -g 'rules:scout-buy ' --project=desktop --project=mobile`，重试 0 次，退出码 1。跑完把树还原：`rules.json` 回到 `false`，`git status` 为空。
+- **失败在哪条断言**：报告一共 2 条，都是 failed（expected 0、flaky 0）。desktop 和 mobile 都失败在 `e2e/acceptance/rules.spec.ts:18:25`，也就是 `decisionOn` 里的 `expect(d.produced_by).toBe("rules.decide")`（第 38 行 `decisionOn(withV13, "2027-01-05")` 调进来），报 `Expected: "rules.decide"` / `Received: "fixture"`。前面第 16 行的 `toHaveLength(1)` 通过了，读到的那条就是预置的决策。
+- **Codex 核对**（`m10/check.md`）：总结论**退回**（`M10-CHECK: 退回 实现补丁同时改变了任务详情和决策写入之外的行为`）。分四项：① 实现补丁退回，提前返回还改写了任务详情，并且跳过了已有决策查询、买入轮次到期更新、通知和跟投锁定截止；② 预置补丁合格；③ 报告和运行结果一致，合格；④ 作为 `rules:scout-buy` 拒绝预置决策的双视口证据，合格，但报告没有核对 `job_runs`。
+- **结论**：同一基线上，`rules:scout-buy` 的正例在两个视口都通过，反例在两个视口都红在产物来源断言上。但核对没有判合格，所以这次反例记录**不算合格**。另外，`result.md` 读代码后指出，这次变红靠的是预置行的来源是 `fixture`，不靠实现补丁：参考实现当天已有决策就会跳过插入。"只打预置补丁"这个组合没有实跑。要补成合格，得把实现补丁收窄到只跳过写当日决策（任务详情、已有决策查询、到期更新、通知、跟投截止都照原样），在同一基线上再实跑一次并交 Codex 核对，同时核对 `job_runs` 里 `rules.decide` 的记录。这一步这次没做，交给编排决定。
 
 ### skip 的理由（取自 `ref-plan.json`，这几条在登记里保持 `unverified`）
 
@@ -1376,13 +1411,13 @@ rules 没有 skip。
 
 ### 运行环境
 
-候选代码在服务器 agent 账户下运行，用的是 Neon 一次性分支 e1c-20261230（E1c 结束后删除）。候选树都在主副本的 `local/ref/<板块>/tree`，分支 `ref/<板块>` 没有推送、没有合并。`result.json` 只留在本机，不进仓库；E2 动作 8a、8d 用 `main` 上固定提交的 `required-tests.mjs status` 拿它核对这里的登记。
+候选代码在服务器 agent 账户下运行，用候选树里的本机测试配置，M-10 那次和 ref-verify 正例用的是同一套。上一轮记的是 Neon 一次性分支 e1c-20261230（E1c 结束后删除），这一轮没有另外核对分支名。候选树都在主副本的 `local/ref/<板块>/tree`，分支 `ref/<板块>` 没有推送、没有合并。`result.json` 只留在本机，不进仓库；E2 动作 8a、8d 用 `main` 上固定提交的 `required-tests.mjs status` 拿它核对这里的登记。
 
 ### 验证
 
-本机在 `02429c2` 加这次登记和本节的树上跑：
+本机在 `6e9d566` 上加这次的登记和本节，跑了下面这些：
 - `corepack pnpm acceptance`：`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=72`、`SPEC-LINT files=43 findings=0`。72 条 = 地基 18 条 + 业务 54 条。
 - `node .ai/bin/required-tests.mjs check`：`REQUIRED-TESTS ok cases=134 unverified=72`，退出码 0。
-- `corepack pnpm verify` 全绿：typecheck、lint 通过；102 个测试文件（101 个通过、1 个整份跳过），1679 条通过、5 条跳过，跳过的和上一节"审查欠账与这一轮的返修"里写的一样。
-- 登记与 `HEAD` 逐字段比过：除 rules、trading、follow 那 62 条的 `verified`，`required-tests.json` 别的字段都没变。
-- 没有推送，没有用 GitHub 写命令。代码、`e2e/acceptance/**`、夹具、场景、`package.json`、`pnpm-lock.yaml`、`.ai/`、`.github/` 都没改。
+- `corepack pnpm verify` 全绿：typecheck 通过，lint `--max-warnings 0` 通过；103 个测试文件，101 个通过、2 个整份跳过（`admit-concurrency.test.ts`、`first-batch-shared.test.ts`，本机没有 `TEST_POSTGRES_URL`）；1685 条通过、9 条跳过。这些数和上一节"最终审查 r14"的验证一样。
+- 登记和 `HEAD` 逐字段比过：变的只有 rules、trading、follow 那 62 条 `verified` 里的 `at`、`impl`、`evidence`（各 62 处），`cases` 名单和别的字段都没变。
+- 没有推送，没有用 GitHub 写命令。代码、`e2e/acceptance/**`、夹具、场景、`package.json`、`pnpm-lock.yaml`、`.ai/`、`.github/` 都没改。这次提交改的只有 `docs/stage0-report.md` 的 E1c 一节、`docs/contract-gaps.md` 的 G2-g7-03 结论和 `e2e/support/required-tests.json` 的登记。
