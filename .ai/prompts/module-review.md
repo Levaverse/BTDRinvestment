@@ -9,5 +9,5 @@
 8. 【权限与数据安全】遵守 AGENTS.md 第 6 节：没有关闭或放开数据库权限规则，没有把高权限密钥放进前端，没有修改已执行的历史迁移或清库，/debug 判断环境用 VERCEL_ENV 且有鉴权，外部回调有验签和去重，大文件没有塞进单个同步接口，对外开放的表单和接口有输入校验和基本限流，数据访问依赖权限规则而不是只靠前端隐藏。
 9. 【预览报告】用 gh run download 取得同一提交的 e2e 报告【待验证】，查看桌面、手机整页截图和 axe 结果，对照验收标准与 DESIGN.md 禁令逐条核对，列出违反条目。
 10. 【板块开关】只改本板块的 e2e/acceptance/delivered/<板块ID>.json（false → true）；返修时已开启就保持 true。核对本板块验收测试确实运行并通过。
-11. 【可复现】每个必修项（must）都附 repro：一条能在仓库根目录照抄执行、在被审提交上失败的命令或测试名，优先用 corepack pnpm vitest run <测试文件> -t "<用例名>"、corepack pnpm typecheck、corepack pnpm lint、node --test <文件>（这几类会被自动核对）。给不出的只能写成建议项（suggest），进审查遗留台账，不得单独导致 changes。
-12. 【遗留】建议项写明严重度、风险和阻断哪个门（格式见 .ai/prompts/review-output.md），涉及真实资金路径或真实用户数据的 P1 不能写 none。materials.md 第 6 节"声称关闭的遗留"里的每个编号，核对对应的问题确实修好（原 repro 现在通过）：核对过的写进 closes，核对不了的作为必修项提出。
+11. 【可复现】每个必修项（must）都附 repro：一条能在仓库根目录照抄执行、在被审提交上失败的命令或测试名，优先用 corepack pnpm vitest run <测试文件> -t "<用例名>"、corepack pnpm typecheck、corepack pnpm lint、node --test <文件>（这几类会被自动核对）。给不出的只能写成建议项（suggest），进审查遗留台账，不得单独导致 changes；例外是第 12 条列的四类问题：仍写必修，repro 写"人工核对：……"，结论写 human。
+12. 【遗留】命中四类（P1；跟钱、权限、密钥有关；会误导后面板块的契约、共享接口、接线表、锁定用例或夹具错误，或让已交付板块退步的兼容性回归；放松或绕过任何检查，即【防作弊】一条，不论哪份清单；更严清单下任何一条不满足，包括缺证据）的必须写必修，写不出会失败的命令时 repro 写"人工核对：……"、结论写 human，不降为建议；不属于这四类的 P2、P3 写成建议项、门填 F2-testnet，不挡合并（2026-12-30 起，见 .ai/prompts/review-output.md）。建议项写明严重度、风险和阻断哪个门（格式见 .ai/prompts/review-output.md），涉及真实资金路径或真实用户数据的 P1 不能写 none。materials.md 第 6 节"声称关闭的遗留"里的每个编号，核对对应的问题确实修好（原 repro 现在通过）：核对过的写进 closes，核对不了的作为必修项提出。
