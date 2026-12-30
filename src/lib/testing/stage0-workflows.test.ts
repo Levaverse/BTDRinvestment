@@ -343,16 +343,54 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
     expect(runCheck([{ ...status(6, 12), state: "pending", description: "building" }, status(5, 11)], { conclusion: null })).toMatchObject({ status: 3, out: "" });
     expect(runCheck([{ ...status(6, 12), state: "error", description: "released" }, status(5, 11)])).toMatchObject({ status: 2, out: "" });
   });
-  it("F1 取值的作业：开关和非 integration 两个条件挂在每一步上；browser 等它，预期值取自它的输出", () => {
+  it("F1 取值的作业：开关、非 integration、不是免领槽位的 stage-0 几个条件挂在每一步上；browser 等它，预期值取自它的输出", () => {
     const job = YAML.slice(YAML.indexOf("  slot:\n"), YAML.indexOf("  browser:\n"));
     expect(job).toMatch(/^ {2}slot:\n {4}needs: deploy\n/);
     expect(job).toMatch(/ {4}permissions:\n {6}contents: read\n {6}statuses: read\n {6}actions: read\n {4}outputs:/);
     expect(job).not.toContain("secrets.");
     const steps = job.split("\n      - ").slice(1);
     expect(steps).toHaveLength(3);
-    for (const step of steps) expect(step.startsWith("if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'\n"), step).toBe(true);
+    for (const step of steps) expect(step.startsWith("if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && github.event.deployment.ref != 'stage-0' && github.event.deployment.ref != 'refs/heads/stage-0'\n"), step).toBe(true);
     expect(YAML).toContain("EXPECTED_PREVIEW_SLOT: ${{ needs.slot.outputs.slot }}\n");
     expect(YAML).toContain("EXPECTED_PREVIEW_GENERATION: ${{ needs.slot.outputs.generation }}\n");
     expect(YAML).not.toMatch(/preview_slot|preview_generation/);
+  });
+
+  // 合并前全量审查预跑（3.2b r13）F3：开了槽位模式时，免领槽位的 stage-0 预览（目标是 main，requiresSlot 为假）原来照样跑 slot 查询，
+  // 查询失败会让 slot 作业变红、browser 不跑，E2 用的验收证据跟着变红（S2）。deploy 作业要与模板逐字相同、不能多导出 slot，
+  // 所以 slot 作业按部署自己的分支（github.event.deployment.ref，deploy 已核验它就是那个 PR 的头分支）判断：stage-0 只有"目标 main"一类，免领，不查。
+  // 别的分支照旧查；万一判断错了（例如有人开 stage-0 → integration），开跑前核对见到槽位模式却没有预期值会中止（e2e/support/preflight.ts），不会假绿。
+  const slotJobIf = (ctx: Record<string, string>) => {
+    const job = YAML.slice(YAML.indexOf("  slot:\n"), YAML.indexOf("  browser:\n"));
+    return job.split("\n      - ").slice(1).map((step) => {
+      const cond = /^if: (.+)\n/.exec(step)?.[1] ?? "";
+      // 只认 "<上下文> == '<值>'"、"<上下文> != '<值>'" 用 && 连起来的写法；认不出的写法让用例失败，不猜。
+      return cond.split(" && ").every((term) => {
+        const m = /^([a-z_.A-Z]+) (==|!=) '([^']*)'$/.exec(term);
+        if (!m) throw new Error(`认不出的条件：${term}`);
+        const [, key, op, lit] = m as unknown as [string, string, string, string];
+        return op === "==" ? (ctx[key] ?? "") === lit : (ctx[key] ?? "") !== lit;
+      });
+    });
+  };
+  const ctx = (ref: string, over: Record<string, string> = {}) => ({ "vars.PREVIEW_SCHEMA_MODE": "slots", "needs.deploy.outputs.integration": "false", "github.event.deployment.ref": ref, ...over });
+  it("r13-F3 槽位模式下 stage-0 预览免领槽位：slot 作业三步都不运行（不查状态），输出为空，browser 照常跑", () => {
+    expect(slotJobIf(ctx("stage-0"))).toEqual([false, false, false]);
+    expect(slotJobIf(ctx("refs/heads/stage-0"))).toEqual([false, false, false]);
+  });
+  it("r13-F3 要领槽位的 PR 预览照旧查；开关没开、integration 部署照旧都不跑", () => {
+    for (const ref of ["rules", "fix/rules-1", "stage-0x", "0123456789abcdef0123456789abcdef01234567"]) expect(slotJobIf(ctx(ref)), ref).toEqual([true, true, true]);
+    expect(slotJobIf(ctx("rules", { "vars.PREVIEW_SCHEMA_MODE": "" }))).toEqual([false, false, false]);
+    expect(slotJobIf(ctx("rules", { "needs.deploy.outputs.integration": "true" }))).toEqual([false, false, false]);
+  });
+  it("r13-F3 stage-0 只有目标是 main 的一类（requiresSlot 为假），与 deploy 认的 PR 一致；判断错了由开跑前核对中止", () => {
+    const classes = readFileSync(join(ROOT, ".github/scripts/change-classes.mjs"), "utf8");
+    expect(classes).toMatch(/id: "bootstrap", label: "bootstrap", base: "main", head: \/\^stage-0\$\//);
+    expect(classes).toMatch(/export function requiresSlot\(\{ baseBranch \}\) \{\n  return baseBranch === "integration";\n\}/);
+    const evidence = readFileSync(join(ROOT, ".github/scripts/preview-evidence.mjs"), "utf8");
+    expect(evidence).toContain('(candidate.base.ref === "integration" || (candidate.base.ref === "main" && candidate.head.ref === "stage-0"))');
+    expect(evidence).toContain("(branch === evidence.sha || candidate.head.ref === branch)");
+    const preflight = readFileSync(join(ROOT, "e2e/support/preflight.ts"), "utf8");
+    expect(preflight).toContain('else if (env.CI) out.push("CI 里开了槽位却没有 EXPECTED_PREVIEW_SLOT、EXPECTED_PREVIEW_GENERATION，核对不了槽位和代际")');
   });
 });

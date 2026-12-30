@@ -75,6 +75,8 @@ jobs:
   # deploy 作业与模板逐字相同（.github/scripts/test/workflow-shape-cases.mjs 的"e2e.yml 的新步骤"三条要它只多那一步、输出不变），
   # 所以取值放在这个单独的只读作业里，browser 作业的权限也不变（它跑 PR 的代码，不给它读状态和运行的令牌）。
   # 开关没设或是 integration 部署时，下面三步都不运行，两项输出为空，browser 与原来相同。
+  # 审查预跑 r13 F3：免领槽位的 stage-0 预览（stage-0 只有目标是 main 的一类，requiresSlot 为假）同样三步都不运行、不查状态，
+  # 查询失败不会挡住 browser。判断用部署自己的分支（deploy 已核验它是那个 PR 的头分支）；deploy 作业不多导出 slot，与模板逐字相同。
   # 每一轮只取一次状态列表，在同一份列表上用 preview-evidence.mjs 的 slotExitCode 核验（来源工作流、状态、运行结论、代际、提交），
   # 再从通过核验的那一条状态的说明（slot=<槽位> gen=<代际> base=…）取出预期值，不在核验之后另取一次。
   # 这个提交上没有任何 preview-schema 状态：deploy 那一步没有等槽位（目标是 main 的 PR，requiresSlot 为假），输出留空；
@@ -92,16 +94,16 @@ jobs:
       slot: ${{ steps.slot.outputs.slot }}
       generation: ${{ steps.slot.outputs.generation }}
     steps:
-      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && github.event.deployment.ref != 'stage-0' && github.event.deployment.ref != 'refs/heads/stage-0'
         uses: actions/checkout@v4
         with:
           ref: main
           persist-credentials: false
-      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && github.event.deployment.ref != 'stage-0' && github.event.deployment.ref != 'refs/heads/stage-0'
         uses: actions/setup-node@v4
         with:
           node-version: 24.22.3
-      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && github.event.deployment.ref != 'stage-0' && github.event.deployment.ref != 'refs/heads/stage-0'
         id: slot
         env:
           GH_TOKEN: ${{ github.token }}
