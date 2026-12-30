@@ -168,3 +168,46 @@ export async function readLedger(db: Queryable, scope: string): Promise<HolderLe
     lockVersion: r.lock_version === null ? null : Number(r.lock_version),
   }));
 }
+
+// ── E1b 返修（l1）：G-g2-06 ──
+// W-33 补充：赎回结算时发起人的分成（plan 2.9"算账与付款"：盈利大于 0 时发起人得 20%，向下取到 0.01；应付 = 所得 − 发起人所得 − 提现费）。
+// 分成从这位跟投人名下的"赎回应付"扣下，同一个事务里计入发起人的"可用"：子账户里的钱没有动，只是记到谁名下变了，
+// 所以两边合计不变，也不算"已付出"（plan 2.8 子账户合计里的"已付出"只含付款和退款）。金额由调用方按 src/lib/money#settleRedemption 的 ownerTake 算好传入。
+// 按赎回编号幂等：两边各记一笔变动，关联单号都是 profit-share:<赎回编号>——跟投人一侧记 settle（赎回结算扣下的分成），
+// 发起人一侧记 credit（计入可用）；holder_ledger_moves.kind 的检查约束只认已有的几种，不另加种类（加种类要改迁移，见 E1b l1 报告）。
+// 同一赎回重复调用：两边都已记过返回 duplicate；只记过一边（不该出现）按账本不一致抛错，不补记。金额为 0（亏损或盈利为 0）什么都不写，返回 zero。
+// 跟投人应付不够、发起人没开户：整笔拒绝（insufficient、no-holder），两边都不写。
+export type ProfitShareResult = { applied: true } | { applied: false; duplicate: true } | { applied: false; zero: true };
+
+export async function shareProfit(
+  db: Queryable,
+  m: { scope: string; follower: string; redemptionId: string; amount: string; lockVersion: number | null; producedBy: string; reason?: string },
+): Promise<ProfitShareResult> {
+  if (!amountOk(m.amount)) throw new LedgerRejected("bad-amount", "金额要是不超过 6 位小数的非负十进制字符串");
+  if (m.follower === "owner") throw new LedgerRejected("bad-amount", "分成只能从跟投人名下转给发起人");
+  if (new Decimal(m.amount).eq(0)) return { applied: false, zero: true };
+  const ref = `profit-share:${m.redemptionId}`;
+  const reason = m.reason ?? "赎回结算：发起人分成";
+  await db.query("savepoint holder_ledger_share");
+  try {
+    // 先锁两行（按持有人名排序，避免和别的入口反向加锁），再看这笔分成记过没有。
+    await db.query("select 1 from holder_ledger where scope = $1 and holder = any($2::text[]) order by holder for update", [m.scope, [m.follower, "owner"]]);
+    const seen = (await db.query<{ holder: string; kind: string }>(
+      "select holder, kind from holder_ledger_moves where scope = $1 and ref = $2 and ((holder = $3 and kind = 'settle') or (holder = 'owner' and kind = 'credit'))",
+      [m.scope, ref, m.follower],
+    )).rows;
+    if (seen.length === 2) {
+      await db.query("release savepoint holder_ledger_share");
+      return { applied: false, duplicate: true };
+    }
+    if (seen.length === 1) throw new LedgerRejected("review-mismatch", `分成 ${ref} 只记了一边，账本不一致`);
+    const base = { scope: m.scope, ref, reason, lockVersion: m.lockVersion, producedBy: m.producedBy };
+    await apply(db, "settle", { ...base, holder: m.follower }, m.amount, "0", "payable = payable - $4::numeric", [m.amount]);
+    await apply(db, "credit", { ...base, holder: "owner" }, m.amount, "0", "available = available + $4::numeric", [m.amount]);
+    await db.query("release savepoint holder_ledger_share");
+    return { applied: true };
+  } catch (error) {
+    await db.query("rollback to savepoint holder_ledger_share");
+    throw error;
+  }
+}
