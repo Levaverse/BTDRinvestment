@@ -422,6 +422,9 @@ test("follow:settlement A 本金 500.00、所得 650.00、提现费 1.00：盈�
 test("follow:payout-sheet 卖出款还没交割、不能提现时没有付款单；能提现后生成，写明收款地址、链、USDC 合约、应付金额；用接口修改付款单返回 409，内容不变", async ({ page, run }) => {
   await run.scenario("follow-payout-sheet", { step: "unsettled" });
   expect(await run.rows("payouts")).toEqual([]);
+  // E1b 收尾（G-g2-07，发起人照推荐：交割与可提现两个条件分别覆盖）：余额已经够了、这条链却不能提现（withdrawEnable 为 false），仍然没有付款单。
+  await run.scenario("follow-payout-sheet", { step: "not-withdrawable" });
+  expect(await run.rows("payouts")).toEqual([]);
   await run.scenario("follow-payout-sheet", { step: "settled" });
   const [p] = await run.rows("payouts");
   expect(p).toMatchObject({ payout_address: "0x00000000000000000000000000000000000000c3", chain_id: 8453, usdc_contract: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", status: "pending", produced_by: "follow.payouts" });

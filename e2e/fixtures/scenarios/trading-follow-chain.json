@@ -1519,6 +1519,7 @@
               {
                 "network": "BASE",
                 "depositEnable": true,
+                "withdrawEnable": true,
                 "busy": false,
                 "contractAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
                 "withdrawFee": "1.00",

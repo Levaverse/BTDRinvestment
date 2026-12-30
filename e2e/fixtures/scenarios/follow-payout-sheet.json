@@ -130,6 +130,47 @@
                   {
                     "network": "BASE",
                     "depositEnable": true,
+                    "withdrawEnable": true,
+                    "busy": false,
+                    "contractAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "withdrawFee": "1.00",
+                    "withdrawIntegerMultiple": "0.01"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "not-withdrawable",
+      "clock": "~clock+12h",
+      "jobs": [
+        "follow.redemptions",
+        "follow.payouts"
+      ],
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "5000.00",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/capital/config/getall": {
+            "body": [
+              {
+                "coin": "USDC",
+                "networkList": [
+                  {
+                    "network": "BASE",
+                    "depositEnable": true,
+                    "withdrawEnable": false,
                     "busy": false,
                     "contractAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
                     "withdrawFee": "1.00",
@@ -169,6 +210,7 @@
                   {
                     "network": "BASE",
                     "depositEnable": true,
+                    "withdrawEnable": true,
                     "busy": false,
                     "contractAddress": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
                     "withdrawFee": "1.00",

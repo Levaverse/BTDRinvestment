@@ -3,6 +3,25 @@
   "label": "卖出确认",
   "extends": "console-base",
   "module": "console",
+  "seed": {
+    "job_runs": [
+      {
+        "cycle_id": "console-sell:confirm-quote",
+        "job": "trading.reconcile",
+        "expected": true,
+        "status": "ok",
+        "details": {
+          "confirmQuote": {
+            "price": "3.00",
+            "capturedAt": "~clock",
+            "source": "fixture-synthetic"
+          }
+        },
+        "started_at": "~clock",
+        "finished_at": "~clock"
+      }
+    ]
+  },
   "steps": [
     {
       "name": "verify",
