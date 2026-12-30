@@ -28,7 +28,8 @@ const { confirmedFacts } = await import("@/lib/contracts/fact");
 const { activeDecision } = await import("@/lib/contracts/decision");
 const { PositionMismatchError, readPositions } = await import("@/lib/contracts/position");
 const { verifiedCommands } = await import("@/lib/contracts/command");
-const { openProposal } = await import("@/lib/contracts/sell-proposal");
+const { openProposal, reminderCandidates } = await import("@/lib/contracts/sell-proposal");
+const { decisionsInMonth, latestDecision } = await import("@/lib/contracts/decision");
 
 beforeAll(async () => {
   // E1b 第二轮（l3）G2-g6-01：只装引导迁移再装兼容表；prices 的正式迁移进了 db/migrations 之后，全部迁移的库里已有同名表。
@@ -42,7 +43,14 @@ const idOf = async (scope: string, table: string) => String((await readBack(scop
 
 type Row = {
   w: string;
+  /** 同一个 W 编号有几行时用来区分（运行范围、用例标题）；没给就用 w。 */
+  key?: string;
   scenario: string;
+  /**
+   * E1b 第二轮收尾 G2-g5-05：只灌场景起点的种子、不跑步骤。月报、提醒场景的每一步都点名 notify 的任务，经 runScenario 跑会依赖
+   * notify 交付没有（没交付回 400 jobs-not-delivered，交付了就真跑任务）；演练要的只是"种子经登记的入口读得回"，与上游交付状态无关。
+   */
+  seedOnly?: boolean;
   /** 入口要先知道编号的（W-11 的建议编号）：这张表第一行的 id，在进事务之前经读回取好。 */
   idFrom?: string;
   /** 登记的读取入口：读到了返回 true。 */
@@ -169,15 +177,97 @@ const ROWS: Row[] = [
     // 有效期是场景时钟（2027-01-06T01:30Z）+20 小时：之后返回"已失效"。
     refuses: async (q, s, id) => (await openProposal(q, s, id, new Date("2027-01-07T00:00:00.000Z"))).status === "invalid",
   },
+  // E1b 第二轮收尾 G2-g5-05：notify 的月报、提醒经 W-08、W-09、W-11 的新导出读它们的种子（上游 rules、trading 还没交付时也一样）。
+  {
+    w: "W-08",
+    key: "W-08-monthly",
+    scenario: "notify-quiet-month",
+    seedOnly: true,
+    // 别的月份的决策（2 月 1 日）与 1 月的同在一个运行里：按月读不进来。
+    ineligible: async (q, s) => {
+      await insertRow(q, "decisions", s, { decision_date: "2027-02-01", rule_version: "rules.v1", results: [], condition_states: [], conclusion: "no-buy" }, "rules.decide");
+    },
+    // 当月三条逐条依据（每条 12 项、都有理由），最近一条是 1 月 29 日的不买。
+    reads: async (q, s) => {
+      const month = await decisionsInMonth(q, s, "2027-01");
+      const last = await latestDecision(q, s, { month: "2027-01" });
+      return month.map((d) => d.decisionDate).join() === "2027-01-04,2027-01-15,2027-01-29" && month.every((d) => d.conclusion === "no-buy" && d.results.length === 12) && last?.decisionDate === "2027-01-29";
+    },
+    refuses: async (q, s) => (await decisionsInMonth(q, s, "2026-12")).length === 0 && (await latestDecision(q, s, { month: "2026-12" })) === null,
+  },
+  {
+    w: "W-09",
+    key: "W-09-monthly",
+    scenario: "notify-monthly-shares",
+    seedOnly: true,
+    // 月报的持仓：种子里那一笔成交按档读得到，股数为正。
+    reads: async (q, s) => (await readPositions(q, s)).some((p) => Number(p.shares) > 0) && (await decisionsInMonth(q, s, "2027-01")).length === 3,
+    refuses: async (q, s) => {
+      await q.query("savepoint drill");
+      await insertRow(q, "fills", s, { execution_id: "exec-orphan-m", order_intent_id: "00000000-0000-4000-8000-00000000beef", client_order_id: "x-m", quantity: "1", price: "3.00", filled_at: "2027-01-20T15:40:00.000Z" });
+      try {
+        await readPositions(q, s);
+        return false;
+      } catch (error) {
+        return error instanceof PositionMismatchError;
+      } finally {
+        await q.query("rollback to savepoint drill");
+      }
+    },
+  },
+  {
+    w: "W-11",
+    key: "W-11-reminders",
+    scenario: "notify-reminders",
+    seedOnly: true,
+    // 已拒绝的、已过有效期的建议与它同在一个运行里：都不是提醒候选。
+    ineligible: async (q, s) => {
+      await insertRow(q, "sell_proposals", s, { source: "rules", tier: "scout-1", shares: "10", reason: "合成：已拒绝", reason_key: "drill-rejected", valid_until: "2027-03-01T21:00:00.000Z", status: "rejected" }, "rules.decide");
+      await insertRow(q, "sell_proposals", s, { source: "rules", tier: "confirm", shares: "10", reason: "合成：已过期", reason_key: "drill-expired", valid_until: "2027-01-05T21:00:00.000Z", status: "open" }, "rules.decide");
+    },
+    // 1 月 6 日：恰好一条候选，带创建时间、有效期，没有暂缓。
+    reads: async (q, s) => {
+      const c = await reminderCandidates(q, s, new Date("2027-01-06T14:00:00.000Z"));
+      return c.length === 1 && c[0]?.status === "open" && c[0]?.createdAt === "2027-01-05T14:00:00.000Z" && c[0]?.validUntil === "2027-03-01T21:00:00.000Z" && c[0]?.paused === false;
+    },
+    // 有效期过后没有候选。
+    refuses: async (q, s) => (await reminderCandidates(q, s, new Date("2027-03-02T00:00:00.000Z"))).length === 0,
+  },
+  {
+    w: "W-11",
+    key: "W-11-later",
+    scenario: "notify-reminders-later",
+    seedOnly: true,
+    // 点过"稍后"：暂缓截止（1 月 12 日 14:00）之前是候选但标着暂缓。
+    reads: async (q, s) => {
+      const c = await reminderCandidates(q, s, new Date("2027-01-11T14:00:00.000Z"));
+      return c.length === 1 && c[0]?.status === "later" && c[0]?.remindAfter === "2027-01-12T14:00:00.000Z" && c[0]?.paused === true;
+    },
+    // 暂缓截止之后不再标暂缓（7 天后恢复提醒）。
+    refuses: async (q, s) => {
+      const c = await reminderCandidates(q, s, new Date("2027-01-12T14:00:01.000Z"));
+      return c.length === 1 && c[0]?.paused === false;
+    },
+  },
 ];
 
+/** 只灌场景起点的种子（seedOnly 的行）：与调试入口同一套编号推导和 insertRow。 */
+async function seedOnly(scope: string, name: string): Promise<void> {
+  const s = loadScenario(name);
+  const seed = resolveValues(s.seed, { scope, clock: s.clock, refs: {}, data: s.data });
+  await worker(async (q) => {
+    for (const [table, rows] of Object.entries(seed)) for (const r of rows) await insertRow(q, table, scope, r);
+  });
+}
+
 describe("W-05 到 W-11 占位演练：预置、读取、拒绝、隔离、清理", () => {
-  it.each(ROWS.map((r) => [r.w, r] as const))("%s", async (w, row) => {
+  it.each(ROWS.map((r) => [r.key ?? r.w, r] as const))("%s", async (w, row) => {
     const a = `e2e-drill-${w.toLowerCase()}-a`;
     const b = `e2e-drill-${w.toLowerCase()}-b`;
     for (const s of [a, b]) {
       await registerRun(s);
-      await runScenario({ scope: s, scenario: row.scenario });
+      if (row.seedOnly) await seedOnly(s, row.scenario);
+      else await runScenario({ scope: s, scenario: row.scenario });
       if (row.ineligible) await worker((q) => (row.ineligible as NonNullable<Row["ineligible"]>)(q, s));
     }
     const idA = row.idFrom ? await idOf(a, row.idFrom) : "";
