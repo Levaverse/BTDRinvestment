@@ -286,3 +286,37 @@ describe("场景里的合成回执带交易编号、区块号和日志序号", (
     });
   });
 });
+
+// ---- 第 12 轮审查 F1（计划 2.9 Q8"转账时间晚于付款单生成时间"）：不存在的日历日不能被归一化成另一天再拿来比 ----
+describe("时间写法必须是真实的日历日（第 12 轮审查 F1）", () => {
+  const side = { to: "0x0000000000000000000000000000000000000001", usdc: "0x0000000000000000000000000000000000000002", chainId: 8453 };
+  const unreadable = { verdict: "mismatch", reason: "unreadable", applies: false, topup: null };
+  it("付款核对：转账时间是 2027-02-29（2027 年不是闰年）——读不出，不核销，不判已付", async () => {
+    const { judgePayoutDetail } = await import("./parse");
+    // 审查给的复现：原来 2027-02-29 被当作 2027-03-01，晚于付款单，判已付并核销。
+    expect(judgePayoutDetail({ ...side, amount: "1", createdAt: "2027-02-28T15:00:00Z" }, { ...side, value: "1.000000", blockTime: "2027-02-29T15:00:00Z" })).toEqual(unreadable);
+    // 举一反三：付款单生成时间同样；4 月 31 日、13 月、25 点、60 分、只有日期、没有时区都读不出。
+    for (const bad of ["2027-02-29T15:00:00Z", "2027-04-31T00:00:00Z", "2027-13-01T00:00:00Z", "2027-01-01T25:00:00Z", "2027-01-01T00:60:00Z", "2027-01-01", "2027-01-01T00:00:00"]) {
+      expect(judgePayoutDetail({ ...side, amount: "1", createdAt: bad }, { ...side, value: "1.000000", blockTime: "2027-06-01T00:00:00Z" }), `createdAt ${bad}`).toEqual(unreadable);
+      expect(judgePayoutDetail({ ...side, amount: "1", createdAt: "2027-01-01T00:00:00Z" }, { ...side, value: "1.000000", blockTime: bad }), `blockTime ${bad}`).toEqual(unreadable);
+    }
+    // 真实的闰日、带毫秒、带时区偏移都照常读。
+    expect(judgePayoutDetail({ ...side, amount: "1", createdAt: "2028-02-28T15:00:00Z" }, { ...side, value: "1.000000", blockTime: "2028-02-29T15:00:00.000Z" })).toMatchObject({ verdict: "paid", applies: true });
+    expect(judgePayoutDetail({ ...side, amount: "1", createdAt: "2027-01-01T00:00:00+08:00" }, { ...side, value: "1.000000", blockTime: "2026-12-31T16:00:01Z" })).toMatchObject({ verdict: "paid", applies: true });
+  });
+  it("转账候选的区块时间是不存在的日历日：整页读不出，不当作另一天的候选", async () => {
+    const { parseTransfersPage } = await import("./parse");
+    const H = "0x" + "55".repeat(32);
+    const t = (blockTimestamp: string) => ({ hash: H, uniqueId: `${H}:log:0`, blockNum: "0x1", to: TO, rawContract: { address: USDC, decimal: "0x6", value: "0x1" }, metadata: { blockTimestamp } });
+    for (const bad of ["2027-02-29T15:00:00.000Z", "2027-02-30T00:00:00Z", "2027-01-05"]) expect(parseTransfersPage({ result: { transfers: [t(bad)] } }), bad).toEqual({ ok: false });
+    expect(parseTransfersPage({ result: { transfers: [t("2028-02-29T15:00:00.000Z")] } })).toMatchObject({ ok: true, transfers: [{ blockTime: "2028-02-29T15:00:00.000Z" }] });
+  });
+  it("认领窗口的开始、结束是不存在的日历日：不查，不可用", async () => {
+    const f = fakeChain({ latest: 10_000, finalized: 10_000 });
+    const ok = query(NOW - 3600, NOW - 1800);
+    expect(await f.chain.usdcTransfersTo({ ...ok, windowStart: "2027-02-29T00:00:00Z" })).toEqual({ ok: false, reason: "unavailable" });
+    expect(await f.chain.usdcTransfersTo({ ...ok, windowEnd: "2027-02-30T00:00:00Z" })).toEqual({ ok: false, reason: "unavailable" });
+    expect(f.transferParams).toHaveLength(0);
+    expect((await f.chain.usdcTransfersTo(ok)).ok).toBe(true);
+  });
+});

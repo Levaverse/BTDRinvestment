@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { getAddress } from "viem";
+import { isoInstant } from "@/lib/contracts/common";
 import { Deferred } from "@/lib/runner/types";
 import { EgressBlockedError } from "../http";
 import type { Transport } from "../transport";
@@ -81,9 +82,13 @@ export function createChain(transports: (chainId: number) => Transport | null, o
       }
       const chain = await checkChain(q.chainId);
       if (!chain.ok) return chain;
-      const start = Math.ceil(new Date(q.windowStart).getTime() / 1000);
-      const end = Math.floor(new Date(q.windowEnd).getTime() / 1000);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return { ok: false, reason: "unavailable" };
+      // 窗口的开始、结束要是完整的 ISO 时刻、真实的日历日（第 12 轮审查 F1 举一反三）：不存在的日子不被归一化成另一天去查。
+      const startAt = isoInstant(q.windowStart);
+      const endAt = isoInstant(q.windowEnd);
+      if (startAt === null || endAt === null) return { ok: false, reason: "unavailable" };
+      const start = Math.ceil(startAt / 1000);
+      const end = Math.floor(endAt / 1000);
+      if (start > end) return { ok: false, reason: "unavailable" };
 
       // 区块时间：按块号缓存；读不出时间、块号对不上就整次不可用。
       const blocks = new Map<string, Block>();
@@ -155,13 +160,14 @@ export function createChain(transports: (chainId: number) => Transport | null, o
       }
       // 翻到保护上限还有下一页：结果不完整，可能漏掉同额候选，按"不可用"处理，不认领（plan 3.1"翻到最后一页"）。
       if (pageKey) return { ok: false, reason: "unavailable" };
-      const startMs = new Date(q.windowStart).getTime();
-      const endMs = new Date(q.windowEnd).getTime();
+      const startMs = startAt;
+      const endMs = endAt;
       const out: ChainTransfer[] = [];
       let allFinal = true;
       for (const t of mergePages(pages)) {
         if (getAddress(t.contract) !== getAddress(q.usdc)) continue;
-        const at = new Date(t.blockTime).getTime();
+        const at = isoInstant(t.blockTime);
+        if (at === null) return { ok: false, reason: "unavailable" };
         if (at < startMs || at > endMs) continue;
         if (t.blockNumber > finalized) allFinal = false;
         if (amount !== undefined && t.value !== amount) continue;

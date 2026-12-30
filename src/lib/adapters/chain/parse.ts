@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { getAddress, isAddress, keccak256, toHex } from "viem";
+import { isoInstant } from "@/lib/contracts/common";
 
 // 公链只读接口的解析（provider-variants 第 13 节，CR-004、CR-005）。纯函数。金额按 USDC 的 6 位小数。
 export const TRANSFER_TOPIC = keccak256(toHex("Transfer(address,address,uint256)"));
@@ -45,7 +46,8 @@ export function parseTransfersPage(body: unknown): { ok: true; transfers: Transf
     const value = hexToNumber(raw.decimal) === 6 ? hexToUsdc(raw.value, 6) : null;
     const block = hexToNumber(t.blockNum);
     const meta = (t.metadata ?? {}) as Record<string, unknown>;
-    const blockTime = typeof meta.blockTimestamp === "string" && !Number.isNaN(new Date(meta.blockTimestamp).getTime()) ? meta.blockTimestamp : null;
+    // 区块时间要是完整的 ISO 时刻、真实的日历日（第 12 轮审查 F1 举一反三）：2027-02-29 不被当作 3 月 1 日的候选。
+    const blockTime = typeof meta.blockTimestamp === "string" && isoInstant(meta.blockTimestamp) !== null ? meta.blockTimestamp : null;
     const hash = typeof t.hash === "string" && /^0x[0-9a-fA-F]{64}$/.test(t.hash) ? t.hash : null;
     const logIndex = typeof t.uniqueId === "string" && hash ? uniqueIdLogIndex(t.uniqueId, hash) : null;
     if (typeof t.uniqueId !== "string" || hash === null || logIndex === null || value === null || block === null || typeof raw.address !== "string" || !isAddress(raw.address) || blockTime === null) return { ok: false };
@@ -123,7 +125,8 @@ export function receiptConfirms(receipt: unknown, expected: { usdc: string; to: 
 }
 
 const USDC_AMOUNT = /^\d+\.\d{6}$/;
-const validTime = (v: string): boolean => typeof v === "string" && v !== "" && !Number.isNaN(new Date(v).getTime());
+/** 第 12 轮审查 F1：完整的 ISO 时刻、真实的日历日才读得出；"2027-02-29T15:00:00Z" 不再被归一化成 3 月 1 日、拿去和付款单生成时间比。 */
+const validTime = (v: string): boolean => isoInstant(v) !== null;
 
 /**
  * CH-06：付款核对（计划 2.9 Q8、4.8 follow:payout-verify）——收款地址、链、币种对得上，转账时间晚于付款单生成，金额正好等于应付才"已付"；
@@ -139,6 +142,7 @@ const validTime = (v: string): boolean => typeof v === "string" && v !== "" && !
  * 付款单或转账缺任何一项——链编号、USDC 合约、收款地址、金额、时间——或写法读不出，就核实不了，判 `unreadable`
  *（"金额不符"、不核销、不生成补付单），不判"已付"，也不判多付、少付。缺的一项不当作"两边都没有所以相同"（原来两边都不给链编号和合约时照样判已付）。
  * 先查齐全再比对：缺收款地址判 `unreadable`，不判 `wrong-address`。
+ * 第 12 轮审查 F1：时间要是带时区的完整 ISO 时刻、而且是真实的日历日（`isoInstant`）；不存在的日子（2027-02-29、4 月 31 日）判 `unreadable`。
  */
 export type PayoutVerdict = "paid" | "mismatch" | "overpaid";
 export type PayoutMismatchReason = "short" | "wrong-address" | "wrong-chain" | "wrong-token" | "before-sheet" | "unreadable";
@@ -177,7 +181,7 @@ export function judgePayoutDetail(
   if (!sameAddress(transfer.to, payout.to)) return notApplied("wrong-address");
   if (payout.chainId !== transfer.chainId) return notApplied("wrong-chain");
   if (!sameAddress(payout.usdc, transfer.usdc)) return notApplied("wrong-token");
-  if (new Date(transfer.blockTime) <= new Date(payout.createdAt)) return notApplied("before-sheet");
+  if ((isoInstant(transfer.blockTime) ?? 0) <= (isoInstant(payout.createdAt) ?? 0)) return notApplied("before-sheet");
   const paid = new Decimal(transfer.value);
   const due = new Decimal(payout.amount);
   if (paid.eq(due)) return { verdict: "paid", reason: null, applies: true, topup: null };

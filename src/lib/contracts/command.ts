@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Queryable } from "@/lib/db/types";
-import { iso, IsoTime, Scope } from "./common";
+import { iso, isoInstant, IsoTime, Scope } from "./common";
 
 // Command：console 提供（网页只写指令），trading、rules、follow 使用（W-10）。核验由 runner 做。
 export const CommandKind = z.enum([
@@ -29,16 +29,6 @@ export function toCommand(scope: string, r: Row): Command {
 
 /** 卖出确认（plan 2.6 第 4 项"确认已核验、没用过、没过期"、4.6 console:bound）必须带有效期。 */
 const NEEDS_EXPIRY: ReadonlyArray<z.infer<typeof CommandKind>> = ["sell", "manual-sell"];
-
-/** 完整的 ISO 时刻（带时区）、而且是真实的日历日；"2099"、"2027-02-30T21:00:00Z" 都读不出（地基返修 a3：F16）。有效期、pauseSeenAt 共用。 */
-function isoInstant(v: unknown): number | null {
-  if (typeof v !== "string" || !IsoTime.safeParse(v).success) return null;
-  const [y, m, d] = v.slice(0, 10).split("-").map(Number);
-  const cal = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 0));
-  if (cal.getUTCFullYear() !== y || cal.getUTCMonth() + 1 !== m || cal.getUTCDate() !== d) return null;
-  const t = new Date(v).getTime();
-  return Number.isFinite(t) ? t : null;
-}
 
 /** 已核验、还没执行、没过期（payload.expiresAt）的指令；未核验、过期、已用的不返回。卖出确认缺有效期也不返回。 */
 export async function verifiedCommands(db: Queryable, scope: string, now: Date, kinds?: Array<z.infer<typeof CommandKind>>): Promise<Command[]> {

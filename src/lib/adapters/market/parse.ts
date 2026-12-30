@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { isoInstant } from "@/lib/contracts/common";
 import type { HttpResponse } from "../http";
 import { parseJson } from "../transport";
 
@@ -82,13 +83,13 @@ export function parseAlpacaBarsPage(res: HttpResponse, symbol = "BTDR"): Read<{ 
   return { ok: true, value: { bars, next: typeof token === "string" && token ? token : null } };
 }
 
-/** 把一个时间字符串（可能带纳秒）解析成毫秒：只保留到毫秒。 */
+/** 把一个时间字符串（可能带纳秒）解析成毫秒：只保留到毫秒。不存在的日历日（2027-02-29）、24 点读不出（第 12 轮审查 F1 举一反三）。 */
 export function parseNanoTime(t: string): Date | null {
   const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?Z$/.exec(t);
   if (!m) return null;
   const ms = m[2] ? m[2].slice(0, 4).padEnd(4, "0") : ".000";
-  const d = new Date(m[1] + ms + "Z");
-  return Number.isNaN(d.getTime()) ? null : d;
+  const at = isoInstant(m[1] + ms + "Z");
+  return at === null ? null : new Date(at);
 }
 
 /** AL-06：ap 或 bp 为 0 表示没有挂单，不可用；时间按纳秒解析。 */

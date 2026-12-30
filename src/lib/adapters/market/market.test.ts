@@ -133,3 +133,14 @@ describe("Tiingo 日线数组里有 null（F14，TI-04、plan 4.1）", () => {
     expect(parseTiingoDaily(raw([{ date: "2027-01-05", close: null, adjClose: 3 }]))).toEqual({ ok: true, value: [] });
   });
 });
+
+// 第 12 轮审查 F1 举一反三：报价时间也要是真实的日历日，2027-02-29 不被当作 3 月 1 日。
+describe("报价时间必须是真实的日历日（第 12 轮审查 F1 举一反三）", () => {
+  it("不存在的日历日读不出；真实的闰日照常读", async () => {
+    const { parseNanoTime } = await import("./parse");
+    expect(parseNanoTime("2027-02-29T15:00:00.123456789Z")).toBeNull();
+    expect(parseNanoTime("2027-04-31T15:00:00Z")).toBeNull();
+    expect(parseNanoTime("2027-01-05T24:00:00Z")).toBeNull();
+    expect(parseNanoTime("2028-02-29T15:00:00.123456789Z")?.toISOString()).toBe("2028-02-29T15:00:00.123Z");
+  });
+});

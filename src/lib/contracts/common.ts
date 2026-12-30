@@ -5,6 +5,20 @@ export const Scope = z.string().regex(/^(live|e2e-[a-z0-9][a-z0-9-]{2,90})$/);
 export const DecimalString = z.string().regex(/^-?\d+(\.\d+)?$/, "金额写十进制字符串");
 export const IsoTime = z.string().datetime({ offset: true });
 export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/**
+ * 完整的 ISO 时刻（带时区）、而且是真实的日历日，返回毫秒；读不出返回 null。
+ * "2099"、"2027-02-30T21:00:00Z"、"2027-02-29T15:00:00Z"（2027 年不是闰年）都读不出——
+ * `new Date()` 会把不存在的日子悄悄换成下个月的某一天（地基返修 a3：F16；第 12 轮审查 F1 抽成共用，付款核对、公链与行情的时间解析一起用）。
+ */
+export function isoInstant(v: unknown): number | null {
+  if (typeof v !== "string" || !IsoTime.safeParse(v).success) return null;
+  const [y, m, d] = v.slice(0, 10).split("-").map(Number);
+  const cal = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 0));
+  if (cal.getUTCFullYear() !== y || cal.getUTCMonth() + 1 !== m || cal.getUTCDate() !== d) return null;
+  const t = new Date(v).getTime();
+  return Number.isFinite(t) ? t : null;
+}
 export const Uuid = z.string().uuid();
 export const Address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 export const TxHash = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
