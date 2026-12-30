@@ -135,6 +135,9 @@ const expectAllEmpty = (tables: Record<string, unknown[]>, label: string) => {
 test("foundation:cleanup 两个运行同时存在，清理其中一个：它读回为空，另一个还在；清理到一半失败再清理能续完；没登记的编号被拒", async ({ page, run }) => {
   const other = new Run(page, `${run.scope}-b`);
   await other.register();
+  // E1b 返修（l2，G-g7-05，发起人批准的追加）：第二个运行登记成功就纳入公共夹具的清理清单（RK-034）；
+  // 用例在显式续清前失败时，夹具照样清它并读回 cleaned、各表为空。正常走完时它已清过，夹具再清一遍返回 200、读回仍为空。
+  run.children.push(other);
   await run.scenario("foundation-self-check");
   await other.scenario("foundation-self-check");
   // 清理前两个运行都真有数据，清理后的"为空"才有意义。
