@@ -19,7 +19,7 @@ import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues, type 
 
 export { mergeMocks };
 import { DebugRequestError } from "./errors";
-import { IDENT, insertRow } from "./seed";
+import { columnCache, IDENT, insertRow, insertSeed, type ColumnCache, type ColumnInfo } from "./seed";
 
 export { insertRow };
 
@@ -179,11 +179,13 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
   const seed = resolveValues(scenario.seed, ctxValues);
   const baseData = resolveValues(deepMerge(scenario.data, input.data ?? {}), ctxValues);
   const baseMocks = resolveValues(scenario.mocks, ctxValues);
+  // 这次请求里共用的列信息（E1c 实跑返修）：场景种子与各步种子按表一次写入，列信息只查一次，不是每行一次。
+  const columns: ColumnCache = columnCache();
   await system(async (db) => {
     const row = await requireActive(db, scope);
     const seedKey = typeof input.variant === "string" ? `${scenario.name}@${input.variant}` : scenario.name;
     if (row.seeded.includes(seedKey)) return;
-    for (const [table, rows] of Object.entries(seed)) for (const r of rows) await insertRow(db, table, scope, r);
+    await insertSeed(db, scope, seed, "fixture", columns);
     await db.query("update e2e_runs set seeded = seeded || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [scope, JSON.stringify([seedKey]), JSON.stringify(refs)]);
   });
   const attempt = typeof input.attempt === "number" && Number.isInteger(input.attempt) && input.attempt > 0 ? input.attempt : 1;
@@ -197,7 +199,7 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
       await system(async (db) => {
         const already = (await requireActive(db, scope)).seeded.includes(`${scenario.name}#${step.name}`);
         if (already) return;
-        for (const [table, rows] of Object.entries(stepSeed)) for (const r of rows) await insertRow(db, table, scope, r);
+        await insertSeed(db, scope, stepSeed, "fixture", columns);
         await db.query("update e2e_runs set seeded = seeded || $2::jsonb, refs = refs || $3::jsonb where scope = $1", [scope, JSON.stringify([`${scenario.name}#${step.name}`]), JSON.stringify(refs)]);
       });
     }
@@ -249,11 +251,25 @@ const REDACT: Record<string, string[]> = { command_secrets: ["code"], disclosure
 export const READ_BACK_LIMIT: Readonly<Record<string, number>> = Object.freeze({ price_bars: 2000 });
 export const readBackLimit = (table: string): number => (Object.hasOwn(READ_BACK_LIMIT, table) ? (READ_BACK_LIMIT[table] as number) : 500);
 
-async function scopedTables(db: Queryable): Promise<string[]> {
-  const r = await db.query<{ table_name: string }>(`
-    select c.table_name from information_schema.columns c join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
-     where c.table_schema = current_schema() and c.column_name = 'scope' and t.table_type = 'BASE TABLE' order by c.table_name`);
-  return r.rows.map((x) => x.table_name).filter((t) => IDENT.test(t));
+/**
+ * 带 scope 列的基表与它们的列（E1c 实跑返修）：一次查询同时拿到表清单和每张表的列，按表名、ordinal_position 排好；
+ * 读回与清理在一次请求里共用这一份，不再对每张表各查一次列名。表的先后与原来的 scopedTables 相同（按表名）。
+ */
+async function scopedCatalog(db: Queryable): Promise<{ tables: string[]; columns: ColumnCache }> {
+  const r = await db.query<ColumnInfo & { table_name: string }>(`
+    select c.table_name, c.column_name, c.data_type, c.udt_name from information_schema.columns c
+     where c.table_schema = current_schema() and c.table_name in (
+       select s.table_name from information_schema.columns s join information_schema.tables t on t.table_schema = s.table_schema and t.table_name = s.table_name
+        where s.table_schema = current_schema() and s.column_name = 'scope' and t.table_type = 'BASE TABLE')
+     order by c.table_name, c.ordinal_position`);
+  const columns = columnCache();
+  for (const c of r.rows) {
+    if (!IDENT.test(c.table_name)) continue;
+    let cols = columns.get(c.table_name);
+    if (!cols) columns.set(c.table_name, (cols = new Map()));
+    cols.set(c.column_name, { column_name: c.column_name, data_type: c.data_type, udt_name: c.udt_name });
+  }
+  return { tables: [...columns.keys()], columns };
 }
 
 export type ReadBack = { scope: string; status: string; refs: Record<string, string>; mockLog: unknown[]; tables: Record<string, Array<Record<string, unknown>>> };
@@ -261,16 +277,12 @@ export type ReadBack = { scope: string; status: string; refs: Record<string, str
 /**
  * 读回用的列清单（E1b G-g4-02）：date 列在 SQL 里转成 YYYY-MM-DD 字符串。node-postgres 把 date 解析成进程时区的午夜，
  * 柏林时区里 2027-01-05 会序列化成 2027-01-04T23:00:00.000Z，按前 10 位取日期的用例就错一天；date[] 同样逐个转成字符串。
- * 其余列（含 timestamptz）原样，读回格式不变。
+ * 其余列（含 timestamptz）原样，读回格式不变。列信息取自 scopedCatalog 的同一份清单。
  */
-async function readColumns(db: Queryable, table: string): Promise<string> {
-  const r = await db.query<{ column_name: string; data_type: string; udt_name: string }>(
-    "select column_name, data_type, udt_name from information_schema.columns where table_schema = current_schema() and table_name = $1 order by ordinal_position",
-    [table],
-  );
-  const cols = r.rows.filter((c) => IDENT.test(c.column_name));
-  if (cols.length === 0) return "*";
-  return cols
+function readColumns(cols: Map<string, ColumnInfo> | undefined): string {
+  const list = [...(cols?.values() ?? [])].filter((c) => IDENT.test(c.column_name));
+  if (list.length === 0) return "*";
+  return list
     .map((c) => {
       if (c.data_type === "date") return `to_char(${c.column_name}, 'YYYY-MM-DD') as ${c.column_name}`;
       if (c.data_type === "ARRAY" && c.udt_name === "_date") return `(select array_agg(to_char(d, 'YYYY-MM-DD')) from unnest(${c.column_name}) as d) as ${c.column_name}`;
@@ -279,16 +291,22 @@ async function readColumns(db: Queryable, table: string): Promise<string> {
     .join(", ");
 }
 
-/** 按运行编号读回：这个范围在每张带 scope 的表里的行（动态码只说有没有，披露正文只给长度）。 */
-export async function readBack(scope: unknown): Promise<ReadBack> {
+/**
+ * 按运行编号读回：这个范围在每张带 scope 的表里的行（动态码只说有没有，披露正文只给长度）。
+ * table（E1c 实跑返修）：只读这一张表（e2e/support/run.ts 的 rows()、job()、jobIn() 用），返回形状不变，tables 里只有这一张；
+ * 不是带 scope 的基表（或是 e2e_runs）时 tables 为空，和整读之后取不到这张表一样。
+ */
+export async function readBack(scope: unknown, opts: { table?: string | null } = {}): Promise<ReadBack> {
   assertE2eScope(scope);
   return system(async (db) => {
     const run = await runRow(db, scope);
     if (!run) throw new DebugRequestError(400, "run-not-registered");
+    const catalog = await scopedCatalog(db);
+    const only = typeof opts.table === "string" ? opts.table : null;
     const tables: ReadBack["tables"] = {};
-    for (const t of await scopedTables(db)) {
-      if (t === "e2e_runs") continue;
-      const rows = (await db.query<Record<string, unknown>>(`select ${await readColumns(db, t)} from ${t} where scope = $1 limit ${readBackLimit(t)}`, [scope])).rows;
+    for (const t of catalog.tables) {
+      if (t === "e2e_runs" || (only !== null && t !== only)) continue;
+      const rows = (await db.query<Record<string, unknown>>(`select ${readColumns(catalog.columns.get(t))} from ${t} where scope = $1 limit ${readBackLimit(t)}`, [scope])).rows;
       for (const r of rows) for (const col of REDACT[t] ?? []) if (col in r) r[col] = r[col] === null ? null : `[redacted:${String(r[col]).length}]`;
       tables[t] = rows;
     }
@@ -304,7 +322,12 @@ export class CleanupInterrupted extends Error {
   }
 }
 
-/** 按登记的编号逐表删除；中途失败可以续清；最后才把登记标为已清理。可以重复调用。 */
+/**
+ * 按登记的编号逐表删除；中途失败可以续清；最后才把登记标为已清理。可以重复调用。
+ * E1c 实跑返修：先单独提交 cleaning（拿行锁，等正在写这个范围的事务提交；此后的写入一律 409），再在一个事务里逐表删掉
+ * 每张表（含已记完成的表，见下）、记进度并标 cleaned——原来每张表各开一个事务、最后再整体扫一遍，往返多出几倍。
+ * failAfter（续清演练用）：删掉还没清的前 failAfter 张表（一个事务，进度一起记）后报中断，状态留在 cleaning，下次调用接着清。
+ */
 export async function cleanupRun(scope: unknown, opts: { failAfter?: number } = {}): Promise<{ scope: string; tables: number; status: "cleaned" }> {
   assertE2eScope(scope);
   const { tables, done } = await system(async (db) => {
@@ -312,24 +335,24 @@ export async function cleanupRun(scope: unknown, opts: { failAfter?: number } = 
     if (!run) throw new DebugRequestError(400, "run-not-registered");
     // 改成 cleaning 要拿行锁：正在写这个范围的事务（requireActive 的 for share）提交之前，这里会等。
     if (run.status === "active") await db.query("update e2e_runs set status = 'cleaning' where scope = $1", [scope]);
-    return { tables: (await scopedTables(db)).filter((t) => t !== "e2e_runs"), done: run.cleanup_progress };
+    return { tables: (await scopedCatalog(db)).tables.filter((t) => t !== "e2e_runs"), done: run.cleanup_progress };
   });
-  let removedThisCall = 0;
-  for (const t of tables) {
-    if (done.includes(t)) continue;
-    if (opts.failAfter !== undefined && removedThisCall >= opts.failAfter) throw new CleanupInterrupted([...done]);
-    await system(async (db) => {
-      await db.query(`delete from ${t} where scope = $1`, [scope]);
-      await db.query("update e2e_runs set cleanup_progress = cleanup_progress || $2::jsonb where scope = $1", [scope, JSON.stringify([t])]);
-    });
-    done.push(t);
-    removedThisCall += 1;
+  const pending = tables.filter((t) => !done.includes(t));
+  if (opts.failAfter !== undefined && opts.failAfter < pending.length) {
+    const part = pending.slice(0, Math.max(0, Math.ceil(opts.failAfter)));
+    if (part.length) {
+      await system(async (db) => {
+        for (const t of part) await db.query(`delete from ${t} where scope = $1`, [scope]);
+        await db.query("update e2e_runs set cleanup_progress = cleanup_progress || $2::jsonb where scope = $1", [scope, JSON.stringify(part)]);
+      });
+    }
+    throw new CleanupInterrupted([...done, ...part]);
   }
-  // 标为已清理之前，在同一个事务里再扫一遍每张表：万一有漏网的行（例如清理开始前就在跑、此后才提交的写入），
+  // 同一个事务里删每一张表（已记完成的表也再删一遍）：万一有漏网的行（例如清理开始前就在跑、此后才提交的写入），
   // 也在这里删掉，保证"已清理"时读回为空，重复清理也不会因为跳过已完成的表而留下残留（a4 审计 F10，plan 3.1、6.1 S-03）。
   await system(async (db) => {
     for (const t of tables) await db.query(`delete from ${t} where scope = $1`, [scope]);
-    await db.query("update e2e_runs set status = 'cleaned', cleaned_at = now(), mock_log = '[]'::jsonb where scope = $1", [scope]);
+    await db.query("update e2e_runs set status = 'cleaned', cleaned_at = now(), mock_log = '[]'::jsonb, cleanup_progress = cleanup_progress || $2::jsonb where scope = $1", [scope, JSON.stringify(pending)]);
   });
   return { scope, tables: tables.length, status: "cleaned" };
 }

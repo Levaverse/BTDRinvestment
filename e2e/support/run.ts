@@ -55,14 +55,17 @@ export class Run {
     expect(r.status(), await r.text()).toBe(200);
   }
 
-  async read(): Promise<ReadBack> {
-    const r = await this.page.request.get(`/api/debug/run?scope=${encodeURIComponent(this.scope)}`, { headers: this.headers(), failOnStatusCode: false });
+  /** 整读：每张带 scope 的表。给了 table 只读那一张（形状不变，tables 里只有它），rows()、job()、jobIn() 用。 */
+  async read(opts: { table?: string } = {}): Promise<ReadBack> {
+    const only = opts.table === undefined ? "" : `&table=${encodeURIComponent(opts.table)}`;
+    const r = await this.page.request.get(`/api/debug/run?scope=${encodeURIComponent(this.scope)}${only}`, { headers: this.headers(), failOnStatusCode: false });
     expect(r.status(), await r.text()).toBe(200);
     return (await r.json()) as ReadBack;
   }
 
+  // 只读这一张表（E1c 实跑返修）：原来每次都整读 37 张以上的表再取一张，多变体用例里十几次 rows() 就是几百次查询。
   async rows(table: string): Promise<Array<Record<string, unknown>>> {
-    return (await this.read()).tables[table] ?? [];
+    return (await this.read({ table })).tables[table] ?? [];
   }
 
   /** 这次运行里某个任务最近一次的记录。 */

@@ -14,7 +14,7 @@ export const maxDuration = 60;
 //   POST {action:"register", scope}                         登记一个运行（只收 e2e- 开头的范围）
 //   POST {action:"run", scope, scenario, variant?, step?, attempt?, data?}  用指定场景（可点名变体）和时钟触发 runCycle；restart: true 的步骤在新的工作线程里跑（restart-isolation.ts）
 //   POST {action:"session", scope, identity, debug?}         给自动测试写 Mock 登录的签名 Cookie（与预览登录页同一种）
-//   GET  ?scope=…                                           按运行编号读回契约数据
+//   GET  ?scope=…[&table=…]                                 按运行编号读回契约数据（给了 table 只读那一张表，形状不变）
 //   GET  ?op=identity | ?op=live-counts                     开跑前的预检、run-scope-denied 用的计数
 //   DELETE ?scope=…[&failAfter=n]                           按登记的编号清理，可重复、可续清
 const Body = z.discriminatedUnion("action", [
@@ -64,7 +64,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     if (url.searchParams.get("op") === "identity") return Response.json(await databaseIdentity());
     if (url.searchParams.get("op") === "live-counts") return Response.json(await liveCounts());
-    return Response.json(await readBack(url.searchParams.get("scope")));
+    return Response.json(await readBack(url.searchParams.get("scope"), { table: url.searchParams.get("table") }));
   } catch (error) {
     return fail(error);
   }
