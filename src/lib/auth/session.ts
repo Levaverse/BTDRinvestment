@@ -1,6 +1,7 @@
 import "server-only";
 // next/headers、next/navigation 按需加载：生产 runner（src/runner/）也用这里的 bindViewer，它不在 Next 里运行。
 import { loadVerificationKey, verifyAccessToken } from "@/lib/adapters/privy/token";
+import { followerProjectionTx, type FollowerProjection } from "@/lib/contracts/follow";
 import { withWebTransaction } from "@/lib/db/server";
 import type { Queryable } from "@/lib/db/types";
 import { isE2eScope, isProduction, LIVE_SCOPE } from "@/lib/runtime";
@@ -213,4 +214,10 @@ export async function admitAccountTx(db: Queryable, scope: string, userId: strin
     [scope, userId],
   );
   return true;
+}
+
+// E1b 返修（l1）：G-g2-03。跟投人页读锁状态和本人份额：以 system 身份只读，只交出这位跟投人自己的投影（src/lib/contracts/follow.ts#followerProjectionTx）。
+// followerId 只取会话绑定的跟投人（requireFollower 的结果），不接受请求里的参数。
+export async function readFollowerProjection(resolved: Resolved & { follower: FollowerRecord }): Promise<FollowerProjection> {
+  return withViewer({ kind: "system" }, (db) => followerProjectionTx(db, resolved.viewer.scope, resolved.follower.id), { readOnly: true });
 }

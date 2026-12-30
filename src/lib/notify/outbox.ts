@@ -38,3 +38,31 @@ export async function enqueue(db: Queryable, input: NotificationInputType): Prom
   );
   return { created: (result.rowCount ?? 0) > 0 };
 }
+
+// ── E1b 返修（l1）：G-g3-01 ──
+// W-04 补充：状态页"异常"一块读的状态级异常（console:status、CR-008）。只读，不改通知状态，不管它投递了没有：
+//   - delivery-failed：心跳送达失败（template heartbeat-failed，notify:heartbeat-body 写的状态级通知，仍待投递也算），或者一封通知
+//     已明确失败（failed）、用满次数（given_up）——plan 4.7"邮件送达失败"；
+//   - overdue：超过 48 小时没解决的事项（template overdue-issue）——plan 4.7"处理已超期"；
+//   - refused：收件人不合规被拒发（refused）。
+// 三种分别列出，不合并（plan 4.7"三种不同的状态，分别记下"）；同一条通知同时属于两种时各列一条。只返回事件键、模板、级别、投递状态、原因和写入时间，不返回参数原文。
+export type StatusIssue = { eventKey: string; template: string; level: string; status: string; kind: "delivery-failed" | "overdue" | "refused"; reason: string | null; createdAt: string | null };
+
+export async function statusIssues(db: Queryable, scope: string): Promise<StatusIssue[]> {
+  const rows = (await db.query<{ event_key: string; template: string; level: string; status: string; status_reason: string | null; created_at: unknown }>(
+    `select event_key, template, level, status, status_reason, created_at from notifications
+      where scope = $1 and (template in ('heartbeat-failed', 'overdue-issue') or status in ('failed', 'given_up', 'refused'))
+      order by created_at desc, event_key`,
+    [scope],
+  )).rows;
+  const out: StatusIssue[] = [];
+  for (const r of rows) {
+    const at = r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at === null || r.created_at === undefined ? null : new Date(String(r.created_at)).toISOString();
+    const base = { eventKey: r.event_key, template: r.template, level: r.level, status: r.status, reason: r.status_reason, createdAt: at };
+    // 同一条通知可以同时属于两种（例如超期提醒本身也送达失败）：各列一条，不互相盖掉。
+    if (r.template === "heartbeat-failed" || r.status === "failed" || r.status === "given_up") out.push({ ...base, kind: "delivery-failed" });
+    if (r.template === "overdue-issue") out.push({ ...base, kind: "overdue" });
+    if (r.status === "refused") out.push({ ...base, kind: "refused" });
+  }
+  return out;
+}

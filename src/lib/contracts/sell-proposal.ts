@@ -158,3 +158,53 @@ export async function openProposal(db: Queryable, scope: string, id: string, now
   if (["used", "expired", "void", "rejected"].includes(p.status) || new Date(p.validUntil) < now) return { status: "invalid", proposal: p };
   return p;
 }
+
+// ── E1b 返修（l1）：G-g1-03 ──
+// W-21 补充（消费者 trading:sell-denied）：卖出时参考价低于确认时价格的 98%，"这次确认作废，重新生成建议再问"（plan 2.6）。
+// 在调用方的事务里（一个保存点）：把这条已确认的建议改为 void，再经 createProposal 写一条同档、同股数、同理由的 open 建议
+// （source = "rules"、不带指令和确认价、价格下限为空：要重新确认才有新的下限）。producedBy 是调用方任务名（trading.sell）。
+// 原建议不在这个范围、不是 confirmed，拒绝为 not-confirmed，什么都不改；新建议被拒（例如已过期、超过持仓）时整笔撤回，原建议保持 confirmed。
+export async function voidAndReask(
+  db: Queryable,
+  input: { scope: string; proposalId: string; producedBy: string; validUntil: string },
+  now: Date = new Date(),
+): Promise<{ voided: SellProposal; reasked: SellProposal }> {
+  await db.query("savepoint sell_proposal_reask");
+  try {
+    const old = (await db.query<Row>("select * from sell_proposals where scope = $1 and id = $2 and status = 'confirmed' for update", [input.scope, input.proposalId])).rows[0];
+    if (!old) throw new ProposalRejected("not-confirmed");
+    const voided = (await db.query<Row>("update sell_proposals set status = 'void' where scope = $1 and id = $2 returning *", [input.scope, input.proposalId])).rows[0] as Row;
+    const reasked = await createProposal(
+      db,
+      { scope: input.scope, producedBy: input.producedBy, source: "rules", tier: old.tier as SellProposal["tier"], shares: dec(old.shares) as string, reason: String(old.reason), reasonKey: String(old.reason_key), priceFloor: null, validUntil: input.validUntil },
+      now,
+    );
+    await db.query("release savepoint sell_proposal_reask");
+    return { voided: toProposal(input.scope, voided), reasked };
+  } catch (error) {
+    await db.query("rollback to savepoint sell_proposal_reask");
+    throw error;
+  }
+}
+
+// ── E1b 返修（l1）：G-g5-02 ──
+// W-11 补充（消费者 notify:reminders）：按运行范围列出还要提醒的卖出建议，提醒任务不用先知道建议编号。
+// 返回状态为 open 或 later、还没过有效期（valid_until 晚于 now）的建议，带提醒计时要用的 createdAt（建议生成时间）、
+// remindAfter（点"稍后"后的暂缓截止，没有为 null）和 validUntil；"拒绝"、已确认、已用、已过期、作废的不返回（plan 2.5"点拒绝后同一理由不再提"）。
+// paused 表示还在"稍后"的 7 天里（status 为 later 且 remindAfter 晚于 now）；前 7 天每天、之后每周的节奏由 notify 按 createdAt 算。
+export type ReminderCandidate = { id: string; tier: SellProposal["tier"]; reasonKey: string; status: "open" | "later"; createdAt: string; remindAfter: string | null; validUntil: string; paused: boolean };
+
+export async function reminderCandidates(db: Queryable, scope: string, now: Date): Promise<ReminderCandidate[]> {
+  const rows = (await db.query<Row>(
+    "select id, tier, reason_key, status, created_at, remind_after, valid_until from sell_proposals where scope = $1 and status in ('open', 'later') and valid_until > $2 order by created_at, id",
+    [scope, now.toISOString()],
+  )).rows;
+  return rows.map((r) => {
+    const remindAfter = iso(r.remind_after);
+    const status = r.status as "open" | "later";
+    return {
+      id: String(r.id), tier: SellProposalSchema.shape.tier.parse(r.tier), reasonKey: String(r.reason_key), status, createdAt: iso(r.created_at) as string, remindAfter, validUntil: iso(r.valid_until) as string,
+      paused: status === "later" && remindAfter !== null && new Date(remindAfter).getTime() > now.getTime(),
+    };
+  });
+}

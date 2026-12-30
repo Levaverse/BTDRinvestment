@@ -1,0 +1,8 @@
+{
+  "version": "deposit-destinations.v1",
+  "note": "只给 e2e- 范围用的合成充值目的地（场景 follow-moved-in、follow-lock 里成功充值记录的地址，合成值，不放钱）；live 永远读 deposit-destinations.v1.json。",
+  "chains": [
+    { "chainId": 8453, "network": "BASE", "address": "0x00000000000000000000000000000000000000b2", "v10Confirmed": true },
+    { "chainId": 42161, "network": "ARBITRUM", "address": "0x00000000000000000000000000000000000000b2", "v10Confirmed": true }
+  ]
+}

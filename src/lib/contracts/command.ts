@@ -59,3 +59,26 @@ export function pauseSeenAtOf(payload: unknown, pauseReasonTimes: ReadonlyArray<
   const listed = pauseReasonTimes.some((at) => (typeof at === "string" || at instanceof Date) && new Date(at).getTime() === t);
   return listed ? t : null;
 }
+
+// ── E1b 返修（l1）：G-g3-02 ──
+// W-36 补充（plan 4.6 console:later-reject"不要动态码"、console:pause"不要动态码"）：稍后（later）、拒绝（reject）、暂停（pause）三种指令免动态码。
+// 网页提交这三种时不带 code（带了也拒绝，不存）：成功只写 commands 一行（verify_status、exec_status 都是 pending、produced_by 为 console.web），
+// 不写 command_secrets；由 console.commands 照常处理（没有码可核，核验只看指令本身合规）。其余种类仍要 6 位数字的 code，
+// 和指令同一事务写 command_secrets（W-36 原契约不变）。暂停指令一写进 commands，W-22 hasPendingPause 就按"有暂停"读到（页面"暂停已生效"）。
+export const CODE_FREE_KINDS = ["later", "reject", "pause"] as const satisfies ReadonlyArray<z.infer<typeof CommandKind>>;
+export const needsCode = (kind: z.infer<typeof CommandKind>): boolean => !(CODE_FREE_KINDS as ReadonlyArray<string>).includes(kind);
+
+/** POST /api/commands 的请求正文（W-36）：免码的三种不许带 code，其余必须带 6 位数字的 code。target 可为 null。 */
+export const CommandSubmission = z
+  .object({
+    kind: CommandKind,
+    target: z.string().min(1).max(200).nullable(),
+    payload: z.record(z.string(), z.unknown()).default({}),
+    code: z.string().regex(/^\d{6}$/, "动态码是 6 位数字").optional(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (needsCode(v.kind) && v.code === undefined) ctx.addIssue({ code: "custom", path: ["code"], message: "这种指令要动态码" });
+    if (!needsCode(v.kind) && v.code !== undefined) ctx.addIssue({ code: "custom", path: ["code"], message: "这种指令不要动态码" });
+  });
+export type CommandSubmissionInput = z.input<typeof CommandSubmission>;

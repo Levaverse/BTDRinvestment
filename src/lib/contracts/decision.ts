@@ -84,3 +84,37 @@ export async function activeDecision(db: Queryable, scope: string, today: string
   }
   return null;
 }
+
+// ── E1b 返修（l1）：G-g3-01、G-g5-01 ──
+// W-08 补充（activeDecision 的签名与语义不变）：按运行范围读"最近一条决策"，不论结论（买、不买、卖出建议、暂停），带逐条结果与依据。
+// 状态页（console:status 的"三档条件""最近结论"）和月报（notify:quiet-month"写明每个条件为什么不满足"）用它：activeDecision 只返回
+// 有效期内的买入决策，不买的决策它读不到。不按规则修订号过滤（展示的是当时写下的结论，修订号在 Decision.ruleRevision 里）；
+// 修订号写得不一致的决策照 toDecision 抛错（决策本身不可信，调用方显示"无法判断"）。
+//   - onOrBefore（YYYY-MM-DD）：只看这一天及以前的决策（场景时钟下"今天"之后预置的行不算）；
+//   - month（YYYY-MM）：只看这个月的决策（月报按报告月份取，别的月份不混进来）。
+// 两个都不传时取这个范围里日期最大的一条；没有返回 null。
+export const MonthString = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+export async function latestDecision(db: Queryable, scope: string, opts: { onOrBefore?: string; month?: string } = {}): Promise<Decision | null> {
+  const onOrBefore = opts.onOrBefore === undefined ? null : IsoDate.parse(opts.onOrBefore);
+  const month = opts.month === undefined ? null : MonthString.parse(opts.month);
+  const found = await db.query<Row>(
+    `select d.* from decisions d
+      where d.scope = $1 and ($2::date is null or d.decision_date <= $2::date)
+        and ($3::text is null or (d.decision_date >= ($3 || '-01')::date and d.decision_date < (($3 || '-01')::date + interval '1 month')))
+      order by d.decision_date desc limit 1`,
+    [scope, onOrBefore, month],
+  );
+  const row = found.rows[0];
+  return row ? toDecision(scope, row) : null;
+}
+
+/** 同一个月里的全部决策（按日期从早到晚），月报要列当月每天的结论时用；排除别的运行范围和别的月份。 */
+export async function decisionsInMonth(db: Queryable, scope: string, month: string): Promise<Decision[]> {
+  const m = MonthString.parse(month);
+  const found = await db.query<Row>(
+    `select d.* from decisions d where d.scope = $1 and d.decision_date >= ($2 || '-01')::date and d.decision_date < (($2 || '-01')::date + interval '1 month') order by d.decision_date`,
+    [scope, m],
+  );
+  return found.rows.map((r) => toDecision(scope, r));
+}

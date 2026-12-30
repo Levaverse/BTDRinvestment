@@ -193,7 +193,11 @@ export function parseCorpActions(body: unknown): CorpActions {
 }
 
 /** BD-02：每条网络的充值设置；缺字段按不能存处理。 */
-export type NetworkConfig = { network: string; depositable: boolean; contractAddress: string | null; reason: string | null; depositDust: string | null; withdrawMultiple: string | null; withdrawFee: string | null };
+export type NetworkConfig = {
+  network: string; depositable: boolean; contractAddress: string | null; reason: string | null; depositDust: string | null; withdrawMultiple: string | null; withdrawFee: string | null;
+  /** E1b 返修（l1，G-g2-07）：这条链现在能不能提现（withdrawEnable）；只认布尔 true/false，缺或别的写法为 null（按"不能提现"处理）。 */
+  withdrawEnable: boolean | null;
+};
 export function parseDepositConfig(body: unknown, coin = "USDC"): NetworkConfig[] {
   const list = Array.isArray(body) ? body : [body];
   const entry = list.find((c) => (c as { coin?: unknown })?.coin === coin) as { networkList?: unknown } | undefined;
@@ -209,6 +213,7 @@ export function parseDepositConfig(body: unknown, coin = "USDC"): NetworkConfig[
       depositDust: typeof n.depositDust === "string" ? n.depositDust : null, withdrawMultiple: typeof n.withdrawIntegerMultiple === "string" ? n.withdrawIntegerMultiple : null,
       // 各链的提现费（plan 2.9 算应付要用），只认十进制字符串，其余记 null（调用方按"读不到"处理，不自己写死）。
       withdrawFee: typeof n.withdrawFee === "string" && /^\d+(\.\d+)?$/.test(n.withdrawFee) ? n.withdrawFee : null,
+      withdrawEnable: typeof n.withdrawEnable === "boolean" ? n.withdrawEnable : null,
     };
   });
 }
@@ -239,4 +244,22 @@ export function parseDepositHistory(body: unknown): Deposit[] {
     else if (address === null) [verdict, reason] = ["review", "missing-address"];
     return { id: String(d.id ?? ""), amount, coin: String(d.coin ?? ""), network: String(d.network ?? ""), txId, address, status, verdict, reason };
   });
+}
+
+// ── E1b 返修（l1）：G-g2-07（发起人照推荐定：沿用计划 2.9 的交割与可提现双条件，V-10 确认只读取值，Mock 分别覆盖两个条件）──
+// W-15 补充：能不能生成付款单（plan 2.9"卖出款交割、能提现之后，才生成付款单"）。只读，用已有的余额（balances）和充值设置（depositConfig）的结果判断：
+//   1. 交割：资金账户里可用的 USDC（usdcFree，不含冻结、锁定）不少于这张单要提的钱（应付 + 这条链的提现费）——卖出款还没交割时不在可用里；
+//   2. 能提现：这条链的 withdrawEnable 为 true（缺字段、为 false 都不行），而且提现费、提现精度都读得到（算应付、核对都要用）。
+// 两条都满足才 ready；先判交割，再判能提现，原因分别是 not-settled、not-withdrawable；读不到余额或这条链的设置为 unreadable。
+// 取值的口径（usdcFree 是否就是"已交割"、withdrawEnable 是否就是"能提现"）由 V-10 在真实账户上确认，结果写进 docs/field-notes.md；在那之前以合成样例为准。
+export type WithdrawReadiness = { ready: true; need: string } | { ready: false; reason: "not-settled" | "not-withdrawable" | "unreadable"; need: string | null };
+export function withdrawReadiness(input: { balances: Balances | null; network: NetworkConfig | null | undefined; amount: string }): WithdrawReadiness {
+  const n = input.network;
+  if (!n || n.withdrawFee === null || n.withdrawMultiple === null || !/^\d+(\.\d+)?$/.test(input.amount)) return { ready: false, reason: "unreadable", need: null };
+  const need = new Decimal(input.amount).plus(n.withdrawFee).toFixed();
+  const free = input.balances?.usdcFree ?? null;
+  if (free === null || !/^\d+(\.\d+)?$/.test(free)) return { ready: false, reason: "unreadable", need };
+  if (new Decimal(free).lt(need)) return { ready: false, reason: "not-settled", need };
+  if (n.withdrawEnable !== true) return { ready: false, reason: "not-withdrawable", need };
+  return { ready: true, need };
 }
