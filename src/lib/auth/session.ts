@@ -216,6 +216,30 @@ export async function admitAccountTx(db: Queryable, scope: string, userId: strin
   return true;
 }
 
+// ── E1b 第二轮返修（l1）：G2-g3-03、G2-g7-06 ──
+// 网页写入与清理（S-03）的协调。场景任务的每个事务经 src/lib/debug/run.ts#activeRunDb 先以 for share 锁住 e2e_runs 登记行、核对仍是 active；
+// 网页写入（W-35 跟投登记、W-36 指令与动态码、W-37 赎回与一次性编号）原来只认会话身份和时钟，清理完成后还有效的 Mock 会话
+// （8 小时有效）仍能往已清理的范围里写行。下面两个是同一口径的网页版本：
+//   - assertRunWritable(db, scope)：e2e- 范围在 e2e_runs 登记过的，要求仍是 active，并 for share 锁住登记行到事务结束——
+//     清理把它改成 cleaning 要等这个写事务提交（先拿到锁的写入随后由清理收回），改完之后的写入读到的不是 active，抛 RunClosedError，调用方回 409
+//     {"reason":"run-not-active"}，什么都不写。没登记的 e2e- 范围（manual-test 的 Privy 测试范围 e2e-manual-test）与 live 不受影响，和 admitAccountTx 同一口径。
+//   - withSessionWrite(resolved, fn)：在一个网页事务里按会话绑定身份（bindingFor），先 assertRunWritable(会话的范围)，再执行 fn；
+//     W-35 到 W-37 的写入都放进 fn，范围只取会话（resolved.viewer.scope），不收请求里的范围。
+// 只做写入前的门禁，不替各入口判断格式、名单和业务条件。
+export async function assertRunWritable(db: Queryable, scope: string): Promise<void> {
+  if (!isE2eScope(scope)) return;
+  const run = await db.query<{ status: string }>("select status from e2e_runs where scope = $1 for share", [scope]);
+  const status = run.rows[0]?.status;
+  if (status !== undefined && status !== "active") throw new RunClosedError();
+}
+
+export async function withSessionWrite<T>(resolved: Resolved, fn: (db: Queryable) => Promise<T>): Promise<T> {
+  return withViewer(bindingFor(resolved), async (db) => {
+    await assertRunWritable(db, resolved.viewer.scope);
+    return fn(db);
+  });
+}
+
 // E1b 返修（l1）：G-g2-03。跟投人页读锁状态和本人份额：以 system 身份只读，只交出这位跟投人自己的投影（src/lib/contracts/follow.ts#followerProjectionTx）。
 // followerId 只取会话绑定的跟投人（requireFollower 的结果），不接受请求里的参数。
 export async function readFollowerProjection(resolved: Resolved & { follower: FollowerRecord }): Promise<FollowerProjection> {

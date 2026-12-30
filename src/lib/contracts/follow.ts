@@ -287,14 +287,57 @@ export async function followerProjectionTx(db: Queryable, scope: string, followe
 export type FollowerFunding = { followerId: string; signerAddress: string; creditedPrincipal: string; everRegistered: boolean; revocable: boolean };
 
 export async function followerFunding(db: Queryable, scope: string): Promise<FollowerFunding[]> {
-  const rows = (await db.query<{ id: string; signer_address: string; credited: string; registered: boolean }>(
+  const rows = (await db.query<{ id: string; signer_address: string; credited: string; registered: boolean; deposited: boolean }>(
     `select f.id, f.signer_address,
             coalesce((select sum(d.credited_amount) from follow_deposits d where d.scope = f.scope and d.follower_id = f.id and d.status = 'credited'), 0)::text as credited,
-            exists (select 1 from follow_claims c where c.scope = f.scope and c.follower_id = f.id) as registered
+            exists (select 1 from follow_claims c where c.scope = f.scope and c.follower_id = f.id) as registered,
+            exists (select 1 from follow_deposits d where d.scope = f.scope and d.follower_id = f.id) as deposited
        from followers f where f.scope = $1 and f.status = 'approved' order by f.approved_at, f.id`,
     [scope],
   )).rows;
-  return rows.map((r) => ({ followerId: r.id, signerAddress: r.signer_address, creditedPrincipal: plain(new Decimal(r.credited)), everRegistered: r.registered === true, revocable: r.registered !== true }));
+  // E1b 第二轮返修（l1）：G2-g3-04。revocable 改为和 revocationCheck 同一口径（W-36 契约补充早已写明"有过登记或已计入本金"都不能撤销）：
+  // 原来只看登记，迁移又不保证每条充值都挂着现存的登记，"有本金、没登记"的人会被判成可撤销。返回形状不变。
+  return rows.map((r) => ({
+    followerId: r.id, signerAddress: r.signer_address, creditedPrincipal: plain(new Decimal(r.credited)), everRegistered: r.registered === true,
+    revocable: revocationBasis({ registered: r.registered === true, credited: r.credited, deposited: r.deposited === true }).length === 0,
+  }));
+}
+
+// ── E1b 第二轮返修（l1）：G2-g3-04 ──
+// W-31 补充：撤销批准的判定（plan 2.9"还没登记跟投的人，发起人可以撤销批准"；W-36 撤销被拒 409 follower-has-claims）。
+// 三种依据任一成立都不能撤销，basis 逐项列出：claims（有过任何一条 follow_claims，不论状态）、principal（follow_deposits 里 credited 的合计大于 0）、
+// deposits（有充值记录，不论状态——迁移不保证 follow_deposits.claim_id 指向现存登记，有钱进出过的人一律不撤）。
+// reason 对外只有一个：follower-has-claims（W-36 的 409 原因不变）；不在批准名单（没有这个人或已撤销）为 not-approved。
+// console 的 POST /api/commands 在写指令前、follow.commands 在执行撤销的同一个事务里各判一次；follow.commands 传 forUpdate: true，
+// 先锁住这位跟投人的 followers 行再判，判完在同一事务里改为 revoked。
+export type RevocationBasis = "claims" | "principal" | "deposits";
+export type RevocationCheck =
+  | { revocable: true; followerId: string }
+  | { revocable: false; followerId: string; reason: "follower-has-claims"; basis: RevocationBasis[] }
+  | { revocable: false; followerId: string; reason: "not-approved"; basis: [] };
+
+function revocationBasis(x: { registered: boolean; credited: string; deposited: boolean }): RevocationBasis[] {
+  const out: RevocationBasis[] = [];
+  if (x.registered) out.push("claims");
+  if (new Decimal(x.credited).gt(0)) out.push("principal");
+  if (x.deposited) out.push("deposits");
+  return out;
+}
+
+export async function revocationCheck(db: Queryable, scope: string, followerId: string, opts: { forUpdate?: boolean } = {}): Promise<RevocationCheck> {
+  const f = (await db.query<{ id: string }>(
+    `select id from followers where scope = $1 and id::text = $2 and status = 'approved'${opts.forUpdate ? " for update" : ""}`,
+    [scope, followerId],
+  )).rows[0];
+  if (!f) return { revocable: false, followerId, reason: "not-approved", basis: [] };
+  const r = (await db.query<{ credited: string; registered: boolean; deposited: boolean }>(
+    `select coalesce((select sum(d.credited_amount) from follow_deposits d where d.scope = $1 and d.follower_id::text = $2 and d.status = 'credited'), 0)::text as credited,
+            exists (select 1 from follow_claims c where c.scope = $1 and c.follower_id::text = $2) as registered,
+            exists (select 1 from follow_deposits d where d.scope = $1 and d.follower_id::text = $2) as deposited`,
+    [scope, followerId],
+  )).rows[0];
+  const basis = revocationBasis({ registered: r?.registered === true, credited: r?.credited ?? "0", deposited: r?.deposited === true });
+  return basis.length === 0 ? { revocable: true, followerId } : { revocable: false, followerId, reason: "follower-has-claims", basis };
 }
 
 // ── E1b 返修（l1）：G-g3-05 ──
@@ -324,4 +367,84 @@ export async function claimCandidates(db: Queryable, scope: string, claimId: str
 
 export function isCandidate(found: Awaited<ReturnType<typeof claimCandidates>>, txHash: string): boolean {
   return "candidates" in found && found.candidates.some((c) => c.txHash.toLowerCase() === txHash.toLowerCase());
+}
+
+// ── E1b 第二轮返修（l1）：G2-g2-01（发起人照推荐答复：保留候选限制，候选为空时按交易编号指定，执行前逐项核对链上证据）──
+// W-31 补充：人工指定归属（follow:claim 的 none#assigned、console:assign-transfer）。
+// assignmentPath：提交（console 的 POST /api/commands，kind assign-transfer）和执行（follow.commands）都先用它定走哪条路：
+//   - 这条待核实登记有候选（窗口里不止一笔）：所选交易编号必须是候选之一（原 W-31 契约不变），否则 not-a-candidate；
+//   - 候选为空（窗口里一笔都没有）：允许按交易编号指定（by-hash），交易编号要是 0x + 64 位十六进制；
+//   - 登记读不到、不是待核实、候选读不出：claim-unavailable，原因照 claimCandidates。
+// 两条路都要经发起人动态码核验（W-36、W-10），执行时都要用 judgeAssignedTransfer 按 W-24 transferByHash 的结果逐项核对，不看认领窗口：
+//   这条链开放（W-25 enabledChainsFor，null 为 chain-not-open）；这条链上查得到（found = false 为 not-found，别的链上查得到时调用方可记 wrong-chain）；
+//   链编号等于登记的链（wrong-chain）；交易成功（tx-failed）；已最终确认（not-finalized，retryable：还没最终确认，指令留到下一轮再执行，不判失败）；
+//   恰好一条日志满足"合约是配置的原生 USDC、收款方是发起人收款地址、金额（6 位小数）等于登记金额"（没有：按最接近的一项记 wrong-token、wrong-address、
+//   amount-mismatch 或 no-transfer；不止一条：ambiguous）；这笔交易没被同范围同链的别的登记认领过（already-claimed，transferClaimedBy 查）。
+// 通过才把登记改为 confirmed 并发"你的跟投款已确认到账"（同一事件键，重跑不重复）；不通过记 exec_status = failed、reason 写上面的原因（retryable 的除外）。
+export type AssignmentPath =
+  | { path: "candidate" }
+  | { path: "by-hash" }
+  | { path: "rejected"; reason: "not-a-candidate" | "bad-tx-hash" | "claim-unavailable"; detail?: string };
+
+const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
+
+export function assignmentPath(found: Awaited<ReturnType<typeof claimCandidates>>, txHash: string): AssignmentPath {
+  if (!("candidates" in found)) return { path: "rejected", reason: "claim-unavailable", detail: found.reason };
+  if (typeof txHash !== "string" || !TX_HASH.test(txHash)) return { path: "rejected", reason: "bad-tx-hash" };
+  if (found.candidates.length === 0) return { path: "by-hash" };
+  return isCandidate(found, txHash) ? { path: "candidate" } : { path: "rejected", reason: "not-a-candidate" };
+}
+
+/** W-24 transferByHash 的结果（结构同 src/lib/adapters/chain#TxLookup；这里只列判定要用的字段）。 */
+export type AssignedTxLookup =
+  | { found: false; chainId: number; txHash: string }
+  | { found: true; chainId: number; txHash: string; blockTime: string; finalized: boolean; success: boolean; transfers: Array<{ logIndex: number; contract: string; to: string; isUsdc: boolean; value: string | null }> };
+
+export type AssignedTransferVerdict =
+  | { ok: true; txHash: string; chainId: number; amount: string; blockTime: string; logIndex: number }
+  | { ok: false; reason: "chain-not-open" | "not-found" | "wrong-chain" | "tx-failed" | "wrong-token" | "wrong-address" | "amount-mismatch" | "no-transfer" | "ambiguous" | "already-claimed"; retryable: false }
+  | { ok: false; reason: "not-finalized"; retryable: true };
+
+export function judgeAssignedTransfer(input: {
+  claim: { chainId: number; amount: string };
+  lookup: AssignedTxLookup;
+  chain: { chainId: number; usdc: string; receiveAddress: string } | null;
+  claimedBy: string | null;
+}): AssignedTransferVerdict {
+  const no = (reason: Exclude<AssignedTransferVerdict, { ok: true } | { retryable: true }>["reason"]) => ({ ok: false as const, reason, retryable: false as const });
+  const { claim, lookup, chain } = input;
+  if (!chain || chain.chainId !== claim.chainId) return no("chain-not-open");
+  if (!lookup.found) return no("not-found");
+  if (lookup.chainId !== claim.chainId) return no("wrong-chain");
+  if (!lookup.success) return no("tx-failed");
+  if (!lookup.finalized) return { ok: false, reason: "not-finalized", retryable: true };
+  const usdc = chain.usdc.toLowerCase();
+  const to = chain.receiveAddress.toLowerCase();
+  let want: Decimal;
+  try {
+    want = new Decimal(claim.amount);
+  } catch {
+    return no("amount-mismatch");
+  }
+  const isOurUsdc = (t: { contract: string; isUsdc: boolean }) => t.isUsdc && t.contract.toLowerCase() === usdc;
+  const matches = lookup.transfers.filter((t) => isOurUsdc(t) && t.to.toLowerCase() === to && t.value !== null && new Decimal(t.value).eq(want));
+  if (matches.length > 1) return no("ambiguous");
+  if (matches.length === 0) {
+    if (lookup.transfers.some((t) => isOurUsdc(t) && t.to.toLowerCase() === to)) return no("amount-mismatch");
+    if (lookup.transfers.some((t) => t.to.toLowerCase() === to)) return no("wrong-token");
+    if (lookup.transfers.some((t) => isOurUsdc(t))) return no("wrong-address");
+    return no("no-transfer");
+  }
+  if (input.claimedBy !== null) return no("already-claimed");
+  const m = matches[0]!;
+  return { ok: true, txHash: lookup.txHash, chainId: lookup.chainId, amount: want.toFixed(6), blockTime: new Date(lookup.blockTime).toISOString(), logIndex: m.logIndex };
+}
+
+/** 同范围、同链上已经认领了这笔交易的另一条登记（交易编号大小写不敏感）；没有为 null。follow_claims_tx_once 唯一索引是最后一道防线。 */
+export async function transferClaimedBy(db: Queryable, scope: string, chainId: number, txHash: string, exceptClaimId: string): Promise<string | null> {
+  const r = (await db.query<{ id: string }>(
+    "select id::text as id from follow_claims where scope = $1 and chain_id = $2 and lower(tx_hash) = lower($3) and id::text <> $4 order by registered_at, id limit 1",
+    [scope, chainId, txHash, exceptClaimId],
+  )).rows[0];
+  return r?.id ?? null;
 }

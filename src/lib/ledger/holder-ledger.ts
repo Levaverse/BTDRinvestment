@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import { z } from "zod";
 import type { Queryable } from "@/lib/db/types";
 import { DecimalString, Scope } from "@/lib/contracts/common";
+import { settleRedemption } from "@/lib/money";
 
 // 持有人账本（plan 2.8、W-33）：USDC 按持有人记（发起人 owner、每位跟投人的编号），每人分可用、预留、赎回应付、待核实、已付出，另记股数。
 // 待核实只经 holdForReview 记入、resolveReview 了结，调用方不直接改表。
@@ -17,7 +18,9 @@ export type MoveResult = { applied: true } | { applied: false; duplicate: true }
 
 export type LedgerRejectCode =
   | "insufficient" | "no-holder" | "bad-amount" | "no-reservation" | "reservation-mismatch"
-  | "exceeds-reservation" | "lock-version-mismatch" | "no-review" | "review-mismatch";
+  | "exceeds-reservation" | "lock-version-mismatch" | "no-review" | "review-mismatch"
+  // E1b 第二轮返修（l1）追加：no-sale（入账的卖出所得没有对应的卖出扣股）、payout-mismatch（付款单已按另一笔交易过账，或这笔交易已过账给另一张付款单）。
+  | "no-sale" | "payout-mismatch";
 export class LedgerRejected extends Error {
   readonly code: LedgerRejectCode;
   constructor(code: LedgerRejectCode, message: string) {
@@ -234,4 +237,192 @@ export async function reservationsFor(db: Queryable, scope: string, ref: string)
     lockVersion: r.lock_version ?? null,
     closed: r.settled ? "settled" : r.released ? "released" : null,
   }));
+}
+
+// ── E1b 第二轮返修（l1）：G2-g1-03 ──
+// W-33 补充：卖出（确认卖出、赎回卖出）的两步。plan 2.7、2.8：成交时扣股，所得交割到账之后才计入可用（"未到账"不算可用，卖出款 3 个交易日没到账要通知）。
+// settle 只了结这张单自己的预留，卖出没有预留，所以另给两个入口，关联单号都按成交的 executionId 定，重跑幂等：
+//   - recordSale：成交时按这位持有人的分摊股数（W-28 follow_allocations 的绝对值；只有发起人本金时就是成交数量）扣股，记 settle、ref = sale:<executionId>、金额 0。
+//     股数不够（会变负）整笔拒绝 insufficient。
+//   - creditSaleProceeds：交割到账后按这位持有人分到的所得（已扣手续费）计入可用，记 credit、ref = sale-proceeds:<executionId>；
+//     要先有同一持有人、同一 executionId 的 recordSale，否则 no-sale。赎回卖出传 redemptionId：同一个保存点里再把这笔所得转为赎回应付
+//     （move_to_payable、同一个 ref），两步要么都记、要么都不记。
+//   - pendingSaleProceeds：列出已扣股、所得还没入账的卖出（持有人、executionId、股数、扣股流水的写入时刻），供"卖出款 3 个交易日还没到账就通知"与对账用；只读。
+// 赎回时"没投出去的现金转为赎回应付"照旧用 moveToPayable，ref 约定为 redemption-cash:<赎回编号>。
+const POSITIVE_SHARES = /^\d+(\.\d{1,8})?$/;
+
+export async function recordSale(
+  db: Queryable,
+  m: { scope: string; holder: string; executionId: string; shares: string; lockVersion: number | null; producedBy: string; reason?: string },
+): Promise<MoveResult> {
+  if (!POSITIVE_SHARES.test(m.shares) || !new Decimal(m.shares).gt(0) || !m.executionId) throw new LedgerRejected("bad-amount", "卖出股数要是正的十进制字符串，最多 8 位小数；成交编号不能为空");
+  const move = { scope: m.scope, holder: m.holder, ref: `sale:${m.executionId}`, reason: m.reason ?? "卖出成交：扣股", lockVersion: m.lockVersion, producedBy: m.producedBy };
+  return apply(db, "settle", move, "0", new Decimal(m.shares).neg().toFixed(), "shares = shares - $4::numeric", [m.shares]);
+}
+
+export async function creditSaleProceeds(
+  db: Queryable,
+  m: { scope: string; holder: string; executionId: string; amount: string; lockVersion: number | null; producedBy: string; redemptionId?: string; reason?: string },
+): Promise<MoveResult> {
+  if (!amountOk(m.amount) || !m.executionId) throw new LedgerRejected("bad-amount", "金额要是不超过 6 位小数的非负十进制字符串；成交编号不能为空");
+  const ref = `sale-proceeds:${m.executionId}`;
+  await db.query("savepoint holder_ledger_proceeds");
+  try {
+    await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [m.scope, m.holder]);
+    const sale = (await db.query("select 1 from holder_ledger_moves where scope = $1 and holder = $2 and kind = 'settle' and ref = $3", [m.scope, m.holder, `sale:${m.executionId}`])).rows[0];
+    if (!sale) throw new LedgerRejected("no-sale", `成交 ${m.executionId} 没有给 ${m.holder} 扣过股，不能入账所得`);
+    const move = { scope: m.scope, holder: m.holder, ref, reason: m.reason ?? (m.redemptionId ? `赎回卖出所得到账：${m.redemptionId}` : "卖出所得到账"), lockVersion: m.lockVersion, producedBy: m.producedBy };
+    const credited = await apply(db, "credit", move, m.amount, "0", "available = available + $4::numeric", [m.amount]);
+    let result: MoveResult = credited;
+    if (m.redemptionId) {
+      const moved = await apply(db, "move_to_payable", move, m.amount, "0", "available = available - $4::numeric, payable = payable + $4::numeric", [m.amount]);
+      if (credited.applied !== moved.applied) throw new LedgerRejected("review-mismatch", `卖出所得 ${ref} 只记了一半，账本不一致`);
+      result = moved;
+    }
+    await db.query("release savepoint holder_ledger_proceeds");
+    return result;
+  } catch (error) {
+    await db.query("rollback to savepoint holder_ledger_proceeds");
+    throw error;
+  }
+}
+
+// recordedAt 是扣股那条流水的写入时刻（数据库时钟）；"3 个交易日"按成交本身的时刻算，trading 按 executionId 对 fills。
+export type PendingSaleProceeds = { holder: string; executionId: string; shares: string; recordedAt: string };
+
+export async function pendingSaleProceeds(db: Queryable, scope: string): Promise<PendingSaleProceeds[]> {
+  const rows = (await db.query<{ holder: string; ref: string; shares: unknown; created_at: unknown }>(
+    `select s.holder, s.ref, s.shares, s.created_at from holder_ledger_moves s
+      where s.scope = $1 and s.kind = 'settle' and s.ref like 'sale:%'
+        and not exists (select 1 from holder_ledger_moves c where c.scope = s.scope and c.holder = s.holder and c.kind = 'credit' and c.ref = 'sale-proceeds:' || substr(s.ref, 6))
+      order by s.created_at, s.holder`,
+    [scope],
+  )).rows;
+  return rows.map((r) => ({
+    holder: r.holder, executionId: r.ref.slice("sale:".length), shares: new Decimal(String(r.shares)).abs().toFixed(8),
+    recordedAt: (r.created_at instanceof Date ? r.created_at : new Date(String(r.created_at))).toISOString(),
+  }));
+}
+
+// ── E1b 第二轮返修（l1）：G2-g2-02 ──
+// W-33 补充：按赎回编号保存、读取结算结果（plan 2.9"算账与付款"）。shareProfit 只记分成，重跑返回 duplicate、零分成什么都不写，
+// follow.payouts 跨轮只看得到扣减后的应付，分不清"已结算""零分成"和"结算失败"。settleRedemptionLedger 在一个保存点里：
+//   1. 锁住跟投人与发起人两行；这位跟投人的"赎回应付"要不少于所得（所得要先经 creditSaleProceeds / moveToPayable 全部转进应付），否则 insufficient；
+//   2. 按 src/lib/money#settleRedemption 算盈利、发起人所得（20%，向下到 0.01）、应付（所得 − 发起人所得 − 提现费，按提现精度向下取）；
+//   3. 发起人所得大于 0 时经 shareProfit 过账（profit-share:<赎回编号>）；
+//   4. 写一条结算记录：settle、ref = redemption-settlement:<赎回编号>、金额与股数都是 0（不动任何一栏），reason 是固定格式的结算明细
+//      （所得、本金、盈利、发起人所得、提现费、应付、结算时刻），零分成、亏损也写。
+// 不加新表（本线不加迁移，见报告"小决定"）：结算记录和分成同在 holder_ledger_moves、同一个事务里。重跑返回 duplicate 和第一次保存的结果，
+// 不按新的入参重算。redemptionSettlement 读回：settled（带明细）、unsettled（还没结算或结算失败回滚了）、unreadable（记录写法读不出）。
+// follow.payouts 先读它：只有 settled 且应付大于 0、再经 W-15 withdrawReadiness 判定可提现，才生成金额为 payable 的付款单，付款单的提现费快照取 withdrawFee。
+export type RedemptionSettlement = {
+  redemptionId: string; follower: string; proceeds: string; principal: string; profit: string; ownerTake: string; withdrawFee: string; payable: string; lockVersion: number | null; settledAt: string;
+};
+const SETTLEMENT_PREFIX = "redemption-settlement:";
+const SETTLEMENT_FORMAT = /^settlement\.v1 proceeds=(\d+\.\d{6}) principal=(\d+\.\d{6}) profit=(-?\d+\.\d{6}) ownerTake=(\d+\.\d{6}) withdrawFee=(\d+\.\d{6}) payable=(\d+\.\d{6}) at=(\S+)$/;
+const fx6 = (x: string) => new Decimal(x).toFixed(6);
+
+function settlementReason(r: Omit<RedemptionSettlement, "redemptionId" | "follower" | "lockVersion">): string {
+  return `settlement.v1 proceeds=${fx6(r.proceeds)} principal=${fx6(r.principal)} profit=${fx6(r.profit)} ownerTake=${fx6(r.ownerTake)} withdrawFee=${fx6(r.withdrawFee)} payable=${fx6(r.payable)} at=${r.settledAt}`;
+}
+
+function parseSettlement(redemptionId: string, row: { holder: string; reason: string; lock_version: number | null }): RedemptionSettlement | null {
+  const m = SETTLEMENT_FORMAT.exec(row.reason);
+  if (!m || Number.isNaN(new Date(m[7]!).getTime())) return null;
+  return {
+    redemptionId, follower: row.holder, proceeds: m[1]!, principal: m[2]!, profit: m[3]!, ownerTake: m[4]!, withdrawFee: m[5]!, payable: m[6]!,
+    lockVersion: row.lock_version === null || row.lock_version === undefined ? null : Number(row.lock_version), settledAt: new Date(m[7]!).toISOString(),
+  };
+}
+
+export type SettlementReading = ({ status: "settled" } & RedemptionSettlement) | { status: "unsettled" } | { status: "unreadable" };
+
+async function readSettlement(db: Queryable, scope: string, redemptionId: string): Promise<RedemptionSettlement | "unsettled" | "unreadable"> {
+  const rows = (await db.query<{ holder: string; reason: string; lock_version: number | null }>(
+    "select holder, reason, lock_version from holder_ledger_moves where scope = $1 and kind = 'settle' and ref = $2",
+    [scope, SETTLEMENT_PREFIX + redemptionId],
+  )).rows;
+  if (rows.length === 0) return "unsettled";
+  return (rows.length === 1 ? parseSettlement(redemptionId, rows[0]!) : null) ?? "unreadable";
+}
+
+export async function redemptionSettlement(db: Queryable, scope: string, redemptionId: string): Promise<SettlementReading> {
+  const r = await readSettlement(db, scope, redemptionId);
+  return typeof r === "string" ? { status: r } : { status: "settled", ...r };
+}
+
+export async function settleRedemptionLedger(
+  db: Queryable,
+  m: { scope: string; follower: string; redemptionId: string; proceeds: string; principal: string; withdrawFee: string; withdrawMultiple: string; lockVersion: number | null; producedBy: string; at: Date },
+): Promise<{ applied: true; settlement: RedemptionSettlement } | { applied: false; duplicate: true; settlement: RedemptionSettlement }> {
+  if (m.follower === "owner") throw new LedgerRejected("bad-amount", "只结算跟投人的赎回");
+  for (const x of [m.proceeds, m.principal, m.withdrawFee]) if (!amountOk(x)) throw new LedgerRejected("bad-amount", "所得、本金、提现费要是不超过 6 位小数的非负十进制字符串");
+  if (!m.redemptionId || Number.isNaN(m.at.getTime())) throw new LedgerRejected("bad-amount", "赎回编号和结算时刻都要有");
+  const ref = SETTLEMENT_PREFIX + m.redemptionId;
+  await db.query("savepoint holder_ledger_settlement");
+  try {
+    const locked = (await db.query<{ holder: string; payable: string }>(
+      "select holder, payable::text as payable from holder_ledger where scope = $1 and holder = any($2::text[]) order by holder for update",
+      [m.scope, [m.follower, "owner"]],
+    )).rows;
+    const seen = await readSettlement(db, m.scope, m.redemptionId);
+    if (typeof seen !== "string") {
+      await db.query("release savepoint holder_ledger_settlement");
+      return { applied: false, duplicate: true, settlement: seen };
+    }
+    if (seen === "unreadable") throw new LedgerRejected("review-mismatch", `赎回 ${m.redemptionId} 的结算记录读不出，账本不一致`);
+    const follower = locked.find((r) => r.holder === m.follower);
+    if (!follower) throw new LedgerRejected("no-holder", `账本里没有持有人 ${m.follower}`);
+    if (new Decimal(follower.payable).lt(m.proceeds)) throw new LedgerRejected("insufficient", `赎回 ${m.redemptionId} 的所得 ${m.proceeds} 还没全部转进 ${m.follower} 的赎回应付`);
+    const calc = settleRedemption({ proceeds: m.proceeds, principal: m.principal, withdrawFee: m.withdrawFee, withdrawMultiple: m.withdrawMultiple });
+    if (new Decimal(calc.ownerTake).gt(0)) {
+      await shareProfit(db, { scope: m.scope, follower: m.follower, redemptionId: m.redemptionId, amount: calc.ownerTake, lockVersion: m.lockVersion, producedBy: m.producedBy });
+    }
+    const settlement: RedemptionSettlement = {
+      redemptionId: m.redemptionId, follower: m.follower, proceeds: fx6(m.proceeds), principal: fx6(m.principal), profit: fx6(calc.profit), ownerTake: fx6(calc.ownerTake),
+      withdrawFee: fx6(m.withdrawFee), payable: fx6(calc.payable), lockVersion: m.lockVersion, settledAt: m.at.toISOString(),
+    };
+    await apply(db, "settle", { scope: m.scope, holder: m.follower, ref, reason: settlementReason(settlement), lockVersion: m.lockVersion, producedBy: m.producedBy }, "0", "0", "payable = payable", []);
+    await db.query("release savepoint holder_ledger_settlement");
+    return { applied: true, settlement };
+  } catch (error) {
+    await db.query("rollback to savepoint holder_ledger_settlement");
+    throw error;
+  }
+}
+
+// ── E1b 第二轮返修（l1）：G2-g2-03（只做过账接线那一半）──
+// W-33、W-29 补充：付款凭证核销时的过账（plan 2.8"已付出（付款和退款，含提现费）"、2.9 Q8）。follow.payouts 判定这张付款单
+// 核销了这笔转账（W-24 judgePayoutDetail 的 applies 为真：paid、overpaid、short 的 mismatch）之后，在改付款单状态的同一个事务里调用：
+//   - 过账金额 = min(付款单金额, 实际转账金额) + 这张付款单的提现费快照：精确付款记全额，少付只记实际核销的部分（差额由补付单另行过账），
+//     多付只记付款单金额（多出的由发起人线下追回，人工结清时不再过账）；应付 → 已付出，记 pay_out。
+//   - 关联单号 payout:<付款单编号>:<交易编号>，把这条流水同时绑定付款单和核销交易：同一张单、同一笔交易重跑返回 duplicate；
+//     同一张单已按另一笔交易过账、或这笔交易已过账给另一张单，拒绝 payout-mismatch，什么都不写。
+//   - 不核销的凭证（错地址、错链、错币种、早于付款单、读不出）不调用，不写流水。
+//   - 应付不够（会变负）整笔拒绝 insufficient。
+// 提现费快照：赎回付款单取 redemptionSettlement 的 withdrawFee；退款单、补付单的提现费由谁承担计划没写（报告记 need_decision），调用方按决定后的值传。
+export async function payOutForPayout(
+  db: Queryable,
+  m: { scope: string; holder: string; payoutId: string; txHash: string; sheetAmount: string; transferred: string; withdrawFee: string; lockVersion: number | null; producedBy: string },
+): Promise<MoveResult & { posted: string }> {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(m.txHash) || !m.payoutId) throw new LedgerRejected("bad-amount", "交易编号要是 0x + 64 位十六进制，付款单编号不能为空");
+  for (const x of [m.sheetAmount, m.transferred, m.withdrawFee]) if (!amountOk(x)) throw new LedgerRejected("bad-amount", "金额要是不超过 6 位小数的非负十进制字符串");
+  const tx = m.txHash.toLowerCase();
+  const ref = `payout:${m.payoutId}:${tx}`;
+  const posted = Decimal.min(m.sheetAmount, m.transferred).plus(m.withdrawFee).toFixed(6);
+  await db.query("savepoint holder_ledger_payout");
+  try {
+    await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [m.scope, m.holder]);
+    const prior = (await db.query<{ ref: string }>(
+      "select ref from holder_ledger_moves where scope = $1 and kind = 'pay_out' and (ref like $2 or ref like $3)",
+      [m.scope, `payout:${m.payoutId}:%`, `payout:%:${tx}`],
+    )).rows;
+    if (prior.some((r) => r.ref !== ref)) throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 或交易 ${tx} 已经按另一组核销过账`);
+    const result = await apply(db, "pay_out", { scope: m.scope, holder: m.holder, ref, reason: `付款单核销：${m.payoutId}`, lockVersion: m.lockVersion, producedBy: m.producedBy }, posted, "0", "payable = payable - $4::numeric, paid_out = paid_out + $4::numeric", [posted]);
+    await db.query("release savepoint holder_ledger_payout");
+    return { ...result, posted };
+  } catch (error) {
+    await db.query("rollback to savepoint holder_ledger_payout");
+    throw error;
+  }
 }

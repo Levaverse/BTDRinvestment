@@ -39,6 +39,29 @@ export async function enqueue(db: Queryable, input: NotificationInputType): Prom
   return { created: (result.rowCount ?? 0) > 0 };
 }
 
+// ── E1b 第二轮返修（l1）：G2-g1-04、G2-g5-02 ──
+// W-04 补充：带业务时刻入队。enqueue 不收时刻，notifications.created_at 取数据库的 now()；固定时钟的场景里数据库时钟晚于场景时，
+// 同一步里按 ctx.now 截止挑投递候选（created_at <= ctx.now）的 notify.deliver 会漏掉刚写的通知（月报、汇总、超期提醒、成交）。
+// 这里校验与 enqueue 完全相同（NotificationInput），事件键去重也相同（on conflict (scope, event_key) do nothing：重复入队不改原来那条的时刻）；
+// 只多写 created_at = at。后台任务传 ctx.now（生产 runner 里就是真实时钟）。at 要是有效的 Date，或带时区的完整 ISO 时刻，否则抛错、不写入。
+const AT_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+export function notificationTime(at: Date | string): string {
+  const d = at instanceof Date ? at : typeof at === "string" && AT_ISO.test(at) ? new Date(at) : new Date(NaN);
+  if (Number.isNaN(d.getTime())) throw new Error("通知的产生时刻要是有效的 Date 或带时区的完整 ISO 时刻");
+  return d.toISOString();
+}
+
+export async function enqueueAt(db: Queryable, input: NotificationInputType, at: Date | string): Promise<{ created: boolean }> {
+  const n = NotificationInput.parse(input);
+  const createdAt = notificationTime(at);
+  const result = await db.query(
+    "insert into notifications (scope, produced_by, event_key, level, template, params, recipient, created_at) values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8::timestamptz) on conflict (scope, event_key) do nothing",
+    [n.scope, n.producedBy, n.eventKey, n.level, n.template, JSON.stringify(n.params), n.recipient, createdAt],
+  );
+  return { created: (result.rowCount ?? 0) > 0 };
+}
+
 // ── E1b 返修（l1）：G-g3-01 ──
 // W-04 补充：状态页"异常"一块读的状态级异常（console:status、CR-008）。只读，不改通知状态，不管它投递了没有：
 //   - delivery-failed：心跳送达失败（template heartbeat-failed，notify:heartbeat-body 写的状态级通知，仍待投递也算），或者一封通知

@@ -84,6 +84,38 @@ function seenLatestPause(state: SystemState, cmd: { submitted_at: Date | string;
   return Number.isFinite(seen) && seen >= latest;
 }
 
+// ── E1b 第二轮返修（l1）：G2-g3-02、G2-g2-04 ──
+// W-03 补充：网页只读系统状态。loadState 先 insert 一行再读，在只读事务里会报错；生产网页角色 prod_web 也没有 live 行的插入权限。
+// 网页（状态页、恢复页、跟投页、跟投登记接口）一律用下面两个，只 select，不建行、不加锁；缺状态行时给明确结果，由调用方决定怎么显示：
+//   - readSystemState：模式、暂停级别、暂停原因（每条带 flag、basis，即红线依据）、已知晓的红线、跟投开关；缺行为 { found: false, reason: "no-state-row" }。
+//     状态页缺行显示"无法判断"，不要按默认值显示成"观察、正常"；判断能不能下单仍按 W-22 effectivePause（缺行按全停）。
+//   - readFollowSwitch：跟投开关，缺行按关闭（off，plan 1.3"默认关闭"）。followOpenTo 按 plan 1.3 判断这位跟投人能不能登记：
+//     off 谁都不能；test 只有批准名单里标了测试账号（followers.test_account）的那一位；on 都能。
+// 后台任务照旧用 loadState / transition（要建行、要加锁）。
+export type StateReading = { found: true; state: SystemState } | { found: false; reason: "no-state-row" };
+
+export async function readSystemState(db: Queryable, scope: string): Promise<StateReading> {
+  const row = (await db.query<Record<string, unknown>>("select * from system_state where scope = $1", [scope])).rows[0];
+  if (!row) return { found: false, reason: "no-state-row" };
+  return { found: true, state: toSystemState(scope, row) };
+}
+
+export type FollowSwitchReading = { followSwitch: SystemState["followSwitch"]; followEverOn: boolean; found: boolean };
+
+export async function readFollowSwitch(db: Queryable, scope: string): Promise<FollowSwitchReading> {
+  const row = (await db.query<{ follow_switch: string; follow_ever_on: boolean }>("select follow_switch, follow_ever_on from system_state where scope = $1", [scope])).rows[0];
+  if (!row) return { followSwitch: "off", followEverOn: false, found: false };
+  const sw = row.follow_switch === "on" || row.follow_switch === "test" ? row.follow_switch : "off";
+  return { followSwitch: sw, followEverOn: row.follow_ever_on === true, found: true };
+}
+
+export function followOpenTo(followSwitch: SystemState["followSwitch"], follower: { testAccount: boolean } | null): boolean {
+  if (!follower) return false;
+  if (followSwitch === "on") return true;
+  if (followSwitch === "test") return follower.testAccount === true;
+  return false;
+}
+
 /** 某条红线的某个依据是否已被发起人知晓（恢复时记下的）：同一依据不再触发暂停，有新依据才重新触发。 */
 export function acknowledged(state: SystemState, flag: string, basis: string): boolean {
   return state.acknowledgedFlags.some((a) => a.flag === flag && a.basis === basis);
