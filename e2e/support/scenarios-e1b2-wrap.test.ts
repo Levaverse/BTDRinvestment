@@ -211,6 +211,24 @@ describe("G2-g2-06 举一反三：134 条用例的登记与接线表核一遍（
     "W-31 console:auth": "只核对登录、403 与页面可达，不核对名单数据",
     "W-31 console:payout-mark": "付款页经 W-29 读付款单；名单行只因付款单指向跟投人而预置",
     "W-31 console:payout-readdress": "同上",
+    "W-31 follow:auth": "E1b 第三轮（G3-a-02）：W-31 加了 follow 只为 follow:claim 的人工指定（follow.commands 经 assignmentPath、judgeAssignedTransfer）；followers 由 follow 自己写（W-31 的提供者），这条用例读自己写的名单不经跨板块接线",
+    "W-31 follow:public-view": "同上",
+    "W-31 follow:apply": "同上",
+    "W-31 follow:approve": "同上",
+    "W-31 follow:approved-view": "同上",
+    "W-31 follow:switch-off": "同上",
+    "W-31 follow:mobile": "同上",
+    "W-31 follow:receive-page": "同上",
+    "W-31 follow:claim-once": "同上",
+    "W-31 follow:lock": "同上",
+    "W-31 follow:moved-in": "同上",
+    "W-31 follow:redeem-sign": "同上",
+    "W-31 follow:redeem-once": "同上",
+    "W-31 follow:redeem-cash": "同上",
+    "W-31 follow:passive": "同上",
+    "W-31 follow:settlement": "同上",
+    "W-31 follow:payout-sheet": "同上",
+    "W-31 follow:payout-verify": "同上",
   };
   it("每条消费者用例：预置了某一行的上游表，就引用这一行，或者在例外表里写明理由；例外表里没有已经不成立的条目", () => {
     const byCase = scenariosByCase();
@@ -280,7 +298,8 @@ describe("E1b 第二轮收尾追加的锁定断言（静态核对：原有断言
   it("E1c M-18：console:assign-transfer 在填好动态码、没选候选时再断言一次按钮是灰的（排在选候选之前；填的是 wrongCode()，不多占一次 code()）", () => {
     const b = block("e2e/acceptance/console.spec.ts", "console:assign-transfer");
     const firstDisabled = b.indexOf('toBeDisabled()');
-    const fill = b.indexOf('fillSecret(ui(row, "followers.code")', firstDisabled);
+    // E1b 第三轮返修（G3-b-04）：选候选前的那一次填码改经 fillIfEnabled（输入框没启用时不填），位置与填的值照旧核对。
+    const fill = b.indexOf('fillIfEnabled(ui(row, "followers.code")', firstDisabled);
     const secondDisabled = b.indexOf('toBeDisabled()', firstDisabled + 1);
     expect(firstDisabled).toBeGreaterThan(-1);
     expect(fill).toBeGreaterThan(firstDisabled);

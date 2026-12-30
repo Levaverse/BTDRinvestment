@@ -1739,6 +1739,7 @@
       "name": "settle",
       "clock": "2027-03-05T15:00:00Z",
       "jobs": [
+        "trading.reconcile",
         "follow.redemptions",
         "follow.payouts"
       ],
@@ -1811,6 +1812,7 @@
         "follow.lock",
         "trading.recover",
         "trading.buy",
+        "trading.reconcile",
         "follow.redemptions",
         "trading.redeem-sell",
         "follow.payouts"

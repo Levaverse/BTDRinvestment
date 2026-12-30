@@ -190,7 +190,15 @@ test("rules:red-flag-ack 恢复后，同一依据第二天不再触发；出现�
 test("rules:once-a-day 同一天重复运行只有一条结论", async ({ run }) => {
   await run.scenario("rules-once-a-day");
   // E1b 第二轮返修（l2，G2-g4-08）：两轮都真的跑过且成功；第二轮失败时第一轮的决策照样满足唯一性，不能算通过。
-  for (const step of ["first", "again"]) await ranOk(run, step);
+  // E1b 第三轮返修（G3-b-02，发起人照推荐答复，推翻已有答案：否；改正卡得过死的一处，不是放松）：第一轮照旧要 ok；第二轮查到当天已有
+  // 决策后以 skipped 结束也对（runner 的"查过、这一轮没有要做的事"，src/lib/runner/job-runs.ts），但 reason 要写出已有决策的那一天。
+  // 来源（foundation.run-cycle）、结束时刻、当天唯一的一条结论都照旧核对；第二轮失败、中断、推迟都不算通过。
+  await ranOk(run, "first");
+  const again = await run.jobIn("again", "rules.decide");
+  expect(["ok", "skipped"], "again rules.decide").toContain(again.status);
+  expect(again.status === "ok" || String(again.reason ?? "").includes("2027-01-05"), `again rules.decide skipped 的原因：${String(again.reason)}`).toBe(true);
+  expect(again.produced_by, "again rules.decide").toBe("foundation.run-cycle");
+  expect(again.finished_at, "again rules.decide").toBeTruthy();
   expect((await run.rows("decisions")).filter((d) => day(d.decision_date) === "2027-01-05")).toHaveLength(1);
   // 地基返修 a5 F30：这唯一的一条结论由 rules.decide 写入（decisionOn 同时核对 produced_by 和规则版本）。
   await decisionOn(run, "2027-01-05");

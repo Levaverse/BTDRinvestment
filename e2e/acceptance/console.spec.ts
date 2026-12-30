@@ -20,6 +20,17 @@ const commandsFor = async (r: Run, target: string) => (await r.rows("commands"))
 /** 状态页的一块：包住名称表里这块标题的最内层 section（docs/wiring.md 场景约定"状态页的块"）。 */
 const block = (root: Locator, key: LabelKey) => root.locator("section").filter({ has: ui(root, key) }).last();
 
+/**
+ * E1b 第三轮返修（G3-b-04，发起人照推荐答复，推翻已有答案：否）：动态码输入框可以一开始就能填，也可以选中候选后才启用（或才出现，
+ * plan 4.6 只要求"选一笔、输动态码点提交"的顺序和"不选转账不能提交"）。能填时填进 value 并返回 true；没出现或没启用时什么都不填、返回 false。
+ * 两种表单之后都照样断言提交按钮是灰的。
+ */
+async function fillIfEnabled(box: Locator, value: string): Promise<boolean> {
+  if ((await box.count()) === 0 || !(await box.isEnabled())) return false;
+  await fillSecret(box, value);
+  return true;
+}
+
 async function openProposal(page: import("@playwright/test").Page, r: Run, ref: string): Promise<string> {
   const id = (await r.read()).refs[ref] ?? "";
   expect(id).not.toBe("");
@@ -424,7 +435,8 @@ test("console:assign-transfer 跟投人页列出待核实的跟投登记和候�
   // E1b 第二轮收尾（E1c console 变异 M-18 没被抓到）：上面那条在填码之前断言，按钮因为没填码也是灰的，分不出"不选候选也能提交"。
   // 先填好 6 位动态码、仍不选候选：按钮照样是灰的（这条登记有候选，按 W-31 只认候选，G2-g2-01）。原有的步骤与断言照旧。
   // 用 wrongCode()：按钮灰不灰只看填没填、选没选，不看码对不对；这样不占用现在这个周期的码（每条用例最多一次 code()）。
-  await fillSecret(ui(row, "followers.code"), wrongCode());
+  // E1b 第三轮返修（G3-b-04）：选候选前输入框已启用就先填错码（原来的写法），没启用或没出现就不填；两种表单都要求按钮仍是灰的。
+  await fillIfEnabled(ui(row, "followers.code"), wrongCode());
   await expect(ui(row, "followers.assign")).toBeDisabled();
   await row.getByLabel(tx).check();
   await fillSecret(ui(row, "followers.code"), code());
