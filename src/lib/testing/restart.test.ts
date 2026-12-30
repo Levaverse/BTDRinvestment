@@ -115,8 +115,11 @@ describe("场景步骤的重启选项（G2-g5-03）", () => {
     await expect(runStepsWithRestart({ scope, scenario: "synthetic-restart" }, ["nope"])).rejects.toThrow("no-such-step:nope");
     expect((await readBack(scope)).tables.job_runs).toEqual([]);
   });
-  it("G2-g5-03 notify:fallback 的锁定场景与用例：restart 步跑自检与心跳；场景标上 restart: true 要等场景文件的追加（见 docs/stage0-fixes/e1b2-l3.md）", () => {
-    const s = JSON.parse(readFileSync("e2e/fixtures/scenarios/notify-fallback.json", "utf8")) as { steps: Array<{ name: string; jobs: string[] }> };
+  it("G2-g5-03 notify:fallback 的锁定场景与用例：restart 步跑自检与心跳；场景标上 restart: true（E1b 第二轮收尾追加），别的步都没标", () => {
+    const s = JSON.parse(readFileSync("e2e/fixtures/scenarios/notify-fallback.json", "utf8")) as { steps: Array<{ name: string; jobs: string[]; restart?: boolean }> };
     expect(s.steps.find((x) => x.name === "restart")?.jobs).toEqual(["foundation.self-check", "notify.heartbeat"]);
+    expect(s.steps.filter((x) => x.restart === true).map((x) => x.name)).toEqual(["restart"]);
+    // 经场景格式读进来不丢这个键（原来 z.object 会把未知键删掉）。
+    expect(loadScenario("notify-fallback").steps.find((x) => x.name === "restart")?.restart).toBe(true);
   });
 });

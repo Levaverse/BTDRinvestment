@@ -107,6 +107,7 @@
     },
     {
       "name": "restart",
+      "restart": true,
       "clock": "~clock+2h",
       "jobs": [
         "foundation.self-check",
