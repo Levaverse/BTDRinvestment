@@ -46,9 +46,20 @@ export async function enqueue(db: Queryable, input: NotificationInputType): Prom
 // 只多写 created_at = at。后台任务传 ctx.now（生产 runner 里就是真实时钟）。at 要是有效的 Date，或带时区的完整 ISO 时刻，否则抛错、不写入。
 const AT_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
 
+// E1b 第三轮返修（G3-a-08）：new Date() 会把不存在的日历日（2027-02-30、平年的 02-29）悄悄滚到下个月，时刻也不许 24 点以后；
+// 与 src/lib/contracts/common.ts#isoInstant 同一个认法，按写下的年月日回算一遍，对不上就抛错、不写入（AT_ISO 照旧允许省略秒）。
+function realCalendarTime(v: string): boolean {
+  const [y, m, d] = v.slice(0, 10).split("-").map(Number);
+  const cal = new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 0));
+  const hour = Number(v.slice(11, 13));
+  const minute = Number(v.slice(14, 16));
+  const second = v[16] === ":" ? Number(v.slice(17, 19)) : 0;
+  return cal.getUTCFullYear() === y && cal.getUTCMonth() + 1 === m && cal.getUTCDate() === d && hour <= 23 && minute <= 59 && second <= 59;
+}
+
 export function notificationTime(at: Date | string): string {
-  const d = at instanceof Date ? at : typeof at === "string" && AT_ISO.test(at) ? new Date(at) : new Date(NaN);
-  if (Number.isNaN(d.getTime())) throw new Error("通知的产生时刻要是有效的 Date 或带时区的完整 ISO 时刻");
+  const d = at instanceof Date ? at : typeof at === "string" && AT_ISO.test(at) && realCalendarTime(at) ? new Date(at) : new Date(NaN);
+  if (Number.isNaN(d.getTime())) throw new Error("通知的产生时刻要是有效的 Date 或带时区的完整 ISO 时刻（真实的日历日）");
   return d.toISOString();
 }
 

@@ -426,3 +426,52 @@ export async function payOutForPayout(
     throw error;
   }
 }
+
+// ── E1b 第三轮返修：G3-a-04 ──
+// W-33、W-29 补充：按链核销的过账出口。payOutForPayout 在同一范围里只按交易编号查重，付款单的唯一约束（payouts_tx_applied_once）
+// 却是按（范围、链、交易编号）认凭证：不同链上编号相同的两笔交易会被它误判为同一笔、拒绝 payout-mismatch。这里多收 chainId：
+//   - 付款单要在本范围里读得到、链编号等于 chainId，否则 payout-mismatch（凭证核销的是这张单在这条链上的转账）；
+//   - 流水的关联单号格式不变（payout:<付款单编号>:<交易编号（小写）>），同一单同一交易重跑 duplicate；
+//   - 同一张单已按另一笔交易过账，拒绝 payout-mismatch；同一交易编号已过账给另一张单时，只有那张单读得到、而且在另一条链上才放行，
+//     同链或读不到一律 payout-mismatch（保守：宁可拒绝，不重复过账）；
+//   - 金额、提现费、应付不够（insufficient）的规则与 payOutForPayout 相同，都不写。
+// payOutForPayout 原样保留（签名、行为都不变）：它对异链同编号是更严的拒绝，不会重复过账。follow.payouts 核销凭证时改用这个出口。
+export async function payOutForPayoutOnChain(
+  db: Queryable,
+  m: { scope: string; holder: string; payoutId: string; chainId: number; txHash: string; sheetAmount: string; transferred: string; withdrawFee: string; lockVersion: number | null; producedBy: string },
+): Promise<MoveResult & { posted: string }> {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(m.txHash) || !m.payoutId) throw new LedgerRejected("bad-amount", "交易编号要是 0x + 64 位十六进制，付款单编号不能为空");
+  if (!Number.isSafeInteger(m.chainId) || m.chainId <= 0) throw new LedgerRejected("bad-amount", "链编号要是正整数");
+  for (const x of [m.sheetAmount, m.transferred, m.withdrawFee]) if (!amountOk(x)) throw new LedgerRejected("bad-amount", "金额要是不超过 6 位小数的非负十进制字符串");
+  const tx = m.txHash.toLowerCase();
+  const ref = `payout:${m.payoutId}:${tx}`;
+  const posted = Decimal.min(m.sheetAmount, m.transferred).plus(m.withdrawFee).toFixed(6);
+  const chainOf = async (payoutId: string): Promise<number | null> => {
+    const r = (await db.query<{ chain_id: number }>("select chain_id from payouts where scope = $1 and id::text = $2", [m.scope, payoutId])).rows[0];
+    return r ? Number(r.chain_id) : null;
+  };
+  await db.query("savepoint holder_ledger_payout_chain");
+  try {
+    await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [m.scope, m.holder]);
+    if ((await chainOf(m.payoutId)) !== m.chainId) throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 读不到，或不在链 ${m.chainId} 上`);
+    const prior = (await db.query<{ ref: string }>(
+      "select ref from holder_ledger_moves where scope = $1 and kind = 'pay_out' and (ref like $2 or ref like $3)",
+      [m.scope, `payout:${m.payoutId}:%`, `payout:%:${tx}`],
+    )).rows;
+    for (const r of prior) {
+      if (r.ref === ref) continue;
+      const other = r.ref.slice("payout:".length, r.ref.lastIndexOf(":"));
+      const sameTxOtherSheet = r.ref.endsWith(`:${tx}`) && other !== m.payoutId;
+      const otherChain = sameTxOtherSheet ? await chainOf(other) : null;
+      if (!sameTxOtherSheet || otherChain === null || otherChain === m.chainId) {
+        throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 或链 ${m.chainId} 上的交易 ${tx} 已经按另一组核销过账`);
+      }
+    }
+    const result = await apply(db, "pay_out", { scope: m.scope, holder: m.holder, ref, reason: `付款单核销：${m.payoutId}`, lockVersion: m.lockVersion, producedBy: m.producedBy }, posted, "0", "payable = payable - $4::numeric, paid_out = paid_out + $4::numeric", [posted]);
+    await db.query("release savepoint holder_ledger_payout_chain");
+    return { ...result, posted };
+  } catch (error) {
+    await db.query("rollback to savepoint holder_ledger_payout_chain");
+    throw error;
+  }
+}

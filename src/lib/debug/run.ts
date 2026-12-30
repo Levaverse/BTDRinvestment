@@ -206,6 +206,13 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
 }
 
 const REDACT: Record<string, string[]> = { command_secrets: ["code"], disclosure_documents: ["body"] };
+/**
+ * 按范围读回每张表的行数上限（S-82）：默认 500。E1b 第三轮返修（G3-c-04）：prices:split 的 two-step 两步分别写两个来源的整段日线
+ * （256、261 个交易日 × 2 = 512、522 行），锁定断言要读 2027-01-08 那两条；无排序地截取 500 行，按交易日顺序写入的合规实现可能读不到。
+ * price_bars 放宽到 2000 行（约 4 年 × 2 个来源），其余表不变。
+ */
+export const READ_BACK_LIMIT: Readonly<Record<string, number>> = Object.freeze({ price_bars: 2000 });
+export const readBackLimit = (table: string): number => (Object.hasOwn(READ_BACK_LIMIT, table) ? (READ_BACK_LIMIT[table] as number) : 500);
 
 async function scopedTables(db: Queryable): Promise<string[]> {
   const r = await db.query<{ table_name: string }>(`
@@ -246,7 +253,7 @@ export async function readBack(scope: unknown): Promise<ReadBack> {
     const tables: ReadBack["tables"] = {};
     for (const t of await scopedTables(db)) {
       if (t === "e2e_runs") continue;
-      const rows = (await db.query<Record<string, unknown>>(`select ${await readColumns(db, t)} from ${t} where scope = $1 limit 500`, [scope])).rows;
+      const rows = (await db.query<Record<string, unknown>>(`select ${await readColumns(db, t)} from ${t} where scope = $1 limit ${readBackLimit(t)}`, [scope])).rows;
       for (const r of rows) for (const col of REDACT[t] ?? []) if (col in r) r[col] = r[col] === null ? null : `[redacted:${String(r[col]).length}]`;
       tables[t] = rows;
     }

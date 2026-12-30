@@ -23,6 +23,10 @@ begin
   if current_schema() is null or current_schema() like '%prod%' or current_user like 'prod\\_%' then
     raise exception '兼容表只在一次性测试库里删：不在生产 schema 或生产角色下执行';
   end if;
+  -- E1b 第三轮 G3-c-03：先核对当前库、当前 schema 已显式登记为一次性目标（scripts/w05-compat.mjs --register），再看表标记。
+  if coalesce(obj_description(to_regnamespace(current_schema())::oid, 'pg_namespace'), '') <> format('btdr:w05-disposable db=%s schema=%s', current_database(), current_schema()) then
+    raise exception '当前库 % 的 schema % 没有登记为一次性库（scripts/w05-compat.mjs --register）：不删', current_database(), current_schema();
+  end if;
   if target is null then
     raise notice '当前 schema 没有 price_readings，不用删';
   elsif coalesce(obj_description(target, 'pg_class'), '') <> 'btdr:w05-compat' then
@@ -30,6 +34,24 @@ begin
   else
     execute format('drop table %s', target);
   end if;
+end $$;`;
+
+/** 一次性库登记的前缀（E1b 第三轮 G3-c-03）：写在当前 schema 的注释里，后面跟 db=<库名> schema=<schema>。 */
+export const PRICE_READINGS_COMPAT_DISPOSABLE = "btdr:w05-disposable";
+
+/**
+ * 把当前库的当前 schema 显式登记为兼容表的一次性目标（E1b 第三轮 G3-c-03）。原来 --drop 只排除生产 schema、生产角色再核对表标记，
+ * 共享测试库若误装了带标记的兼容表，照样会删；现在删表 SQL 先核对这条登记（库名和 schema 都对上），没登记的库一律拒绝。
+ * 与 scripts/w05-compat.mjs 的 REGISTER 同一段（scripts/w05-compat.test.ts 核对两边一致）。
+ */
+export const PRICE_READINGS_COMPAT_REGISTER = `-- 把当前库的当前 schema 登记为 W-05 兼容表的一次性目标（E1b 第三轮 G3-c-03）：只在确认是一次性测试库之后执行；共享测试库、生产库不要登记。
+-- --drop 生成的删表 SQL 先核对这条登记（库名与 schema 都要对上），再核对表标记；没登记的库一律不删。
+do $$
+begin
+  if current_schema() is null or current_schema() like '%prod%' or current_user like 'prod\\_%' then
+    raise exception '一次性库登记只给测试库：不在生产 schema 或生产角色下执行';
+  end if;
+  execute format('comment on schema %I is %L', current_schema(), format('btdr:w05-disposable db=%s schema=%s', current_database(), current_schema()));
 end $$;`;
 
 export function priceReadingsCompatSql(scope: "test" | "preview", root: string = process.cwd()): string {

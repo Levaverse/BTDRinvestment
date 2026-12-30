@@ -231,8 +231,57 @@ describe("测试库（test_web、test_worker）", () => {
       "select c.relname as rel from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and not p.polpermissive and p.polcmd = 'w' and p.polname like '%_scope_fixed'",
       [db.schema],
     );
-    expect(r.rows.map((x) => x.rel).sort()).toEqual([...foundationTables()].sort());
+    // E1b 第三轮返修（G3-c-01，改正而不是放松）：这个库装的是 db/migrations 的全部迁移，prices 交付 price_readings、price_bars 时会照
+    // 同样的写法带上 <表>_scope_fixed（plan 3.1、docs/wiring.md W-05 的开跑前提），原来的精确相等会让正确的板块迁移把 verify 变红。
+    // 精确比较只限在地基表上：38 张地基表每张都有、一张不少；板块追加的表另由下一条检查行级权限都开着。
+    const foundation = new Set(foundationTables());
+    expect(r.rows.map((x) => x.rel).filter((rel) => foundation.has(rel)).sort()).toEqual([...foundationTables()].sort());
   });
+
+  it("G3-c-01 完整迁移库里每张业务表（地基的、板块追加的）都开着行级权限；带范围不变策略的表都是业务表", async () => {
+    const tables = await db.pg.query<{ rel: string; rls: boolean }>(
+      "select c.relname as rel, c.relrowsecurity as rls from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and c.relkind = 'r'",
+      [db.schema],
+    );
+    expect(tables.rows.filter((t) => !t.rls).map((t) => t.rel)).toEqual([]);
+    for (const t of foundationTables()) expect(tables.rows.map((x) => x.rel), t).toContain(t);
+    const fixed = await db.pg.query<{ rel: string }>(
+      "select c.relname as rel from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and p.polname like '%_scope_fixed'",
+      [db.schema],
+    );
+    const names = new Set(tables.rows.map((t) => t.rel));
+    expect(fixed.rows.filter((x) => !names.has(x.rel))).toEqual([]);
+  });
+
+  it("G3-c-01 对照：多装一张照地基写法带 <表>_scope_fixed 的板块表，地基表的比较照旧通过；再装一张没开行级权限的表，会被查出来", async () => {
+    // 合成表名，不用 price_readings：prices 交付正式表之后这条照样能装（地基单测不依赖板块交付状态，G-e1c-11）。
+    const MODULE_TABLE = `create table g3c01_module_rows (id uuid primary key default gen_random_uuid(), scope text not null, produced_by text not null, check (scope = 'live' or scope like 'e2e-%'));
+      alter table g3c01_module_rows enable row level security;
+      grant select, insert, update, delete on g3c01_module_rows to test_web, test_worker;
+      create policy g3c01_module_rows_worker_all on g3c01_module_rows for all to test_worker using (scope like 'e2e-%' and current_user = 'test_worker') with check (scope like 'e2e-%' and current_user = 'test_worker');
+      create policy g3c01_module_rows_scope_fixed on g3c01_module_rows as restrictive for update to test_web, test_worker
+        with check (scope = (select old_scope from g3c01_module_rows as prior (old_id, old_scope) where old_id = id));`;
+    const NO_RLS = "create table g3c01_open_rows (id uuid primary key default gen_random_uuid(), scope text not null, produced_by text not null);";
+    const extra = await createTestDb("test", { extraMigrations: [MODULE_TABLE, NO_RLS] });
+    try {
+      const fixed = (await extra.pg.query<{ rel: string }>(
+        "select c.relname as rel from pg_policy p join pg_class c on c.oid = p.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and not p.polpermissive and p.polcmd = 'w' and p.polname like '%_scope_fixed'",
+        [extra.schema],
+      )).rows.map((x) => x.rel);
+      expect(fixed).toContain("g3c01_module_rows");
+      // 原来的精确相等在这里会失败（多了板块表）；改正后的比较只看地基表，照旧通过。
+      expect([...fixed].sort()).not.toEqual([...foundationTables()].sort());
+      const foundation = new Set(foundationTables());
+      expect(fixed.filter((rel) => foundation.has(rel)).sort()).toEqual([...foundationTables()].sort());
+      const open = (await extra.pg.query<{ rel: string }>(
+        "select c.relname as rel from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and c.relkind = 'r' and not c.relrowsecurity",
+        [extra.schema],
+      )).rows.map((x) => x.rel);
+      expect(open).toEqual(["g3c01_open_rows"]);
+    } finally {
+      await extra.close();
+    }
+  }, 120_000);
 
   it("a4-F4 少付（mismatch）用过的转账不能再核销另一张付款单；没核销的凭证不占用", async () => {
     await db.as("test_worker", async (q) => {
