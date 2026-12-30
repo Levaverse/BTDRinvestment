@@ -51,11 +51,15 @@ test("notify:fallback 跨三个不同事件各明确失败一次：这一轮不�
   const s2 = await mailsIn(run, "s2");
   expect(s2.filter((m) => m.subject.includes("可能重复")).map((m) => m.events)).toEqual([["e2"]]);
   await run.scenario("notify-fallback", { step: "restart" });
+  // E1b 返修（l2，G-g5-05）：restart、s5 两步在心跳之前各跑一次 foundation.self-check，这一轮除心跳自身之外有应跑且成功的任务
+  // （W-19 cycleHealthy 要求至少一个应跑任务）；restart 不发心跳只能是因为跨事件的失败计数没丢，s5 恰好一次心跳证明成功投递后恢复。
+  expect((await run.jobIn("restart", "foundation.self-check")).status).toBe("ok");
   expect(await beatsIn(run, "restart")).toEqual([]);
   await run.scenario("notify-fallback", { step: "s4" });
   // 用满 2 次的 e1、e2、e3 不再发；e4 第二次、e5 第一次都发成功。
   expect(await attemptsBy()).toEqual({ e1: ["failed", "failed"], e2: ["unknown", "failed"], e3: ["failed", "failed"], e4: ["failed", "sent"], e5: ["sent"] });
   await run.scenario("notify-fallback", { step: "s5" });
+  expect((await run.jobIn("s5", "foundation.self-check")).status).toBe("ok");
   expect(await beatsIn(run, "s5")).toHaveLength(1);
 });
 
@@ -156,16 +160,25 @@ test("notify:heartbeat-body 返回 200 但正文是 OK (not found)，当作没�
 test("notify:waiting-owner 场景等你处理：一张付款单 48 小时没处理，只再提醒一次；同时邮件发不出去，送达失败和处理已超期两种状态分别记着", async ({ run }) => {
   // 收尾返修（a7 F26）：按步核对。first 时付款单才 47 小时，不提醒也不记处理已超期（不到 48 小时不催）；
   // night 那一步邮件发不出去也不在夜里反复重试：Mock 发信最多只收到一次。
+  // E1b 返修（l2，G-g5-06，发起人定：保留 plan 4.7）："超过 48 小时没解决的问题"是立即发邮件的一类，夜里（59 小时）照常投递一次；
+  // 明确失败下一轮再试，次日（71 小时）那一轮是第 2 次，仍失败就用满"同一事件最多 2 次"，记 given_up（docs/wiring.md"场景约定·送达状态"）。
+  // 原来要求最终为 failed，只有把首次投递推迟到次日才成立，与 plan 4.7 冲突，改正为 given_up；"只再提醒一次"、两种状态分别记着的断言照旧。
   const ownerFlags = async () => (await run.rows("notifications")).filter((x) => (x.template === "reminder" || x.template === "overdue-issue") && x.produced_by === "notify.reminders");
+  const attemptsOf = async (id: unknown) => (await run.rows("delivery_attempts")).filter((a) => a.notification_id === id && a.produced_by === "notify.deliver" && a.outcome !== "started").map((a) => String(a.outcome));
   await run.scenario("notify-waiting-owner", { step: "first" });
   expect(await ownerFlags()).toEqual([]);
   await run.scenario("notify-waiting-owner", { step: "night" });
   expect((await mailsIn(run, "night")).length).toBeLessThanOrEqual(1);
+  const nightReminders = (await ownerFlags()).filter((x) => x.template === "reminder");
+  expect(nightReminders).toHaveLength(1);
+  expect(await attemptsOf(nightReminders[0]?.id)).toEqual(["failed"]);
+  expect(nightReminders[0]).toMatchObject({ status: "failed" });
   await run.scenario("notify-waiting-owner", { step: "next-day" });
   const notes = await run.rows("notifications");
   const reminders = notes.filter((x) => x.template === "reminder" && x.produced_by === "notify.reminders");
   expect(reminders).toHaveLength(1);
-  expect(reminders[0]).toMatchObject({ status: "failed" });
+  expect(reminders[0]).toMatchObject({ status: "given_up" });
+  expect(await attemptsOf(reminders[0]?.id)).toEqual(["failed", "failed"]);
   const overdue = notes.filter((x) => x.template === "overdue-issue" && x.produced_by === "notify.reminders");
   expect(overdue).toHaveLength(1);
   expect(overdue[0]).toMatchObject({ level: "status" });
