@@ -1132,3 +1132,66 @@ F7 两条和 `llm.test.ts` 的 Codex 到时用例改走假时钟，最小间隔�
   - `corepack pnpm secrets` 没有发现。
   - `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=633 gaps=0 todo=0 unresolved=0`。
   - 没有推送，没有用 GitHub 写命令。
+
+## E1c 实跑与审查预跑的返修
+
+返修草稿 PR #17（分支 `stage-0`），只往上追加提交，已有提交没有改写。开工先合进 `origin/main`（`35f1ecc`，没有冲突；main 这次带来的是 `.ai/bin/required-tests.mjs`、`.github/scripts/test/required-tests-cases.mjs`、`docs/workflow-manual.md` 三个文件，8b 证据绑定按 `@` 之前比较的那次修正）。小决定与撤回办法在 `docs/decisions/foundation.md`"E1c 实跑与审查预跑的返修"。
+
+### A. E1c 第 6 步实跑：调试入口降往返（`f3a6f64`）
+
+- **起因**：E1c 第 6 步在一次性测试库上实跑 rules 参考实现，18 条里 11 条过、7 条超时（`rules:scout-each-missing`、`confirm-each-missing`、`upgrade-each-missing`、`red-flags`、`red-flag-ack`、`scout-second`、`replay`）。分诊（主副本 `local/ref/rules/foundation-asks.md`）认定是地基问题：调试入口与数据库的往返太多，多子运行的用例撞上 `playwright.config.ts` 的 60 秒时限。
+- **改动**：
+  - `src/lib/debug/seed.ts`：列信息按请求缓存、一次查回（`loadColumns`）；新增 `insertRows`、`insertSeed`，一张表一条多行 VALUES，没给的列写 `DEFAULT`；核对与报错的先后与逐行写入相同。`insertRow` 签名不变，改为调 `insertRows`。
+  - `src/lib/debug/run.ts`：`scopedCatalog` 一条查询拿回带 `scope` 的表与列，`readBack` 共用；`readBack(scope, { table })` 可只读一张表，返回形状不变；`cleanupRun` 先单独提交 `cleaning`，再在一个事务里删完每张表、记进度、标 `cleaned`，`failAfter` 续清演练照旧；`runScenario` 的场景种子与步骤种子走 `insertSeed`，共用一份列缓存。
+  - `src/app/api/debug/run/route.ts`：GET 多收 `table`；`e2e/support/run.ts`：`rows()`、`job()`、`jobIn()` 只读那一张表，`read()`、`cleanupAll` 仍整读。
+  - `docs/wiring.md` S-03、S-82 两行补写上面两点。
+- **往返次数**（新用例 `src/lib/debug/roundtrips.test.ts`"一次子运行（follow-view，78 行种子、9 张表）"）：一次子运行照多子运行锁定用例的做法，依次是登记、跑场景、按表读 3 次、整读 1 次、清理、清理后整读。在只装地基引导迁移的库上（带 `scope` 的表 T = 40）实测，每个事务按 begin、`statement_timeout`、commit 另算 3 次往返：
+
+  | | 查询 | 事务 | 往返 |
+  |---|---|---|---|
+  | 改前（`249ec61` 的 `run.ts`、`seed.ts`，同一段子运行） | 721 | 50 | 871 |
+  | 改后 | 160 | 12 | 196（约为改前的 22%） |
+
+  用例断言每个子运行的往返不超过 `4T + 60`，并且低于 871 的 30%。改前的数字是这样得到的：把 `249ec61` 的两个文件临时换回来跑同一条用例，跑完已恢复，没有提交。
+- **行为不变的用例**（同一文件）：批量写入与逐行写入读回逐列相同；各行给的列不同时取默认值；报错的先后（自带 `scope`、没有的列、数据库拒绝先于后面的列名错、不存在的表、不合格的表名 400 `bad-table`）；按表读回与整读的同一张表相同，非 `scope` 基表、`e2e_runs`、注入样式的表名都返回空；清理两个事务完成，`failAfter=2` 后留在 `cleaning`、续清后为空、进度记全。原有的 `run.test.ts`、`route.test.ts`、`identity.test.ts`、场景单测（`scenario-seeds`、`scenarios-*`、`samples.test.ts`、`e1c-preseeded`、`placeholder-drill`）、`e2e/support/*.test.ts` 都过（43 个文件，896 条通过、2 条跳过）。
+- **`test.setTimeout`**：没有加，锁定用例一条没动。估算依据：分诊里桌面端 7 个子运行约 60 秒，反推每次往返约 9 到 10 毫秒；最重的 `rules:upgrade-each-missing`（10 个子运行）改后约 2200 次往返，约 20 到 25 秒，离 60 秒有一倍以上余量。如果 F1 的 CI 上仍有哪条超时，再在那条锁定用例里只追加 `test.setTimeout`（见决策文件）。
+- **没在本机实测的**：远程测试库上的实际秒数。本机只有 PGlite，数字来自查询计数。
+
+### B. 合并前全量审查预跑（3.2b r13，Codex，被审 `249ec61`）的 3 条必修
+
+1. **P1 `src/lib/ledger/holder-ledger.ts`：重复核销扣了发起人余额**（`6967c31`）
+   - 结论：属实。`payOutForPayoutSheet` 跟投人一侧回 duplicate 之后，仍按这次传入的提现费给发起人补记 `payout-fee`。首次按 0 过账时发起人一侧没有写，所以重试带上非零提现费就会扣他的可用，接口却回 duplicate。按计划 2.8、2.9 与 `docs/contract-gaps.md` 里"退款单提现费由发起人承担"的答复，重复核销必须保持账本不变。
+   - 修法：跟投人一侧回 duplicate 就两边都不写，回第一次记下的 `posted`、`ownerFee`（取流水）。举一反三：跟投人一侧这次才写、发起人一侧却已有这组提现费流水时，整笔拒绝 `payout-mismatch`。同一类入口也查了：`shareProfit` 只记一边会抛错；`creditSaleProceeds` 两笔结果不一致会拒绝；`settleRedemptionLedger` 重跑回第一次的结算记录；`payOutForPayoutOnChain` 只有一边。这几处不需要改。
+   - 用例（`src/lib/ledger/holder-ledger-fee.test.ts`）：`r13-F1 重复核销保持账本不变…`（退款单、补付单首次按 0、重试 1、0.50、0；首次 1.00、重试换提现费或少付）；`r13-F1 审查给的复现…`；`r13-F1 举一反三：发起人一侧已有这组的提现费流水…`。前两条在修之前的代码上先跑过，确实失败。
+2. **P2 `.github/workflows/ci.yml`：双连接并发测试在 CI 里被跳过**（`0f8a6cb`）
+   - 结论：属实。只有权限测试那一步设了 `TEST_POSTGRES_URL`，`src/lib/db/run-gate-concurrency.test.ts`（G2-g3-03、G2-g7-06，网页写入与清理双连接并发）在 verify 里一直被跳过。
+   - 修法：那一步改名为"权限测试与双连接并发测试（PostgreSQL 服务容器）"，命令里一并点名这个文件（仍是 `--no-file-parallelism`）。
+   - 用例：`run-gate-concurrency.test.ts` 的 `r13-F2 CI 在设了 TEST_POSTGRES_URL 的步骤里点名跑每个只在 PostgreSQL 上跑的测试文件`（举一反三，扫所有"没有它就跳过"的测试文件）。在旧的 `ci.yml` 上先跑过，确实失败；审查给的复现在新文件上通过。
+   - 没在本机实测的：本机没有 PostgreSQL 服务端（也没有 docker），并发用例本身要到 CI 才实跑。A 部分改了清理的事务划分，但锁的顺序没变：先单独提交 `cleaning`，要等持 `for share` 的写事务提交。所以这条用例的三条断言照样成立，这一点是读代码推的。
+3. **P2 `.github/workflows/e2e.yml`：免领槽位的 stage-0 预览仍跑 slot 查询**（`b7e0614`）
+   - 结论：属实。slot 作业只看开关和"不是 integration"，stage-0 预览（目标 main，`requiresSlot` 为假）照样查状态，查询失败会让 browser 不跑、E2 的验收证据变红（违反 S2）。
+   - 修法：slot 作业三步都加上"`github.event.deployment.ref` 不是 `stage-0` / `refs/heads/stage-0`"。deploy 作业没动，与 main 上的模板逐字相同（按 deploy 作业切出来比对过）。`node --test .github/scripts/test/workflow-shape-cases.mjs` 63 条通过、0 条失败。判断依据：deploy 只认头分支就是部署分支的 PR，`stage-0` 只有目标 main 一类；万一判断错了，开跑前核对会中止。审查给的复现要求 deploy 多导出 `slot`，与"deploy 逐字相同"冲突，所以按它的用意改，没有照字面（那条复现脚本在新文件上仍不通过）。browser 作业里没有别的槽位查询。
+   - 用例（`src/lib/testing/stage0-workflows.test.ts`）：`r13-F3 槽位模式下 stage-0 预览免领槽位…`、`r13-F3 要领槽位的 PR 预览照旧查…`、`r13-F3 stage-0 只有目标是 main 的一类…`。这几条按 `if` 条件实算每一步跑不跑；第一条在旧文件上先跑过，确实失败。原有的"F1 取值的作业"一条按新条件更新。
+
+### 对锁定验收、夹具、场景的改动
+
+没有。`e2e/acceptance/**`、`playwright.config.ts`、场景 JSON 都没改；`e2e/support/run.ts` 只改了 `rows()` 的读法，返回值不变。
+
+### 验证
+
+本机在 `b7e0614` 加本节文档、`docs/wiring.md` 与决策文件的树上跑：
+- 平时只跑和改动有关的单测（`corepack pnpm vitest run <文件…> --maxWorkers=1`），每一处都写在上面。
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿，只跑了一次，没有出现红：
+  - typecheck 通过；lint `--max-warnings 0` 通过；
+  - 101 个测试文件，1676 条通过、3 条跳过。跳过的 3 条是：`run-gate-concurrency.test.ts` 的并发组（本机没有 `TEST_POSTGRES_URL`，CI 那一步实跑）；`stage0-workflows.test.ts` 的"deploy 作业与暂存模板逐字相同"（暂存目录已在 E2 移走，这一轮按 deploy 作业切出来与 `origin/main` 手工比对过）；`notify-restart.test.ts` 的已交付组（notify 还没交付）。
+  - acceptance：`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134`、`SPEC-LINT files=43 findings=0`。
+- `node --test .github/scripts/test/workflow-shape-cases.mjs`：63 条通过、0 条失败。
+- `corepack pnpm secrets` 没有发现。
+- `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=633 gaps=0 todo=0 unresolved=0`。
+- 没有推送，没有用 GitHub 写命令；`package.json`、`pnpm-lock.yaml`、`docs/plan.md`、`docs/changes.md`、`.ai/`、`playwright.config.ts` 都没改。
+
+### 还开着的
+
+- 远程测试库上多子运行锁定用例的实际耗时：要等 F1 的 CI（或下一次 E1c 实跑）给出秒数。仍超时就按决策文件在那条锁定用例里只追加 `test.setTimeout`。
+- r13 F2 的并发用例：第一次在 CI 的服务容器上实跑，要看这一轮 PR 的 verify 作业结果。
+- 分诊里顺带提的工具问题（`.ai/bin/ref-verify.mjs` 超时不带 `detail`）在 `.ai/` 里，这一轮不改。要改就作为地基变更另提。
