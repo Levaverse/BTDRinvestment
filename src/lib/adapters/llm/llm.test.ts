@@ -1,7 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { setTimeout as realSleep } from "node:timers/promises";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { applyVariant, loadScenario } from "@/lib/debug/scenario";
 import { createLlm, mockCodexRunner, spawnLauncher } from "./index";
@@ -44,18 +45,40 @@ describe("Codex 启动器（F22）", () => {
     expect(r.exitCode).toBeNull();
     expect(r.events).toEqual([{ type: "error", message: "codex-launcher-failed" }]);
   });
+  // 真实时间只用来等外部进程（装好 trap、子进程退出）；到时与宽限的计时器走假时钟，负载下启动慢也不会先到时（E1b 第二轮收尾）。
+  const until = async <T>(probe: () => T | null, ms = 10_000): Promise<T | null> => {
+    const deadline = performance.now() + ms;
+    for (;;) {
+      const v = probe();
+      if (v !== null || performance.now() > deadline) return v;
+      await realSleep(20);
+    }
+  };
   it("到时整组结束：外层包装和它启动的子进程都退出，并且马上返回超时，不等 close", async () => {
-    const pidFile = join(dir, "child.pid");
-    const launcher = join(dir, "launcher.sh");
-    // 外层包装把真正干活的进程放到后台、忽略 SIGTERM 地等它（像 sudo 下面的 codex 那样）。
-    writeFileSync(launcher, `#!/bin/sh\ntrap '' TERM\nsleep 30 &\necho $! > ${pidFile}\nwait\n`, { mode: 0o700 });
-    const started = Date.now();
-    const r = await spawnLauncher(launcher, [], "", join(dir, "o.json"), dir, { timeoutMs: 300, killGraceMs: 200 });
-    expect(r).toMatchObject({ exitCode: null, timedOut: true });
-    expect(Date.now() - started).toBeLessThan(2_000);
-    const child = Number(readFileSync(pidFile, "utf8"));
-    await new Promise((ok) => setTimeout(ok, 600));
-    expect(alive(child)).toBe(false);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const pidFile = join(dir, "child.pid");
+      const launcher = join(dir, "launcher.sh");
+      // 外层包装把真正干活的进程放到后台、忽略 SIGTERM 地等它（像 sudo 下面的 codex 那样）。
+      writeFileSync(launcher, `#!/bin/sh\ntrap '' TERM\nsleep 30 &\necho $! > ${pidFile}\nwait\n`, { mode: 0o700 });
+      const started = Date.now();
+      const pending = spawnLauncher(launcher, [], "", join(dir, "o.json"), dir, { timeoutMs: 300, killGraceMs: 200 });
+      const child = await until(() => {
+        const text = existsSync(pidFile) ? readFileSync(pidFile, "utf8") : "";
+        return /^\d+\n$/.test(text) ? Number(text) : null;
+      });
+      expect(child, "外层包装装好 trap、把子进程放到后台").not.toBeNull();
+      await vi.advanceTimersByTimeAsync(300);
+      const r = await pending;
+      expect(r).toMatchObject({ exitCode: null, timedOut: true });
+      expect(Date.now() - started).toBeLessThan(2_000);
+      // SIGTERM 被忽略、SIGKILL 还没到：此刻整组都还在，说明返回没有等 close。
+      expect(alive(child as number)).toBe(true);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await until(() => (alive(child as number) ? null : "gone")), "SIGKILL 之后整组退出").toBe("gone");
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("正常退出：读事件流和结果文件", async () => {
     const out = join(dir, "o.json");

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Deferred } from "@/lib/runner/types";
-import { coolDown, coolingDown, egressCountsSince, egressSnapshot, request, resetHttpState, retryAfterMs } from "./http";
+import { coolDown, coolingDown, egressCountsSince, egressSnapshot, MIN_INTERVAL_MS, request, resetHttpState, retryAfterMs } from "./http";
 import { createRealInbox } from "./inbox";
 import { createLlm, realCodexRunner } from "./llm";
 import { createRealMailer } from "./mailer";
@@ -37,18 +37,40 @@ afterEach(() => {
 const get = (service: "edgar" | "exchange" | "market" | "chain", extra: Partial<Parameters<typeof request>[1]> = {}) => request(service, { method: "GET", url: `https://${service}.invalid/x`, ...extra });
 
 describe("统一限速（F7）", () => {
+  // 假时钟（只换 setTimeout 与 Date）：间隔不受机器负载影响，断言按 MIN_INTERVAL_MS 原值，不留余量。
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
+  afterEach(() => vi.useRealTimers());
+  const settle = async <T>(pending: Promise<T>, ms: number): Promise<T> => {
+    pending.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(ms);
+    return pending;
+  };
+  const gaps = () => sent.slice(1).map((s, i) => s.at - (sent[i] as { at: number }).at);
+
   it("并发的请求也按最小间隔一个一个发出（EDGAR 每秒最多 2 次）", async () => {
     fake(() => new Response("{}"));
     await get("edgar");
-    await Promise.all([get("edgar"), get("edgar")]);
-    const at = sent.map((s) => s.at);
-    expect(at).toHaveLength(3);
-    expect((at[1] as number) - (at[0] as number)).toBeGreaterThanOrEqual(490);
-    expect((at[2] as number) - (at[1] as number)).toBeGreaterThanOrEqual(490);
+    await settle(Promise.all([get("edgar"), get("edgar")]), 2_000);
+    expect(sent).toHaveLength(3);
+    for (const gap of gaps()) expect(gap).toBeGreaterThanOrEqual(MIN_INTERVAL_MS.edgar as number);
+  });
+  it("拿到发送时刻到真正发出之间卡了一下（负载下）：下一个仍从真正发出的时刻起隔满间隔", async () => {
+    // 第 2 个请求发出前卡 80 毫秒（同步占住线程，计时器不会提前触发）。间隔若从放行时记起，第 2、3 个只隔 420 毫秒。
+    const stall = vi.fn(() => vi.advanceTimersByTime(80));
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (sent.length === 1) stall();
+      sent.push({ url, at: Date.now() });
+      return new Response("{}");
+    });
+    await get("edgar");
+    await settle(Promise.all([get("edgar"), get("edgar")]), 2_000);
+    expect(stall).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(3);
+    for (const gap of gaps()) expect(gap).toBeGreaterThanOrEqual(MIN_INTERVAL_MS.edgar as number);
   });
   it("排队时别的请求收到 429：醒来后重查冷却，不再发出", async () => {
     fake(() => new Response("", { status: 429, headers: { "Retry-After": "60" } }));
-    const results = await Promise.allSettled([get("edgar"), get("edgar")]);
+    const results = await settle(Promise.allSettled([get("edgar"), get("edgar")]), 2_000);
     expect(results.map((r) => r.status === "rejected" && r.reason instanceof Deferred)).toEqual([true, true]);
     expect(sent).toHaveLength(1);
   });

@@ -142,8 +142,8 @@ export function coolingDown(bucket: string): boolean {
 }
 
 // ---- 统一限速：排队领取发送时刻 ----
-// 间隔按"真正发出"的时刻算：拿到发送时刻的请求发出（或因冷却不发）之后才放下一个，
-// 不按放行的时刻算（放行到发出之间还要读冷却文件，第一下慢时两次发出会挨得比间隔还近）。
+// 间隔按"真正发出"的时刻算：拿到发送时刻的请求调过 fetch（或因冷却不发）之后才记时刻、放下一个，
+// 不按放行的时刻算（放行到发出之间还要读冷却文件、拼请求，负载下卡一下时两次发出会挨得比间隔还近）。
 type Waiter = { priority: number; seq: number; go: () => void };
 type Queue = { waiters: Waiter[]; timer: ReturnType<typeof setTimeout> | null; busy: boolean };
 const queues = new Map<string, Queue>();
@@ -192,17 +192,21 @@ export async function request(service: AdapterName, req: HttpRequest): Promise<H
   const gap = MIN_INTERVAL_MS[service] ?? 0;
   await takeSlot(bucket, gap, req.priority ?? 0);
   let sending = false;
+  let pending: Promise<Response>;
   try {
     // 排队时别的请求收到了 429：醒来重查，不发（第四次审查 F7）。
     if (coolingDown(bucket)) throw new Deferred(`${bucket} rate-limited`);
     countEgress(service, "http");
     sending = true;
+    pending = fetch(req.url, { method: req.method, headers: req.headers, body: req.body, redirect: "manual", signal: AbortSignal.timeout(req.timeoutMs ?? 15_000) });
   } finally {
+    // fetch 调用返回之后才记发送时刻、放下一个：调用前后的准备与负载下的卡顿都算在这一次之内，
+    // 下一个只会更晚，不会因为时刻记早了而挨得比间隔还近（E1b 第二轮收尾：负载下实测 436 毫秒）。
     releaseSlot(bucket, gap, sending);
   }
   let response: Response;
   try {
-    response = await fetch(req.url, { method: req.method, headers: req.headers, body: req.body, redirect: "manual", signal: AbortSignal.timeout(req.timeoutMs ?? 15_000) });
+    response = await pending;
   } catch (error) {
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) return { status: 0, headers: {}, text: "", timedOut: true };
     throw error;

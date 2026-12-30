@@ -244,3 +244,5 @@
 - **地基单测不依赖板块交付状态**（G-e1c-11）：`run.test.ts` 用合成任务名 `synthetic.undelivered-*`（并核对它不在任务登记里）；`contracts.test.ts` "行情表还没建"另开只装地基迁移的库；`evidence.test.ts` 按交付文件的实际值判断；`delivered-gate.test.ts` 在测试里替换读文件的结果，`true` 的情况另加一条。撤回：各自改回原写法（板块交付后会失败）。
 - **G2-g3-03、G2-g7-06 的两连接并发证明放在 `src/lib/db/run-gate-concurrency.test.ts`**，只在有 `TEST_POSTGRES_URL` 的地方（CI）跑；本机跳过（PGlite 只有一条连接）。撤回：删这个文件，并删契约补充里那一条。
 - **`rules-expiry-ready` 追加 `phase2_delivered`、`lc_effective` 两条已确认事实**（E1c `rules` spec-suspect 第 1 条）：不追加它们，R1 的期限早过了，证明不了"只因到期而不买"。撤回：删这两条事实和 `rules:expiry` 追加的"没有红线"断言。
+- **统一限速的发送时刻改为 fetch 调用返回之后才记、才放下一个**（收尾 verify 里 EDGAR 第 2、3 个请求只隔 436 毫秒）：原来在调 fetch 之前记，负载下两者之间卡一下，下一个就离真正发出不到间隔；`MIN_INTERVAL_MS` 不变（EDGAR 500 毫秒，plan 第 494 行每秒最多 2 次）。撤回：`request()` 里把 `releaseSlot` 挪回调 fetch 之前，同时删掉 `http.test.ts` 的"卡了一下"用例（它会变红）。
+- **依赖计时器的单测改走假时钟**（只换 `setTimeout`、`clearTimeout`、`Date`）：`http.test.ts` 的 F7 两条，期望从 490 收紧到 `MIN_INTERVAL_MS.edgar`；`llm.test.ts` 的 Codex 到时用例改成先用真实时间等外层包装把 trap 装好，再推假时钟到时、宽限。等子进程退出的固定 600 毫秒改为最多轮询 10 秒：要求的仍然是"整组退出"，另外加了一条"SIGKILL 之前整组还在"，证明返回没有等 close。撤回：两处改回真实时钟写法。
