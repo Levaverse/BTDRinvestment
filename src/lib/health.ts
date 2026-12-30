@@ -5,7 +5,7 @@ import { withWebTransaction } from "@/lib/db/server";
 import { chooseWebConnection, previewSchemaMode, sharedDatabaseVars, slotsActive } from "@/lib/db/slots";
 import { DatabaseUnavailableError } from "@/lib/db/types";
 import { adapterModes } from "@/lib/adapters/mode";
-import { authAdapter } from "@/lib/auth/session";
+import { authAdapter, mockLoginAvailable } from "@/lib/auth/session";
 import { deployEnv, isProduction, revision } from "@/lib/runtime";
 
 /**
@@ -58,6 +58,9 @@ export async function shallowHealth(): Promise<Record<string, unknown>> {
     databaseProject: databaseProject(),
     workerProject: workerProject(),
     auth: authAdapter(),
+    // E1b 第二轮（l3）G2-g1-07：Mock 登录（S-02）能不能签发会话，只报布尔值：非生产、AUTH_ADAPTER 是 mock、MOCK_SESSION_SECRET 至少 32 字符。
+    // 开跑预检按它中止，免得登记了运行才在 S-02 拿到 404。不回密钥、长度或变量名以外的任何东西。
+    mockLogin: mockLoginAvailable(),
     adapters: adapterModes(),
   };
 }
