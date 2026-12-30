@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
+import { loadScenario } from "./scenario";
 
 // E1b 返修（收尾）：E1b 各线"需要别的线配合"与 E1c 参考实现报的"使用方用例没列全"，统一登在所属的 W 行
 // （docs/wiring.md"跨板块接线"表后"E1b 收尾"一段）：消费者、消费者用例两格追加，验收登记的 contracts 引用同一编号。
@@ -57,5 +58,19 @@ describe("E1b 收尾：新出口的使用方用例登在所属的 W 行", () => 
     expect(w21?.entry).toBe("`src/lib/contracts/sell-proposal.ts#createProposal`".slice(1, -1));
     expect(w21?.proof).toEqual(["foundation:tables-roundtrip"]);
     expect(w21?.consumers).toEqual(["rules", "console", "trading"]);
+  });
+});
+
+describe("G-g2-02 follow:lock 的截止依赖真实的 rules.decide（E1b 收尾）", () => {
+  it("close 步只跑 rules.decide；任务名一节写明它在同一事务里调用 closeLockOnFirstMet、交付前回 400", () => {
+    const close = loadScenario("follow-lock").steps.find((s) => s.name === "close");
+    expect(close?.jobs).toEqual(["rules.decide"]);
+    const text = readFileSync("docs/wiring.md", "utf8");
+    const section = text.slice(text.indexOf("## 任务名"), text.indexOf("## 事实键"));
+    const line = section.split("\n").find((l) => l.startsWith("- `follow:lock`"));
+    expect(line, "任务名一节缺 follow:lock 的开跑前提").toBeDefined();
+    expect(line).toContain("closeLockOnFirstMet");
+    expect(line).toContain("jobs-not-delivered:rules.decide");
+    expect(links.find((l) => l.id === "W-08")?.consumerCases).toContain("follow:lock");
   });
 });

@@ -204,6 +204,7 @@
 **场景点名的任务还没交付时**（E1b 返修 l3：G-g1-07、G-g1-05）：各板块的 `jobs.ts` 交付之前，点名了这些任务的场景经调试入口（`POST /api/debug/run`、`/debug`）运行，先于灌种返回 400 `jobs-not-delivered:<缺的任务名，逗号分隔>`（`src/lib/debug/run.ts#runScenario`），不写任何数据、不记 `seeded`；`runCycle` 自己仍拒绝不存在的任务。锁定场景点名的业务任务都在上表里，`src/lib/runner/job-names.test.ts` 核对：场景点名的每个任务要么已在 `allJobs()` 里，要么在上表、且板块与名字前缀一致。两条链路用例要求这些上游任务真实交付，不用业务板块的占位（plan 第 6 节、第 7 节：`trading` 在最后一批）：
 - `trading:full-chain`：`disclosures.scan`（扫描回执，W-16、W-20）、`facts.extract`（W-17、W-07）、`prices.daily`（写 `price_readings`，W-05）、`rules.decide`（W-08）、`trading.recover`、`trading.buy`、`notify.deliver`（投递，W-12、W-18）。场景只预置模式、试单记录和账本，披露、事实、读数、决策和投递记录都要由这些任务写，验收按 `produced_by` 核对。
 - `trading:follow-chain`：`follow.claims`、`console.commands`、`follow.commands`、`rules.decide`、`follow.lock`、`disclosures.scan`、`trading.recover`、`trading.buy`、`follow.redemptions`、`trading.redeem-sell`、`follow.payouts`，加上 W-35 到 W-37 三个网页入口；起点预置了 `price_readings`，另需 W-05 的表（见"跨板块接线"一节的 W-05 开跑前提）。
+- `follow:lock`（E1b 收尾，G-g2-02）：`close` 步只跑 `rules.decide`（W-08）。由它写出先锋仓第一笔买入决策，并在写这条决策的同一个事务里调用 `src/lib/contracts/follow.ts#closeLockOnFirstMet`（见"契约补充·跟投截止"）；场景预置的决策行代替不了（锁定用例核对决策确由 `rules.decide` 写、锁的 `decision_id` 与截止时刻和它一致）。`rules` 交付 `rules.decide` 之前，跑 `close` 步经调试入口回 400 `jobs-not-delivered:rules.decide`（按请求的那一步核对；别的步点名的 `follow` 任务同样要等 `follow` 交付）。
 
 ## 事实键
 
