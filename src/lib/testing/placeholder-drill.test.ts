@@ -60,7 +60,10 @@ const ROWS: Row[] = [
       return "tradingDay" in r && r.tradingDay === "2027-01-05" && r.usable && r.producedBy === "fixture";
     },
     // 没有那天以前的读数：无法判断。不可用的读数另在下面单独证明。
-    refuses: async (q, s) => (await latestReading(q, s, "2026-11-30")).status === "unavailable",
+    refuses: async (q, s) => {
+      const r = await latestReading(q, s, "2026-11-30");
+      return "status" in r && r.status === "unavailable" && r.reason === "no-reading";
+    },
   },
   {
     w: "W-06",

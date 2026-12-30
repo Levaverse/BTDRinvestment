@@ -66,7 +66,7 @@ describe("S-81 GET /api/debug/run?op=identity", () => {
   it.each([
     ["没带令牌", {}],
     ["令牌不对", { "x-debug-token": "x".repeat(32) }],
-  ])("G-g5-07 %s：404，不碰数据库", async (_label, headers) => {
+  ] as Array<[string, Record<string, string>]>)("G-g5-07 %s：404，不碰数据库", async (_label, headers) => {
     expect((await GET(req("/api/debug/run?op=identity", headers))).status).toBe(404);
     expect((await GET(req("/api/debug/run?op=live-counts", headers))).status).toBe(404);
     expect((await GET(req("/api/debug/run?scope=e2e-probe-1", headers))).status).toBe(404);
