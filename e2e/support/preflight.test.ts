@@ -7,7 +7,8 @@ import { healthProblems, identityProblems, remoteTarget } from "./preflight";
 // 地基返修（a5）：健康探针的样例改为报全部适配器（原来只报 exchange，正好掩盖了 R3 F14 / a5 F3 的缺口），并带上与之相符的 DEPLOYMENT_SHA。
 const SHA = "a".repeat(40);
 const allMock = Object.fromEntries(ADAPTERS.map((name) => [name, "mock"]));
-const health = { environment: "preview", revision: SHA, adapters: allMock, auth: "mock" };
+// E1b 第二轮 G2-g1-07（收尾）：健康探针报 mockLogin（src/lib/health.ts），通过的样例照实带上 true；期望值不变。
+const health = { environment: "preview", revision: SHA, adapters: allMock, auth: "mock", mockLogin: true };
 const ok = { databaseRole: "test_web", databaseProject: "ep-test-1", workerRole: "test_worker", workerProject: "ep-test-1" };
 const env = { EXPECTED_DATABASE_HOST: "ep-test-1.example.neon.tech", CI: "true" };
 const shaEnv = { DEPLOYMENT_SHA: SHA };
@@ -162,5 +163,23 @@ describe("交接说明与预检一致：连共享测试库的预览必须设 WOR
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.filter((l) => /可不设|预览会回落/.test(l))).toEqual([]);
     expect(lines.some((l) => l.includes("必须设"))).toBe(true);
+  });
+});
+
+describe("健康探针报服务端 Mock 登录是否就绪（E1b 第二轮 G2-g1-07，收尾）", () => {
+  const reason = "服务端 Mock 登录不可用（MOCK_SESSION_SECRET 缺或不到 32 字符，或 AUTH_ADAPTER 不是 mock）";
+  it("G2-g1-07 mockLogin 为 false：在登记运行之前中止，原因写明", () => {
+    expect(healthProblems({ ...health, mockLogin: false }, shaEnv)).toEqual([reason]);
+  });
+  it("G2-g1-07 没报 mockLogin，或报的不是布尔 true（字符串也不算）：同样中止", () => {
+    const { mockLogin: _omit, ...older } = health;
+    void _omit;
+    expect(healthProblems(older, shaEnv)).toEqual([reason]);
+    expect(healthProblems({ ...health, mockLogin: "true" }, shaEnv)).toEqual([reason]);
+  });
+  it("G2-g1-07 S-85 的拒绝一格不再写\"要等 preflight.ts 追加\"", () => {
+    const row = readFileSync("docs/wiring.md", "utf8").split("\n").find((l) => l.startsWith("| S-85 |")) ?? "";
+    expect(row).toContain("`mockLogin` 不是 `true`");
+    expect(row).not.toContain("要等 `e2e/support/preflight.ts` 追加");
   });
 });

@@ -59,6 +59,8 @@ export function healthProblems(health: Health, env: PreflightEnv): string[] {
   if (real.length) out.push(`有适配器不是 Mock：${real.join("、")}`);
   if (missing.length) out.push(`健康探针没报这些适配器，确认不了是 Mock：${missing.join("、")}`);
   if (health.auth !== "mock") out.push("登录适配器不是 mock");
+  // E1b 第二轮 G2-g1-07（收尾）：服务端签不出 Mock 会话时，预检就中止，不等登记运行之后 S-02 才回 404（S-85 的 mockLogin，只报布尔值）。
+  if (health.mockLogin !== true) out.push("服务端 Mock 登录不可用（MOCK_SESSION_SECRET 缺或不到 32 字符，或 AUTH_ADAPTER 不是 mock）");
   // 要不要核对槽位，以可信工作流给的预期为准：CI 给了预期槽位或代际，部署却自报不是槽位模式，同样中止（第三次审查 F8）。
   const expectsSlot = Boolean(env.EXPECTED_PREVIEW_SLOT || env.EXPECTED_PREVIEW_GENERATION) && env.INTEGRATION !== "true";
   if (expectsSlot && health.previewSchemaMode !== "slots") out.push(`CI 预期这次部署用预览槽位，部署却报告 ${String(health.previewSchemaMode ?? "没有")}`);
