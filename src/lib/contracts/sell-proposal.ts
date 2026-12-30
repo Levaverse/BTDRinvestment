@@ -331,3 +331,14 @@ export async function answerProposal(
   }
   return updated ? { applied: true, proposal: toProposal(input.scope, updated) } : { applied: false, reason: "proposal-invalid" };
 }
+
+/**
+ * 按担保它的指令编号读建议（E1b 第二轮收尾，G-e1c-10；W-11 补充；消费者 console.commands 重跑时的幂等：
+ * 主动卖出的建议由 createProposal 建成 confirmed、指令留给 trading，verifiedCommands 下一轮还会返回这条指令，
+ * 先按指令编号查有没有建过）。任何状态都返回；没有为 null。同一条指令只担保一条建议（answerProposal 的 command-used）。
+ */
+export async function proposalByCommand(db: Queryable, scope: string, commandId: string): Promise<SellProposal | null> {
+  if (!isUuid(commandId)) return null;
+  const r = (await db.query<Row>("select * from sell_proposals where scope = $1 and command_id = $2 order by created_at, id limit 1", [scope, commandId])).rows[0];
+  return r ? toProposal(scope, r) : null;
+}

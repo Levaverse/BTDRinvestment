@@ -448,3 +448,46 @@ export async function transferClaimedBy(db: Queryable, scope: string, chainId: n
   )).rows[0];
   return r?.id ?? null;
 }
+
+// ---- E1b 第二轮收尾：E1c follow 参考实现发现的缺口（docs/contract-gaps.md G-e1c-08、G-e1c-09；W-28 补充） ----
+// order_intents、follow_allocations 由 trading 写（W-28 的提供者），follow 不直接读这两张表，经下面两个只读出口。
+
+export type RedemptionSellState = {
+  redemptionId: string;
+  /** none：这条赎回还没有卖单；open：有卖单没到终态（含 unknown，查不清不算结束）；done：有卖单且都到了终态。 */
+  status: "none" | "open" | "done";
+  intents: number;
+  open: number;
+  /** 这条赎回所有卖单的成交股数合计（成交数量为正），没有成交为 "0"。 */
+  filledShares: string;
+};
+
+/**
+ * 某条赎回的卖单是否都已结束（G-e1c-08；消费者 follow.redemptions：卖完才把卖出所得转为应付）。
+ * 只看 purpose = 'redeem-sell'、redemption_id 等于这条赎回的意向；终态同 holderAllocation（filled、partial_canceled、canceled、rejected、expired）。
+ */
+export async function redemptionSellState(db: Queryable, scope: string, redemptionId: string): Promise<RedemptionSellState> {
+  const r = (await db.query<{ intents: string; open: string; filled: string | null }>(
+    `select count(*)::text as intents,
+            count(*) filter (where not (o.status = any($3::text[])))::text as open,
+            (select coalesce(sum(f.quantity), 0)::text from fills f
+               where f.scope = $1 and f.order_intent_id in (select id from order_intents where scope = $1 and purpose = 'redeem-sell' and redemption_id = $2)) as filled
+       from order_intents o where o.scope = $1 and o.purpose = 'redeem-sell' and o.redemption_id = $2`,
+    [scope, redemptionId, TERMINAL],
+  )).rows[0];
+  const intents = Number(r?.intents ?? 0);
+  const open = Number(r?.open ?? 0);
+  return { redemptionId, status: intents === 0 ? "none" : open > 0 ? "open" : "done", intents, open, filledShares: new Decimal(r?.filled ?? "0").toFixed() };
+}
+
+/**
+ * 某位持有人锁定后是否分到过买入的股数（G-e1c-09；消费者 follow.redemptions 判被动赎回的"已清仓"：名下为 0 且锁定后买过）。
+ * 分摊只在冻结快照之后、按快照写（W-28），所以"有一条股数为正的分摊"就是"锁定后买过"；给了 lockVersion 只看这一版及以后的。
+ */
+export async function holderBoughtAfterLock(db: Queryable, scope: string, holder: string, lockVersion?: number): Promise<boolean> {
+  const r = await db.query(
+    "select 1 from follow_allocations where scope = $1 and holder = $2 and shares > 0 and ($3::integer is null or lock_version >= $3::integer) limit 1",
+    [scope, holder, lockVersion ?? null],
+  );
+  return r.rows.length > 0;
+}
