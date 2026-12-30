@@ -43,8 +43,9 @@ jobs:
       # verify 那一步没设、会跳过，所以和权限测试一起在服务容器上实跑；--no-file-parallelism：每次建库都先清掉上一次的 schema 和角色。
       # 最终审查 r14 F5（RK-040、RK-041）：第一批 disclosures（W-16）、console（W-13）、notify（W-04）按测试身份调用共享接口的最小用例，
       # 和 console 同一条合成指令"审批 → 入队 → 中断 → 恢复"（runner 会话级咨询锁、两条连接争同一行），同样只在服务容器上实跑。
+      # 最终审查 r15 F4：command-thread.test.ts（同一条合成指令经 runCycle 核验、中断、恢复、生效）verify 里已在 PGlite 上跑，这里再在 PostgreSQL 上跑一遍。
       - name: 权限测试与双连接并发测试（PostgreSQL 服务容器）
-        run: corepack pnpm exec vitest run src/lib/db/rls.test.ts src/lib/db/run-gate-concurrency.test.ts src/lib/auth/admit-concurrency.test.ts src/lib/testing/first-batch-shared.test.ts --no-file-parallelism
+        run: corepack pnpm exec vitest run src/lib/db/rls.test.ts src/lib/db/run-gate-concurrency.test.ts src/lib/auth/admit-concurrency.test.ts src/lib/testing/first-batch-shared.test.ts src/lib/testing/command-thread.test.ts --no-file-parallelism
         env:
           TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: corepack pnpm secrets
