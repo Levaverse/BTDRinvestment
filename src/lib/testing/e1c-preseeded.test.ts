@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Queryable } from "@/lib/db/types";
-import { createTestDb, type TestDb } from "./pglite";
+import { createBootstrapTestDb, type TestDb } from "./pglite";
 import { priceReadingsCompatSql } from "./price-readings-compat";
 
 // plan 3.2"交付核对：E1c 三种反例都要红"的第三种——任务没跑、结果已预置（E1b G-g7-06）。
@@ -48,7 +48,8 @@ const { cleanupRun, readBack, registerRun, runScenario } = await import("@/lib/d
 const { insertRow } = await import("@/lib/debug/seed");
 
 beforeAll(async () => {
-  tdb = await createTestDb("test", { extraMigrations: [priceReadingsCompatSql("test")] });
+  // E1b 第二轮（l3）G2-g6-01：只装引导迁移再装兼容表；prices 的正式迁移进了 db/migrations 之后，全部迁移的库里已有同名表。
+  tdb = await createBootstrapTestDb("test", { extraMigrations: [priceReadingsCompatSql("test")] });
 }, 120_000);
 afterAll(() => tdb.close());
 

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createTestDb, migrationFiles, rejected, type TestDb } from "@/lib/testing/pglite";
+import { appendMigrationProblems, bootstrapMigrationFiles, createBootstrapTestDb, createTestDb, migrationFiles, rejected, type TestDb } from "@/lib/testing/pglite";
 
 /**
  * 表结构规则：地基迁移建的 38 张表都在；每张表（含各板块以后追加的，例如 prices 的 price_readings）都有 scope 与 produced_by，
@@ -270,10 +270,12 @@ describe("测试库（test_web、test_worker）", () => {
 });
 
 describe("板块追加迁移之后（审查返修 R2-F20）", () => {
+  // E1b 第二轮（l3）G2-g6-02：这三项自己建合成的 price_readings，只装引导迁移（createBootstrapTestDb）；
+  // prices 的正式迁移进了 db/migrations 之后，全部迁移的库里已有同名表，用 createTestDb 会初始化失败。
   const extra = (unique: string) => `create table price_readings (id uuid primary key default gen_random_uuid(), scope text not null, produced_by text not null, trading_day date not null, ${unique}, check (scope = 'live' or scope like 'e2e-%'));
     alter table price_readings enable row level security;`;
   it("追加一张合规的表：表结构检查照样通过（旧实现按总数 38 卡，会变红）", async () => {
-    const db = await createTestDb("test", { extraMigrations: [extra("unique (scope, trading_day)")] });
+    const db = await createBootstrapTestDb("test", { extraMigrations: [extra("unique (scope, trading_day)")] });
     try {
       expect(await tableShapeProblems(db)).toEqual([]);
     } finally {
@@ -283,7 +285,7 @@ describe("板块追加迁移之后（审查返修 R2-F20）", () => {
   it("a4-F5 追加的表用业务编号作主键（不含 scope）：照样拦下", async () => {
     const sql = `create table price_readings (trading_day date primary key, scope text not null, produced_by text not null, check (scope = 'live' or scope like 'e2e-%'));
       alter table price_readings enable row level security;`;
-    const db = await createTestDb("test", { extraMigrations: [sql] });
+    const db = await createBootstrapTestDb("test", { extraMigrations: [sql] });
     try {
       expect(await tableShapeProblems(db)).toEqual([expect.stringMatching(/^price_readings 的主键不含 scope/)]);
     } finally {
@@ -291,7 +293,7 @@ describe("板块追加迁移之后（审查返修 R2-F20）", () => {
     }
   }, 120_000);
   it("追加的表唯一键不含 scope：照样拦下", async () => {
-    const db = await createTestDb("test", { extraMigrations: [extra("unique (trading_day)")] });
+    const db = await createBootstrapTestDb("test", { extraMigrations: [extra("unique (trading_day)")] });
     try {
       expect(await tableShapeProblems(db)).toEqual([expect.stringMatching(/^price_readings.*唯一键不含 scope$/)]);
     } finally {
@@ -303,17 +305,36 @@ describe("板块追加迁移之后（审查返修 R2-F20）", () => {
 describe("只有一份引导迁移（发起人 2026-12-29 定，审查 F1）", () => {
   // 原来的两份追加迁移（20261229070000 动态码删除、20261229082335 范围不变与付款单核销）从没在任何库上应用过（migrate.yml 没运行过），
   // 已并进引导迁移：E2 预演和发布链第 0 批只认一份 *_foundation_schema.sql。
-  it("db/migrations 里只有 20261228170000_foundation_schema.sql，过得了模板的引导迁移检查", async () => {
+  // E1b 第二轮（l3）G2-g6-02 改正：原来断言整个 db/migrations 只有这一份文件，prices 按 plan 4.1 追加任何合法的 *_prices_*.sql 都会让 verify 变红。
+  // 这条测试要守的是"引导迁移只有一份"（E2 预演与发布链第 0 批只认一份 *_foundation_schema.sql）：引导迁移的清单仍断言为正好这一份、
+  // 仍过模板的引导检查；清单之外的文件只许是合规的板块追加迁移（文件名、板块 ID、时间戳），并且逐个过模板的追加迁移检查（不带引导豁免，比原来多一道）。
+  it("db/migrations 里的引导迁移只有 20261228170000_foundation_schema.sql，过得了模板的引导迁移检查；其余只许是合规的板块追加迁移", async () => {
     type Safe = (source: string, name: string, scope: string, opts?: { bootstrap?: boolean }) => string;
     const path = "../../../.github/scripts/migration-sql.mjs";
     const mod = (await import(/* @vite-ignore */ path)) as { safeMigration: Safe };
-    expect(migrationFiles()).toEqual(["20261228170000_foundation_schema.sql"]);
+    expect(bootstrapMigrationFiles()).toEqual(["20261228170000_foundation_schema.sql"]);
+    expect(migrationFiles()[0]).toBe("20261228170000_foundation_schema.sql");
+    expect(appendMigrationProblems()).toEqual([]);
     for (const scope of ["test", "prod"]) {
       expect(() => mod.safeMigration(readFileSync(join(process.cwd(), "db/migrations/20261228170000_foundation_schema.sql"), "utf8"), "20261228170000_foundation_schema.sql", scope, { bootstrap: true }), scope).not.toThrow();
+      for (const file of migrationFiles().filter((f) => !bootstrapMigrationFiles().includes(f))) {
+        expect(() => mod.safeMigration(readFileSync(join(process.cwd(), "db/migrations", file), "utf8"), file, scope), `${file} ${scope}`).not.toThrow();
+      }
     }
   });
+  it("G2-g6-02 追加迁移的文件名规则：第二份引导迁移、未登记的板块、时间戳不晚于引导迁移、文件名不合规都报出来", () => {
+    const boot = "20261228170000_foundation_schema.sql";
+    const mods = ["foundation", "prices", "rules"];
+    expect(appendMigrationProblems([boot, "20270102000000_prices_readings.sql", "20270103000000_rules_red-flags.sql"], mods)).toEqual([]);
+    expect(appendMigrationProblems([boot, "20270102000000_foundation_schema.sql"], mods)).toEqual(["引导迁移应正好一份，现在 2 份"]);
+    expect(appendMigrationProblems(["20270102000000_prices_readings.sql"], mods)).toEqual(["引导迁移应正好一份，现在 0 份"]);
+    expect(appendMigrationProblems([boot, "20270102000000_quotes_readings.sql"], mods)).toEqual(["20270102000000_quotes_readings.sql：板块 quotes 不在 docs/modules.json"]);
+    expect(appendMigrationProblems([boot, "20261228165959_prices_readings.sql"], mods)).toEqual(["20261228165959_prices_readings.sql：时间戳不晚于引导迁移"]);
+    expect(appendMigrationProblems([boot, "2027_prices_readings.sql"], mods)).toEqual(["2027_prices_readings.sql：文件名不是 <14 位时间戳>_<板块ID>_<说明>.sql"]);
+  });
+  // G2-g6-02 举一反三：这一项数的是引导迁移建的表（*_scope_fixed 策略数 = 地基表数），板块追加的表也会带这条策略，所以只装引导迁移。
   it("并进来的内容都在：live 动态码只有 prod_worker 能删、每张表的范围不变策略、少付也算已核销的唯一索引，旧索引不在了", async () => {
-    const db = await createTestDb("test");
+    const db = await createBootstrapTestDb("test");
     try {
       const policy = (await db.as("test_migrator", (q) => q.query<{ qual: string }>("select pg_get_expr(polqual, polrelid) as qual from pg_policy where polname = 'command_secrets_worker_delete'"))).rows[0]?.qual ?? "";
       expect(policy).toContain("prod_worker");

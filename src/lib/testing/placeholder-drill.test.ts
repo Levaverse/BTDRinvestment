@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Queryable } from "@/lib/db/types";
-import { createTestDb, type TestDb } from "./pglite";
+import { createBootstrapTestDb, type TestDb } from "./pglite";
 import { priceReadingsCompatSql } from "./price-readings-compat";
 
 // W-05 到 W-11 的占位演练（E1b G-g7-02、G-g6-10、G-g4-01）：在一次性测试库（PGlite，或 TEST_POSTGRES_URL 指的本机库）里，
@@ -31,7 +31,8 @@ const { verifiedCommands } = await import("@/lib/contracts/command");
 const { openProposal } = await import("@/lib/contracts/sell-proposal");
 
 beforeAll(async () => {
-  tdb = await createTestDb("test", { extraMigrations: [priceReadingsCompatSql("test")] });
+  // E1b 第二轮（l3）G2-g6-01：只装引导迁移再装兼容表；prices 的正式迁移进了 db/migrations 之后，全部迁移的库里已有同名表。
+  tdb = await createBootstrapTestDb("test", { extraMigrations: [priceReadingsCompatSql("test")] });
 }, 120_000);
 afterAll(() => tdb.close());
 
@@ -165,7 +166,8 @@ describe("G-g6-10 W-05 占位读回的拒绝一半与读回里的行情表", () 
     expect((await readBack(other)).tables.price_readings).toEqual([]);
   });
   it("G-g6-10 没装兼容表、也没有 prices 迁移的库：返回 price-readings-missing（对照）", async () => {
-    const bare = await createTestDb("test");
+    // G2-g6-01：缺表对照只装引导迁移；prices 交付后全部迁移的库里有正式表，读不到 price-readings-missing。
+    const bare = await createBootstrapTestDb("test");
     try {
       expect(await bare.as("test_worker", (q) => latestReading(q, "e2e-drill-bare"))).toEqual({ status: "unavailable", reason: "price-readings-missing" });
     } finally {
