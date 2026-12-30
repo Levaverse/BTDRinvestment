@@ -319,6 +319,16 @@ test("follow:redeem-sign 跟投人点赎回、确认赎回并签名：显示已�
   await run.scenario("follow-redeem");
   await run.login("follower");
   await page.goto("/invest");
+  // 地基返修（审查欠账一轮，E1c follow 实跑提出，反例 M-08）：还没有处理中的赎回时先发一个签名时间早 6 分钟的申请。
+  // 后面那组被拒的申请发出时已有一条处理中的赎回，过期校验放宽的实现也只会因"已在处理"得到 409，抓不到"过期申请被收下"；
+  // 这里没有那道门禁挡着，必须是 400，而且赎回和一次性编号都没有新行。
+  const redemptionsBefore = (await run.rows("redemptions")).length;
+  const noncesBefore = (await run.rows("redeem_nonces")).length;
+  const staleFirst = await page.request.post("/api/follow/redemptions", { data: await signed("nonce-stale-first-0001", new Date(Date.now() - 6 * 60_000)), failOnStatusCode: false });
+  expect(staleFirst.status()).toBe(400);
+  expect(String(((await staleFirst.json()) as Row).reason ?? "")).not.toBe("");
+  expect(await run.rows("redemptions")).toHaveLength(redemptionsBefore);
+  expect(await run.rows("redeem_nonces")).toHaveLength(noncesBefore);
   await ui(page, "invest.redeem").click();
   await expect(ui(page.locator("main"), "invest.confirmHint")).toBeVisible();
   await ui(page, "invest.confirmRedeem").click();
