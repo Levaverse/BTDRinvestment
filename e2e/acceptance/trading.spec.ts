@@ -464,9 +464,12 @@ test("trading:pool-allocation 合并仓位：发起人 1000、跟投人 A 500，
   const sa = sellAlloc.find((x) => x.holder === after.refs["@follower-a"]);
   const so = sellAlloc.find((x) => x.holder === "owner");
   expect(sellAlloc).toHaveLength(2);
-  expect({ shares: n(sa?.shares), fee: usd(sa?.fee) }).toEqual({ shares: aShares, fee: usd(aFee) });
-  expect({ shares: n(so?.shares), fee: usd(so?.fee) }).toEqual({ shares: ownerShares, fee: usd(ownerFee) });
-  expect(total(sellAlloc, "shares")).toBe(sold);
+  // E1b 返修（l2，G-g1-04，发起人批准的最小勘误）：卖出的分摊股数记负数（docs/wiring.md"场景约定·合并仓位分摊"与 W-28
+  // holderAllocation：卖出分摊合计等于成交股数的负值）；成交数量为正、手续费为正，绝对值仍按 33 : 66 的最大余数法核对。
+  expect({ shares: n(sa?.shares), fee: usd(sa?.fee) }).toEqual({ shares: 0 - (aShares ?? 0), fee: usd(aFee) });
+  expect({ shares: n(so?.shares), fee: usd(so?.fee) }).toEqual({ shares: 0 - (ownerShares ?? 0), fee: usd(ownerFee) });
+  expect(sold).toBeGreaterThan(0);
+  expect(total(sellAlloc, "shares")).toBe(0 - sold);
   expect(usd(total(sellAlloc, "fee"))).toBe(usd(sellIntents[0]?.fee));
   expect(n((await ledger(run, "@follower-a")).shares)).toBe(33 - (aShares ?? 0));
   expect(n((await ledger(run, "owner")).shares)).toBe(66 - (ownerShares ?? 0));
@@ -575,7 +578,14 @@ test("trading:follow-chain 只预置起点和外部 Mock：认领、转入子账
   const sellPool = producedBy(allocationsOf(t.follow_allocations ?? [], sellFills), () => true, REDEEM_OR_RECOVER, "赎回卖出分摊");
   expect(sellPool.length).toBeGreaterThan(0);
   expect(sellPool.every((x) => x.holder === a)).toBe(true);
-  expect(total(sellPool, "shares")).toBe(total(sellFills, "quantity"));
+  // E1b 返修（l2，G-g1-04，发起人批准的最小勘误）：赎回卖出的分摊股数为负（docs/wiring.md"场景约定·赎回卖出"），
+  // 绝对值合计等于这笔卖出的成交数量（成交数量为正）；A 名下只剩买入的 33 股减去卖掉的，发起人的 66 股不动。
+  expect(sellPool.every((x) => n(x.shares) < 0)).toBe(true);
+  expect(total(sellFills, "quantity")).toBeGreaterThan(0);
+  expect(total(sellPool, "shares")).toBe(0 - total(sellFills, "quantity"));
+  const ownerBought = pool.find((x) => x.holder === "owner");
+  expect(n(ownerBought?.shares)).toBeGreaterThan(0);
+  expect(n((await ledger(run, "owner")).shares)).toBe(n(ownerBought?.shares));
   const payouts = (t.payouts ?? []).filter((p) => p.kind === "redemption");
   expect(payouts).toHaveLength(1);
   expect(payouts[0]?.produced_by).toBe("follow.payouts");
