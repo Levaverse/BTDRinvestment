@@ -117,4 +117,25 @@ describe("本机没有 TEST_POSTGRES_URL 时：上面一组跳过，这里只核
     const text = readFileSync("docs/wiring.md", "utf8");
     expect(text).toContain("src/lib/db/run-gate-concurrency.test.ts");
   });
+
+  // 合并前全量审查预跑（3.2b r13）F2：verify 那一步没有 TEST_POSTGRES_URL，上面一组在 CI 里原来一直被跳过。
+  // 举一反三：凡是"没有 TEST_POSTGRES_URL 就跳过"的测试文件，都要在 ci.yml 里某个设了 TEST_POSTGRES_URL 的步骤中点名执行。
+  it("r13-F2 CI 在设了 TEST_POSTGRES_URL 的步骤里点名跑每个只在 PostgreSQL 上跑的测试文件（含这一份）", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith(".test.ts") ? [join(dir, e.name)] : []));
+    const gated = [...walk("src"), ...walk("e2e/support")].filter((f) => {
+      const t = readFileSync(f, "utf8");
+      return /process\.env\.TEST_POSTGRES_URL/.test(t) && /\.skipIf\(!/.test(t);
+    });
+    expect(gated).toContain("src/lib/db/run-gate-concurrency.test.ts");
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    // 按步骤切开（"      - " 开头），只看同时有 run 与 env.TEST_POSTGRES_URL 的步骤。
+    const steps = ci.split(/\n(?=      - )/).filter((step) => /\n        env:\n(?:          .*\n)*?          TEST_POSTGRES_URL: postgres:\/\/[^@\s]+@localhost:5432\//.test(step + "\n"));
+    for (const f of gated) expect(steps.some((step) => new RegExp(`(?:^|\\n)(?:      - |        )run: corepack pnpm exec vitest run [^\\n]*\\b${f.replace(/[.]/g, "\\.")}\\b`).test(step)), f).toBe(true);
+    // verify 本身不设 TEST_POSTGRES_URL（单元测试照旧用 PGlite）；并发用例的那一步按文件串行跑。
+    expect(steps.some((step) => /run: corepack pnpm verify/.test(step))).toBe(false);
+    expect(steps.some((step) => /run-gate-concurrency\.test\.ts[^\n]*--no-file-parallelism/.test(step))).toBe(true);
+  });
 });
