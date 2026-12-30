@@ -246,3 +246,19 @@
 - **`rules-expiry-ready` 追加 `phase2_delivered`、`lc_effective` 两条已确认事实**（E1c `rules` spec-suspect 第 1 条）：不追加它们，R1 的期限早过了，证明不了"只因到期而不买"。撤回：删这两条事实和 `rules:expiry` 追加的"没有红线"断言。
 - **统一限速的发送时刻改为 fetch 调用返回之后才记、才放下一个**（收尾 verify 里 EDGAR 第 2、3 个请求只隔 436 毫秒）：原来在调 fetch 之前记，负载下两者之间卡一下，下一个就离真正发出不到间隔；`MIN_INTERVAL_MS` 不变（EDGAR 500 毫秒，plan 第 494 行每秒最多 2 次）。撤回：`request()` 里把 `releaseSlot` 挪回调 fetch 之前，同时删掉 `http.test.ts` 的"卡了一下"用例（它会变红）。
 - **依赖计时器的单测改走假时钟**（只换 `setTimeout`、`clearTimeout`、`Date`）：`http.test.ts` 的 F7 两条，期望从 490 收紧到 `MIN_INTERVAL_MS.edgar`；`llm.test.ts` 的 Codex 到时用例改成先用真实时间等外层包装把 trap 装好，再推假时钟到时、宽限。等子进程退出的固定 600 毫秒改为最多轮询 10 秒：要求的仍然是"整组退出"，另外加了一条"SIGKILL 之前整组还在"，证明返回没有等 close。撤回：两处改回真实时钟写法。
+
+## E1b 第三轮返修（2026-12-30，可撤回）
+
+条目见 `docs/contract-gaps.md`"第三轮（被审 09ba67e，只复核第二轮改动）"；[需要你决定] 的 G3-a-01、G3-b-02、G3-b-04 发起人答复照推荐，推翻已有答案：否。
+
+- **G3-a-01 `trading-follow-chain` 的 `settle`、`rerun` 两步加 `trading.reconcile`**，排在 `follow.redemptions` 之前，不另加 Mock（`settle` 步原有的资金余额 1448.18 就是交割后的余额）。撤回：两步的任务表里删掉 `trading.reconcile`，删契约补充"W-33 赎回卖出的交割交接"一条。`trading` 交付时若对账还要别的 Mock，按 spec_suspect 报，不在地基里猜。
+- **G3-a-04 新开 `payOutForPayoutOnChain`，不改 `payOutForPayout`**：链编号从 `payouts.chain_id` 读，同交易编号的另一张单读不到时保守拒绝。撤回：删这个导出和契约补充那一条，`follow.payouts` 回到 `payOutForPayout`（异链同编号会被拒，不会重复过账）。
+- **G3-a-08 `notificationTime` 自带日历回算，不直接调 `isoInstant`**：`isoInstant` 要求有秒，会拒绝 `enqueueAt` 原来接受的省略秒写法。撤回：删 `realCalendarTime` 一段。
+- **G3-a-02、G3-a-03、G3-a-07 提供者自己的用例也双向登记**（W-31、W-29 加 `follow`，W-05 加 `prices`），照 W-35 到 W-37 的先例；W-31 加 `follow` 后 18 条读自己名单的 `follow` 用例写进普查例外表。撤回：从三行的两格里删掉追加的板块与用例、登记的 `contracts` 删对应编号、删那 18 条例外。
+- **G3-a-06 不往 `trading:follow-chain` 的 `routes` 补三条 POST**：用例里是字面地址，契约矩阵直接识别，`extra` 只给经辅助函数发的请求。撤回：照 G3-a-06 的原建议加三条 `extra`（矩阵会多数 3 次访问，结论不变）。
+- **G3-b-02 第二轮 `skipped` 的原因要写出当天日期**（`2027-01-05`），而不是规定固定的原因码。撤回：锁定用例回到两轮都 `ranOk`，契约补充删那一条。
+- **G3-b-04 用 `fillIfEnabled`（`count()` 为 0 或没启用就不填）**，没加等待：前一步已等到按钮出现，同一行的输入框随它一起渲染。撤回：锁定用例回到直接 `fillSecret` 填错码。
+- **G3-c-01 地基策略比较只限地基表，另查所有表都开着行级权限**；对照用合成表名，不用 `price_readings`（`prices` 交付后照样能装）。撤回：恢复精确相等（`prices` 交付迁移时会红）。
+- **G3-c-02 不在部署上另起进程**，改为交付门禁：`notify` 交付时 `src/features/notify/` 下要有经 `runStepsWithRestart` 跑 `notify-fallback` `restart` 步的单测。撤回：删 `scenarios-e1b3.test.ts` 里的门禁一组；要真换进程，另立条目改调试入口与 runner 的分工。
+- **G3-c-03 一次性库登记写在当前 schema 的注释里**（`btdr:w05-disposable db=<库名> schema=<schema>`），装表不要求登记，只有删表核对。撤回：删 `--register` 和删表 SQL 里的登记核对（回到只看生产 schema、角色与表标记）。
+- **G3-c-04 只给 `price_bars` 放宽读回到 2000 行**，其余表仍 500，不加排序。撤回：`READ_BACK_LIMIT` 改回空对象。

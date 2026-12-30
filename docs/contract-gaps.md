@@ -452,9 +452,84 @@ G2-g6-06 推荐答案：批准追加两步拆合股场景，核对已落库的�
 - G2-g7-06：已补：74f3ea3、a01c5f5（同 G2-g3-03 的出口，覆盖 W-35 到 W-37）、c567be6（两连接并发证明）
 - G2-g7-07：已补：0059371（l3）；收尾 c567be6 在 W-05 说明补上 `--drop` 只删带标记的兼容表
 
+## 第三轮（被审 09ba67e，只复核第二轮改动）
+
+- 审计用的命令行与模型：Codex CLI 0.180.0，gpt-6.2-sol，推理强度 high，只读沙箱；3 路（a 契约与适配器、b 夹具场景用例、c 调试与测试设施），只复核第二轮改动
+- 作者家族：anthropic
+- 审计家族：openai
+- 被审提交号：09ba67e6541fb68317b4d6eccab463a7defdc97e；状态：完成
+
+三份结果原样贴在下面（只看 `dab7e93..09ba67e`，共 17 条），每节表后是逐条结论。[需要你决定] 的三条（G3-a-01、G3-b-02、G3-b-04）发起人答复照推荐、推翻已有答案：否。返修提交：`2ecbc2f`（代码出口与测试设施）、`27356af`（场景、锁定用例改正、登记与接线说明）、`686ef0e`（任务名一节补 `trading.reconcile`）；逐条的核对用例在 `src/lib/contracts/e1b3.test.ts`、`src/lib/debug/e1b3-readback.test.ts`、`e2e/support/scenarios-e1b3.test.ts`，以及 `src/lib/db/rls.test.ts`、`scripts/w05-compat.test.ts` 里以 G3- 开头的用例。
+
+### a 契约与适配器
+
+| 编号 | 用例或条目 | 受阻的板块 | 缺什么 | 归谁提供 | 最小的追加式改法 | 怎么验证补好了 | 标记 |
+|---|---|---|---|---|---|---|---|
+| G3-a-01 | `trading:follow-chain`（原 G2-g1-03、G2-g2-02） | `trading`、`follow` | W-33 要求赎回卖出所得先交割入账，再按赎回编号结算。`settle` 步只跑 `follow.redemptions` 和 `follow.payouts`，后续 `rerun` 也没有登记负责交割入账的 `trading.reconcile`。照现有接线实现，卖出款仍在待入账清单里，跟投人的应付余额不足以完成结算。 | `foundation`、`trading` | 在 `settle` 步的两个跟投任务之前追加 `trading.reconcile`，并在 W-33 登记这一步的交割交接。 | 双视口跑全链路，读回先扣股、交割后将卖出所得转入该笔赎回应付，随后只生成一张付款单。 | [需要你决定] |
+| G3-a-02 | `follow:claim` 的 `none#assigned`（原 G2-g2-01） | `follow` | W-31 补充要求执行人工指定时走 `assignmentPath`，并经 W-25 校验链开放。W-31、W-25 的消费者用例和验收登记均漏了 `follow:claim`。 | `foundation` | 在 W-31、W-25 和该用例的 `contracts` 追加双向登记。 | 核对两处登记互指，跑 `none#assigned` 和 `assigned-again`，只认领一次并生成一封到账通知。 | [可直接地基修补] |
+| G3-a-03 | `follow:payout-verify`（原 G2-g2-03） | `follow` | `payOutForPayout` 在契约补充里同时挂到 W-33、W-29。W-33 已登记该用例，W-29 的消费者和该用例的 `contracts` 仍漏了这条付款核销接线。 | `foundation` | 给 W-29 追加消费者 `follow` 和用例 `follow:payout-verify`，同步验收登记。 | 核对 W-29 双向登记，并确认付款状态与账本过账在同一事务提交。 | [可直接地基修补] |
+| G3-a-04 | W-33 付款凭证去重（原 G2-g2-03） | `follow` | `payOutForPayout` 在同一范围内只按交易编号查重，缺少链编号。付款单的唯一约束按范围、链和交易编号识别凭证，因此账本会把不同链上编号相同的两笔交易误判为同一笔。 | `foundation` | 追加按链核销的出口，按付款单及链编号、交易编号绑定过账，保留现有流水引用格式。 | 同链同编号只能核销一张单，异链同编号可分别核销，各自重跑均无重复过账。 | [可直接地基修补] |
+| G3-a-05 | `follow:mobile`、`follow:redeem-sign`、`follow:redeem-once`（原 G2-g2-06） | `follow` | W-30 新补充指定 W-37 调用 `verifyRedeemSignature`，实际公开的核验入口是 `src/lib/follow/eip712.ts#verifyRedeem`。按新补充导入会编译失败。 | `foundation` | 在 W-30 补充中明确 W-37 调用现有的 `verifyRedeem`。 | 按接线从网页提交签名，核对合法请求返回 201、无效签名和重放被拒。 | [可直接地基修补] |
+| G3-a-06 | `trading:follow-chain`（原 G2-g1-05、G2-g2-06、G2-g7-06） | `trading`、`console`、`follow` | 用例实际向 W-35、W-36、W-37 发三次 POST，验收登记的 `routes` 三条全缺。新增运行门禁又点名该用例，W-13、W-23 及用例的 `contracts` 均未登记这两条身份接线。 | `foundation` | 给该用例追加三条 POST 路由，并在 W-13、W-23 和验收登记中补齐双向引用。 | 从用例的实际请求逐项对照 `routes`、W 行和 `contracts`，确认三个入口及各自的身份接线均可追溯。 | [可直接地基修补] |
+| G3-a-07 | `prices:split` 的 `two-step`（原 G2-g6-06） | `prices` | 锁定用例两步都读取 `price_bars`，W-05 补充也规定了该表的列和权限。场景约定仍写着只核对 `price_readings`，W-05 和验收登记也没有挂上新增的 `price_bars` 读回关系。 | `foundation` | 追加适用于 `prices:split` 的 W-05 读回登记，并注明收尾的 `price_bars` 契约覆盖早先的场景说明。 | 核对双向登记，用测试角色读回两步的历史复权价从 0.30 更新到 3.00，每个来源在该交易日各一行。 | [可直接地基修补] |
+| G3-a-08 | W-04 `enqueueAt`（原 G2-g1-04、G2-g5-02） | `trading`、`notify` | 新导出的 `notificationTime` 未登记。它也会把不存在的日历日期自动滚到下个月，导致 `enqueueAt` 接受契约要求拒绝的时刻并落库。 | `foundation` | 在 W-04 补登 `notificationTime`，复用现有的 `isoInstant` 校验字符串日期。 | 合法时区偏移正确转为 UTC，不存在的日历日期抛错且无新增通知。 | [可直接地基修补] |
+| G3-a-09 | W-33 `redemptionSettlement`（原 G2-g2-02） | `follow` | 契约补充把读回的结算时刻写成 `at`，实际 `SettlementReading` 返回 `settledAt`。按文档读取会取不到结算时刻。 | `foundation` | 追加返回字段说明，明确写入参数为 `at`、读取字段为 `settledAt`。 | 写入结算后经 `redemptionSettlement` 读回同一时刻，重跑仍返回首次保存的时刻。 | [可直接地基修补] |
+
+G3-a-01 推荐答案是在 `settle` 步先运行 `trading.reconcile`，沿用已登记的交割入账规则。推翻已有答案：否。
+
+结论（E1b 第三轮返修）：
+
+- G3-a-01：答复：照推荐（推翻已有答案：否）；已补：`27356af`、`686ef0e`（"任务名"一节的开跑前提补上 `trading.reconcile`；`trading-follow-chain` 的 `settle` 步依次跑 `trading.reconcile`、`follow.redemptions`、`follow.payouts`，`rerun` 在 `follow.redemptions` 之前也跑 `trading.reconcile`，原有任务与次序不变；接线说明"契约补充·E1b 第三轮返修"的 W-33 一条写明交割入账 → 结算 → 只出一张付款单的交接；`scenarios-e1b3.test.ts` 核对）。双视口实跑等 `trading`、`follow` 交付（同 G2-g1-05）
+- G3-a-02：已补：`27356af`（W-31 消费者加 `follow`，W-31、W-25 的消费者用例与 `follow:claim` 的 `contracts` 两边互指；W-31 自登记后另有 18 条预置了 `followers` 的 `follow` 用例读的是自己写的名单，在 `scenarios-e1b2-wrap.test.ts` 的例外表里写明理由）
+- G3-a-03：已补：`27356af`（同 G3-b-01：W-29 消费者加 `follow`、消费者用例加 `follow:payout-verify`，登记的 `contracts` 引用 W-29。W-29 的提供者就是 `follow`，照 W-35 到 W-37 的先例自登记）。"付款状态与账本过账同一事务"由 `follow` 交付时按契约补充实现，地基一侧的过账出口见 G3-a-04
+- G3-a-04：已补：`2ecbc2f`（`holder-ledger.ts#payOutForPayoutOnChain`：付款单要在本范围、链编号相符；同链同编号只核销一张单，异链同编号分别核销，各自重跑 `duplicate`，流水关联单号格式不变；`payOutForPayout` 原样保留，对异链同编号是更严的拒绝；`e1b3.test.ts` 核对）、`27356af`（契约补充写明 `follow.payouts` 改用这个出口）
+- G3-a-05：已补：`27356af`（W-30 一条改为"经 W-37 由 `src/lib/follow/eip712.ts#verifyRedeem` 核验"，原名写在勘误里；`scenarios-e1b3.test.ts` 核对文中不再把 `verifyRedeemSignature` 当入口、`eip712.ts` 确有 `verifyRedeem`）
+- G3-a-06：已补：`27356af`（W-13、W-23 消费者加 `trading`、消费者用例加 `trading:follow-chain`，登记的 `contracts` 引用两行）。`routes` 三条不是缺口：三个 POST 在用例里是字面地址，`contract-matrix.mjs` 直接识别（`--all` 输出里 calls 1 到 3 分别经 W-35、W-36、W-37 认到提供者），`routes` 的 `extra` 只给经辅助函数发的请求补录，再写一遍会被数成两次访问；`scenarios-e1b3.test.ts` 用矩阵自己的输出核对
+- G3-a-07：已补：`27356af`（W-05 消费者加 `prices`、消费者用例加 `prices:split`，两边互指；两步场景约定里"暂只核对 `price_readings`"一句后注明被收尾的 `price_bars` 契约覆盖、两张表都要读回），`2ecbc2f`（S-82 的 `price_bars` 读回配额，见 G3-c-04）
+- G3-a-08：已补：`2ecbc2f`（`notificationTime` 对字符串按真实日历日与时刻回算，2027-02-30、平年 02-29、24 点、60 分都抛错，`enqueueAt` 不写入；带偏移、省略秒的合法时刻照旧；`e1b3.test.ts` 核对），`27356af`（契约补充补登 `notificationTime`）。和 `isoInstant` 同一个认法，没有直接调用它：`isoInstant` 要求有秒，会拒绝 `enqueueAt` 原来接受的省略秒写法
+- G3-a-09：已补：`2ecbc2f`（`e1b3.test.ts` 核对读回字段是 `settledAt`、没有 `at`，重跑仍是首次时刻）、`27356af`（契约补充写明写入参数 `at`、读回字段 `settledAt`）
+
+### b 夹具场景用例
+
+| 编号 | 用例或条目 | 受阻的板块 | 缺什么 | 归谁提供 | 最小的追加式改法 | 怎么验证补好了 | 标记 |
+|---|---|---|---|---|---|---|---|
+| G3-b-01 | `follow:payout-verify`（原 G2-g2-03） | `follow` | 新增断言要求按 W-29、W-33 的核销契约过账。契约补充已写明两个编号，接线表和验收登记只给这条用例登记了 W-33。 | `foundation` | 在 W-29 追加消费者 `follow` 和用例 `follow:payout-verify`，在该用例的 `contracts` 追加 W-29。 | 核对 W-29、W-33 都能从验收登记双向追到该用例，双视口通过核销和重跑断言。 | [可直接地基修补] |
+| G3-b-02 | `rules:once-a-day`（原 G2-g4-08） | `rules` | 新增断言要求第二轮也返回 `ok`。任务查到当天已有决策后以 `skipped` 结束，符合 runner 对已检查且无待办的定义，也满足计划 §4.4 的当日唯一性，但会被锁定用例拒绝。 | `foundation` | 追加 `again` 步的成功语义，允许 `ok` 或带当天已有决策原因的 `skipped`，保留 runner 来源、结束时刻和决策唯一性断言。 | 首轮产出唯一决策，第二轮查重后返回 `skipped` 时双视口通过，第二轮抛错时失败。 | [需要你决定] |
+| G3-b-03 | `prices:split`（原 G2-g6-06） | `prices` | 新增断言在拆合股前后都读取 `price_bars`。场景约定仍写暂只验 `price_readings`，契约补充则要求 `price_bars` 入库并重算。按前一处实现会卡在首步读回。 | `foundation` | 在两步场景约定下追加收尾勘误，明确两张表都要读回，并指向 `price_bars` 的最少列和唯一键。 | 按接线完成迁移后，双视口读回同一交易日的 `price_bars.adj_close` 从 `0.30` 重算为 `3.00`。 | [可直接地基修补] |
+| G3-b-04 | `console:assign-transfer`（第二轮新增步骤） | `console` | 用例现在要求选候选前就能填写动态码。按计划 §4.6 的顺序，页面可以先禁用输入框，选中候选后再启用。该实现满足未选不能提交，却会在新增填写步骤超时。 | `foundation` | 追加对两种表单状态的判定。输入框未启用时核对提交按钮禁用，已启用时填码后再核对提交按钮禁用。 | 两种表单在桌面和手机都能走完选候选、填码、提交和核验。未选候选时提交按钮均禁用。 | [需要你决定] |
+
+G3-b-02 推荐允许第二轮在确认当天已有决策后以 `skipped` 成功结束。推翻已有答案：否。  
+G3-b-04 推荐兼容选候选后才启用动态码输入框的表单。推翻已有答案：否。
+
+结论（E1b 第三轮返修）：
+
+- G3-b-01：已补：`27356af`（同 G3-a-03）
+- G3-b-02：答复：照推荐（推翻已有答案：否）；已补：`27356af`（`rules:once-a-day` 第一轮照旧 `ranOk`；第二轮允许 `ok`，或 `reason` 写出 2027-01-05 的 `skipped`；来源 `foundation.run-cycle`、结束时刻、当天唯一一条结论、`decisionOn` 的写入来源都照旧核对，第二轮失败、中断、推迟都不算通过。这是改正卡死的一处：`skipped` 是 runner 定义的"查过、没有要做的事"，计划 §4.4 只要求当天唯一。契约补充写明 `skipped` 的原因要写出那一天；第二轮钉住原文的核对 `scenarios-e1b2-l2.test.ts` 跟着改正）
+- G3-b-03：已补：`27356af`（同 G3-a-07 的场景约定勘误）
+- G3-b-04：答复：照推荐（推翻已有答案：否）；已补：`27356af`（`console.spec.ts` 追加 `fillIfEnabled`：选候选之前输入框能填就填错码，没启用或没出现就不填，两种表单都断言按钮是灰的；之后选候选、填码、提交、核验照旧。这是改正：原写法对"选中后才出现"的表单会在填码一步超时；对"先禁用"的表单其实不会超时（`fillSecret` 走 `evaluate`，不等可操作），但会往禁用框里写值，两种都由 `fillIfEnabled` 处理。"未选不能提交"的断言保留；第二轮 M-18 的位置核对 `scenarios-e1b2-wrap.test.ts` 跟着改正）
+
+### c 调试与测试设施
+
+| 编号 | 用例或条目 | 受阻的板块 | 缺什么 | 归谁提供 | 最小的追加式改法 | 怎么验证补好了 | 标记 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| G3-c-01 | G2-g6-02，`prices` 交付检查 | `prices` | `src/lib/db/rls.test.ts:229` 仍在加载全部迁移的库里，把所有 `*_scope_fixed` 策略所属的表与地基表清单做精确比较。正式行情迁移按接线追加同名规则的策略后，`verify` 会失败。 | `foundation` | 将地基策略清单的精确比较限定在地基表上，继续在完整迁移库检查所有业务表的权限。 | 加载带范围固定策略的正式行情迁移后跑 `verify`。缺少地基策略或新增表未开启行级权限时，仍由对应检查拒绝。 | [可直接地基修补] |
+| G3-c-02 | G2-g5-03，`notify:fallback` | `notify` | 调试入口解析 `restart: true` 后仍按普通步骤调用 `runCycle`，没有执行计划 §4.7 要求的进程重启。当前只有 Vitest 辅助函数会重载模块，板块在自己的可写路径内无法让部署上的锁定场景真正重启。 | `foundation` | 为 S-01 的 `restart` 步追加仅测试环境可用的隔离执行入口，沿用同一测试库及已登记范围，并补登接线。 | 在两个视口核对第三次失败后的自检和心跳确实由新进程执行，失败计数仍生效，成功投递后下一轮恢复心跳。 | [可直接地基修补] |
+| G3-c-03 | G2-g7-07，W-05 兼容表清理 | `foundation`、`prices` | `--drop` 只排除生产角色和生产模式，再核对表注释。共享测试库若误装了带标记的兼容表，生成的 SQL 仍会删表，缺少原条目要求的一次性库校验。 | `foundation` | 为一次性库追加显式登记，生成的清理 SQL 在核对表标记前先核对当前库及模式与该登记一致。 | 在隔离库模拟一次性目标和共享目标，分别放入同样带标记的表。只允许清理已登记的一次性目标，共享目标和无标记的正式表及原行均保留。 | [可直接地基修补] |
+| G3-c-04 | `prices:split` 的 `two-step`，关联 G2-g6-06 | `prices` | 新增历史断言仍走验收登记里的普通 S-82 读回。两步分别可写入 512 和 522 条 `price_bars`，而 S-82 每表无排序地截取 500 条。按交易日顺序写入的合规实现可能读不到断言指定的 1 月 8 日。 | `foundation` | 为 S-82 的 `price_bars` 追加足以覆盖该场景的按范围读回配额，并在验收登记注明该依赖。 | 按交易日顺序写入两源完整历史，确认两步均读回 1 月 8 日的两条记录，再在两个视口跑 `prices:split`。 | [可直接地基修补] |
+
+结论（E1b 第三轮返修）：
+
+- G3-c-01：已补：`2ecbc2f`（`rls.test.ts` 的 `*_scope_fixed` 精确比较只限在地基表上；新增一条查完整迁移库每张表都开着行级权限、带这条策略的都是业务表；另一条装一张照地基写法带策略的合成板块表和一张没开行级权限的表作对照：前者不再让检查变红，后者被查出来）
+- G3-c-02：部分不是缺口：部署上的调试入口跑在 Vercel 函数里，起不了新进程，要"新进程执行"就得改调试入口与 runner 的分工、在部署上另起执行进程，第二轮已把这个边界记进决策文件；正确的 `notify` 实现在部署上照样通过（不受阻），"重启后计数不丢"由单元测试经 `runStepsWithRestart` 证明，只放内存的对照实现在那里失败。缺的是强制：原来只写"notify 交付时补"。已补：`27356af`（`scenarios-e1b3.test.ts` 的交付门禁：`delivered/notify.json` 为 `true` 时，`src/features/notify/` 下要有调用 `runStepsWithRestart`、点名 `notify-fallback` 和 `restart` 步的单元测试，否则 `verify` 变红；接线说明"任务名"一节和契约补充写明）
+- G3-c-03：已补：`2ecbc2f`（`scripts/w05-compat.mjs --register` 把当前库与 schema 登记在 schema 注释里；`--drop` 的 SQL 在核对表标记之前先核对登记的库名、schema 与当前一致；没登记的共享目标里同样带标记的兼容表、登记对不上的库都拒绝，表和原行都在；没有标记的正式表照旧拒绝；生产 schema 登记本身也拒绝。第二轮两条原有用例在删之前先登记，断言不变），`27356af`（W-05 开跑前提的 E1c 一条写明）
+- G3-c-04：已补：`2ecbc2f`（`run.ts#READ_BACK_LIMIT`：S-82 读回 `price_bars` 每个范围最多 2000 行，其余表仍 500 行；`e1b3-readback.test.ts` 在只装地基迁移的库里建合成 `price_bars`，两个来源按交易日顺序写满一年多的日线，读回全部行、含 2027-01-08 的两条，普通表照旧截在 500 行），`27356af`（S-82 一行写明）
+
 ## 返修记录
 
 | 轮次 | 被审提交号 | 返修提交号范围 | 状态 |
 |---|---|---|---|
 | 第 1 轮 | f0fc172e77841ff193b1c8459291dd3107fd74a7 | `f0fc172..` 到收录本文件的提交：三条线 7d78af5 起（l1、l2、l3 各自的提交与报告，合并提交 d66b072、3bcabfc、00312b9），收尾 453e347 起（453e347、04a8e17、c34752f、42baed5、39a60a7、d87412b 与本文件、报告所在的提交） | 58 条全部有结论：[可直接地基修补] 49 条已补（其中 G-g1-05、G-g1-07、G-g2-01、G-g2-02、G-g6-10、G-g7-02、G-g7-06 是地基一侧已补、还要上游板块交付或 E1c、E2 实跑记录），[需要你决定] 9 条按答复已补；E1c 新增 7 条已补。`corepack pnpm verify` 全绿，`contract-matrix` gaps=0。还开着的事项见 `docs/stage0-report.md`"E1b 契约缺口审计与返修" |
 | 第 2 轮 | dab7e93b8a011fc1a4fca4636384a4d614139e0f | `dab7e93..` 到收录本节的提交：三条线（l1 `d7b216d` 起、l2 `98b245c` 起、l3 `173ba23` 起，各自的报告与合并提交 `a562761`、`6e847e0`、`99cd932`），收尾 `bc2b7f5` 起（`bc2b7f5`、`3595cd9`、`f63701b`、`8556bfb`、`85b09ce`、`f518a6c`、`6828b83`、`ba0efe7`、`c567be6`、`a92aaa7` 与本节、报告、决策文件所在的提交） | 45 条全部有结论：[可直接地基修补] 31 条已补（其中 G2-g1-05、G2-g1-06 是地基一侧已补、等上游板块交付，G2-g7-03 的双视口实跑等 E2），[需要你决定] 14 条照推荐已补（G2-g6-04 的原子预留与并发单测归 `facts`，交付时补）；E1c 新增 G-e1c-08 到 G-e1c-15 共 8 条已补。`corepack pnpm verify` 全绿，`contract-matrix` gaps=0。还开着的事项见 `docs/stage0-report.md`"E1b 契约缺口审计与返修 / 第二轮" |
+| 第 3 轮 | 09ba67e6541fb68317b4d6eccab463a7defdc97e | `09ba67e..` 到收录本节的提交：`53d7f30`（第二轮收尾的限速补修，不在这轮被审范围），第三轮 `2ecbc2f`（代码出口与测试设施）、`27356af`（场景、锁定用例改正、登记与接线说明）、`686ef0e`（完整 verify 第 1 次红：任务名一节漏了 `trading.reconcile`）与本节、报告、决策文件所在的提交 | 17 条全部有结论：[可直接地基修补] 14 条已补（G3-a-06 的 `routes` 一半、G3-c-02 的"部署上换进程"一半不是缺口，理由见上），[需要你决定] 3 条照推荐已补；`corepack pnpm verify` 全绿，`contract-matrix` gaps=0、todo=0 |
+
+E1b 到此结束，之后的测试强度类问题交 E1c 的刻意写错实现检验，其余交合并前的最终审查。

@@ -1105,3 +1105,12 @@ suggest 项这一轮没做。
 
 **收尾补修（限速间隔）**：收尾时的完整 verify 有 1 条红：`http.test.ts` F7 里 EDGAR 第 2、3 个请求只隔 436 毫秒，要求不少于 490。原因在实现：发送时刻记在调 fetch 之前，负载下两者之间卡一下，下一个请求离真正发出就不满间隔。现在改为 fetch 调用返回之后才记时刻、放下一个；新增的假时钟用例让发出前卡 80 毫秒，旧实现只隔 420 毫秒，新实现满 500 毫秒。
 F7 两条和 `llm.test.ts` 的 Codex 到时用例改走假时钟，最小间隔从 490 收紧到 500 毫秒，其余断言不放松。`run-gate-concurrency.test.ts` 里 500 毫秒的等待只用来证明"还没完成"：负载下只会更难完成，不会误报红，所以没改（本机也跑不了，要 `TEST_POSTGRES_URL`）。小决定见 `docs/decisions/foundation.md` 的"E1b 第二轮返修与收尾"。
+
+### 第三轮
+
+- **审计**：Codex CLI 0.180.0（gpt-6.2-sol，推理强度 high，只读沙箱），3 路（a 契约与适配器、b 夹具场景用例、c 调试与测试设施），只复核第二轮改动 `dab7e93..09ba67e`；被审提交 `09ba67e6541fb68317b4d6eccab463a7defdc97e`。17 条（a 9、b 4、c 4），[需要你决定] 的 G3-a-01、G3-b-02、G3-b-04 发起人照推荐答复，推翻已有答案：否。原文与逐条结论见 `docs/contract-gaps.md`"第三轮（被审 09ba67e，只复核第二轮改动）"。
+- **返修**（只追加提交）：`2ecbc2f` 代码出口与测试设施（按链核销 `payOutForPayoutOnChain`、通知时刻的日历校验、S-82 的 `price_bars` 读回配额、W-05 兼容表的一次性库登记、地基策略比较只限地基表）；`27356af` 场景、锁定用例改正与登记（`follow-chain` 的 `settle`、`rerun` 先跑 `trading.reconcile`，6 行 W 的两边互指，W-30 入口名与拆合股两步的勘误，`notify:fallback` 重启证明的交付门禁）；`686ef0e` 任务名一节补 `trading.reconcile`。
+- **对锁定验收、夹具、场景的改动**（只追加或改正）：`trading-follow-chain` 两步加任务；`rules:once-a-day` 第二轮允许带当天日期原因的 `skipped`、`console:assign-transfer` 兼容选中候选后才启用的动态码框——这两处是按推荐改正卡得过死、会拒绝正确实现的断言，来源、唯一性、"未选不能提交"都保留；第二轮两处钉住原文的核对跟着改正。
+- **不是缺口的两半**：G3-a-06 的三条 `routes`（字面请求由契约矩阵直接识别，`extra` 只给辅助函数发的请求）；G3-c-02 的"部署上换进程"（Vercel 函数起不了新进程，改为 `notify` 交付时强制带 `runStepsWithRestart` 单测）。
+- **验证**：本机在 `686ef0e` 加本节文档的树上跑 `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（typecheck；lint `--max-warnings 0`；96 个测试文件，1641 条通过、1 条跳过，跳过的是 `run-gate-concurrency.test.ts`，本机没有 `TEST_POSTGRES_URL`；`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=40 findings=0`），`corepack pnpm secrets` 没有发现；`node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=633 gaps=0 todo=0 unresolved=0`。第一次完整 verify 红 1 条（`job-names.test.ts`：任务名一节漏了 `trading.reconcile`），`686ef0e` 修好；没有第二次红。改过的锁定用例没在浏览器里跑，等 CI 的 e2e 在桌面、手机两个视口跑。
+- **还开着的**：G3-a-01 的双视口实跑等 `trading`、`follow` 交付（同 G2-g1-05）；`follow.payouts` 改用 `payOutForPayoutOnChain`、`rules.decide` 第二轮 `skipped` 的原因写法、`notify` 的重启单测，都由各板块交付时照契约补充做。E1b 到此结束：之后的测试强度类问题交 E1c 的刻意写错实现检验，其余交合并前的最终审查。
