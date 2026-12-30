@@ -242,3 +242,86 @@ export async function holderAllocation(db: Queryable, scope: string, fillId: str
   }
   return out;
 }
+
+// ── E1b 返修（l1）：G-g2-03 ──
+// W-23 补充：跟投人会话能看的"锁状态和本人份额"投影（follow:approved-view、follow:switch-off、follow:receive-page、follow:claim）。
+// follow_locks 的网页读策略只放行 owner、system（快照里有每个人的本金），跟投人会话直接读不到；这里在调用方绑定的 system 身份下读，
+// 只交出长度固定的几项，而且只有这一位跟投人自己的：锁定状态、截止与冻结时间、快照版本；他在当前快照里的本金与份额分子分母
+// （没冻结、或快照里没有他为 null）；已计入的本金合计（follow_deposits 里 credited 的，冻结前也看得到）。
+// 不返回别的持有人、发起人本金、锁定总本金以外的明细。名下股数与现金照旧由跟投人会话经行级权限读自己的 holder_ledger（不在这里）。
+// 网页只经 src/lib/auth/session.ts#readFollowerProjection 调用（它绑定 system、只读）；runner 不需要它。
+export const FollowerProjectionSchema = z.object({
+  scope: Scope,
+  followerId: z.string().uuid(),
+  lockState: z.enum(["open", "closed", "frozen", "ended"]).nullable(),
+  closedAt: IsoTime.nullable(),
+  frozenAt: IsoTime.nullable(),
+  lockVersion: z.number().int().nullable(),
+  principal: DecimalString.nullable(),
+  shareNumerator: DecimalString.nullable(),
+  shareDenominator: DecimalString.nullable(),
+  creditedPrincipal: DecimalString,
+});
+export type FollowerProjection = z.infer<typeof FollowerProjectionSchema>;
+
+export async function followerProjectionTx(db: Queryable, scope: string, followerId: string): Promise<FollowerProjection> {
+  const lock = (await db.query<Row>("select version, state, closed_at, frozen_at, shares from follow_locks where scope = $1 and is_current", [scope])).rows[0];
+  let mine: { principal?: unknown; numerator?: unknown; denominator?: unknown } | undefined;
+  if (lock?.state === "frozen" && Array.isArray(lock.shares)) mine = (lock.shares as Array<Record<string, unknown>>).find((x) => x?.holder === followerId);
+  const credited = (await db.query<{ total: string | null }>(
+    "select coalesce(sum(credited_amount), 0)::text as total from follow_deposits where scope = $1 and follower_id = $2 and status = 'credited'",
+    [scope, followerId],
+  )).rows[0];
+  return FollowerProjectionSchema.parse({
+    scope, followerId, lockState: (lock?.state as string | undefined) ?? null, closedAt: iso(lock?.closed_at), frozenAt: iso(lock?.frozen_at),
+    lockVersion: lock ? Number(lock.version) : null,
+    principal: mine ? dec(mine.principal) : null, shareNumerator: mine ? dec(mine.numerator) : null, shareDenominator: mine ? dec(mine.denominator) : null,
+    creditedPrincipal: plain(new Decimal(credited?.total ?? "0")),
+  });
+}
+
+// ── E1b 返修（l1）：G-g3-04（只做读取导出那一半）──
+// W-31 补充（console:follower-approve）：按跟投人读"已计入的本金"和"登记过跟投没有"，页面据此决定有没有"撤销批准"。
+// plan 2.9"还没登记跟投的人，发起人可以撤销批准"：只要有过一条跟投登记（不论状态，查找中、待核实、已退回都算），就不能撤销；
+// 已计入的本金是 follow_deposits 里 credited 的合计。只返回已批准（status approved）的人；在 owner 身份下读（follow_claims、follow_deposits 的网页读策略）。
+export type FollowerFunding = { followerId: string; signerAddress: string; creditedPrincipal: string; everRegistered: boolean; revocable: boolean };
+
+export async function followerFunding(db: Queryable, scope: string): Promise<FollowerFunding[]> {
+  const rows = (await db.query<{ id: string; signer_address: string; credited: string; registered: boolean }>(
+    `select f.id, f.signer_address,
+            coalesce((select sum(d.credited_amount) from follow_deposits d where d.scope = f.scope and d.follower_id = f.id and d.status = 'credited'), 0)::text as credited,
+            exists (select 1 from follow_claims c where c.scope = f.scope and c.follower_id = f.id) as registered
+       from followers f where f.scope = $1 and f.status = 'approved' order by f.approved_at, f.id`,
+    [scope],
+  )).rows;
+  return rows.map((r) => ({ followerId: r.id, signerAddress: r.signer_address, creditedPrincipal: plain(new Decimal(r.credited)), everRegistered: r.registered === true, revocable: r.registered !== true }));
+}
+
+// ── E1b 返修（l1）：G-g3-05 ──
+// W-31 补充（console:assign-transfer）：读一条"待核实"跟投登记的候选链上转账（follow_claims.candidates，由 follow.claims 写），供发起人选择。
+// openClaims 的返回不带候选；这里另给。每条候选要有交易编号（0x + 64 位十六进制）、金额（正的十进制）、区块时间（完整 ISO 时刻）；
+// 任何一条读不出就整条登记的候选不可用（不给半份让人选）。登记不在这个范围、不是 pending_review：返回 unavailable。
+// isCandidate 供 console 的提交接口和 follow.commands 核对：所选交易编号必须是这条登记的候选之一（大小写不敏感）。
+export const ClaimCandidateSchema = z.object({ txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), amount: DecimalString, blockTime: IsoTime });
+export type ClaimCandidate = z.infer<typeof ClaimCandidateSchema>;
+export type ClaimCandidates = { claimId: string; followerId: string; chainId: number; amount: string; candidates: ClaimCandidate[] };
+
+export async function claimCandidates(db: Queryable, scope: string, claimId: string): Promise<ClaimCandidates | { status: "unavailable"; reason: "no-claim" | "not-pending-review" | "candidates-unreadable" }> {
+  const r = (await db.query<Row>("select id, follower_id, chain_id, amount, status, candidates from follow_claims where scope = $1 and id::text = $2", [scope, claimId])).rows[0];
+  if (!r) return { status: "unavailable", reason: "no-claim" };
+  if (r.status !== "pending_review") return { status: "unavailable", reason: "not-pending-review" };
+  const raw = Array.isArray(r.candidates) ? (r.candidates as unknown[]) : null;
+  if (raw === null) return { status: "unavailable", reason: "candidates-unreadable" };
+  const out: ClaimCandidate[] = [];
+  for (const c of raw) {
+    const p = ClaimCandidateSchema.safeParse(c);
+    if (!p.success || !new Decimal(p.data.amount).gt(0)) return { status: "unavailable", reason: "candidates-unreadable" };
+    out.push({ ...p.data, blockTime: new Date(p.data.blockTime).toISOString() });
+  }
+  out.sort((a, b) => a.blockTime.localeCompare(b.blockTime) || a.txHash.localeCompare(b.txHash));
+  return { claimId: String(r.id), followerId: String(r.follower_id), chainId: Number(r.chain_id), amount: dec(r.amount) as string, candidates: out };
+}
+
+export function isCandidate(found: Awaited<ReturnType<typeof claimCandidates>>, txHash: string): boolean {
+  return "candidates" in found && found.candidates.some((c) => c.txHash.toLowerCase() === txHash.toLowerCase());
+}
