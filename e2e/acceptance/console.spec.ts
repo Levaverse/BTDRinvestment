@@ -331,7 +331,10 @@ test("console:resume 恢复要动态码；页面先列出暂停原因和红线�
 });
 
 test("console:follower-approve 填 Privy 账号（格式不对显示格式不对，不能提交）、输动态码点批准跟投：已提交等待核验，核验后已核验；名单显示钱包和本金，没存钱的人才有撤销批准", async ({ page, run }) => {
-  await run.scenario("console-followers");
+  // E1b 返修（l2，G-g3-04，发起人按推荐答复）：改用专用场景 console-follower-approve（继承 console-followers，追加从未登记的跟投人 C）。
+  // plan 2.9"还没登记跟投的人，发起人可以撤销批准"：B 已有三条跟投登记、其中一条已确认到账但还没计入本金，照计划不能撤销；
+  // 原来要求 B 有撤销按钮与计划冲突，改为由 C 验证撤销（按钮、动态码、指令、核验的断言照旧），B 留作"已登记但尚未计入本金"的拒绝对照。
+  await run.scenario("console-follower-approve");
   await run.login("owner");
   await page.goto("/followers");
   const main = page.locator("main");
@@ -345,25 +348,43 @@ test("console:follower-approve 填 Privy 账号（格式不对显示格式不对
   await fillSecret(ui(page, "followers.code"), await codes.next());
   await ui(page, "followers.approve").click();
   await expect(ui(main, "followers.submitted")).toBeVisible();
-  await run.scenario("console-followers", { attempt: 2 });
+  await run.scenario("console-follower-approve", { attempt: 2 });
   await page.reload();
   await expect(ui(main, "sell.verified").first()).toBeVisible();
   expect((await run.rows("commands")).find((c) => c.kind === "approve-follower")).toMatchObject({ verify_status: "verified", target: "did:privy:newfollower00000000000000" });
   const rowA = main.locator("tr, li").filter({ hasText: "0x00000000000000000000000000000000000000f1" });
   const rowB = main.locator("tr, li").filter({ hasText: "0x00000000000000000000000000000000000000f2" });
+  const rowC = main.locator("tr, li").filter({ hasText: "0x00000000000000000000000000000000000000f3" });
   await expect(rowA).toContainText("500.00");
   await expect(ui(rowA, "followers.revoke")).toHaveCount(0);
-  await expect(ui(rowB, "followers.revoke")).toBeVisible();
+  // 已登记、还没计入本金的 B：名单里有他，但没有撤销按钮；绕过页面直接提交撤销也被拒（409），commands、command_secrets 都不写。
+  await expect(rowB).toBeVisible();
+  await expect(ui(rowB, "followers.revoke")).toHaveCount(0);
+  const beforeDenied = await run.read();
+  const bId = beforeDenied.refs["@follower-b"] ?? "";
+  expect(bId).not.toBe("");
+  const denied = await page.request.post("/api/commands", {
+    data: { kind: "revoke-follower", target: bId, payload: { followerId: bId, privyUserId: "did:privy:mockfollowerb000000000000" }, code: code() },
+    failOnStatusCode: false,
+  });
+  expect(denied.status()).toBe(409);
+  const afterDenied = await run.read();
+  expect((afterDenied.tables.commands ?? []).filter((c) => c.kind === "revoke-follower")).toEqual([]);
+  expect((afterDenied.tables.commands ?? []).length).toBe((beforeDenied.tables.commands ?? []).length);
+  expect((afterDenied.tables.command_secrets ?? []).length).toBe((beforeDenied.tables.command_secrets ?? []).length);
+  // 从未登记的 C 才有撤销批准。
+  await expect(ui(rowC, "followers.revoke")).toBeVisible();
   // 地基返修 a5 F23：撤销批准真的能提交，而且同样要动态码：没填码不能提交；填码提交后是一条 revoke-follower 指令，核验后已核验。
-  await expect(ui(rowB, "followers.revoke")).toBeDisabled();
-  await fillSecret(ui(rowB, "followers.code"), await codes.next());
-  await ui(rowB, "followers.revoke").click();
+  await expect(ui(rowC, "followers.revoke")).toBeDisabled();
+  await fillSecret(ui(rowC, "followers.code"), await codes.next());
+  await ui(rowC, "followers.revoke").click();
   await expect(ui(main, "followers.submitted").first()).toBeVisible();
   const revoke = (await run.rows("commands")).filter((c) => c.kind === "revoke-follower");
   expect(revoke).toHaveLength(1);
   expect(revoke[0]).toMatchObject({ verify_status: "pending", produced_by: "console.web" });
-  expect(JSON.stringify([revoke[0]?.target, revoke[0]?.payload])).toMatch(new RegExp(`did:privy:mockfollowerb000000000000|${(await run.read()).refs["@follower-b"] ?? "@follower-b"}`));
-  await run.scenario("console-followers", { attempt: 3 });
+  expect(JSON.stringify([revoke[0]?.target, revoke[0]?.payload])).toMatch(new RegExp(`did:privy:mockfollowerc000000000000|${(await run.read()).refs["@follower-c"] ?? "@follower-c"}`));
+  expect(JSON.stringify([revoke[0]?.target, revoke[0]?.payload])).not.toMatch(new RegExp(`did:privy:mockfollowerb000000000000|${bId}`));
+  await run.scenario("console-follower-approve", { attempt: 3 });
   expect((await run.rows("commands")).find((c) => c.kind === "revoke-follower")).toMatchObject({ verify_status: "verified" });
 });
 

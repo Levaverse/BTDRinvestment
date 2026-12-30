@@ -52,7 +52,7 @@
           {
             "fact_key": "share_growth_yoy_pct",
             "value": "15.00",
-            "unit": "n/a",
+            "unit": "pct",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for share_growth_yoy_pct",
@@ -62,7 +62,7 @@
           {
             "fact_key": "cash_positive_or_runway",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for cash_positive_or_runway",
@@ -72,7 +72,7 @@
           {
             "fact_key": "revenue_or_margin_improving",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for revenue_or_margin_improving",
@@ -990,7 +990,7 @@
           {
             "fact_key": "share_growth_yoy_pct",
             "value": "15.00",
-            "unit": "n/a",
+            "unit": "pct",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for share_growth_yoy_pct",
@@ -1000,7 +1000,7 @@
           {
             "fact_key": "cash_positive_or_runway",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for cash_positive_or_runway",
@@ -1010,7 +1010,7 @@
           {
             "fact_key": "revenue_or_margin_improving",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for revenue_or_margin_improving",
@@ -1020,7 +1020,7 @@
           {
             "fact_key": "current_ratio",
             "value": "1.20",
-            "unit": "n/a",
+            "unit": "ratio",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for current_ratio",
@@ -1938,7 +1938,7 @@
           {
             "fact_key": "current_ratio",
             "value": "1.20",
-            "unit": "n/a",
+            "unit": "ratio",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for current_ratio",
@@ -1948,7 +1948,7 @@
           {
             "fact_key": "cash_positive_or_runway",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for cash_positive_or_runway",
@@ -1958,7 +1958,7 @@
           {
             "fact_key": "revenue_or_margin_improving",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for revenue_or_margin_improving",
@@ -2876,7 +2876,7 @@
           {
             "fact_key": "current_ratio",
             "value": "1.20",
-            "unit": "n/a",
+            "unit": "ratio",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for current_ratio",
@@ -2886,7 +2886,7 @@
           {
             "fact_key": "cash_positive_or_runway",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for cash_positive_or_runway",
@@ -2896,7 +2896,7 @@
           {
             "fact_key": "revenue_or_margin_improving",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for revenue_or_margin_improving",
@@ -2906,7 +2906,7 @@
           {
             "fact_key": "share_growth_yoy_pct",
             "value": "15.00",
-            "unit": "n/a",
+            "unit": "pct",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for share_growth_yoy_pct",
@@ -3824,7 +3824,7 @@
           {
             "fact_key": "current_ratio",
             "value": "1.20",
-            "unit": "n/a",
+            "unit": "ratio",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for current_ratio",
@@ -3834,7 +3834,7 @@
           {
             "fact_key": "share_growth_yoy_pct",
             "value": "15.00",
-            "unit": "n/a",
+            "unit": "pct",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for share_growth_yoy_pct",
@@ -3844,7 +3844,7 @@
           {
             "fact_key": "revenue_or_margin_improving",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for revenue_or_margin_improving",
@@ -4762,7 +4762,7 @@
           {
             "fact_key": "current_ratio",
             "value": "1.20",
-            "unit": "n/a",
+            "unit": "ratio",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for current_ratio",
@@ -4772,7 +4772,7 @@
           {
             "fact_key": "share_growth_yoy_pct",
             "value": "15.00",
-            "unit": "n/a",
+            "unit": "pct",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for share_growth_yoy_pct",
@@ -4782,7 +4782,7 @@
           {
             "fact_key": "revenue_or_margin_improving",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for revenue_or_margin_improving",
@@ -4792,7 +4792,7 @@
           {
             "fact_key": "cash_positive_or_runway",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for cash_positive_or_runway",
@@ -5710,7 +5710,7 @@
           {
             "fact_key": "current_ratio",
             "value": "1.20",
-            "unit": "n/a",
+            "unit": "ratio",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for current_ratio",
@@ -5720,7 +5720,7 @@
           {
             "fact_key": "share_growth_yoy_pct",
             "value": "15.00",
-            "unit": "n/a",
+            "unit": "pct",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for share_growth_yoy_pct",
@@ -5730,7 +5730,7 @@
           {
             "fact_key": "cash_positive_or_runway",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for cash_positive_or_runway",
@@ -6648,7 +6648,7 @@
           {
             "fact_key": "current_ratio",
             "value": "1.20",
-            "unit": "n/a",
+            "unit": "ratio",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for current_ratio",
@@ -6658,7 +6658,7 @@
           {
             "fact_key": "share_growth_yoy_pct",
             "value": "15.00",
-            "unit": "n/a",
+            "unit": "pct",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for share_growth_yoy_pct",
@@ -6668,7 +6668,7 @@
           {
             "fact_key": "cash_positive_or_runway",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for cash_positive_or_runway",
@@ -6678,7 +6678,7 @@
           {
             "fact_key": "revenue_or_margin_improving",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for revenue_or_margin_improving",
@@ -7596,7 +7596,7 @@
           {
             "fact_key": "current_ratio",
             "value": "1.20",
-            "unit": "n/a",
+            "unit": "ratio",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for current_ratio",
@@ -7606,7 +7606,7 @@
           {
             "fact_key": "share_growth_yoy_pct",
             "value": "15.00",
-            "unit": "n/a",
+            "unit": "pct",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for share_growth_yoy_pct",
@@ -7616,7 +7616,7 @@
           {
             "fact_key": "cash_positive_or_runway",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for cash_positive_or_runway",
@@ -7626,7 +7626,7 @@
           {
             "fact_key": "revenue_or_margin_improving",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for revenue_or_margin_improving",

@@ -13,7 +13,8 @@
           "summary": "synthetic sell-proposal"
         },
         "recipient": "owner",
-        "status": "pending"
+        "status": "pending",
+        "created_at": "~clock-1m"
       }
     ]
   },

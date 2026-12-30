@@ -47,6 +47,19 @@ test("follow:public-view 其他人打开展示页，看到策略说明、三档�
   await expect(main).toContainText("2027-01-04");
   const html = await page.content();
   for (const secret of ["512.34", "4321", "0x70997970", "follower_a@example.com"]) expect(html, secret).not.toContain(secret);
+
+  // E1b 返修（l2，G-g2-09，RK-030 反例）：最近一条是已明确过期的买入决策（有效期 2027-01-27、轮次已过期，场景时钟 2027-02-01），
+  // 访客照样看到它的日期（plan 4.8"已过期也显示"、W-32 showcase 不按有效期过滤）；按有效期滤掉过期买入决策、退回更早那条不买的实现在这里失败。
+  const expired = await run.child("expired-buy");
+  await expired.scenario("follow-showcase", { variant: "expired-buy" });
+  await page.context().clearCookies();
+  await expired.login("other");
+  await page.goto("/strategy");
+  const latest = page.locator("main");
+  await expect(ui(latest, "strategy.latest")).toBeVisible();
+  await expect(latest).toContainText("2027-01-20");
+  const expiredHtml = await page.content();
+  for (const secret of ["3.4567", "2468", "512.34", "4321", "0x70997970", "follower_a@example.com"]) expect(expiredHtml, secret).not.toContain(secret);
 });
 
 test("follow:apply 已登录但没批准的人打开跟投页，看到申请跟投的说明，没有收款地址、已跟投和赎回", async ({ page, run }) => {

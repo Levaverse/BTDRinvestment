@@ -68,6 +68,17 @@
         "source_hash": "4444444444444444444444444444444444444444444444444444444444444444"
       }
     ],
+    "disclosure_documents": [
+      {
+        "accession": "0001899123-27-000041",
+        "name": "synthetic6k.htm",
+        "content_type": "text/html",
+        "bytes": 155,
+        "sha256": "7d3c87fa1c6d7b497d2977405d484d976eaa63e291ae9b3447bea581fca46d03",
+        "body": "<html><body><p>Synthetic report on Form 6-K 0001899123-27-000041.</p><p>synthetic quote 0</p><p>synthetic quote 1</p><p>synthetic quote 2</p></body></html>",
+        "complete": true
+      }
+    ],
     "facts": [
       {
         "fact_key": "phase1_delivered",
@@ -1556,6 +1567,23 @@
             },
             "files": []
           }
+        }
+      },
+      "GET /index.json:0001899123-27-000041": {
+        "body": {
+          "directory": {
+            "item": [
+              {
+                "name": "synthetic6k.htm"
+              }
+            ]
+          }
+        }
+      },
+      "GET /document/0001899123-27-000041/synthetic6k.htm": {
+        "rawBody": "<html><body><p>Synthetic report on Form 6-K 0001899123-27-000041.</p><p>synthetic quote 0</p><p>synthetic quote 1</p><p>synthetic quote 2</p></body></html>",
+        "headers": {
+          "content-type": "text/html"
         }
       }
     }

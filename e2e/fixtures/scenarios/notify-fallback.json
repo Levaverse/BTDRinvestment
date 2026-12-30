@@ -109,6 +109,7 @@
       "name": "restart",
       "clock": "~clock+2h",
       "jobs": [
+        "foundation.self-check",
         "notify.heartbeat"
       ]
     },
@@ -146,6 +147,7 @@
       "name": "s5",
       "clock": "~clock+4h",
       "jobs": [
+        "foundation.self-check",
         "notify.heartbeat"
       ]
     }

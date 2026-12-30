@@ -13,7 +13,8 @@
           "summary": "synthetic trade-fill"
         },
         "recipient": "owner",
-        "status": "pending"
+        "status": "pending",
+        "created_at": "~clock-1m"
       }
     ]
   },

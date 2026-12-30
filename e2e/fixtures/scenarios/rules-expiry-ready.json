@@ -40,7 +40,7 @@
       {
         "fact_key": "phase1_delivered",
         "value": "true",
-        "unit": "n/a",
+        "unit": "bool",
         "period": "2026-Q4",
         "accession": "0001899123-27-000021",
         "quote": "synthetic quote for phase1_delivered",
@@ -50,7 +50,7 @@
       {
         "fact_key": "financing_effective_rate_pct",
         "value": "8.50",
-        "unit": "n/a",
+        "unit": "pct",
         "period": "2026-Q4",
         "accession": "0001899123-27-000022",
         "quote": "synthetic quote for financing_effective_rate_pct",
@@ -60,7 +60,7 @@
       {
         "fact_key": "large_low_offering",
         "value": "false",
-        "unit": "n/a",
+        "unit": "bool",
         "period": "2026-Q4",
         "accession": "0001899123-27-000021",
         "quote": "synthetic quote for large_low_offering",
