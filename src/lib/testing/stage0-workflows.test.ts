@@ -110,7 +110,7 @@ describe("装进 .github/ 之后可信用例照样全过（第 11 轮审查 F1�
     const template = readFileSync(join(ROOT, INSTALLED), "utf8");
     expect(deployOf(YAML)).toBe(deployOf(template));
     const browser = YAML.slice(YAML.indexOf("  browser:\n"));
-    expect(browser).toMatch(/^ {2}browser:\n {4}needs: \[deploy, slot\]\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 20\n {4}permissions:\n {6}contents: read\n {4}steps:/);
+    expect(browser).toMatch(/^ {2}browser:\n {4}needs: \[deploy, slot\]\n {4}if: [^\n]+\n {4}runs-on: ubuntu-latest\n {4}timeout-minutes: 20\n {4}permissions:\n {6}contents: read\n {4}steps:/);
   });
 });
 
@@ -343,14 +343,15 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
     expect(runCheck([{ ...status(6, 12), state: "pending", description: "building" }, status(5, 11)], { conclusion: null })).toMatchObject({ status: 3, out: "" });
     expect(runCheck([{ ...status(6, 12), state: "error", description: "released" }, status(5, 11)])).toMatchObject({ status: 2, out: "" });
   });
-  it("F1 取值的作业：开关、非 integration、不是免领槽位的 stage-0 几个条件挂在每一步上；browser 等它，预期值取自它的输出", () => {
+  it("F1 取值的作业：第一步 need 只挂开关、非 integration；后三步再加 required == 'true'；browser 等它，预期值取自它的输出", () => {
     const job = YAML.slice(YAML.indexOf("  slot:\n"), YAML.indexOf("  browser:\n"));
     expect(job).toMatch(/^ {2}slot:\n {4}needs: deploy\n/);
-    expect(job).toMatch(/ {4}permissions:\n {6}contents: read\n {6}statuses: read\n {6}actions: read\n {4}outputs:/);
+    expect(job).toMatch(/ {4}permissions:\n {6}contents: read\n {6}statuses: read\n {6}actions: read\n {6}pull-requests: read\n {4}outputs:/);
     expect(job).not.toContain("secrets.");
     const steps = job.split("\n      - ").slice(1);
-    expect(steps).toHaveLength(3);
-    for (const step of steps) expect(step.startsWith("if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && github.event.deployment.ref != 'stage-0' && github.event.deployment.ref != 'refs/heads/stage-0'\n"), step).toBe(true);
+    expect(steps).toHaveLength(4);
+    expect(steps[0]!.startsWith("if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'\n        id: need\n"), steps[0]).toBe(true);
+    for (const step of steps.slice(1)) expect(step.startsWith("if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && steps.need.outputs.required == 'true'\n"), step).toBe(true);
     expect(YAML).toContain("EXPECTED_PREVIEW_SLOT: ${{ needs.slot.outputs.slot }}\n");
     expect(YAML).toContain("EXPECTED_PREVIEW_GENERATION: ${{ needs.slot.outputs.generation }}\n");
     expect(YAML).not.toMatch(/preview_slot|preview_generation/);
@@ -373,15 +374,92 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
       });
     });
   };
-  const ctx = (ref: string, over: Record<string, string> = {}) => ({ "vars.PREVIEW_SCHEMA_MODE": "slots", "needs.deploy.outputs.integration": "false", "github.event.deployment.ref": ref, ...over });
-  it("r13-F3 槽位模式下 stage-0 预览免领槽位：slot 作业三步都不运行（不查状态），输出为空，browser 照常跑", () => {
-    expect(slotJobIf(ctx("stage-0"))).toEqual([false, false, false]);
-    expect(slotJobIf(ctx("refs/heads/stage-0"))).toEqual([false, false, false]);
+  const ctx = (required: string, over: Record<string, string> = {}) => ({ "vars.PREVIEW_SCHEMA_MODE": "slots", "needs.deploy.outputs.integration": "false", "steps.need.outputs.required": required, ...over });
+  it("r13-F3 槽位模式下免领槽位的预览：只跑定不定的 need 一步，后三步都不运行（不查状态），输出为空，browser 照常跑", () => {
+    expect(slotJobIf(ctx("false"))).toEqual([true, false, false, false]);
+    // need 失败、没写 required：同样不查状态。
+    expect(slotJobIf(ctx(""))).toEqual([true, false, false, false]);
   });
   it("r13-F3 要领槽位的 PR 预览照旧查；开关没开、integration 部署照旧都不跑", () => {
-    for (const ref of ["rules", "fix/rules-1", "stage-0x", "0123456789abcdef0123456789abcdef01234567"]) expect(slotJobIf(ctx(ref)), ref).toEqual([true, true, true]);
-    expect(slotJobIf(ctx("rules", { "vars.PREVIEW_SCHEMA_MODE": "" }))).toEqual([false, false, false]);
-    expect(slotJobIf(ctx("rules", { "needs.deploy.outputs.integration": "true" }))).toEqual([false, false, false]);
+    expect(slotJobIf(ctx("true"))).toEqual([true, true, true, true]);
+    expect(slotJobIf(ctx("true", { "vars.PREVIEW_SCHEMA_MODE": "" }))).toEqual([false, false, false, false]);
+    expect(slotJobIf(ctx("true", { "needs.deploy.outputs.integration": "true" }))).toEqual([false, false, false, false]);
+  });
+
+  // 最终审查 r14 F1：部署记录以提交号作为 ref 的 stage-0 预览，deploy 照样认（deploymentOutputs 给 slot=false），原来的分支名判断认不出它，照查状态。
+  // 现在由 need 一步照 deploy 认 PR 的同一套筛选定 required，这里在 node 里实跑它（假的 gh 记下每次调用）。
+  const SHA0 = "0".repeat(40);
+  const REPO0 = "o/r";
+  const prOf = (head: string, base: string, over: Record<string, unknown> = {}) => ({
+    state: "open", head: { sha: SHA0, ref: head, repo: { full_name: REPO0 } }, base: { ref: base }, ...over,
+  });
+  const runNeed = (ref: string, prs: unknown[] | "fail") => {
+    const script = block("NEED_CHECK: |", 12);
+    const dir = scratch();
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(dir, "prs.json"), JSON.stringify(prs === "fail" ? [] : prs));
+    const body = prs === "fail" ? "exit 1" : `cat "${dir}/prs.json"`;
+    writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash\necho "$4" >> "${dir}/calls"\ncase "$4" in\n  */pulls*) ${body} ;;\n  *) exit 9 ;;\nesac\n`);
+    chmodSync(join(bin, "gh"), 0o755);
+    const output = join(dir, "out");
+    writeFileSync(output, "");
+    const r = spawnSync("node", ["--input-type=module", "-e", script], {
+      cwd: ROOT, encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: REPO0, DEPLOYMENT_SHA: SHA0, DEPLOYMENT_REF: ref, GITHUB_OUTPUT: output },
+    });
+    const calls = existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n") : [];
+    return { status: r.status, out: readFileSync(output, "utf8"), calls };
+  };
+  it("r14-F1 以提交号作为 ref 的 stage-0 → main 预览：required=false，只读一次 PR、不查状态（审查回执的复现场景）", () => {
+    const r = runNeed(SHA0, [prOf("stage-0", "main")]);
+    expect(r).toMatchObject({ status: 0, out: "required=false\n" });
+    expect(r.calls).toEqual([`repos/${REPO0}/commits/${SHA0}/pulls?per_page=100`]);
+    expect(r.calls.some((c) => c.includes("statuses"))).toBe(false);
+  });
+  it("r14-F1 分支名 stage-0、refs/heads/stage-0：required=false，不联网", () => {
+    for (const ref of ["stage-0", "refs/heads/stage-0"]) expect(runNeed(ref, "fail"), ref).toMatchObject({ status: 0, out: "required=false\n", calls: [] });
+  });
+  it("r14-F1 别的分支名只可能是目标 integration 的 PR：required=true，不联网", () => {
+    for (const ref of ["rules", "refs/heads/fix/rules-1", "stage-0x"]) expect(runNeed(ref, "fail"), ref).toMatchObject({ status: 0, out: "required=true\n", calls: [] });
+  });
+  it("r14-F1 以提交号作为 ref、目标 integration 的 PR：required=true；与 deploymentOutputs 的 slot 一致", async () => {
+    expect(runNeed(SHA0, [prOf("rules", "integration")])).toMatchObject({ status: 0, out: "required=true\n" });
+    const pe = (await import(join(ROOT, ".github/scripts/preview-evidence.mjs"))) as { deploymentOutputs: (a: unknown) => { slot: boolean } };
+    for (const [head, base] of [["stage-0", "main"], ["rules", "integration"], ["skin/glow", "integration"]] as const) {
+      const want = pe.deploymentOutputs({ evidence: { ref: SHA0, sha: SHA0 }, pr: prOf(head, base), integrationHead: undefined }).slot;
+      expect(runNeed(SHA0, [prOf(head, base)]).out, `${head} → ${base}`).toBe(`required=${want}\n`);
+    }
+  });
+  it("r14-F1 读不到 PR、认不出（关着、头提交不对、别的仓库、目标不对、两条）：失败，不写 required", () => {
+    const bad: Array<unknown[] | "fail"> = [
+      "fail", [], [prOf("stage-0", "main", { state: "closed" })], [prOf("stage-0", "main", { head: { sha: "1".repeat(40), ref: "stage-0", repo: { full_name: REPO0 } } })],
+      [prOf("stage-0", "main", { head: { sha: SHA0, ref: "stage-0", repo: { full_name: "x/y" } } })], [prOf("rules", "main")],
+      [prOf("rules", "integration"), prOf("stage-0", "main")],
+    ];
+    for (const prs of bad) expect(runNeed(SHA0, prs), JSON.stringify(prs)).toMatchObject({ status: 1, out: "" });
+  });
+  it("r14-F1 browser：slot 作业定下不要、或在定之前失败都照跑；定下要槽位之后失败、deploy 没成功、被取消都不跑", () => {
+    const cond = /^ {2}browser:\n {4}needs: \[deploy, slot\]\n {4}if: \$\{\{ (.+) \}\}\n/m.exec(YAML)?.[1] ?? "";
+    expect(cond).toBe("!cancelled() && needs.deploy.result == 'success' && (needs.slot.result == 'success' || needs.slot.outputs.required != 'true')");
+    const run = (c: { cancelled?: boolean; deploy: string; slot: string; required: string }) => {
+      const js = cond
+        .replace("!cancelled()", String(!c.cancelled))
+        .replace(/needs\.deploy\.result/g, JSON.stringify(c.deploy))
+        .replace(/needs\.slot\.result/g, JSON.stringify(c.slot))
+        .replace(/needs\.slot\.outputs\.required/g, JSON.stringify(c.required))
+        .replace(/'([^']*)'/g, '"$1"').replace(/ == /g, " === ").replace(/ != /g, " !== ");
+      return new Function(`return ${js};`)() as boolean;
+    };
+    expect(run({ deploy: "success", slot: "success", required: "false" })).toBe(true);
+    expect(run({ deploy: "success", slot: "success", required: "" })).toBe(true);
+    expect(run({ deploy: "success", slot: "success", required: "true" })).toBe(true);
+    expect(run({ deploy: "success", slot: "failure", required: "" })).toBe(true);
+    expect(run({ deploy: "success", slot: "failure", required: "false" })).toBe(true);
+    expect(run({ deploy: "success", slot: "failure", required: "true" })).toBe(false);
+    expect(run({ deploy: "failure", slot: "skipped", required: "" })).toBe(false);
+    expect(run({ deploy: "skipped", slot: "skipped", required: "" })).toBe(false);
+    expect(run({ cancelled: true, deploy: "success", slot: "success", required: "false" })).toBe(false);
   });
   it("r13-F3 stage-0 只有目标是 main 的一类（requiresSlot 为假），与 deploy 认的 PR 一致；判断错了由开跑前核对中止", () => {
     const classes = readFileSync(join(ROOT, ".github/scripts/change-classes.mjs"), "utf8");

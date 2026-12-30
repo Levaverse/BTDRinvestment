@@ -74,9 +74,9 @@ jobs:
   # 地基新增（第二次审查 F19；a4 审计 F12；第 11 轮审查 F1）：给开跑前核对（e2e/support/preflight.ts）取预期的槽位与代际。
   # deploy 作业与模板逐字相同（.github/scripts/test/workflow-shape-cases.mjs 的"e2e.yml 的新步骤"三条要它只多那一步、输出不变），
   # 所以取值放在这个单独的只读作业里，browser 作业的权限也不变（它跑 PR 的代码，不给它读状态和运行的令牌）。
-  # 开关没设或是 integration 部署时，下面三步都不运行，两项输出为空，browser 与原来相同。
-  # 审查预跑 r13 F3：免领槽位的 stage-0 预览（stage-0 只有目标是 main 的一类，requiresSlot 为假）同样三步都不运行、不查状态，
-  # 查询失败不会挡住 browser。判断用部署自己的分支（deploy 已核验它是那个 PR 的头分支）；deploy 作业不多导出 slot，与模板逐字相同。
+  # 开关没设或是 integration 部署时，下面四步都不运行，三项输出为空，browser 与原来相同。
+  # 审查预跑 r13 F3、最终审查 r14 F1：免领槽位的预览（目标是 main 的 stage-0，requiresSlot 为假；部署记录写分支名或提交号都一样）
+  # 由第一步 need 定下 required=false，后三步都不运行、不查状态，browser 照常跑。deploy 作业不多导出 slot，与模板逐字相同。
   # 每一轮只取一次状态列表，在同一份列表上用 preview-evidence.mjs 的 slotExitCode 核验（来源工作流、状态、运行结论、代际、提交），
   # 再从通过核验的那一条状态的说明（slot=<槽位> gen=<代际> base=…）取出预期值，不在核验之后另取一次。
   # 这个提交上没有任何 preview-schema 状态：deploy 那一步没有等槽位（目标是 main 的 PR，requiresSlot 为假），输出留空；
@@ -90,20 +90,51 @@ jobs:
       contents: read
       statuses: read
       actions: read
+      pull-requests: read
     outputs:
+      required: ${{ steps.need.outputs.required }}
       slot: ${{ steps.slot.outputs.slot }}
       generation: ${{ steps.slot.outputs.generation }}
     steps:
-      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && github.event.deployment.ref != 'stage-0' && github.event.deployment.ref != 'refs/heads/stage-0'
+      # 最终审查 r14 F1：要不要槽位先在这一步定，定下"不要"就不查状态。部署记录写分支时只看分支名（stage-0 免领，别的分支只可能是目标 integration 的 PR，要领），
+      # 不联网；写的是提交号时照 deploy 认 PR 的同一套筛选（开着、头提交就是它、本仓库、目标 integration 或 stage-0 → main）读一次这个提交的 PR，
+      # 恰好一条才定，要不要按 requiresSlot（目标是 integration 才要）。读不到或认不出就失败、不写 required，browser 照跑，由开跑前核对把关。
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'
+        id: need
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}
+          DEPLOYMENT_REF: ${{ github.event.deployment.ref }}
+          NEED_CHECK: |
+            import { execFileSync } from "node:child_process";
+            import { appendFileSync } from "node:fs";
+            const repo = process.env.GITHUB_REPOSITORY;
+            const sha = process.env.DEPLOYMENT_SHA ?? "";
+            const branch = (process.env.DEPLOYMENT_REF ?? "").replace(/^refs\/heads\//, "");
+            let required;
+            if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("Require the full preview SHA.");
+            if (branch === "stage-0") required = false;
+            else if (branch !== "" && branch !== sha) required = true;
+            else {
+              const prs = JSON.parse(execFileSync("gh", ["api", "--method", "GET", "repos/" + repo + "/commits/" + sha + "/pulls?per_page=100"], { encoding: "utf8", timeout: 15000 }))
+                .filter((pr) => pr.state === "open" && pr.head?.sha === sha && pr.head?.repo?.full_name === repo &&
+                  (pr.base?.ref === "integration" || (pr.base?.ref === "main" && pr.head?.ref === "stage-0")));
+              if (prs.length !== 1) throw new Error("Require one current in-repository PR head.");
+              required = prs[0].base.ref === "integration";
+            }
+            console.log(required ? "This preview waits for a slot." : "This preview does not wait for a slot: no status query.");
+            appendFileSync(process.env.GITHUB_OUTPUT, "required=" + required + "\n");
+        run: node --input-type=module -e "$NEED_CHECK"
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && steps.need.outputs.required == 'true'
         uses: actions/checkout@v4
         with:
           ref: main
           persist-credentials: false
-      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && github.event.deployment.ref != 'stage-0' && github.event.deployment.ref != 'refs/heads/stage-0'
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && steps.need.outputs.required == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 24.22.3
-      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && github.event.deployment.ref != 'stage-0' && github.event.deployment.ref != 'refs/heads/stage-0'
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && steps.need.outputs.required == 'true'
         id: slot
         env:
           GH_TOKEN: ${{ github.token }}
@@ -144,8 +175,11 @@ jobs:
           done
           echo "::error::No successful preview-schema result on $DEPLOYMENT_SHA"
           exit 1
+  # 最终审查 r14 F1：browser 只在 slot 作业定下"要槽位"之后又失败时才不跑；slot 作业在定之前失败（required 为空）或定下不要时照跑，
+  # 预期值为空，槽位模式的预览由开跑前核对中止（e2e/support/preflight.ts），不会假绿。
   browser:
     needs: [deploy, slot]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && (needs.slot.result == 'success' || needs.slot.outputs.required != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
