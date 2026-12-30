@@ -66,6 +66,26 @@
         "quote": "synthetic quote for large_low_offering",
         "method": "code+models",
         "status": "confirmed"
+      },
+      {
+        "fact_key": "phase2_delivered",
+        "value": "true",
+        "unit": "bool",
+        "period": "2026-Q4",
+        "accession": "0001899123-27-000021",
+        "quote": "synthetic quote for phase2_delivered",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "lc_effective",
+        "value": "true",
+        "unit": "bool",
+        "period": "2026-Q4",
+        "accession": "0001899123-27-000021",
+        "quote": "synthetic quote for lc_effective",
+        "method": "code+models",
+        "status": "confirmed"
       }
     ],
     "price_readings": [

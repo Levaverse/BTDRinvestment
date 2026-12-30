@@ -297,7 +297,12 @@ describe("F15 授权到期：其余条件齐备、没有别的禁买理由", () 
   const s = loadScenario("rules-expiry-ready");
   it("没有持仓、没有增发公告；决策日在 2030-01-01 之后", () => {
     expect(s.seed.fills ?? []).toEqual([]);
-    expect((s.seed.facts ?? []).map((f) => f.fact_key).sort()).toEqual(["financing_effective_rate_pct", "large_low_offering", "phase1_delivered"]);
+    // E1b 第二轮收尾（E1c rules spec-suspect 第 1 条）：2029-12-28 时二期（2027-06-30）、信用证（2027-10-31）的期限早过了，
+    // 原来没有这两项事实，按 plan 2.4 R1 先停买，证明不了"只因到期而不买"；追加两项已确认的事实（都满足），其余三项照旧。
+    expect((s.seed.facts ?? []).map((f) => f.fact_key).sort()).toEqual(["financing_effective_rate_pct", "large_low_offering", "lc_effective", "phase1_delivered", "phase2_delivered"]);
+    for (const key of ["phase2_delivered", "lc_effective"]) {
+      expect((s.seed.facts ?? []).find((f) => f.fact_key === key), key).toMatchObject({ value: "true", unit: "bool", status: "confirmed" });
+    }
     expect(easternDate(new Date(stepAt(s, "main"))) >= "2030-01-01").toBe(true);
     expect((s.data.rulesOverride as Row | undefined)?.v13).toBeTruthy();
   });

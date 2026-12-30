@@ -326,6 +326,10 @@ test("rules:expiry 2030-01-01 之后条件齐备也不买，卖出建议照常",
   const before = await run.child("before-expiry");
   await before.scenario("rules-expiry-ready", { variant: "before-expiry" });
   expect(await decisionOn(before, "2029-12-28")).toMatchObject({ conclusion: "buy", tier: "scout-1" });
+  // E1b 第二轮收尾（E1c rules spec-suspect 第 1 条）：场景补了二期、信用证两项事实；两天都没有红线，2030-01-02 的不买只因授权到期。
+  for (const [r, day] of [[ready, "2030-01-02"], [before, "2029-12-28"]] as const) {
+    expect(((await decisionOn(r, day)).red_flags as string[] | null) ?? [], day).toEqual([]);
+  }
 });
 
 test("rules:replay 历史回放输出每个触发日；同样输入两次结果完全一致", async ({ run }) => {
