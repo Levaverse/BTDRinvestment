@@ -295,3 +295,12 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - **重复核销回第一次记下的金额**（`payOutForPayoutSheet`，r13 F1）：跟投人一侧回 duplicate 时两边都不写，`posted`、`ownerFee` 取已记的流水（发起人一侧没写过按 0），不按这次的入参重算；跟投人一侧这次才写、发起人一侧却已有这组提现费流水时，按账本不一致整笔拒绝 `payout-mismatch`。撤回：删掉 `if (!result.applied)` 那一段与随后的 `owner.applied` 判断（会重新露出 F1）。
 - **双连接并发测试与权限测试放在同一步**（`.github/workflows/ci.yml`，r13 F2）：同一个服务容器、同样 `--no-file-parallelism`，不另开步骤。`run-gate-concurrency.test.ts` 的 r13-F2 静态用例要求：凡"没有 `TEST_POSTGRES_URL` 就跳过"的测试文件，都要在设了它的步骤里点名执行。撤回：把文件名从那一步的命令里去掉（静态用例会变红，要一起删）。
 - **slot 作业按部署分支判断免领槽位**（`.github/workflows/e2e.yml`，r13 F3）：deploy 作业要与模板逐字相同、不能多导出 `slot`，所以 slot 作业三步都加"`github.event.deployment.ref` 不是 `stage-0`（或 `refs/heads/stage-0`）"。依据：deploy 只认头分支就是部署分支的 PR，`stage-0` 只有"目标 main"一类（`change-classes.mjs` 的 bootstrap 行），`requiresSlot` 为假。判断错了（例如有人开 `stage-0` → `integration`）时，开跑前核对见到槽位模式却没有预期值会中止，不会假绿。审查给的复现要求 deploy 导出 `slot`，与"deploy 逐字相同"冲突，按用意改、没有照字面。撤回：三步的 `if` 去掉后两个条件。
+
+## 审查欠账一轮（2026-12-30，可撤回）
+
+起因：发起人 2026-12-30 定新审查规则（只有 P1、钱权限密钥、误导后面板块或让已交付板块退步、更严清单不满足的才挡住合并，其余 P2、P3 记成欠账，F2 之前关闭）。规则文字还在没合并的 `origin/e2/review-debt-rule`，`main` 上没有，这一轮按会话里的规则做。
+
+- **R2-F19 举一反三按六位小数规范化、非规范写法明确拒绝**（`src/lib/adapters/chain/parse.ts#usdcAmount`）：`checkReceipt` 判 `unverifiable`，`receiptConfirms` 判 `false`，`judgePayoutDetail` 的应付金额超过六位小数判 `unreadable`。撤回办法：`checkReceipt`、`receiptConfirms` 改回直接比 `expected.value`，`PAYOUT_AMOUNT` 改回 `^\d+(\.\d+)?$`。
+- **R1-F20 要求 read committed，不另建计数表**（`src/lib/auth/session.ts#admitAccountTx`）：取锁后核对隔离级别，不是 read committed 就抛 `AdmissionIsolationError`，计数和新增合成一条带条件的插入。另建计数表要新迁移、新的行级策略和清理同步，范围大，撤回也难，所以没选。撤回办法：删掉隔离级别核对，改回先数再插。
+- **两连接用例单独成文件**（`src/lib/auth/admit-concurrency.test.ts`），在 `ci.yml` 服务容器那一步点名跑；没有放进 `run-gate-concurrency.test.ts`（那个文件讲的是写入与清理）。撤回办法：把两条用例挪进那个文件，从 `ci.yml` 删掉点名。
+- **6 条转欠账的登记写法照发起人给的**（`docs/review-risks.md` RK-037 到 RK-042），偏离规则 6 的取值。撤回办法见 `docs/stage0-report.md`"AI 代你决定"。

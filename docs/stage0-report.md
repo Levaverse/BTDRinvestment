@@ -1195,3 +1195,76 @@ F7 两条和 `llm.test.ts` 的 Codex 到时用例改走假时钟，最小间隔�
 - 远程测试库上多子运行锁定用例的实际耗时：要等 F1 的 CI（或下一次 E1c 实跑）给出秒数。仍超时就按决策文件在那条锁定用例里只追加 `test.setTimeout`。
 - r13 F2 的并发用例：第一次在 CI 的服务容器上实跑，要看这一轮 PR 的 verify 作业结果。
 - 分诊里顺带提的工具问题（`.ai/bin/ref-verify.mjs` 超时不带 `detail`）在 `.ai/` 里，这一轮不改。要改就作为地基变更另提。
+
+## 审查欠账与这一轮的返修
+
+返修草稿 PR #17（分支 `stage-0`），只往上追加提交，已有提交没有改写。开工先 `git fetch origin && git merge --no-edit origin/main`：`origin/main`（`842265d`）已在 `stage-0` 里，`Already up to date`，没有冲突。
+
+**新规则（发起人 2026-12-30 定）**：只有 P1、跟钱权限密钥有关的、会误导后面板块或让已交付板块退步的、更严清单下任何一条不满足的，才挡住合并；其余 P2、P3 记成欠账，最迟 F2 之前关闭。
+- 注意：`main`（`842265d`）上的 `.ai/prompts/review-output.md` 里还没有这条规则。规则文字在没合并的分支 `origin/e2/review-debt-rule`（`45af09f`，改 `.ai/prompts/review-output.md`、`module-review.md`、`docs/workflow-manual.md`）。这一轮按发起人在会话里定的规则做，没有合那个分支（`.ai/` 不归这一轮改）。那个分支合进 `main` 之前，3.2b 审查拿到的仍是旧的回执格式，下面 B 里的 6 条可能仍被提成必修。
+
+### A. 按新规则升为挡住合并的两条
+
+1. **R2-F19（钱）公链适配器的金额比较**（`245f302`、`123ac8a`）
+   - 结论：审查点名的 `usdcTransfersTo` 在被审提交 `249ec61` 里已经按六位小数规范化（`c6476e94`，用例"500、500.00、500.000000 是同一个金额"）；审查给的复现在当前代码上通过。举一反三查到同一适配器里另外三处还按字符串比较，或者收了非规范的输入：
+     - `src/lib/adapters/chain/parse.ts#checkReceipt`、`#receiptConfirms`：调用方给的金额按字符串全等比，`"500.00"` 对不上链上的 `500.000000`；
+     - `#judgePayoutDetail`（W-24、W-29 的付款核对）：应付金额收超过六位小数的写法，`500.0000001` 会被判少付，生成一张 USDC 付不出去的补付单。
+   - 修法：新增 `usdcAmount`（`^\d+(\.\d{1,6})?$`，规范成六位小数，否则 null），`usdcTransfersTo` 改用它（行为不变）；`checkReceipt` 规范化后再比，非规范写法判 `unverifiable`；`receiptConfirms` 同样规范化，非规范判 `false`；`judgePayoutDetail` 的应付金额超过六位小数判 `unreadable`（不核销、不生成补付单）。W-29 的 `openPayouts`、`payoutHistory` 只读回金额，不做比较；全仓 `grep` 没有别的金额字符串全等比较。
+   - 用例（`src/lib/adapters/chain/chain.test.ts`"金额写法（审查建议 R2-F19）"）：`回执核对：500、500.00、500.000000 都对得上；超过六位小数或写法不对判读不清`、`付款核对：应付金额超过六位小数判 unreadable，不按少付生成付不出去的补付单`。两条在修之前的代码上都失败（`expected 'mismatch' to be 'match'`；补付单那条判了 `short`）。
+2. **R1-F20（权限/准入）400 人上限的名额分配**（`caa85dd`）
+   - 结论：部分属实。`admitAccountTx` 在被审提交里已经先取按范围的事务级咨询锁（`612d546d`，第三次审查 F11），在默认的 read committed 下，计数和新增是串行的。缺口有两处：一是锁只在 read committed 下管用，调用方事务如果是 repeatable read 或 serializable，计数用的是事务开头的快照，等到锁之后也看不到先拿锁的事务已提交的新增，会凭旧的 399 放进第 401 个；二是一直没有两连接的并发证明。
+   - 修法：取锁之后核对 `current_setting('transaction_isolation')`，不是 read committed 就抛 `AdmissionIsolationError`、不登记（宁可这次登录失败，也不超上限）。计数和新增合成一条带条件的插入（`insert … select … where (select count(*) …) < 400 … returning 1`）。
+   - 用例：`src/lib/auth/admit.test.ts` 的 `R1-F20 调用方事务不是 read committed（计数用事务开头的旧快照，咨询锁挡不住超额）：抛错、不登记`（PGlite；修之前在当前代码上失败：`promise resolved "true" instead of rejecting`）。新文件 `src/lib/auth/admit-concurrency.test.ts`，两连接，沿用 `TEST_POSTGRES_URL` 的写法：`399 个账号时两个新账号同时到：先拿到名额的提交之前另一个在等，提交后它被拒，总数正好 400`；`调用方是 repeatable read、快照早于对方提交：不凭旧快照的 399 获准第 401 个，抛错、不登记`。`.github/workflows/ci.yml` 的服务容器那一步点名跑这个文件（r13-F2 的守卫要求点名每个只在 PostgreSQL 上跑的文件）。`src/app/login/actions.test.ts` 的假库按新语句回答。
+   - 没在本机实测的：本机没有 PostgreSQL 服务端，也没有 docker，两连接用例要到 CI 才实跑。第二条在旧代码上的失败（总数 401）是按 PostgreSQL 的快照规则推出来的，没在本机跑过。
+
+### D. 锁定用例加强：`follow:redeem-sign`（`a1bc99c`）
+
+E1c follow 实跑提出（主副本 `local/ref/follow/foundation-asks.md` 第一条，反例 M-08）。原来发过期签名时，已经有一条处理中的赎回；过期校验放宽的实现也只会因"已在处理"得到 409，抓不到"过期申请被收下"。现在在页面确认第一条赎回之前，先 POST 一个签名时间早 6 分钟的申请，断言 400、带原因，`redemptions`、`redeem_nonces` 都没有新行。只追加，原有断言和期望一条没动。`required-tests.json` 不用改（路由、表都已登记），契约矩阵 `accesses` 从 633 变成 634，gaps=0。follow 还没交付，这条在浏览器里要等 follow 交付时由 CI 在两个视口跑。
+
+### B. 转成欠账的 6 条
+
+都登记在 `docs/review-risks.md`。来源写"3.2b 审查 r13（被审 249ec61）的 <编号>"，处理办法是"F1 开跑时的地基欠账 PR 修"，最迟关闭写"F2 之前"：
+
+| 编号 | 审查编号 | 内容 | 状态 |
+|---|---|---|---|
+| RK-037 | r13-F3 | 槽位模式下免领槽位的 stage-0 预览仍运行 slot 查询 | 已修待核对（`b7e0614`，下次审查确认后关闭） |
+| RK-038 | R1-F21 | 备份用后台角色导出整库，导出与恢复范围要在隔离演练里按正式角色验证 | 未关闭 |
+| RK-039 | R1-F23 | 限速等待和每轮请求计数只在进程内，跨轮不能延续，按计划 3.1 补跨轮验证 | 未关闭 |
+| RK-040 | R1-F22 | 交接报告的身份核对入口写法，以及第一批 disclosures、console、notify 实际调用的共享接口清单 | 未关闭 |
+| RK-041 | R11-F5 | 第一批各一条最小用例（W-16、W-13、W-04）的实跑证据，console 审批后队列与凭证中断恢复的实跑记录（第一批合并前补齐） | 未关闭 |
+| RK-042 | R3-F17 | 交接报告前部关于暂存 e2e 工作流的旧说法（P3） | 未关闭 |
+
+已被后来的返修解决的 6 条，不登记：
+- R3-F16：已由 `df2cd29` 解决（收录 `docs/contract-gaps.md`，逐条写结论与返修记录；之后的第二、三轮返修记录也在同一个文件里）。
+- R4-F8：已由 `5412522` 解决（main 上 E2 动作 8b：地基的证明门禁只核对地基提供的证明，134 条板块用例是 `unverified` 不再挡门一）；E1c 参考实现的实跑记录见上面"E1c 实跑与审查预跑的返修"一节和"E1b 契约缺口审计与返修"一节。门一要的双视口报告照流程由 CI 在地基 PR 最后的提交上给出。
+- R5-F5：已由 `5055bec` 解决（E2 动作 3 把暂存工作流移进 `.github/`、删掉 `stage0/` 副本；`node --test .github/scripts/test/workflow-shape-cases.mjs` 对着实际的 `.github/workflows/e2e.yml` 跑，见下面"验证"）。
+- R7-F5：已由 `5acc8a8` 解决（交接第 3.1 节写明：启用槽位时 `DATABASE_URL`、`WORKER_DATABASE_URL` 收窄成只给 `integration`、`manual-test` 的分支级变量，`manual-test` 另设分支级 `PREVIEW_SCHEMA_MODE=shared`）。
+- R7-F6：已由 `fa1ea17` 解决（`docs/acceptance-script.md`"真实读取披露"补上读回后按运行编号清理成功、故意失败两组记录，并核对清理结果）。
+- R10-F3：已由 `fa1ea17` 解决（交接报告 E3 动作 3 一行补上人工读回后按运行编号清理两组样板记录，读回 `cleaned`、各表为空、`lookup` 两次 `found:false`）。
+
+**F1 开跑时开地基欠账 PR，与第一批并行，第二批开始前合进去。**
+
+### 验证
+
+本机在 `a1bc99c` 加本节文档、`docs/review-risks.md` 与决策文件的树上跑：
+- 平时只跑和改动有关的单测（`corepack pnpm vitest run <文件…> --maxWorkers=1`）：`src/lib/adapters/chain/`、`src/lib/adapters/variants.test.ts`、`src/lib/auth/`、`src/app/login`、`src/app/api/auth`、`src/app/api/debug/run`、`e2e/support/scenarios-e1b2-wrap.test.ts`。
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿，只跑了一次，没有出现红：
+  - typecheck 通过；lint `--max-warnings 0` 通过；
+  - 102 个测试文件（101 个通过、1 个整份跳过），1679 条通过、5 条跳过。跳过的是：`admit-concurrency.test.ts` 的 2 条、`run-gate-concurrency.test.ts` 的并发组（本机没有 `TEST_POSTGRES_URL`，CI 服务容器那一步实跑）；`stage0-workflows.test.ts` 的"deploy 作业与暂存模板逐字相同"；`notify-restart.test.ts` 的已交付组；
+  - acceptance：`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=43 findings=0`。
+- `node --test .github/scripts/test/workflow-shape-cases.mjs`：63 条通过、0 条失败。
+- `corepack pnpm secrets` 没有发现。
+- `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=634 gaps=0 todo=0 unresolved=0`。
+- 没有推送，没有用 GitHub 写命令；`package.json`、`pnpm-lock.yaml`、`docs/plan.md`、`docs/changes.md`、`docs/tier.md`、`docs/ops/authorizations.md`、`.ai/`、`playwright.config.ts` 都没改。`.github/workflows/ci.yml` 只在服务容器那一步的命令里多点名一个测试文件。
+- 改过的锁定用例 `follow:redeem-sign` 没在浏览器里跑（全量 e2e 只由 CI 跑，follow 还没交付）。
+
+### 还开着的
+
+- R1-F20 的两连接用例第一次在 CI 的服务容器上实跑，要看这一轮 PR 的 verify 结果。
+- 新审查规则还没进 `main`（在 `origin/e2/review-debt-rule`）。合进去之前，下一次 3.2b 审查可能仍把 B 里的 6 条提成必修。
+
+## AI 代你决定
+
+- 2026-12-30：按发起人定的新审查规则，把 6 条 P2/P3（r13-F3、R1-F21、R1-F23、R1-F22、R11-F5、R3-F17）转为欠账，登记在 `docs/review-risks.md` 的 RK-037 到 RK-042。撤回办法：把它们改回挡住合并，在本轮修完。
+- 2026-12-30：欠账行按发起人给的写法登记。"来源""采纳""最迟关闭"三栏和 RK-037 的状态"已修待核对"，不在 `docs/review-risks.md` 规则 6 列的取值里。撤回办法：发起人要求按规则 6 的取值改写时，"采纳"改为"已改计划"、"最迟关闭"改为"F2"、RK-037 在审查确认前写"未关闭"。
+- 2026-12-30：R1-F20 选"调用方事务不是 read committed 就拒绝登记"，没有另建名额计数表。计数表要新迁移、新表的行级策略，还要改清理时的计数同步，范围大，撤回也难。撤回办法：删掉 `admitAccountTx` 里的隔离级别核对，改回原来先数再插的两条语句（咨询锁保留）。

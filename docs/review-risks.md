@@ -53,3 +53,9 @@
 | RK-034 | plan-review #21 | 并行测试互删数据 | 已改计划 | `foundation:cleanup` | foundation | E2 | 未关闭 | |
 | RK-035 | plan-review #22 | 真实联调没有可判定的完成条件 | 已改计划 | E3 动作 3（`real-chain.mjs` 退出码 0）；plan V-7 的取样记录 | foundation | E3 | 未关闭 | |
 | RK-036 | plan-review #23 | 发信结果不明时重复轰炸或漏发 | 已改计划 | `notify:once`、`notify:fallback` | notify | F2 | 未关闭 | |
+| RK-037 | 3.2b 审查 r13（被审 249ec61）的 r13-F3 | 槽位模式下免领槽位的 stage-0 预览仍运行 slot 查询，查询失败会挡住 browser、让 E2 用的验收证据变红 | F1 开跑时的地基欠账 PR 修 | `corepack pnpm vitest run src/lib/testing/stage0-workflows.test.ts -t "r13-F3"`；下一次 3.2b 审查确认 | foundation | F2 之前 | 已修待核对 | b7e0614（下次审查确认后改"已关闭"） |
+| RK-038 | 3.2b 审查 r13（被审 249ec61）的 R1-F21 | 备份用后台角色导出整库，没限定业务表、没排除迁移账本，导出与恢复范围没按正式角色验证过 | F1 开跑时的地基欠账 PR 修 | 隔离演练：按正式后台角色跑 `bash scripts/runner/backup.sh`，导出、恢复到隔离库后读回业务表并核对迁移账本的处理，记录运行编号 | foundation | F2 之前 | 未关闭 | |
+| RK-039 | 3.2b 审查 r13（被审 249ec61）的 R1-F23 | 限速等待和每轮请求计数只在进程内（`src/lib/adapters/http.ts`），定时器每轮起新进程，长于一轮的限速提示不能延续 | F1 开跑时的地基欠账 PR 修 | 按 plan 3.1 补跨轮验证：两次独立进程之间限速等待延续、每轮按服务记下实际请求数的用例（写明 `vitest run` 命令） | foundation | F2 之前 | 未关闭 | |
+| RK-040 | 3.2b 审查 r13（被审 249ec61）的 R1-F22 | 交接报告让人从深度健康探针核对数据库角色，但该路由只返回状态；第一批 disclosures、console、notify 实际调用的共享接口清单没列 | F1 开跑时的地基欠账 PR 修 | `docs/stage0-report.md` 写明实际的身份核对入口，并逐板块列出共享接口、最小输入、持久化与拒绝结果；`node .ai/bin/contract-matrix.mjs` gaps=0 | foundation | F2 之前 | 未关闭 | |
+| RK-041 | 3.2b 审查 r13（被审 249ec61）的 R11-F5 | 第一批各一条最小用例（W-16 披露读取、W-13 身份检查、W-04 发件箱去重）和 console 审批后队列与凭证中断恢复没有实跑证据 | F1 开跑时的地基欠账 PR 修 | W-16、W-13、W-04 各一条最小用例的实跑记录（测试身份的输入输出、持久化、拒绝结果，含运行编号）；console 审批后队列与凭证中断恢复的实跑记录 | foundation | F2 之前（实跑证据第一批合并前补齐） | 未关闭 | |
+| RK-042 | 3.2b 审查 r13（被审 249ec61）的 R3-F17 | 交接报告前部仍说暂存 e2e 工作流只加两项变量，实际还加了槽位、代际传递和状态解析步骤（P3） | F1 开跑时的地基欠账 PR 修 | 按当前 `.github/workflows/e2e.yml` 逐项核对 `docs/stage0-report.md` 前部的说法 | foundation | F2 之前 | 未关闭 | |
