@@ -211,3 +211,27 @@ export async function shareProfit(
     throw error;
   }
 }
+
+// ── E1b 返修（收尾）：G-e1c-03（E1c 参考实现 trading 暂时直接读 holder_ledger_moves） ──
+// W-33 补充：按关联单号（买入是意向编号）读每位持有人的预留，结算、释放按原样对上（plan 2.8、2.9"按快照分预留"）。
+// 只读；按持有人排序。closed 是这一笔已经了结的方式（同一单号已有 settle 记 "settled"，已有 release 记 "released"，都没有为 null），
+// 中断重跑时据此跳过已了结的人。别的单号、别的范围不返回。
+export type Reservation = { holder: string; amount: string; lockVersion: number | null; closed: "settled" | "released" | null };
+
+export async function reservationsFor(db: Queryable, scope: string, ref: string): Promise<Reservation[]> {
+  const rows = (await db.query<{ holder: string; amount: unknown; lock_version: number | null; settled: boolean; released: boolean }>(
+    `select r.holder, r.amount, r.lock_version,
+            exists (select 1 from holder_ledger_moves s where s.scope = r.scope and s.holder = r.holder and s.ref = r.ref and s.kind = 'settle') as settled,
+            exists (select 1 from holder_ledger_moves l where l.scope = r.scope and l.holder = r.holder and l.ref = r.ref and l.kind = 'release') as released
+       from holder_ledger_moves r
+      where r.scope = $1 and r.ref = $2 and r.kind = 'reserve'
+      order by r.holder`,
+    [scope, ref],
+  )).rows;
+  return rows.map((r) => ({
+    holder: r.holder,
+    amount: new Decimal(String(r.amount)).toFixed(6),
+    lockVersion: r.lock_version ?? null,
+    closed: r.settled ? "settled" : r.released ? "released" : null,
+  }));
+}

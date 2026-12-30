@@ -82,3 +82,34 @@ export const CommandSubmission = z
     if (!needsCode(v.kind) && v.code !== undefined) ctx.addIssue({ code: "custom", path: ["code"], message: "这种指令不要动态码" });
   });
 export type CommandSubmissionInput = z.input<typeof CommandSubmission>;
+
+// ── E1b 返修（收尾）：G-e1c-02（E1c 参考实现 trading.sell、console.commands 暂时直接改 commands.exec_status） ──
+// W-10 补充：执行指令的任务（trading、rules、follow、console）只经这里回写执行结果，不直接 update commands。在调用方的事务里执行：
+//   - 只从 exec_status = 'pending' 改一次（重跑、并发时后到的返回 not-pending，什么都不改）；
+//   - done 要求已核验（verify_status = 'verified'，否则 not-verified）；
+//   - failed、skipped 必须写简短原因（非空，最多 200 字，不含换行；"场景约定·指令被拒"），不合格抛错；done 的原因可省；
+//   - at 是调用方任务的时钟（场景里的假时钟），写进 executed_at。
+// 核验结果（verify_status）仍由 console.commands 自己写，不经这里。
+export type ExecResult = { applied: true } | { applied: false; reason: "no-command" | "not-pending" | "not-verified" };
+
+export async function markCommandExecuted(
+  db: Queryable,
+  input: { scope: string; commandId: string; status: "done" | "failed" | "skipped"; reason?: string; at: Date },
+): Promise<ExecResult> {
+  const reason = input.reason?.trim();
+  if (input.status !== "done" && !reason) throw new Error("指令执行失败或跳过时要写简短原因");
+  if (reason !== undefined && (reason.length > 200 || /[\r\n]/.test(reason))) throw new Error("指令执行原因要简短：最多 200 字、一行");
+  if (!z.string().uuid().safeParse(input.commandId).success) return { applied: false, reason: "no-command" };
+  const row = (await db.query<{ verify_status: string; exec_status: string }>(
+    "select verify_status, exec_status from commands where scope = $1 and id = $2 for update",
+    [input.scope, input.commandId],
+  )).rows[0];
+  if (!row) return { applied: false, reason: "no-command" };
+  if (row.exec_status !== "pending") return { applied: false, reason: "not-pending" };
+  if (input.status === "done" && row.verify_status !== "verified") return { applied: false, reason: "not-verified" };
+  const updated = await db.query(
+    "update commands set exec_status = $3, executed_at = $4, reason = coalesce($5, reason) where scope = $1 and id = $2 and exec_status = 'pending'",
+    [input.scope, input.commandId, input.status, input.at.toISOString(), reason ?? null],
+  );
+  return (updated.rowCount ?? 0) === 1 ? { applied: true } : { applied: false, reason: "not-pending" };
+}

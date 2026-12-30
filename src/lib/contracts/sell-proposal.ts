@@ -208,3 +208,126 @@ export async function reminderCandidates(db: Queryable, scope: string, now: Date
     };
   });
 }
+
+// ── E1b 返修（收尾）：G-e1c-01、G-e1c-07（E1c 参考实现 trading、console 暂时直接读写 sell_proposals） ──
+// W-11 补充：卖出建议的状态只经这里改，调用方不直接 update sell_proposals。都在调用方的事务里执行；改不了时返回原因，不抛错、什么都不写
+// （与指令的执行结果 command.ts#markCommandExecuted 在同一个事务里配合用：plan 2.7 第 1 步"确认标为已用、指令记为已执行、写意向"）。
+const isUuid = (v: string) => z.string().uuid().safeParse(v).success;
+
+/** 确认卖出要用的建议：已确认、还没过有效期、有正的确认时价格；带 confirmedPrice（openProposal 不给）和担保它的指令编号（场景预置的旧行可能为 null）。 */
+export type ConfirmedProposal = SellProposal & { confirmedPrice: string; commandId: string | null };
+export type ConfirmedProposalInvalid = { status: "invalid"; reason: "no-proposal" | "not-confirmed" | "expired" | "no-confirmed-price" };
+
+export async function confirmedProposal(db: Queryable, scope: string, id: string, now: Date): Promise<ConfirmedProposal | ConfirmedProposalInvalid> {
+  if (!isUuid(id)) return { status: "invalid", reason: "no-proposal" };
+  const row = (await db.query<Row>("select * from sell_proposals where scope = $1 and id = $2", [scope, id])).rows[0];
+  if (!row) return { status: "invalid", reason: "no-proposal" };
+  const p = toProposal(scope, row);
+  if (p.status !== "confirmed") return { status: "invalid", reason: "not-confirmed" };
+  if (new Date(p.validUntil).getTime() < now.getTime()) return { status: "invalid", reason: "expired" };
+  const price = dec(row.confirmed_price);
+  if (price === null || !new Decimal(price).gt(0)) return { status: "invalid", reason: "no-confirmed-price" };
+  return { ...p, confirmedPrice: price, commandId: row.command_id === null || row.command_id === undefined ? null : String(row.command_id) };
+}
+
+/** 这条指令担保这条建议：建议记着它的编号，或指令的 target、payload.proposalId 指向这条建议。 */
+function binds(cmd: Row, proposal: Row): boolean {
+  const payload = (cmd.payload && typeof cmd.payload === "object" && !Array.isArray(cmd.payload) ? cmd.payload : {}) as Record<string, unknown>;
+  if (proposal.command_id !== null && proposal.command_id !== undefined) return String(proposal.command_id) === String(cmd.id);
+  return String(cmd.target ?? "") === String(proposal.id) || payload.proposalId === String(proposal.id);
+}
+
+export type ProposalUpdate = { applied: true; proposal: SellProposal } | { applied: false; reason: string };
+
+/**
+ * 卖出发单前把确认记为已用（plan 2.6 第 4 项"没用过"、2.7 第 1 步）：建议是 confirmed、有效期不早于 now，指令是同一范围里的 sell 或 manual-sell
+ * 并担保这条建议（见 binds）。不满足返回 not-confirmed、expired、command-mismatch；同一条只能用一次。
+ */
+export async function markProposalUsed(db: Queryable, input: { scope: string; proposalId: string; commandId: string }, now: Date): Promise<ProposalUpdate> {
+  if (!isUuid(input.proposalId) || !isUuid(input.commandId)) return { applied: false, reason: "not-confirmed" };
+  const row = (await db.query<Row>("select * from sell_proposals where scope = $1 and id = $2 for update", [input.scope, input.proposalId])).rows[0];
+  if (!row || row.status !== "confirmed") return { applied: false, reason: "not-confirmed" };
+  if (new Date(String(iso(row.valid_until))).getTime() < now.getTime()) return { applied: false, reason: "expired" };
+  const cmd = (await db.query<Row>("select id, target, payload from commands where scope = $1 and id = $2 and kind in ('sell', 'manual-sell')", [input.scope, input.commandId])).rows[0];
+  if (!cmd || !binds(cmd, row)) return { applied: false, reason: "command-mismatch" };
+  const updated = (await db.query<Row>("update sell_proposals set status = 'used' where scope = $1 and id = $2 and status = 'confirmed' returning *", [input.scope, input.proposalId])).rows[0];
+  return updated ? { applied: true, proposal: toProposal(input.scope, updated) } : { applied: false, reason: "not-confirmed" };
+}
+
+/**
+ * 作废一条建议（不重新询问；要作废并重新询问用 voidAndReask）：只改 open、later、confirmed 的，已用、已拒绝、已过期、已作废的不改（not-open-or-confirmed）。
+ * 例如持仓已经没了、确认的档位已清空时由 trading 调用；原建议的 produced_by 不改。
+ */
+export async function voidProposal(db: Queryable, input: { scope: string; proposalId: string }): Promise<ProposalUpdate> {
+  if (!isUuid(input.proposalId)) return { applied: false, reason: "not-open-or-confirmed" };
+  const updated = (await db.query<Row>(
+    "update sell_proposals set status = 'void' where scope = $1 and id = $2 and status in ('open', 'later', 'confirmed') returning *",
+    [input.scope, input.proposalId],
+  )).rows[0];
+  return updated ? { applied: true, proposal: toProposal(input.scope, updated) } : { applied: false, reason: "not-open-or-confirmed" };
+}
+
+/**
+ * 发起人对一条规则建议的回答（console.commands 执行 later、reject、sell 指令时调用；plan 2.5、4.6 console:later-reject、console:sell-confirm、console:bound）：
+ *   - 建议要是 open 或 later、还没过有效期（否则 proposal-invalid）；主动卖出的建议生成时就已确认，不经这里。
+ *   - 指令要在同一范围、种类对得上（later → later，reject → reject，confirm → sell）、已核验、还没执行、担保这条建议；带了 payload.expiresAt 的
+ *     必须读得出且不早于 now，卖出确认必须带（同 W-10）；否则 command-invalid。
+ *   - later：remindAfter 是晚于 now 的完整时刻（"稍后"停 7 天，天数由 console 按规则文件算），否则 remind-after-invalid；改为 later 并记暂缓截止。
+ *   - reject：改为 rejected（同一理由不再提）。
+ *   - confirm：payload.confirmedPrice、payload.priceFloor 都是正的十进制数；建议上已有价格下限的必须与指令一致，传了 confirmedPrice 的必须与指令一致，
+ *     否则 price-mismatch；payload.shares 写了就必须等于建议的股数（否则 command-invalid）。改为 confirmed，写确认时价格、价格下限（原来为空时）
+ *     和指令编号；同一条指令已担保过别的建议时 command-used（唯一索引 sell_proposals_command_once）。
+ * 只改建议，不改指令：later、reject 由调用方随后 markCommandExecuted 记 done；sell 指令留给 trading 卖出时再记。
+ */
+export async function answerProposal(
+  db: Queryable,
+  input: { scope: string; proposalId: string; commandId: string; answer: "confirm" | "later" | "reject"; remindAfter?: string; confirmedPrice?: string },
+  now: Date,
+): Promise<ProposalUpdate> {
+  if (!isUuid(input.proposalId)) return { applied: false, reason: "proposal-invalid" };
+  if (!isUuid(input.commandId)) return { applied: false, reason: "command-invalid" };
+  const row = (await db.query<Row>("select * from sell_proposals where scope = $1 and id = $2 for update", [input.scope, input.proposalId])).rows[0];
+  if (!row || !["open", "later"].includes(String(row.status)) || row.source !== "rules") return { applied: false, reason: "proposal-invalid" };
+  if (!(new Date(String(iso(row.valid_until))).getTime() > now.getTime())) return { applied: false, reason: "proposal-invalid" };
+  const kind = { confirm: "sell", later: "later", reject: "reject" }[input.answer];
+  const cmd = (await db.query<Row>(
+    "select id, target, payload from commands where scope = $1 and id = $2 and kind = $3 and verify_status = 'verified' and exec_status = 'pending'",
+    [input.scope, input.commandId, kind],
+  )).rows[0];
+  if (!cmd || !binds(cmd, row)) return { applied: false, reason: "command-invalid" };
+  const payload = (cmd.payload && typeof cmd.payload === "object" && !Array.isArray(cmd.payload) ? cmd.payload : {}) as Record<string, unknown>;
+  if ("expiresAt" in payload || input.answer === "confirm") {
+    const expiresAt = instant(payload.expiresAt);
+    if (expiresAt === null || expiresAt < now.getTime()) return { applied: false, reason: "command-invalid" };
+  }
+  let updated: Row | undefined;
+  if (input.answer === "later") {
+    const until = input.remindAfter === undefined ? null : instant(input.remindAfter);
+    if (until === null || !(until > now.getTime())) return { applied: false, reason: "remind-after-invalid" };
+    updated = (await db.query<Row>("update sell_proposals set status = 'later', remind_after = $3 where scope = $1 and id = $2 returning *", [input.scope, input.proposalId, new Date(until).toISOString()])).rows[0];
+  } else if (input.answer === "reject") {
+    updated = (await db.query<Row>("update sell_proposals set status = 'rejected' where scope = $1 and id = $2 returning *", [input.scope, input.proposalId])).rows[0];
+  } else {
+    const price = payload.confirmedPrice;
+    const floor = payload.priceFloor;
+    if (typeof price !== "string" || !DecimalString.safeParse(price).success || !new Decimal(price).gt(0)) return { applied: false, reason: "price-mismatch" };
+    if (typeof floor !== "string" || !DecimalString.safeParse(floor).success || !new Decimal(floor).gt(0)) return { applied: false, reason: "price-mismatch" };
+    const existingFloor = dec(row.price_floor);
+    if (existingFloor !== null && !new Decimal(existingFloor).eq(floor)) return { applied: false, reason: "price-mismatch" };
+    if (input.confirmedPrice !== undefined && !sameDecimal(input.confirmedPrice, price)) return { applied: false, reason: "price-mismatch" };
+    if ("shares" in payload && !sameDecimal(payload.shares, dec(row.shares))) return { applied: false, reason: "command-invalid" };
+    await db.query("savepoint sell_proposal_answer");
+    try {
+      updated = (await db.query<Row>(
+        "update sell_proposals set status = 'confirmed', confirmed_price = $3, price_floor = coalesce(price_floor, $4), command_id = $5 where scope = $1 and id = $2 returning *",
+        [input.scope, input.proposalId, price, floor, input.commandId],
+      )).rows[0];
+      await db.query("release savepoint sell_proposal_answer");
+    } catch (error) {
+      await db.query("rollback to savepoint sell_proposal_answer");
+      if (uniqueViolation(error, "sell_proposals_command_once")) return { applied: false, reason: "command-used" };
+      throw error;
+    }
+  }
+  return updated ? { applied: true, proposal: toProposal(input.scope, updated) } : { applied: false, reason: "proposal-invalid" };
+}
