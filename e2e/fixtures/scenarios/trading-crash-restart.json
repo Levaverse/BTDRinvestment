@@ -211,7 +211,7 @@
       }
     },
     {
-      "name": "wait",
+      "name": "wait-early",
       "clock": "~clock+9m",
       "jobs": [
         "trading.recover",
@@ -235,6 +235,42 @@
               "quotes": {
                 "BTDR": {
                   "t": "~clock+510s",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "wait",
+      "clock": "~clock+12m",
+      "jobs": [
+        "trading.recover",
+        "trading.buy"
+      ],
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": [
+            {
+              "http": 400,
+              "body": {
+                "code": -2013,
+                "msg": "synthetic order does not exist"
+              }
+            }
+          ]
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock+690s",
                   "ap": 3.01,
                   "as": 1,
                   "bp": 2.99,

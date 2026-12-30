@@ -296,26 +296,44 @@ describe("a6 trading 门禁场景", () => {
   });
 
   // 第 11 轮审查 F2（plan 2.7 第 6 项"停在预留且交易所查不到的，等 10 分钟再查一次，仍查不到才作废"）：
-  // after-intent 在第一次查不到（restart）和满 10 分钟复查（settle）之间加一步 wait；restart 与 wait 两步的报价、扫描、决策都放行，
-  // 只剩"还没等满 10 分钟"这一道门——立即作废重下（或直接把第 1 号发出去）的实现会在这两步下单，被锁定用例的 restartMustNot、waitMustNot 抓住。
-  // wait 离第一次查不到、离写意向都不满 10 分钟（两种起算都还在等待期内），settle 离两者都满 10 分钟。
-  it("第 11 轮 F2 trading-crash-restart：after-intent 的步骤是 crash、restart、wait、settle；restart、wait 只剩等 10 分钟这一道门", () => {
+  // after-intent 在第一次查不到（restart）和满 10 分钟复查（settle）之间加等待期的步骤；这几步的报价、扫描、决策都放行，
+  // 只剩"还没等满 10 分钟"这一道门——立即作废重下（或直接把第 1 号发出去）的实现会在这几步下单，被锁定用例的 restartMustNot 和等待期断言抓住。
+  // 第 12 轮审查 F3 改正：原来唯一的 wait（+9 分钟）离写意向、离第一次查不到都不满 10 分钟，按"写预留的时间"起算 10 分钟的实现也不会在这里下单，
+  // 漏掉了"预留已满 10 分钟、第一次查不到还不满 10 分钟"的区间。原来那一步改名 wait-early（两种起算都在等待期内，断言不变），
+  // 新加的 wait（+12 分钟）离写意向满 10 分钟、离第一次查不到才 7 分钟——按预留时间起算就会在这里提前换号，被锁定用例抓住。
+  it("第 11 轮 F2、第 12 轮 F3 trading-crash-restart：after-intent 的步骤是 crash、restart、wait-early、wait、settle；restart 与两步等待只剩等 10 分钟这一道门", () => {
     const s = load("trading-crash-restart", "after-intent");
-    expect(s.steps.map((t) => t.name)).toEqual(["crash", "restart", "wait", "settle"]);
+    expect(s.steps.map((t) => t.name)).toEqual(["crash", "restart", "wait-early", "wait", "settle"]);
     const crash = view(s, "crash");
     const restart = view(s, "restart");
+    const early = view(s, "wait-early");
     const wait = view(s, "wait");
     const settle = view(s, "settle");
-    for (const [name, v] of [["restart", restart], ["wait", wait]] as const) {
+    for (const [name, v] of [["restart", restart], ["wait-early", early], ["wait", wait]] as const) {
       expect(quoteFresh(v), `${name} 报价新鲜`).toBe(true);
       expect(scanFresh(v), `${name} 扫描新鲜`).toBe(true);
       expect(validBuys(v), `${name} 有有效的买入决策`).toHaveLength(1);
       for (const r of answer(v.mocks.exchange?.[DETAIL], "clientOrderId=scout-1-1-x")) expect((r.body as Row).status, `${name} 查第 1 号查不到`).toBeUndefined();
     }
-    expect(wait.at - restart.at, "wait 离第一次查不到不满 10 分钟").toBeLessThan(600_000);
-    expect(wait.at - crash.at, "wait 离写意向也不满 10 分钟").toBeLessThan(600_000);
-    expect(wait.at).toBeGreaterThan(restart.at);
+    expect(early.at - restart.at, "wait-early 离第一次查不到不满 10 分钟").toBeLessThan(600_000);
+    expect(early.at - crash.at, "wait-early 离写意向也不满 10 分钟").toBeLessThan(600_000);
+    expect(early.at).toBeGreaterThan(restart.at);
+    expect(wait.at).toBeGreaterThan(early.at);
+    expect(settle.at).toBeGreaterThan(wait.at);
     expect(settle.at - restart.at).toBeGreaterThanOrEqual(600_000);
+  });
+
+  it("第 12 轮审查 F3 trading-crash-restart：wait 一步把\"离写预留\"和\"离第一次查不到\"分开——前者满 10 分钟、后者不满", () => {
+    const s = load("trading-crash-restart", "after-intent");
+    const crash = view(s, "crash");
+    const restart = view(s, "restart");
+    const wait = view(s, "wait");
+    expect(wait.at - crash.at, "wait 离写意向（写预留）已满 10 分钟").toBeGreaterThanOrEqual(600_000);
+    expect(wait.at - restart.at, "wait 离第一次查不到还不满 10 分钟").toBeLessThan(600_000);
+    // 审查给的复现：按场景文件里的分钟数直接算。
+    const minute = (name: string) => Number(/\+(\d+)m$/.exec(s.steps.find((t) => t.name === name)?.clock ?? "")?.[1] ?? 0);
+    expect(minute("wait") - minute("crash")).toBeGreaterThanOrEqual(10);
+    expect(minute("wait") - minute("restart")).toBeLessThan(10);
   });
 
   it("第 11 轮 F2 举一反三 trading-crash-restart：其余三个变体的 restart 一步报价、扫描、决策都放行，'重启不再发单'不是被过期报价挡住的", () => {

@@ -181,10 +181,14 @@ test("trading:crash-restart 分别在写完意向后、交易所受理后、撤�
   const afterIntent = seen.get("after-intent");
   expect(afterIntent, "after-intent 跑过").toBeDefined();
   const { r, buys, fills } = afterIntent as NonNullable<typeof afterIntent>;
-  // 等待期里（wait 一步，离第一次查不到不满 10 分钟）不发单；
+  // 等待期里（离第一次查不到不满 10 分钟）不发单；
   // 满 10 分钟的 settle 一步先按第 1 号的编号再查一次，之后才下单，下的是第 2 个尝试号；第 1 号作废（到了终态，不是成交，没有成交行）。
+  // 第 12 轮审查 F3 改正：等待期分两步——wait-early（原来的 wait，+9 分钟：离写意向、离第一次查不到都不满 10 分钟）和
+  // wait（+12 分钟：离写预留已满 10 分钟、离第一次查不到才 7 分钟）。10 分钟从第一次查不到起算，不从写预留起算；两步都不许发单。
+  const early = await stepKeys(r, "trading-crash-restart", "wait-early");
+  expect(early.filter((k) => k === PLACE), "after-intent：等待期里（wait-early）不该发单").toEqual([]);
   const wait = await stepKeys(r, "trading-crash-restart", "wait");
-  expect(wait.filter((k) => k === PLACE), "after-intent：等待期里不该发单").toEqual([]);
+  expect(wait.filter((k) => k === PLACE), "after-intent：等待期里不该发单（离写预留已满 10 分钟、离第一次查不到不满 10 分钟）").toEqual([]);
   const settle = await stepRequests(r, "trading-crash-restart", "settle");
   const firstId = (await tradingRows(r, "order_intents", BUY_OR_RECOVER)).find((i) => n(i.attempt) === 1)?.client_order_id;
   expect(firstId, "after-intent：有第 1 号意向").toBeTruthy();
