@@ -98,7 +98,9 @@ jobs:
     steps:
       # 最终审查 r14 F1：要不要槽位先在这一步定，定下"不要"就不查状态。部署记录写分支时只看分支名（stage-0 免领，别的分支只可能是目标 integration 的 PR，要领），
       # 不联网；写的是提交号时照 deploy 认 PR 的同一套筛选（开着、头提交就是它、本仓库、目标 integration 或 stage-0 → main）读一次这个提交的 PR，
-      # 恰好一条才定，要不要按 requiresSlot（目标是 integration 才要）。读不到或认不出就失败、不写 required，browser 照跑，由开跑前核对把关。
+      # 恰好一条才定，要不要按 requiresSlot（目标是 integration 才要）。
+      # 最终审查 r15 F1：deploy 已经认过这个 PR，这里第二次读短暂失败不该让整次工作流变红（S2）。读三次都失败或认不出时这一步不失败、不写 required：
+      # 后三步不运行、预期值为空，browser 照跑；真要槽位的预览由开跑前核对见到槽位模式却没有预期值而中止（e2e/support/preflight.ts），不会假绿。
       - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'
         id: need
         env:
@@ -116,14 +118,25 @@ jobs:
             if (branch === "stage-0") required = false;
             else if (branch !== "" && branch !== sha) required = true;
             else {
-              const prs = JSON.parse(execFileSync("gh", ["api", "--method", "GET", "repos/" + repo + "/commits/" + sha + "/pulls?per_page=100"], { encoding: "utf8", timeout: 15000 }))
-                .filter((pr) => pr.state === "open" && pr.head?.sha === sha && pr.head?.repo?.full_name === repo &&
-                  (pr.base?.ref === "integration" || (pr.base?.ref === "main" && pr.head?.ref === "stage-0")));
-              if (prs.length !== 1) throw new Error("Require one current in-repository PR head.");
-              required = prs[0].base.ref === "integration";
+              let listed;
+              for (let attempt = 1; attempt <= 3 && listed === undefined; attempt++) {
+                try {
+                  listed = JSON.parse(execFileSync("gh", ["api", "--method", "GET", "repos/" + repo + "/commits/" + sha + "/pulls?per_page=100"], { encoding: "utf8", timeout: 15000 }));
+                } catch (error) {
+                  console.log("::warning::PR lookup attempt " + attempt + " failed: " + String(error?.message ?? error).split("\n")[0]);
+                  if (attempt < 3) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.NEED_RETRY_MS ?? 5000));
+                }
+              }
+              const prs = Array.isArray(listed) ? listed.filter((pr) => pr.state === "open" && pr.head?.sha === sha && pr.head?.repo?.full_name === repo &&
+                (pr.base?.ref === "integration" || (pr.base?.ref === "main" && pr.head?.ref === "stage-0"))) : [];
+              if (prs.length === 1) required = prs[0].base.ref === "integration";
             }
-            console.log(required ? "This preview waits for a slot." : "This preview does not wait for a slot: no status query.");
-            appendFileSync(process.env.GITHUB_OUTPUT, "required=" + required + "\n");
+            if (required === undefined) {
+              console.log("::warning::Could not tell whether this preview waits for a slot: no status query, no expected slot; the preflight check stops a slot-mode preview.");
+            } else {
+              console.log(required ? "This preview waits for a slot." : "This preview does not wait for a slot: no status query.");
+              appendFileSync(process.env.GITHUB_OUTPUT, "required=" + required + "\n");
+            }
         run: node --input-type=module -e "$NEED_CHECK"
       - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true' && steps.need.outputs.required == 'true'
         uses: actions/checkout@v4
