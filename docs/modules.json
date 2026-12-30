@@ -4,7 +4,13 @@
       "id": "foundation",
       "dependsOn": [],
       "writablePaths": [
-        "**"
+        "**",
+        ".env.example",
+        ".gitignore",
+        ".secretlintignore",
+        ".secretlintrc.json",
+        ".github/workflows/ci.yml",
+        ".github/workflows/e2e.yml"
       ]
     },
     {
