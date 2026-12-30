@@ -45,13 +45,13 @@
         "results": [
           {
             "tier": "confirm",
-            "key": "tydal-rent-collected",
+            "key": "rent-collected",
             "state": "met",
             "basis": "0001899123-27-000023"
           },
           {
             "tier": "confirm",
-            "key": "ai-cloud-margin-positive-2q",
+            "key": "ai-cloud-margin-2q",
             "state": "met",
             "basis": "0001899123-27-000023"
           },

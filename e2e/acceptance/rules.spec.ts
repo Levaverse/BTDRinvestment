@@ -19,6 +19,17 @@ async function decisionOn(r: Run, date: string): Promise<Row & { results: Result
   return d;
 }
 const result = (d: { results: Result[] }, tier: string, key: string) => d.results.find((x) => x.tier === tier && x.key === key);
+/**
+ * E1b 第二轮返修（l2，G2-g4-08，RK-030，发起人照推荐批准追加）：Run.scenario 只核对 HTTP 200，某一步的任务抛错也照样 200。
+ * 这一步里这个任务的记录由 runner 写（produced_by 为 foundation.run-cycle）、成功跑完（status ok、有结束时刻）；
+ * 重复运行的第二轮、只看"没有建议""没有红线"的反例都先核对这一条，任务失败时空结果不能算通过。
+ */
+async function ranOk(r: Run, step: string, job = "rules.decide"): Promise<void> {
+  const j = await r.jobIn(step, job);
+  expect(j.status, `${step} ${job}`).toBe("ok");
+  expect(j.produced_by, `${step} ${job}`).toBe("foundation.run-cycle");
+  expect(j.finished_at, `${step} ${job}`).toBeTruthy();
+}
 
 test("rules:scout-buy 场景先锋仓齐备：结论为买先锋仓第一笔，比例 10%，逐条列出依据；去掉 V-13 记录则不买，依据写 V-13 未完成", async ({ run }) => {
   const withV13 = await run.child("v13");
@@ -101,17 +112,27 @@ test("rules:red-flags R1 到 R4 各一个场景，都停买，不会自动恢复
   expect(r3Flags.map((f) => f.code)).toEqual(["R3"]);
   expect((await r3.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
   await r3.scenario("rules-red-flags", { variant: "R3-only", step: "day-2" });
+  // E1b 第二轮返修（l2，G2-g4-03，RK-030，发起人照推荐批准追加）：第二天真的重算过——rules.decide 成功跑完，
+  // 当天决策的红线里已经没有 R3（更正后的现金流让 R3 不再成立）；第一天的决策里有 R3。跳过第二天、或沿用更正前现金流的实现在这里失败。
+  await ranOk(r3, "day-1");
+  await ranOk(r3, "day-2");
+  expect(((await decisionOn(r3, "2027-01-05")).red_flags as string[]).filter((f) => /R3/.test(String(f)))).not.toEqual([]);
+  expect(((await decisionOn(r3, "2027-01-06")).red_flags as string[]).filter((f) => /R3/.test(String(f)))).toEqual([]);
   expect((await r3.rows("red_flags")).filter((f) => f.produced_by === "rules.decide").map((f) => f.code)).toEqual(["R3"]);
   expect((await r3.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
   expect((await r3.rows("state_events")).filter((e) => e.kind === "resume")).toEqual([]);
   const exempt = await run.child("exempt");
   await exempt.scenario("rules-red-flags", { variant: "exempt" });
+  // E1b 第二轮返修（l2，G2-g4-08 举一反三）："没有红线"的反例先核对两天的 rules.decide 都成功跑完。
+  for (const step of ["day-1", "day-2"]) await ranOk(exempt, step);
   expect(await exempt.rows("red_flags")).toEqual([]);
   expect((await exempt.rows("system_state"))[0]).toMatchObject({ pause_level: "none" });
 });
 
 test("rules:red-flag-ack 恢复后，同一依据第二天不再触发；出现新依据再次停买", async ({ run }) => {
   await run.scenario("rules-red-flag-ack");
+  // E1b 第二轮返修（l2，G2-g4-08 举一反三）："同一依据不再触发"是空结果，先核对 rules.decide 成功跑完。
+  await ranOk(run, "main");
   expect((await run.rows("system_state"))[0]).toMatchObject({ pause_level: "none" });
   expect((await run.rows("red_flags")).filter((f) => f.produced_by === "rules.decide")).toEqual([]);
   const fresh = await run.child("new-basis");
@@ -140,10 +161,36 @@ test("rules:red-flag-ack 恢复后，同一依据第二天不再触发；出现�
   expect(freshEvents.filter((e) => e.kind === "resume" && e.to_value === "none")).toHaveLength(1);
   expect(freshEvents.filter((e) => e.kind === "pause" && e.to_value === "buy" && e.produced_by === "rules.decide")).toHaveLength(1);
   expect((await resumedFresh.rows("red_flags")).filter((f) => f.produced_by === "rules.decide" && f.basis === "0001899123-27-000031")).toHaveLength(1);
+
+  // E1b 第二轮返修（l2，G2-g4-04，发起人照推荐批准追加）：上面的 new-basis 把新披露预置在恢复之前，恢复和再停买在同一步。
+  // 追加两步证明（plan 2.4"恢复时记下已知晓的红线……有新依据才重新触发"）：第一步只有原依据和已核验的恢复指令，恢复后正常；
+  // 第二步才灌入发布时刻晚于恢复的新披露和事实（0001899123-27-000032），由 rules.decide 以新依据写停买事件。
+  const later = await run.child("resume-then-new");
+  await later.scenario("rules-red-flag-ack-resume", { variant: "resume-then-new-basis", step: "resume" });
+  await ranOk(later, "resume");
+  const laterCommand = (await later.read()).refs["@resume-verified"];
+  expect((await later.rows("commands")).find((c) => c.id === laterCommand)).toMatchObject({ kind: "resume", verify_status: "verified", exec_status: "done" });
+  const [resumedState] = await later.rows("system_state");
+  expect(resumedState).toMatchObject({ pause_level: "none" });
+  expect(resumedState?.acknowledged_flags).toEqual(expect.arrayContaining([expect.objectContaining({ flag: "R4", basis: "0001899123-27-000022" })]));
+  expect((await later.rows("state_events")).filter((e) => e.produced_by !== "fixture" && e.kind === "pause")).toEqual([]);
+  expect((await later.rows("red_flags")).filter((f) => f.produced_by === "rules.decide")).toEqual([]);
+  await later.scenario("rules-red-flag-ack-resume", { variant: "resume-then-new-basis", step: "new-disclosure" });
+  await ranOk(later, "new-disclosure");
+  expect((await later.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
+  const laterEvents = (await later.rows("state_events")).filter((e) => e.produced_by !== "fixture");
+  const laterResume = laterEvents.filter((e) => e.kind === "resume" && e.command_id === laterCommand && e.to_value === "none");
+  const laterPause = laterEvents.filter((e) => e.kind === "pause" && e.to_value === "buy" && e.produced_by === "rules.decide");
+  expect(laterResume).toHaveLength(1);
+  expect(laterPause).toHaveLength(1);
+  expect(new Date(String(laterPause[0]?.at)).getTime()).toBeGreaterThan(new Date(String(laterResume[0]?.at)).getTime());
+  expect((await later.rows("red_flags")).filter((f) => f.produced_by === "rules.decide").map((f) => f.basis)).toEqual(["0001899123-27-000032"]);
 });
 
 test("rules:once-a-day 同一天重复运行只有一条结论", async ({ run }) => {
   await run.scenario("rules-once-a-day");
+  // E1b 第二轮返修（l2，G2-g4-08）：两轮都真的跑过且成功；第二轮失败时第一轮的决策照样满足唯一性，不能算通过。
+  for (const step of ["first", "again"]) await ranOk(run, step);
   expect((await run.rows("decisions")).filter((d) => day(d.decision_date) === "2027-01-05")).toHaveLength(1);
   // 地基返修 a5 F30：这唯一的一条结论由 rules.decide 写入（decisionOn 同时核对 produced_by 和规则版本）。
   await decisionOn(run, "2027-01-05");
@@ -169,6 +216,16 @@ test("rules:current-no-buy 场景 2026-12 真实读数：结论不买，逐条�
     expect(result(d, tier, key), `${tier} ${key}`).toMatchObject({ state: "unmet" });
     expect(result(d, tier, key)?.basis, `${tier} ${key}`).toBeTruthy();
   }
+  // E1b 第二轮返修（l2，G2-g4-06，发起人照推荐：保留 CR-007 数值，追加期间与来源）：三项读数出自同一份 V-6 记录——
+  // 2026 年第三季度（CR-007 第 3 条"2026 年第三季度经营现金流"），数据截止 2026-09-30，同一个披露编号；
+  // 升级仓的流动比率、股本同比两条依据指向这份披露。
+  const V6 = "0001899123-26-000090";
+  for (const key of ["current_ratio", "share_growth_yoy_pct", "operating_cash_ex_prepayments_usd"]) {
+    const rows = facts.filter((f) => f.fact_key === key && f.status === "confirmed");
+    expect(rows.map((f) => [f.period, day(f.as_of), f.accession]), key).toEqual([["2026-Q3", "2026-09-30", V6]]);
+  }
+  for (const key of ["current-ratio", "share-growth"]) expect(String(result(d, "upgrade", key)?.basis), key).toContain(V6);
+  await ranOk(run, "main");
 });
 
 test("rules:scout-second 第一笔成交满 28 天前不买，之后 10 个交易日内买，再之后不买；期间有红线、低价增发、价格超过上限或条款撤回都不买", async ({ run }) => {
@@ -182,6 +239,16 @@ test("rules:scout-second 第一笔成交满 28 天前不买，之后 10 个交�
     const r = await run.child(variant);
     await r.scenario("rules-scout-second", { variant });
     expect((await decisionOn(r, "2027-02-02")).conclusion, variant).toBe("no-buy");
+  }
+  // E1b 第二轮返修（l2，G2-g4-07，发起人照推荐批准追加）：上面两个否决变体引用的是第一笔成交（2027-01-05）之前就公布的披露。
+  // 追加成交之后、第二笔判断之前才公布的低价增发和条款撤回（plan 2.2"期间有……低价增发……或条款撤回都不买"），各自只引入对应的否决事实。
+  for (const [variant, key, accession] of [["offering-after-fill", "no-large-low-offering", "0001899123-27-000035"], ["terms-withdrawn-after-fill", "terms-unchanged", "0001899123-27-000036"]] as const) {
+    const r = await run.child(variant);
+    await r.scenario("rules-scout-second", { variant });
+    const d = await decisionOn(r, "2027-02-02");
+    expect(d.conclusion, variant).toBe("no-buy");
+    expect(result(d, "scout-2", key), variant).toMatchObject({ state: "unmet" });
+    expect(String(result(d, "scout-2", key)?.basis), variant).toContain(accession);
   }
   const cap = await run.child("cap");
   await cap.scenario("rules-scout-second-cap");
@@ -219,6 +286,8 @@ test("rules:sell-scout 浮亏 49.9% 不建议，50% 建议；红线出现建议�
   const proposals = async (variant: string) => {
     const r = await run.child(variant);
     await r.scenario("rules-sell-scout", { variant });
+    // E1b 第二轮返修（l2，G2-g4-08）：先核对这一轮 rules.decide 成功跑完，任务失败时"没有建议"不算通过。
+    await ranOk(r, "main");
     return (await r.rows("sell_proposals")).filter((p) => p.produced_by === "rules.decide");
   };
   expect(await proposals("loss-49-9")).toEqual([]);
@@ -234,6 +303,8 @@ test("rules:sell-others 从未站上 10 周均线的不因均线建议卖；站�
   const proposals = async (variant: string) => {
     const r = await run.child(variant);
     await r.scenario("rules-sell-others", { variant });
+    // E1b 第二轮返修（l2，G2-g4-08）：同上。
+    await ranOk(r, "main");
     return (await r.rows("sell_proposals")).filter((p) => p.produced_by === "rules.decide" && p.tier === "confirm");
   };
   expect(await proposals("never-above")).toEqual([]);
@@ -284,4 +355,17 @@ test("rules:replay 历史回放输出每个触发日；同样输入两次结果�
   for (const early of ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15"]) expect(lateDates, early).not.toContain(early);
   expect(lateSecond.details.triggers).toEqual(lateFirst.details.triggers);
   expect(lateFirst.details.triggers).not.toEqual(first.details.triggers);
+  // E1b 第二轮返修（l2，G2-g4-05，RK-030，发起人照推荐批准追加）：上面两个场景的必需事实都早于第一个趋势确认日，
+  // 按整段结束时刻读事实的回放照样能过。追加只把一项必需事实（经营现金流实质改善）的发布时间延后到 2027-01-23（周六）的对照，
+  // 行情沿用 rules-replay：发布之前（2027-01-11 到 01-22）没有触发，发布后的第一个交易日 2027-01-25 才有；两轮一致（W-07 factsForRules 按 cutoff 截止）。
+  const lateFact = await run.child("late-fact");
+  await lateFact.scenario("rules-replay-late-fact");
+  const factFirst = await lateFact.jobIn("first", "rules.replay");
+  const factSecond = await lateFact.jobIn("second", "rules.replay");
+  expect([factFirst.status, factSecond.status]).toEqual(["ok", "ok"]);
+  for (const job of [factFirst, factSecond]) expect(job.produced_by).toBe("foundation.run-cycle");
+  const factDates = (factFirst.details.triggers as Array<{ date: string; tier: string }>).map((t) => t.date);
+  expect(factDates).toContain("2027-01-25");
+  for (const early of ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15", "2027-01-19", "2027-01-20", "2027-01-21", "2027-01-22"]) expect(factDates, early).not.toContain(early);
+  expect(factSecond.details.triggers).toEqual(factFirst.details.triggers);
 });
