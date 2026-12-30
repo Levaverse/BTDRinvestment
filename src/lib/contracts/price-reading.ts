@@ -5,6 +5,8 @@ import { day, dec, DecimalString, IsoDate, Scope, unavailable, type Unavailable 
 // PriceReading：prices 提供，rules、console 使用（W-05）。表 price_readings 由 prices 自己的迁移建（plan 3.1），
 // 至少要有这些列：scope、produced_by、trading_day（date，按范围唯一）、close_primary、close_secondary、source_primary、source_secondary、
 // usable（boolean）、high_13w、ma_10w、ma_10m、breakout、weekly_signal、monthly_signal（boolean）、reason。
+// 同一份迁移里的 price_bars（E1b 第二轮收尾，G2-g6-06）至少要有：scope、produced_by、trading_day（date）、source（text，取值同 source_primary、
+// source_secondary）、adj_close（numeric，按最近一次运行时的复权口径），按 (scope, source, trading_day) 唯一；拆合股后整体改写，不追加第二份。
 export const PriceReadingSchema = z.object({
   scope: Scope,
   tradingDay: IsoDate,

@@ -73,6 +73,15 @@ test("prices:split 场景拆合股：历史价整体重算，不误报突破", a
   expect(old).toHaveLength(1);
   expect(old[0]).toMatchObject({ usable: true, produced_by: "prices.daily" });
   expect(num(old[0]?.close_primary)).toBeCloseTo(0.3, 2);
+  // E1b 第二轮收尾（G2-g6-06 的 price_bars 一半，最少列见 src/lib/contracts/price-reading.ts 开头）：第一步写下旧口径的日线。
+  type Bar = Record<string, unknown> & { source: string; trading_day: string };
+  const barsOld = ((await two.rows("price_bars")) as Bar[]).filter((x) => dayOf(x) === "2027-01-08");
+  expect(barsOld.length).toBeGreaterThan(0);
+  expect(new Set(barsOld.map((x) => x.source)).size).toBe(barsOld.length);
+  for (const b of barsOld) {
+    expect(b.produced_by).toBe("prices.daily");
+    expect(num(b.adj_close)).toBeCloseTo(0.3, 2);
+  }
   await two.scenario("prices-split", { variant: "two-step", step: "after-split" });
   const after = (await two.rows("price_readings")) as Reading[];
   expect(after).toHaveLength(new Set(after.map(dayOf)).size);
@@ -83,6 +92,12 @@ test("prices:split 场景拆合股：历史价整体重算，不误报突破", a
   expect(today).toMatchObject({ usable: true, weekly_signal: false, produced_by: "prices.daily" });
   expect(num(today?.close_primary)).toBeCloseTo(3.0, 2);
   expect(num(today?.high_13w)).toBeCloseTo(3.0, 2);
+  // price_bars 同样整体改写：同一来源同一交易日只有一条，2027-01-08 已按新口径变成 3.00，来源个数不变。
+  const bars = (await two.rows("price_bars")) as Bar[];
+  expect(bars).toHaveLength(new Set(bars.map((x) => `${x.source}|${dayOf(x)}`)).size);
+  const barsNew = bars.filter((x) => dayOf(x) === "2027-01-08");
+  expect(new Set(barsNew.map((x) => x.source))).toEqual(new Set(barsOld.map((x) => x.source)));
+  for (const x of barsNew) expect(num(x.adj_close)).toBeCloseTo(3.0, 2);
   for (const step of ["before-split", "after-split"]) expect((await two.jobIn(step, "prices.daily")).status, step).toBe("ok");
 });
 
