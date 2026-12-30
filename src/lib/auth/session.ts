@@ -193,13 +193,29 @@ export class RunClosedError extends Error {
 }
 
 /**
+ * 调用方事务不是 read committed：admitAccountTx 拒绝登记（R1-F20）。repeatable read、serializable 的计数用事务开头的快照，
+ * 等到咨询锁之后也看不到先拿锁的事务已提交的新增，会凭旧的 399 放进第 401 个；宁可这次登录失败，也不超上限。
+ */
+export class AdmissionIsolationError extends Error {
+  constructor(level: string) {
+    super(`admit-needs-read-committed:${level}`);
+    this.name = "AdmissionIsolationError";
+  }
+}
+
+/**
  * 在调用方的事务里判断并登记（plan 2.9、Q10）：先按范围取事务级咨询锁，计数和新增串行进行，
  * 两个新账号同时到也不会一起读到 399 而突破 400 的上限（第三次审查 F11）。已有账号不受上限影响。
+ * R1-F20（审查欠账一轮）：锁只在 read committed 下管用（锁之后的每条语句取新快照），所以取锁后先核对隔离级别，不是就抛
+ * AdmissionIsolationError、不登记；计数与新增合成一条带条件的插入（名额没满才插），不再是先数再插两条语句。
+ * 两条连接的并发证明见 admit-concurrency.test.ts（CI 的 PostgreSQL 上实跑）。
  * e2e- 范围若已登记为运行，要求它仍是 active，并以 for share 锁住登记行，清理开始（改成 cleaning）要等这个事务结束；
  * 已在清理或清理完的运行抛 RunClosedError，不往已清理的范围里写 privy_accounts（a4 审计 F10，plan 3.1、6.1 S-03）。
  */
 export async function admitAccountTx(db: Queryable, scope: string, userId: string): Promise<boolean> {
   await db.query("select pg_advisory_xact_lock(hashtextextended('privy-accounts:' || $1, 0))", [scope]);
+  const level = (await db.query<{ level: string }>("select current_setting('transaction_isolation') as level")).rows[0]?.level ?? "unknown";
+  if (level !== "read committed") throw new AdmissionIsolationError(level);
   if (isE2eScope(scope)) {
     const run = await db.query<{ status: string }>("select status from e2e_runs where scope = $1 for share", [scope]);
     const status = run.rows[0]?.status;
@@ -207,13 +223,12 @@ export async function admitAccountTx(db: Queryable, scope: string, userId: strin
   }
   const seen = await db.query("select 1 from privy_accounts where scope = $1 and privy_user_id = $2", [scope, userId]);
   if (seen.rows.length > 0) return true;
-  const count = await db.query<{ n: string }>("select count(*)::text as n from privy_accounts where scope = $1", [scope]);
-  if (Number(count.rows[0]?.n ?? "0") >= ACCOUNT_CAP) return false;
-  await db.query(
-    "insert into privy_accounts (scope, produced_by, privy_user_id) values ($1, 'foundation.login', $2) on conflict (scope, privy_user_id) do nothing",
-    [scope, userId],
+  const inserted = await db.query(
+    "insert into privy_accounts (scope, produced_by, privy_user_id) select $1, 'foundation.login', $2 " +
+      "where (select count(*) from privy_accounts where scope = $1) < $3 on conflict (scope, privy_user_id) do nothing returning 1",
+    [scope, userId, ACCOUNT_CAP],
   );
-  return true;
+  return inserted.rows.length > 0;
 }
 
 // ── E1b 第二轮返修（l1）：G2-g3-03、G2-g7-06 ──

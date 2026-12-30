@@ -42,7 +42,7 @@ jobs:
       # 地基返修（审查预跑 r13 F2，G2-g3-03、G2-g7-06）：网页写入与清理的双连接并发用例只在设了 TEST_POSTGRES_URL 时跑（PGlite 只有一个会话），
       # verify 那一步没设、会跳过，所以和权限测试一起在服务容器上实跑；--no-file-parallelism：每次建库都先清掉上一次的 schema 和角色。
       - name: 权限测试与双连接并发测试（PostgreSQL 服务容器）
-        run: corepack pnpm exec vitest run src/lib/db/rls.test.ts src/lib/db/run-gate-concurrency.test.ts --no-file-parallelism
+        run: corepack pnpm exec vitest run src/lib/db/rls.test.ts src/lib/db/run-gate-concurrency.test.ts src/lib/auth/admit-concurrency.test.ts --no-file-parallelism
         env:
           TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: corepack pnpm secrets

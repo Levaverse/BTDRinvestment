@@ -21,6 +21,9 @@ vi.mock("@/lib/db/server", () => ({
       query: async <R,>(text: string) => {
         sql.push(text.trim().split(/\s+/).slice(0, 2).join(" "));
         if (text.includes("from e2e_runs")) return { rows: (runStatus ? [{ status: runStatus }] : []) as R[], rowCount: runStatus ? 1 : 0 };
+        // R1-F20：登记前核对事务隔离级别；计数与新增合成一条带条件的插入，名额没满时返回插入的那一行。
+        if (text.includes("transaction_isolation")) return { rows: [{ level: "read committed" }] as R[], rowCount: 1 };
+        if (text.startsWith("insert into privy_accounts")) return { rows: [{ inserted: 1 }] as R[], rowCount: 1 };
         if (text.includes("count(*)")) return { rows: [{ n: "0" }] as R[], rowCount: 1 };
         return { rows: [] as R[], rowCount: 0 };
       },
