@@ -1,11 +1,10 @@
-import Decimal from "decimal.js";
 import { getAddress, isAddress } from "viem";
 import { isoInstant } from "@/lib/contracts/common";
 import { Deferred } from "@/lib/runner/types";
 import { EgressBlockedError } from "../http";
 import type { Transport } from "../transport";
 import { parseJson, UnscriptedRequestError } from "../transport";
-import { checkReceipt, hexToNumber, hexToUsdc, mergePages, parseChainId, parseTransfersPage, TRANSFER_TOPIC, type TransferCandidate } from "./parse";
+import { checkReceipt, hexToNumber, hexToUsdc, mergePages, parseChainId, parseTransfersPage, TRANSFER_TOPIC, type TransferCandidate, usdcAmount } from "./parse";
 
 // 公链适配器（W-24）：每条链只用一家服务商（Alchemy，CR-004）。
 // 找转账（plan 3.1）：先把认领窗口换成区块范围——按区块时间做插值查找（每两步夹一步二分，保证收敛）：
@@ -92,8 +91,9 @@ export function createChain(transports: (chainId: number) => Transport | null, o
       // 金额按 USDC 的六位小数规范化后再比（"500.00" 与 "500.000000" 是同一个数，审查建议 R2-F19）；写法不对或超过六位小数就不查。
       let amount: string | undefined;
       if (q.amount !== undefined) {
-        if (!/^\d+(\.\d{1,6})?$/.test(q.amount)) return { ok: false, reason: "unavailable" };
-        amount = new Decimal(q.amount).toFixed(6);
+        const normal = usdcAmount(q.amount);
+        if (normal === null) return { ok: false, reason: "unavailable" };
+        amount = normal;
       }
       const chain = await checkChain(q.chainId);
       if (!chain.ok) return chain;

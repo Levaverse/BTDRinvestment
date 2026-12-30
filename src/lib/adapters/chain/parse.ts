@@ -17,6 +17,15 @@ export function hexToUsdc(hex: unknown, decimals = 6): string | null {
   return new Decimal(BigInt(hex).toString()).div(new Decimal(10).pow(decimals)).toFixed(decimals);
 }
 
+/**
+ * 调用方给的 USDC 金额统一按六位小数规范化后再比（审查建议 R2-F19 及举一反三）："500"、"500.00"、"500.000000" 是同一个数；
+ * 写法不对（负数、科学计数、空白、空串）或超过六位小数（USDC 付不出来）返回 null，由各处给明确的拒绝结果，不按字符串全等比较。
+ */
+export function usdcAmount(v: unknown): string | null {
+  if (typeof v !== "string" || !/^\d+(\.\d{1,6})?$/.test(v)) return null;
+  return new Decimal(v).toFixed(6);
+}
+
 /** CH-02：链编号是十六进制字符串。 */
 export const parseChainId = (result: unknown): number | null => hexToNumber(result);
 
@@ -84,6 +93,8 @@ export function checkReceipt(
 ): ReceiptVerdict {
   if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) return "unverifiable";
   if (!isAddress(expected.usdc) || !isAddress(expected.to)) return "unverifiable";
+  const value = usdcAmount(expected.value);
+  if (value === null) return "unverifiable";
   const r = receipt as { status?: unknown; logs?: unknown; transactionHash?: unknown; blockNumber?: unknown };
   if (typeof r.transactionHash !== "string" || r.transactionHash.toLowerCase() !== expected.hash.toLowerCase()) return "unverifiable";
   if (hexToNumber(r.blockNumber) !== expected.blockNumber) return "unverifiable";
@@ -105,7 +116,7 @@ export function checkReceipt(
     const topics = Array.isArray(log.topics) ? log.topics : [];
     return (
       typeof log.address === "string" && isAddress(log.address) && getAddress(log.address) === getAddress(expected.usdc) &&
-      topics[0] === TRANSFER_TOPIC && topicAddress(topics[2]) === getAddress(expected.to) && hexToUsdc(log.data) === expected.value
+      topics[0] === TRANSFER_TOPIC && topicAddress(topics[2]) === getAddress(expected.to) && hexToUsdc(log.data) === value
     );
   };
   return pool.some(matches) ? "match" : "mismatch";
@@ -114,12 +125,13 @@ export function checkReceipt(
 /** 旧接口：只回答"对得上没有"，不区分对不上和读不清（新代码用 checkReceipt）。 */
 export function receiptConfirms(receipt: unknown, expected: { usdc: string; to: string; value: string }): boolean {
   const r = receipt as { status?: unknown; logs?: unknown };
-  if (r?.status !== "0x1" || !Array.isArray(r.logs) || !isAddress(expected.usdc) || !isAddress(expected.to)) return false;
+  const value = usdcAmount(expected.value);
+  if (r?.status !== "0x1" || !Array.isArray(r.logs) || !isAddress(expected.usdc) || !isAddress(expected.to) || value === null) return false;
   return (r.logs as Array<Record<string, unknown>>).some((log) => {
     const topics = Array.isArray(log?.topics) ? log.topics : [];
     return (
       typeof log?.address === "string" && isAddress(log.address) && getAddress(log.address) === getAddress(expected.usdc) &&
-      topics[0] === TRANSFER_TOPIC && topicAddress(topics[2]) === getAddress(expected.to) && hexToUsdc(log.data) === expected.value
+      topics[0] === TRANSFER_TOPIC && topicAddress(topics[2]) === getAddress(expected.to) && hexToUsdc(log.data) === value
     );
   });
 }
@@ -157,7 +169,8 @@ export type PayoutJudgement = {
 };
 /** 付款单与转账共有的三项：收款地址、链编号、USDC 合约。调用方从付款单（payout_address、chain_id、usdc_contract）和这次查询的链、合约填，三项都必填。 */
 type PayoutSide = { to: string; chainId: number; usdc: string };
-const PAYOUT_AMOUNT = /^\d+(\.\d+)?$/;
+/** 应付金额最多六位小数（R2-F19 举一反三）：多出的位数 USDC 付不出来，按少付生成的补付单也付不出去，判 unreadable。 */
+const PAYOUT_AMOUNT = /^\d+(\.\d{1,6})?$/;
 const readableAddress = (v: unknown): v is string => typeof v === "string" && isAddress(v);
 const readableChain = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 /** 付款单和转账的每一项都在、写法读得出（第七轮审查 F2）。 */

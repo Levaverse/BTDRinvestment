@@ -5,7 +5,7 @@ import { Deferred } from "@/lib/runner/types";
 import { EgressBlockedError } from "../http";
 import { mockTransport, type Transport } from "../transport";
 import { createChain, MAX_TRANSFER_PAGES } from "./index";
-import { TRANSFER_TOPIC as TRANSFER_TOPIC_FOR_TEST } from "./parse";
+import { checkReceipt, judgePayoutDetail, receiptConfirms, TRANSFER_TOPIC as TRANSFER_TOPIC_FOR_TEST } from "./parse";
 
 // 公链适配器：翻页（审查返修 R1-F6/R2-F10）、按区块范围查（第二次审查 F8）、整个窗口是否最终确认（F7）、候选缺字段（F6）。
 const TO = "0x00000000000000000000000000000000000000b0";
@@ -253,6 +253,29 @@ describe("金额写法（审查建议 R2-F19）", () => {
   });
   it("写法不对或超过六位小数：不查，不可用", async () => {
     for (const amount of ["500.0000001", "-1", "5e2", ""]) expect(await find(amount), amount).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  // R2-F19 举一反三（审查欠账一轮）：同一适配器里另外几处金额比较——回执核对按调用方给的金额比、付款核对的应付金额——也按六位小数规范化，
+  // 写法不对或超过六位小数的明确拒绝（回执判"读不清"/不确认，付款核对判 unreadable），不因写法不同得到不同结果。
+  const receipt = script[`rpc eth_getTransactionReceipt:${H}`].body.result;
+  const expected = (value: string) => ({ usdc: USDC, to: TO, value, hash: H, blockNumber: 0x3c, logIndex: 0 });
+  it("回执核对：500、500.00、500.000000 都对得上；超过六位小数或写法不对判读不清", () => {
+    for (const value of ["500", "500.00", "500.000000"]) {
+      expect(checkReceipt(receipt, expected(value)), value).toBe("match");
+      expect(receiptConfirms(receipt, { usdc: USDC, to: TO, value }), value).toBe(true);
+    }
+    expect(checkReceipt(receipt, expected("500.5")), "金额不同").toBe("mismatch");
+    for (const value of ["500.0000001", "-500", "5e2", " 500", ""]) {
+      expect(checkReceipt(receipt, expected(value)), value).toBe("unverifiable");
+      expect(receiptConfirms(receipt, { usdc: USDC, to: TO, value }), value).toBe(false);
+    }
+  });
+  it("付款核对：应付金额超过六位小数判 unreadable，不按少付生成付不出去的补付单", () => {
+    const side = { to: TO, chainId: 8453, usdc: USDC };
+    const payout = (amount: string) => ({ ...side, amount, createdAt: "2027-01-05T15:00:00Z" });
+    const transfer = { ...side, value: "500.000000", blockTime: "2027-01-05T15:10:00Z" };
+    for (const amount of ["500", "500.00", "500.000000"]) expect(judgePayoutDetail(payout(amount), transfer).verdict, amount).toBe("paid");
+    expect(judgePayoutDetail(payout("500.0000001"), transfer)).toEqual({ verdict: "mismatch", reason: "unreadable", applies: false, topup: null });
   });
 });
 
