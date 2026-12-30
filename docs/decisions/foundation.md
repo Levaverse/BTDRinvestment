@@ -262,3 +262,15 @@
 - **G3-c-02 不在部署上另起进程**，改为交付门禁：`notify` 交付时 `src/features/notify/` 下要有经 `runStepsWithRestart` 跑 `notify-fallback` `restart` 步的单测。撤回：删 `scenarios-e1b3.test.ts` 里的门禁一组；要真换进程，另立条目改调试入口与 runner 的分工。
 - **G3-c-03 一次性库登记写在当前 schema 的注释里**（`btdr:w05-disposable db=<库名> schema=<schema>`），装表不要求登记，只有删表核对。撤回：删 `--register` 和删表 SQL 里的登记核对（回到只看生产 schema、角色与表标记）。
 - **G3-c-04 只给 `price_bars` 放宽读回到 2000 行**，其余表仍 500，不加排序。撤回：`READ_BACK_LIMIT` 改回空对象。
+
+## 地基返修（答复落地，2026-12-30，可撤回）
+
+发起人 2026-12-30 对 `docs/stage0-report.md`"E1b 第二轮返修 / 需要你决定"第 1、2 条的答复：**照推荐，都不推翻计划**（推翻已有答案：否）。计划、`docs/changes.md` 都不改；契约补充见 `docs/wiring.md`"地基返修（答复落地，2026-12-30）"。
+
+- **答复 1：确认报价的有效期保留 120 秒，不改 runner 的轮次**（plan 2.6 第 8 项）。`CONFIRM_QUOTE_MAX_AGE_SECONDS`、`latestConfirmQuote` 都不动；契约补充写明 `trading` 每轮经现有出口（`job_runs.details.confirmQuote`）写一条带采集时刻的报价，网页按点确认那一刻的服务端时间判新鲜，超过 120 秒不收，页面提示"报价超过 2 分钟，请稍后再试"这一类意思。
+  - 小决定：这句提示文案归 `console`，地基不往 `e2e/support/labels.md` 加项、不改锁定用例；要锁成名称表的一项，在报告里写成建议的 CR（见报告"答复落地"一节）。撤回：删契约补充"确认报价的有效期"一条，回到报告的"需要你决定"；要改成 360 秒，另开 CR 改 plan 2.6 第 8 项后只改那一个常量。
+- **答复 2：退款付款单由发起人承担提现费；补付单不再收第二次**（plan 2.8、2.9 没写，属补充口径）。新开导出 `payOutForPayoutSheet` 与口径表 `PAYOUT_FEE_BEARER`，`payOutForPayout`、`payOutForPayoutOnChain` 签名、行为都不变；`holder-ledger-fee.test.ts` 证明三种单的过账结果。
+  - 小决定一：付款单种类、金额、赎回编号从 `payouts` 这一行读，不信调用方传入；赎回单的提现费取 `redemptionSettlement` 快照，读不出或结算记录不属于这位持有人就 `payout-mismatch`。撤回：改回由调用方传 `withdrawFee`（即直接用 `payOutForPayoutOnChain`）。
+  - 小决定二：发起人承担的提现费从发起人的**可用**转进**已付出**（`holder = owner`、`kind = pay_out`、`ref = payout-fee:<付款单编号>:<交易编号>`），不加流水种类、不加迁移：plan 2.8 CR-002 的"已付出（付款和退款，含提现费）"要含这笔钱，子账户合计才对得上。发起人可用不够时整笔拒绝 `insufficient`、跟投人一侧也不写，`follow` 记失败、下一轮再核。撤回：删发起人一侧那一段（提现费不进账本，对账时由发起人手工说明差额）。
+  - 小决定三：**补付这次提现实际收的提现费也记在发起人名下**。答复只定了"跟投人不再收第二次"，但交易所对补付那次提现照收手续费，已付出要含它，跟投人一侧又不能扣，只能是发起人；少付本来也是发起人付款时造成的。撤回：`PAYOUT_FEE_BEARER.topup` 不变（跟投人一侧仍为 0），对 `topup` 跳过发起人一侧的过账。
+  - 小决定四：实际提现费 `actualWithdrawFee` 由调用方传（登记凭证时那条链的 W-15 `NetworkConfig.withdrawFee`），为 0 时不写发起人流水；赎回单不用它（以结算快照为准，网络费在结算后变了也不追补跟投人）。撤回：改为另读交易所的提现记录里的实际手续费（要新的适配器出口，属地基变更）。

@@ -1,0 +1,145 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Queryable } from "@/lib/db/types";
+import {
+  credit, holdForReview, moveToPayable, PAYOUT_FEE_BEARER, payOutForPayoutSheet, readLedger, resolveReview, settleRedemptionLedger,
+} from "@/lib/ledger/holder-ledger";
+import { createTestDb, type TestDb } from "@/lib/testing/pglite";
+
+// 地基返修（答复落地，2026-12-30）：发起人对"退款付款单、补付单的提现费由谁承担"照推荐答复——
+// 退款单由发起人承担（不扣跟投人），补付单不再收第二次（同一笔只扣一次，已含在原付款单的快照里）。
+// 这里在 PGlite 里按真实表结构证明 payOutForPayoutSheet 对三种付款单的过账结果。
+let db: TestDb;
+beforeAll(async () => {
+  db = await createTestDb("test");
+}, 120_000);
+afterAll(() => db.close());
+const w = <T,>(fn: (q: Queryable) => Promise<T>) => db.as("test_worker", fn, { viewer: "system" });
+const P = "foundation.test";
+const A = "00000000-0000-4000-8000-0000000005a1";
+const B = "00000000-0000-4000-8000-0000000005b1";
+const R = "00000000-0000-4000-8000-0000000005e1";
+const base = (scope: string, holder: string, ref: string) => ({ scope, holder, ref, reason: "fixture", lockVersion: 1, producedBy: P });
+const row = async (q: Queryable, scope: string, holder: string) => (await readLedger(q, scope)).find((r) => r.holder === holder);
+const sheet = (q: Queryable, scope: string, id: string, kind: "redemption" | "refund" | "topup", amount: string, redemptionId: string | null = null) =>
+  q.query(
+    "insert into payouts (id, scope, produced_by, payout_address, chain_id, usdc_contract, amount, status, kind, redemption_id) values ($1, $2, 'fixture', 'payout-test', 8453, 'contract-test', $3, 'awaiting_chain', $4, $5)",
+    [id, scope, amount, kind, redemptionId],
+  );
+const pay = (scope: string, holder: string, payoutId: string, txHash: string, transferred: string, actualWithdrawFee = "1.00") =>
+  ({ scope, holder, payoutId, chainId: 8453, txHash, transferred, actualWithdrawFee, lockVersion: 1, producedBy: "follow.payouts" });
+const moves = async (q: Queryable, scope: string) =>
+  (await q.query<{ holder: string; ref: string; amount: string }>("select holder, ref, amount::text as amount from holder_ledger_moves where scope = $1 and kind = 'pay_out' order by ref", [scope])).rows;
+const tx = (n: string) => "0x" + n.repeat(32);
+
+// plan 2.9 例：A 本金 500、所得 650.00、提现费 1.00 → 发起人得 30.00，应付 619.00；A 的赎回应付在结算后是 620.00（应付 + 提现费）。
+async function settledRedemption(q: Queryable, s: string) {
+  await credit(q, { ...base(s, "owner", "dep-o"), amount: "1000" });
+  await credit(q, { ...base(s, A, "dep-a"), amount: "650" });
+  await moveToPayable(q, { ...base(s, A, "sale-a"), amount: "650" });
+  await settleRedemptionLedger(q, { scope: s, follower: A, redemptionId: R, proceeds: "650.00", principal: "500.00", withdrawFee: "1.00", withdrawMultiple: "0.01", lockVersion: 1, producedBy: "follow.redemptions", at: new Date("2027-03-05T15:00:00Z") });
+}
+
+describe("答复落地 W-33、W-29 payOutForPayoutSheet：提现费按付款单种类由谁承担", () => {
+  it("口径表：赎回单由跟投人承担（取结算快照），退款单、补付单由发起人承担", () => {
+    expect(PAYOUT_FEE_BEARER).toEqual({ redemption: "follower", refund: "owner", topup: "owner" });
+  });
+
+  it("赎回付款单：跟投人一侧记付款单金额 + 结算记录里的提现费快照，不看这次实际提现费；发起人一侧不动；重跑 duplicate", async () => {
+    await w(async (q) => {
+      const s = "e2e-fee-red";
+      await settledRedemption(q, s);
+      const id = "00000000-0000-4000-8000-0000000005c1";
+      await sheet(q, s, id, "redemption", "619.00", R);
+      expect(await payOutForPayoutSheet(q, pay(s, A, id, tx("d1"), "619.00", "1.50")))
+        .toEqual({ applied: true, posted: "620.000000", kind: "redemption", followerFee: "1.000000", ownerFee: "0.000000" });
+      expect(await payOutForPayoutSheet(q, pay(s, A, id, tx("d1"), "619.00", "1.50"))).toMatchObject({ applied: false, duplicate: true, posted: "620.000000" });
+      expect(await row(q, s, A)).toMatchObject({ payable: "0.000000", paidOut: "620.000000" });
+      expect(await row(q, s, "owner")).toMatchObject({ available: "1030.000000", paidOut: "0.000000" });
+      expect(await moves(q, s)).toEqual([{ holder: A, ref: `payout:${id}:${tx("d1")}`, amount: "620.000000" }]);
+    });
+  });
+
+  it("赎回少付 0.01 后的补付单：跟投人一侧只记 0.01（提现费不再收第二次），合计仍是 620.00；补付这次的实际提现费记在发起人名下", async () => {
+    await w(async (q) => {
+      const s = "e2e-fee-red-topup";
+      await settledRedemption(q, s);
+      const orig = "00000000-0000-4000-8000-0000000005c2";
+      const top = "00000000-0000-4000-8000-0000000005c3";
+      await sheet(q, s, orig, "redemption", "619.00", R);
+      // 少付：只记实际核销的 618.99 + 快照里的提现费 1.00。
+      expect(await payOutForPayoutSheet(q, pay(s, A, orig, tx("d2"), "618.99"))).toMatchObject({ applied: true, posted: "619.990000", followerFee: "1.000000", ownerFee: "0.000000" });
+      expect(await row(q, s, A)).toMatchObject({ payable: "0.010000", paidOut: "619.990000" });
+      await sheet(q, s, top, "topup", "0.01", R);
+      expect(await payOutForPayoutSheet(q, pay(s, A, top, tx("d3"), "0.01", "1.00")))
+        .toEqual({ applied: true, posted: "0.010000", kind: "topup", followerFee: "0.000000", ownerFee: "1.000000" });
+      expect(await payOutForPayoutSheet(q, pay(s, A, top, tx("d3"), "0.01", "1.00"))).toMatchObject({ applied: false, duplicate: true });
+      // 跟投人：同一笔赎回只扣一次提现费，合计已付出 620.00 = 应付 619.00 + 提现费 1.00。
+      expect(await row(q, s, A)).toMatchObject({ payable: "0.000000", paidOut: "620.000000" });
+      // 发起人：可用 1030.00 − 补付那次的提现费 1.00，已付出 1.00（plan 2.8 CR-002：已付出含提现费）。
+      expect(await row(q, s, "owner")).toMatchObject({ available: "1029.000000", paidOut: "1.000000" });
+      expect(await moves(q, s)).toEqual([
+        { holder: "owner", ref: `payout-fee:${top}:${tx("d3")}`, amount: "1.000000" },
+        { holder: A, ref: `payout:${orig}:${tx("d2")}`, amount: "619.990000" },
+        { holder: A, ref: `payout:${top}:${tx("d3")}`, amount: "0.010000" },
+      ]);
+    });
+  });
+
+  it("退款付款单：跟投人一侧只记退款金额（不扣提现费），实际提现费由发起人承担；少付后的补付单同样不扣跟投人；重跑 duplicate", async () => {
+    await w(async (q) => {
+      const s = "e2e-fee-refund";
+      await credit(q, { ...base(s, "owner", "dep-o"), amount: "1000" });
+      await holdForReview(q, { ...base(s, B, "dep-b"), amount: "300" });
+      await resolveReview(q, { ...base(s, B, "dep-b"), amount: "300", outcome: "refund" });
+      const ref1 = "00000000-0000-4000-8000-0000000005d1";
+      const ref2 = "00000000-0000-4000-8000-0000000005d2";
+      const top = "00000000-0000-4000-8000-0000000005d3";
+      await sheet(q, s, ref1, "refund", "200.00");
+      await sheet(q, s, ref2, "refund", "100.00");
+      expect(await payOutForPayoutSheet(q, pay(s, B, ref1, tx("e1"), "200.00", "1.00")))
+        .toEqual({ applied: true, posted: "200.000000", kind: "refund", followerFee: "0.000000", ownerFee: "1.000000" });
+      expect(await payOutForPayoutSheet(q, pay(s, B, ref1, tx("e1"), "200.00", "1.00"))).toMatchObject({ applied: false, duplicate: true, posted: "200.000000" });
+      // 第二张退款少付 0.01：跟投人一侧只记 99.99，发起人记这次的提现费；补付单 0.01 不扣跟投人，补付这次的提现费也记在发起人名下。
+      expect(await payOutForPayoutSheet(q, pay(s, B, ref2, tx("e2"), "99.99", "0.80"))).toMatchObject({ applied: true, posted: "99.990000", followerFee: "0.000000", ownerFee: "0.800000" });
+      await sheet(q, s, top, "topup", "0.01");
+      expect(await payOutForPayoutSheet(q, pay(s, B, top, tx("e3"), "0.01", "0.80"))).toMatchObject({ applied: true, posted: "0.010000", kind: "topup", followerFee: "0.000000", ownerFee: "0.800000" });
+      // 跟投人：退回的正好是 300.00，一分提现费都没扣。
+      expect(await row(q, s, B)).toMatchObject({ payable: "0.000000", pendingReview: "0.000000", paidOut: "300.000000" });
+      // 发起人：三次提现的提现费 1.00 + 0.80 + 0.80 = 2.60，从可用转进已付出。
+      expect(await row(q, s, "owner")).toMatchObject({ available: "997.400000", paidOut: "2.600000" });
+      expect((await moves(q, s)).filter((x) => x.holder === "owner")).toEqual([
+        { holder: "owner", ref: `payout-fee:${ref1}:${tx("e1")}`, amount: "1.000000" },
+        { holder: "owner", ref: `payout-fee:${ref2}:${tx("e2")}`, amount: "0.800000" },
+        { holder: "owner", ref: `payout-fee:${top}:${tx("e3")}`, amount: "0.800000" },
+      ]);
+    });
+  });
+
+  it("实际提现费为 0：发起人一侧不写流水；两边都要写的单在任何一边被拒时整笔不写", async () => {
+    await w(async (q) => {
+      const s = "e2e-fee-reject";
+      await credit(q, { ...base(s, "owner", "dep-o"), amount: "0.50" });
+      await holdForReview(q, { ...base(s, B, "dep-b"), amount: "300" });
+      await resolveReview(q, { ...base(s, B, "dep-b"), amount: "300", outcome: "refund" });
+      const zero = "00000000-0000-4000-8000-0000000005f1";
+      const poor = "00000000-0000-4000-8000-0000000005f2";
+      const red = "00000000-0000-4000-8000-0000000005f3";
+      await sheet(q, s, zero, "refund", "100.00");
+      await sheet(q, s, poor, "refund", "100.00");
+      // 赎回单的赎回还没结算：取不到提现费快照。
+      await sheet(q, s, red, "redemption", "50.00", "00000000-0000-4000-8000-0000000005ef");
+      expect(await payOutForPayoutSheet(q, pay(s, B, zero, tx("f1"), "100.00", "0"))).toMatchObject({ applied: true, posted: "100.000000", ownerFee: "0.000000" });
+      expect((await moves(q, s)).filter((x) => x.holder === "owner")).toEqual([]);
+      // 发起人可用 0.50 不够付 1.00 的提现费：整笔拒绝，跟投人一侧也不写。
+      await expect(payOutForPayoutSheet(q, pay(s, B, poor, tx("f2"), "100.00", "1.00"))).rejects.toMatchObject({ code: "insufficient" });
+      await expect(payOutForPayoutSheet(q, pay(s, B, red, tx("f3"), "50.00"))).rejects.toMatchObject({ code: "payout-mismatch" });
+      // 付款单读不到；交易编号、金额写法不对。
+      await expect(payOutForPayoutSheet(q, pay(s, B, "00000000-0000-4000-8000-0000000005ff", tx("f4"), "100.00"))).rejects.toMatchObject({ code: "payout-mismatch" });
+      await expect(payOutForPayoutSheet(q, pay(s, B, poor, "0x12", "100.00"))).rejects.toMatchObject({ code: "bad-amount" });
+      await expect(payOutForPayoutSheet(q, pay(s, B, poor, tx("f5"), "100.00", "-1"))).rejects.toMatchObject({ code: "bad-amount" });
+      expect(await row(q, s, B)).toMatchObject({ payable: "200.000000", paidOut: "100.000000" });
+      expect(await row(q, s, "owner")).toMatchObject({ available: "0.500000", paidOut: "0.000000" });
+      expect(await moves(q, s)).toEqual([{ holder: B, ref: `payout:${zero}:${tx("f1")}`, amount: "100.000000" }]);
+    });
+  });
+});

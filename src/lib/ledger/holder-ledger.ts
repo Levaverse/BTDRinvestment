@@ -400,7 +400,8 @@ export async function settleRedemptionLedger(
 //     同一张单已按另一笔交易过账、或这笔交易已过账给另一张单，拒绝 payout-mismatch，什么都不写。
 //   - 不核销的凭证（错地址、错链、错币种、早于付款单、读不出）不调用，不写流水。
 //   - 应付不够（会变负）整笔拒绝 insufficient。
-// 提现费快照：赎回付款单取 redemptionSettlement 的 withdrawFee；退款单、补付单的提现费由谁承担计划没写（报告记 need_decision），调用方按决定后的值传。
+// 提现费快照：赎回付款单取 redemptionSettlement 的 withdrawFee；退款单、补付单跟投人一侧按 0（发起人 2026-12-30 答复，退款单与补付单的实际提现费
+// 由发起人承担，见文件末尾 payOutForPayoutSheet，它从付款单读种类、两边一起记）。
 export async function payOutForPayout(
   db: Queryable,
   m: { scope: string; holder: string; payoutId: string; txHash: string; sheetAmount: string; transferred: string; withdrawFee: string; lockVersion: number | null; producedBy: string },
@@ -472,6 +473,62 @@ export async function payOutForPayoutOnChain(
     return { ...result, posted };
   } catch (error) {
     await db.query("rollback to savepoint holder_ledger_payout_chain");
+    throw error;
+  }
+}
+
+// ── 地基返修（答复落地，2026-12-30）：退款付款单、补付单的提现费 ──
+// 发起人 2026-12-30 对报告"E1b 第二轮返修 / 需要你决定"第 2 条照推荐答复（推翻已有答案：否；计划 2.8、2.9 没写，属补充口径）：
+//   - 赎回付款单（kind = redemption）：提现费由跟投人承担，取这笔赎回结算记录（redemptionSettlement）的 withdrawFee 快照，从他的应付里扣；
+//   - 退款付款单（kind = refund）：款没投出去，不扣跟投人——跟投人一侧只记付款单金额（提现费按 0），这次提现交易所实际收的提现费由发起人承担，
+//     从发起人的可用转进已付出（plan 2.8 CR-002"已付出（付款和退款，含提现费）"：手续费仍要记进已付出，账实才对得上）；
+//   - 补付单（kind = topup）：同一笔赎回或退款只扣跟投人一次（已含在原付款单的快照里），补付单跟投人一侧提现费按 0；
+//     补付这次提现实际收的提现费同样由发起人承担（地基小决定，见 docs/decisions/foundation.md"答复落地"）。
+// 付款单的种类、金额、赎回编号都从 payouts 这一行读，不信调用方自称；跟投人一侧经 payOutForPayoutOnChain 过账（规则、拒绝码都与它相同），
+// 发起人一侧在同一个保存点里记 pay_out、ref = payout-fee:<付款单编号>:<交易编号（小写）>、holder = owner：可用 → 已付出。
+// 两边要么都写要么都不写：发起人可用不够付提现费（insufficient）、赎回单没有读得出的结算记录（payout-mismatch）都整笔拒绝。重跑两边都 duplicate。
+// payOutForPayout、payOutForPayoutOnChain 原样保留（签名、行为都不变）；follow.payouts 核销凭证时改用这个出口。
+export type PayoutSheetKind = "redemption" | "refund" | "topup";
+export const PAYOUT_FEE_BEARER: Readonly<Record<PayoutSheetKind, "follower" | "owner">> = { redemption: "follower", refund: "owner", topup: "owner" };
+const OWNER_FEE_PREFIX = "payout-fee:";
+
+export async function payOutForPayoutSheet(
+  db: Queryable,
+  m: { scope: string; holder: string; payoutId: string; chainId: number; txHash: string; transferred: string; actualWithdrawFee: string; lockVersion: number | null; producedBy: string },
+): Promise<MoveResult & { posted: string; kind: PayoutSheetKind; followerFee: string; ownerFee: string }> {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(m.txHash) || !m.payoutId) throw new LedgerRejected("bad-amount", "交易编号要是 0x + 64 位十六进制，付款单编号不能为空");
+  for (const x of [m.transferred, m.actualWithdrawFee]) if (!amountOk(x)) throw new LedgerRejected("bad-amount", "金额要是不超过 6 位小数的非负十进制字符串");
+  const tx = m.txHash.toLowerCase();
+  await db.query("savepoint holder_ledger_payout_sheet");
+  try {
+    const sheet = (await db.query<{ kind: string; amount: string; redemption_id: string | null }>(
+      "select kind, amount::text as amount, redemption_id::text as redemption_id from payouts where scope = $1 and id::text = $2",
+      [m.scope, m.payoutId],
+    )).rows[0];
+    if (!sheet || !(sheet.kind in PAYOUT_FEE_BEARER)) throw new LedgerRejected("payout-mismatch", `付款单 ${m.payoutId} 读不到，或种类读不出`);
+    const kind = sheet.kind as PayoutSheetKind;
+    let followerFee = "0";
+    if (PAYOUT_FEE_BEARER[kind] === "follower") {
+      const s = sheet.redemption_id ? await redemptionSettlement(db, m.scope, sheet.redemption_id) : null;
+      if (!s || s.status !== "settled" || s.follower !== m.holder) throw new LedgerRejected("payout-mismatch", `赎回付款单 ${m.payoutId} 没有这位持有人读得出的结算记录，取不到提现费快照`);
+      followerFee = s.withdrawFee;
+    }
+    const ownerFee = PAYOUT_FEE_BEARER[kind] === "owner" ? m.actualWithdrawFee : "0";
+    const result = await payOutForPayoutOnChain(db, {
+      scope: m.scope, holder: m.holder, payoutId: m.payoutId, chainId: m.chainId, txHash: m.txHash,
+      sheetAmount: sheet.amount, transferred: m.transferred, withdrawFee: followerFee, lockVersion: m.lockVersion, producedBy: m.producedBy,
+    });
+    if (new Decimal(ownerFee).gt(0)) {
+      await apply(
+        db, "pay_out",
+        { scope: m.scope, holder: "owner", ref: `${OWNER_FEE_PREFIX}${m.payoutId}:${tx}`, reason: `提现费由发起人承担：${kind} 付款单 ${m.payoutId}`, lockVersion: m.lockVersion, producedBy: m.producedBy },
+        ownerFee, "0", "available = available - $4::numeric, paid_out = paid_out + $4::numeric", [ownerFee],
+      );
+    }
+    await db.query("release savepoint holder_ledger_payout_sheet");
+    return { ...result, kind, followerFee: fx6(followerFee), ownerFee: fx6(ownerFee) };
+  } catch (error) {
+    await db.query("rollback to savepoint holder_ledger_payout_sheet");
     throw error;
   }
 }
