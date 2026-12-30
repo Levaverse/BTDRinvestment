@@ -1268,3 +1268,94 @@ E1c follow 实跑提出（主副本 `local/ref/follow/foundation-asks.md` 第一
 - 2026-12-30：按发起人定的新审查规则，把 6 条 P2/P3（r13-F3、R1-F21、R1-F23、R1-F22、R11-F5、R3-F17）转为欠账，登记在 `docs/review-risks.md` 的 RK-037 到 RK-042。撤回办法：把它们改回挡住合并，在本轮修完。
 - 2026-12-30：欠账行按发起人给的写法登记。"来源""采纳""最迟关闭"三栏和 RK-037 的状态"已修待核对"，不在 `docs/review-risks.md` 规则 6 列的取值里。撤回办法：发起人要求按规则 6 的取值改写时，"采纳"改为"已改计划"、"最迟关闭"改为"F2"、RK-037 在审查确认前写"未关闭"。
 - 2026-12-30：R1-F20 选"调用方事务不是 read committed 就拒绝登记"，没有另建名额计数表。计数表要新迁移、新表的行级策略，还要改清理时的计数同步，范围大，撤回也难。撤回办法：删掉 `admitAccountTx` 里的隔离级别核对，改回原来先数再插的两条语句（咨询锁保留）。
+
+## E1c
+
+档位是高保障（`docs/tier.md`），E1c 至少要验证 2 个板块。这一次在一次性测试库上用 `node .ai/bin/ref-verify.mjs run` 实跑了 3 个板块，都是 `counted=yes`，退出码 0。登记已照手册 E1c 第 8 步写进 `e2e/support/required-tests.json`：这 3 个板块实际验证的用例（`result.json` 的 `verifiedCases`）共 62 条，`verified.state` 改为 `reference`；同一板块的 `at`、`impl`、`evidence`、`cases` 完全相同；`skip` 的 3 条仍是 `unverified`。登记之外，代码、spec、夹具、场景一处都没改。第 5 节的列表是 E1c 之前写的；现在还是 `unverified` 的业务用例有 54 条：第 5 节里另外 5 个板块的全部用例，加上下面"skip"里的 3 条。
+
+### 选了哪几个板块、为什么
+
+- **rules**、**trading**：计划第 0 节（`docs/plan.md` 第 20 行）写明"E1c 用参考实现验证 `rules` 和 `trading`"。
+- **follow**：计划 3.2"护栏：谁来装，怎么证明"一表里"锁定验收、交付开关"一行（CR-002）要求另验 `follow` 的批准、赎回和付款核对。这次验证的用例里有 `follow:approve`、`follow:redeem-sign`、`follow:redeem-once`、`follow:redeem-cash`、`follow:payout-verify`，变异里有 M-02（批准）、M-09（赎回）、M-13（付款核对）。
+- **console**：先前照 `ref-verify.mjs suggest` 的建议做过，这次不计入，登记里仍全部是 `unverified`。
+
+### 结果
+
+三个板块的 `base` 都是 `02429c22b2c241f5c27bf3aa728564cd90cccc74`（`stage-0` 头，这次登记的上一个提交）。`impl` 是参考实现提交，在不推送的候选分支 `ref/<板块>` 上。反例由另一家模型写（Codex CLI，openai 家族；参考实现是 anthropic 家族写的），补丁经它只读核对。下面注明了几条最后一版没有再经它核对的。
+
+| 板块 | `impl`（ref-plan.json 的 head） | REF-VERIFY 末行（原样） |
+|---|---|---|
+| rules | `6219a12a098550463554eeb5341404e7b406bfc5` | `REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes` |
+| trading | `a4123eba7c04db05b4c4aa00f62518a176fe66b2` | `REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes` |
+| follow | `1a5c72423cc929e343a275a667685688377d18eb` | `REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes` |
+
+正例：三个板块验证的用例在桌面、手机两个视口都通过（rules 18/18、trading 26/26、follow 18/18）。
+
+### 每个变异的结果（取自 `result.json`）
+
+每个变异都在目标用例上、在桌面和手机两个视口里被抓到（`caught`）。没有 `survived`、`wrong-failure`、`inconclusive`。
+
+**rules**（8 个，全部 caught）
+
+| 编号 | 错法 | 目标用例 | 结果 |
+|---|---|---|---|
+| M-01 | 确认仓只分配 20%，规定是 40% | `rules:confirm-buy` | caught（desktop、mobile） |
+| M-02 | 收盘价比防追高上限高 0.01，仍判买入 | `rules:chase-cap` | caught（desktop、mobile） |
+| M-03 | 唯一的停买红线因更正披露消失后，不经确认和动态码就自动解除停买 | `rules:red-flags` | caught（desktop、mobile） |
+| M-04 | 确认恢复后把整条红线永久当作已知晓，新披露再触发也不停买 | `rules:red-flag-ack` | caught（desktop、mobile） |
+| M-05 | V-13 没完成，但实际利率低于 9.5% 时仍判先锋仓买入 | `rules:scout-buy` | caught（desktop、mobile） |
+| M-06 | 租金实收待核实时按已到账算，判确认仓买入 | `rules:confirm-each-missing` | caught（desktop、mobile） |
+| M-07 | 买入窗口到期后自动开下一轮 | `rules:window` | caught（desktop、mobile） |
+| M-09 | 先锋仓浮亏恰好 50% 时不建议卖出 | `rules:sell-scout` | caught（desktop、mobile） |
+
+**trading**（7 个，全部 caught）
+
+| 编号 | 错法 | 目标用例 | 结果 |
+|---|---|---|---|
+| M-01 | 买入成交后漏扣手续费 | `trading:buy` | caught（desktop、mobile） |
+| M-03 | 合并仓位手续费分摊一律向下取到分（0.17 记成 0.16） | `trading:pool-allocation` | caught（desktop、mobile） |
+| M-04 | 交易密钥开了提现权限，拦住下单但漏发风险通知 | `trading:permissions` | caught（desktop、mobile） |
+| M-06 | 跟投人赎回成交后，连发起人名下的股数也一起扣 | `trading:redeem-sell` | caught（desktop、mobile） |
+| M-08 | 连续两个交易日下单被拒，仍允许交易 | `trading:two-failures` | caught（desktop、mobile） |
+| M-09 | 参考价跌破确认价 98% 后作废原确认，但没有生成新的卖出建议 | `trading:sell-denied` | caught（desktop、mobile） |
+| M-11 | 交易所已受理买单，中断重启后换编号再发一张 | `trading:crash-restart` | caught（desktop、mobile） |
+
+**follow**（6 个，全部 caught）
+
+| 编号 | 错法 | 目标用例 | 结果 |
+|---|---|---|---|
+| M-01 | 跟投人 A 能经接口读到跟投人 B 的数据 | `follow:auth` | caught（desktop、mobile） |
+| M-02 | 只开通短信验证的申请人也进了批准名单 | `follow:approve` | caught（desktop、mobile） |
+| M-04 | 窗口内有两笔同额转账时自动挑一笔确认到账 | `follow:claim` | caught（desktop、mobile） |
+| M-06 | 实际到账 499.50，仍按登记的 500.00 计入本金 | `follow:moved-in` | caught（desktop、mobile） |
+| M-09 | 赎回后新本金快照覆盖旧快照 | `follow:redeem-cash` | caught（desktop、mobile） |
+| M-13 | 改地址生成新付款单后，原付款单仍可付款 | `follow:payout-verify` | caught（desktop、mobile） |
+
+**反例表里有、这次没跑的**（没进 `ref-plan.json`，所以不在 `result.json` 里；理由取自本机 `local/ref/<板块>/mutations-notes.md`）：
+- rules M-08（同一天另存多条决策）：地基的 `decisions` 有 `unique (scope, decision_date)`，在 rules 的可写路径里写不出这个错。
+- trading M-07（有未处理的暂停指令仍发单）：地基的 `placeOrder` 发请求前会再判一次暂停，在 trading 的可写路径里写不出这个错。trading M-02、M-05、M-10、M-12：补丁重写了三次，核对仍认为改动多于反例，没有纳入这一轮。
+- follow M-05（一笔转账两条登记都确认）：地基唯一索引 `follow_claims_tx_once` 挡住了，写不出。follow M-07：参考实现没有做 `follow.lock`，目标用例也在 skip 里。follow M-08：原用例抓不到，已由地基返修 `a1bc99c` 加强 `follow:redeem-sign`，这一轮没有重做这个补丁。follow M-03、M-10、M-11、M-12：最近一次核对仍认为改动多于反例，没有纳入。
+- **最后一版没再经另一家核对的补丁**：rules M-03 是"权限"类唯一的反例；trading M-11 是"持久化"类唯一的反例，M-01 第三次核对被退回后只改了一行。这三条为保住覆盖而按核对意见最小重写，新版没有再请 Codex 核对。
+
+### skip 的理由（取自 `ref-plan.json`，这几条在登记里保持 `unverified`）
+
+| 用例 | 理由 |
+|---|---|
+| `trading:follow-chain` | `needs-db:`：`price_readings` 表要等 prices 的迁移；follow 等上游任务和 W-35 到 W-37 都还没交付 |
+| `trading:full-chain` | `other:`：disclosures、facts、prices、rules、notify 的任务都还没交付（jobs-not-delivered） |
+| `follow:lock` | `other:`：截止那一步要真实的 `rules.decide`，rules 还是占位；参考实现没有做 `follow.lock` |
+
+rules 没有 skip。
+
+### 运行环境
+
+候选代码在服务器 agent 账户下运行，用的是 Neon 一次性分支 e1c-20261230（E1c 结束后删除）。候选树都在主副本的 `local/ref/<板块>/tree`，分支 `ref/<板块>` 没有推送、没有合并。`result.json` 只留在本机，不进仓库；E2 动作 8a、8d 用 `main` 上固定提交的 `required-tests.mjs status` 拿它核对这里的登记。
+
+### 验证
+
+本机在 `02429c2` 加这次登记和本节的树上跑：
+- `corepack pnpm acceptance`：`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=72`、`SPEC-LINT files=43 findings=0`。72 条 = 地基 18 条 + 业务 54 条。
+- `node .ai/bin/required-tests.mjs check`：`REQUIRED-TESTS ok cases=134 unverified=72`，退出码 0。
+- `corepack pnpm verify` 全绿：typecheck、lint 通过；102 个测试文件（101 个通过、1 个整份跳过），1679 条通过、5 条跳过，跳过的和上一节"审查欠账与这一轮的返修"里写的一样。
+- 登记与 `HEAD` 逐字段比过：除 rules、trading、follow 那 62 条的 `verified`，`required-tests.json` 别的字段都没变。
+- 没有推送，没有用 GitHub 写命令。代码、`e2e/acceptance/**`、夹具、场景、`package.json`、`pnpm-lock.yaml`、`.ai/`、`.github/` 都没改。

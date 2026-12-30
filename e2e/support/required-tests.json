@@ -1573,10 +1573,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1615,10 +1636,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1657,10 +1699,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1698,10 +1761,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1739,10 +1823,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1780,10 +1885,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1822,10 +1948,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1864,10 +2011,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1905,10 +2073,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1946,10 +2135,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -1988,10 +2198,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -2029,10 +2260,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -2071,10 +2323,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -2112,10 +2385,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -2156,10 +2450,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -2200,10 +2515,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -2243,10 +2579,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -2283,10 +2640,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=02429c22b2c2 head=6219a12a0985 cases=18 verified=18 skipped=0 pass=18 mutations=8 caught=8 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "6219a12a098550463554eeb5341404e7b406bfc5",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
       }
     },
     {
@@ -2331,10 +2709,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2378,10 +2785,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2425,10 +2861,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2472,10 +2937,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2518,10 +3012,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2565,10 +3088,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2612,10 +3164,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2659,10 +3240,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2703,10 +3313,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2751,10 +3390,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2794,10 +3462,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2834,10 +3531,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2874,10 +3600,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2920,10 +3675,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -2964,10 +3748,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3008,10 +3821,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3052,10 +3894,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3093,10 +3964,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3139,10 +4039,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3188,10 +4117,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3234,10 +4192,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3280,10 +4267,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3386,10 +4402,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3433,10 +4478,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3483,10 +4557,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -3522,10 +4625,39 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=02429c22b2c2 head=a4123eba7c04 cases=28 verified=26 skipped=2 pass=26 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "a4123eba7c04db05b4c4aa00f62518a176fe66b2",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
       }
     },
     {
@@ -4955,10 +6087,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -4994,10 +6147,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5033,10 +6207,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5074,10 +6269,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5114,10 +6330,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5154,10 +6391,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5200,10 +6458,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5241,10 +6520,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5293,10 +6593,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5332,10 +6653,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5417,10 +6759,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5463,10 +6826,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5509,10 +6893,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5550,10 +6955,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5591,10 +7017,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5631,10 +7078,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5675,10 +7143,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     },
     {
@@ -5716,10 +7205,31 @@
         }
       ],
       "verified": {
-        "state": "unverified",
-        "at": null,
-        "by": null,
-        "evidence": null
+        "state": "reference",
+        "at": "02429c22b2c241f5c27bf3aa728564cd90cccc74",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=02429c22b2c2 head=1a5c72423cc9 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "1a5c72423cc929e343a275a667685688377d18eb",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
       }
     }
   ]
