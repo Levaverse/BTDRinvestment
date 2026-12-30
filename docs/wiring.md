@@ -207,6 +207,8 @@
 - `trading:follow-chain`：`follow.claims`、`console.commands`、`follow.commands`、`rules.decide`、`follow.lock`、`disclosures.scan`、`trading.recover`、`trading.buy`、`follow.redemptions`、`trading.redeem-sell`、`follow.payouts`，加上 W-35 到 W-37 三个网页入口；起点预置了 `price_readings`，另需 W-05 的表（见"跨板块接线"一节的 W-05 开跑前提）。
 - `follow:lock`（E1b 收尾，G-g2-02）：`close` 步只跑 `rules.decide`（W-08）。由它写出先锋仓第一笔买入决策，并在写这条决策的同一个事务里调用 `src/lib/contracts/follow.ts#closeLockOnFirstMet`（见"契约补充·跟投截止"）；场景预置的决策行代替不了（锁定用例核对决策确由 `rules.decide` 写、锁的 `decision_id` 与截止时刻和它一致）。`rules` 交付 `rules.decide` 之前，跑 `close` 步经调试入口回 400 `jobs-not-delivered:rules.decide`（按请求的那一步核对；别的步点名的 `follow` 任务同样要等 `follow` 交付）。
 
+**场景步骤的重启选项 `restart`**（E1b 第二轮 l3，G2-g5-03）：步骤写 `"restart": true` 表示这一步代表进程重启——之前各步留在进程内存、模块变量里的东西都不能带进来，只沿用数据库和已登记的运行范围（`src/lib/debug/scenario.ts` 的步骤格式；原来这个键会被当作未知键丢掉）。执行入口是单元测试设施 `src/lib/testing/restart.ts#runStepsWithRestart`：按顺序跑点名的步骤，遇到 `restart: true` 先 `vi.resetModules()` 再重新导入调试入口和全部任务，同一个测试库、同一个范围；`src/lib/testing/restart.test.ts` 用只放模块变量的计数和按库计数的对照证明它（普通的逐步调用下两者分不出来）。调试入口（`POST /api/debug/run`）每次请求本来就重建适配器、时钟、规则与引用，但部署上起不了新进程，所以 `notify:fallback` 的"重启后计数不丢"在部署上只能证明到这一层；持久化与否由 `notify` 的单元测试经 `runStepsWithRestart` 跑 `notify-fallback` 的 `restart` 步证明（锁定场景给这一步标 `restart: true` 是场景文件的追加，见 `docs/stage0-fixes/e1b2-l3.md`"需要别的线配合"）。
+
 ## 事实键
 
 `facts` 写进 `facts.fact_key` 的键，`rules` 的条件（`src/lib/policy/rules.v1.json` 的 `conditions` 与 `redFlags`）按这些键读。单位写进 `facts.unit`：`bool` 的值是 `true`/`false`，`pct` 是百分数（`8.20` 表示 8.20%），`usd` 是美元整数或两位小数，`ratio` 是比值，`date` 是 `YYYY-MM-DD`，`days`、`quarters`、`shares` 是整数。
