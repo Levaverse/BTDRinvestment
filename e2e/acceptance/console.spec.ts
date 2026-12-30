@@ -421,6 +421,11 @@ test("console:assign-transfer 跟投人页列出待核实的跟投登记和候�
   const tx = "0x" + "a2".repeat(32);
   const row = page.locator("main").locator("tr, li, section, article").filter({ hasText: "300.00" }).filter({ has: ui(page, "followers.assign") }).first();
   await expect(ui(row, "followers.assign")).toBeDisabled();
+  // E1b 第二轮收尾（E1c console 变异 M-18 没被抓到）：上面那条在填码之前断言，按钮因为没填码也是灰的，分不出"不选候选也能提交"。
+  // 先填好 6 位动态码、仍不选候选：按钮照样是灰的（这条登记有候选，按 W-31 只认候选，G2-g2-01）。原有的步骤与断言照旧。
+  // 用 wrongCode()：按钮灰不灰只看填没填、选没选，不看码对不对；这样不占用现在这个周期的码（每条用例最多一次 code()）。
+  await fillSecret(ui(row, "followers.code"), wrongCode());
+  await expect(ui(row, "followers.assign")).toBeDisabled();
   await row.getByLabel(tx).check();
   await fillSecret(ui(row, "followers.code"), code());
   await ui(row, "followers.assign").click();
