@@ -30,10 +30,10 @@ VERDICT: approve
 
 结论规则：
 - VERDICT: approve：findings 里没有 must。
-- VERDICT: changes：至少一条 must，每条 must 的 repro 都不为空。
+- VERDICT: changes：至少一条 must，每条 must 的 repro 都是能照抄执行的命令或测试名。只要有一条 must 的 repro 以"人工核对："开头，结论就写 human，不写 changes（更严清单"任一条不满足就给 changes"在这种情形下也按 human 写）。
 - VERDICT: human：只用于"必须你"、两种"做不了"（.ai/prompts/must-human.md），以及上面四类问题写不出会失败的 repro 时；summary 写要决定或核对什么。
 - risk 为 high 的 P1 建议项，gate 不能写 none。
-- 提示词里若有"已仲裁"一节，那些意见已被独立仲裁驳回，不要原样再提，除非给出新的、能失败的 repro。
+- 提示词里若有"已仲裁"一节，那些意见已被独立仲裁驳回，不要原样再提，除非给出新的、能失败的 repro；属于上面四类、只有新的人工证据的，按"人工核对："写 must，结论写 human。
 
 完整例子：
 
