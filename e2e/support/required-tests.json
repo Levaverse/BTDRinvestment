@@ -12,6 +12,11 @@
       "contracts": [],
       "routes": [
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -43,6 +48,11 @@
         {
           "call": 1,
           "url": "/login?run=e2e-local-sample"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -96,6 +106,11 @@
           "url": "/login?run=e2e-local-sample"
         },
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -137,6 +152,11 @@
         {
           "call": 1,
           "url": "/login?run=e2e-local-sample"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -183,6 +203,11 @@
       "contracts": [],
       "routes": [
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -211,6 +236,11 @@
       "intent": "plan",
       "contracts": [],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -241,6 +271,11 @@
       "contracts": [],
       "routes": [
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -269,6 +304,11 @@
       "intent": "plan",
       "contracts": [],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -299,6 +339,11 @@
       "contracts": [],
       "routes": [
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -328,6 +373,11 @@
       "contracts": [],
       "routes": [
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -356,6 +406,11 @@
       "intent": "plan",
       "contracts": [],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -391,6 +446,11 @@
       "contracts": [],
       "routes": [
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -419,6 +479,11 @@
       "intent": "plan",
       "contracts": [],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -449,6 +514,11 @@
       "contracts": [],
       "routes": [
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -477,6 +547,11 @@
       "intent": "plan",
       "contracts": [],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -507,6 +582,11 @@
       "contracts": [],
       "routes": [
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -535,6 +615,11 @@
       "intent": "plan",
       "contracts": [],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -565,6 +650,11 @@
       "contracts": [],
       "routes": [
         {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
@@ -594,9 +684,15 @@
       "contracts": [
         "W-01",
         "W-02",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -627,9 +723,15 @@
       "contracts": [
         "W-01",
         "W-02",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -660,9 +762,15 @@
       "contracts": [
         "W-01",
         "W-02",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -693,9 +801,15 @@
       "contracts": [
         "W-01",
         "W-02",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -726,9 +840,15 @@
       "contracts": [
         "W-01",
         "W-02",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -761,9 +881,15 @@
         "W-02",
         "W-03",
         "W-04",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -793,9 +919,15 @@
       "intent": "plan",
       "contracts": [
         "W-01",
-        "W-16"
+        "W-16",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -826,9 +958,15 @@
       "contracts": [
         "W-01",
         "W-04",
-        "W-16"
+        "W-16",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -861,9 +999,15 @@
         "W-03",
         "W-04",
         "W-14",
-        "W-16"
+        "W-16",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -893,9 +1037,15 @@
       "intent": "plan",
       "contracts": [
         "W-01",
-        "W-16"
+        "W-16",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -925,9 +1075,15 @@
       "intent": "plan",
       "contracts": [
         "W-01",
-        "W-16"
+        "W-16",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -957,9 +1113,15 @@
       "intent": "plan",
       "contracts": [
         "W-01",
-        "W-16"
+        "W-16",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -989,9 +1151,15 @@
       "intent": "plan",
       "contracts": [
         "W-01",
-        "W-16"
+        "W-16",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1022,9 +1190,15 @@
       "contracts": [
         "W-01",
         "W-06",
-        "W-17"
+        "W-17",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1055,9 +1229,15 @@
       "contracts": [
         "W-01",
         "W-06",
-        "W-17"
+        "W-17",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1088,9 +1268,15 @@
       "contracts": [
         "W-01",
         "W-06",
-        "W-17"
+        "W-17",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1121,9 +1307,15 @@
       "contracts": [
         "W-01",
         "W-06",
-        "W-17"
+        "W-17",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1154,9 +1346,15 @@
       "contracts": [
         "W-01",
         "W-06",
-        "W-17"
+        "W-17",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1187,9 +1385,15 @@
       "contracts": [
         "W-01",
         "W-06",
-        "W-17"
+        "W-17",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1220,9 +1424,15 @@
       "contracts": [
         "W-01",
         "W-06",
-        "W-17"
+        "W-17",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1254,9 +1464,15 @@
         "W-01",
         "W-04",
         "W-06",
-        "W-17"
+        "W-17",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1288,9 +1504,15 @@
         "W-01",
         "W-04",
         "W-06",
-        "W-17"
+        "W-17",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1320,12 +1542,19 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-04",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1355,12 +1584,19 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-04",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1390,12 +1626,19 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-04",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1425,11 +1668,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1459,11 +1709,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1493,11 +1750,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1531,9 +1795,15 @@
         "W-04",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1567,9 +1837,15 @@
         "W-05",
         "W-07",
         "W-10",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1599,11 +1875,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1633,11 +1916,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1671,9 +1961,15 @@
         "W-05",
         "W-07",
         "W-09",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1703,11 +1999,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1737,12 +2040,19 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-07",
         "W-09",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1772,11 +2082,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1806,13 +2123,21 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-04",
         "W-05",
         "W-07",
         "W-09",
-        "W-21"
+        "W-14",
+        "W-21",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1842,13 +2167,21 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-04",
         "W-05",
         "W-07",
         "W-09",
-        "W-21"
+        "W-14",
+        "W-21",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1878,13 +2211,20 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-07",
         "W-09",
         "W-14",
-        "W-21"
+        "W-21",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1916,9 +2256,15 @@
         "W-01",
         "W-05",
         "W-07",
-        "W-14"
+        "W-14",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1949,6 +2295,7 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-06",
         "W-08",
@@ -1957,9 +2304,15 @@
         "W-20",
         "W-22",
         "W-26",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -1990,6 +2343,7 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-06",
         "W-08",
@@ -1997,9 +2351,15 @@
         "W-15",
         "W-20",
         "W-22",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2030,6 +2390,7 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-06",
         "W-08",
@@ -2037,9 +2398,15 @@
         "W-15",
         "W-20",
         "W-22",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2070,15 +2437,23 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-06",
         "W-08",
         "W-14",
         "W-15",
         "W-20",
-        "W-22"
+        "W-22",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2115,9 +2490,16 @@
         "W-14",
         "W-15",
         "W-20",
-        "W-22"
+        "W-22",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2148,6 +2530,7 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-06",
         "W-08",
@@ -2155,9 +2538,15 @@
         "W-15",
         "W-20",
         "W-22",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2188,15 +2577,23 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-08",
         "W-14",
         "W-15",
         "W-20",
         "W-22",
-        "W-26"
+        "W-26",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2227,15 +2624,23 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-05",
         "W-08",
         "W-14",
         "W-15",
         "W-20",
-        "W-22"
+        "W-22",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2265,14 +2670,21 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-06",
         "W-08",
         "W-14",
         "W-15",
         "W-20",
-        "W-22"
+        "W-22",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2311,9 +2723,16 @@
         "W-14",
         "W-15",
         "W-20",
-        "W-22"
+        "W-22",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2343,13 +2762,20 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-04",
         "W-08",
         "W-15",
         "W-20",
-        "W-22"
+        "W-22",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2381,9 +2807,15 @@
         "W-01",
         "W-03",
         "W-04",
-        "W-15"
+        "W-15",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2415,9 +2847,15 @@
         "W-01",
         "W-03",
         "W-04",
-        "W-15"
+        "W-15",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2454,9 +2892,16 @@
         "W-14",
         "W-15",
         "W-20",
-        "W-22"
+        "W-22",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2487,13 +2932,20 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-08",
         "W-14",
         "W-15",
         "W-20",
-        "W-22"
+        "W-22",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2528,9 +2980,16 @@
         "W-04",
         "W-14",
         "W-15",
-        "W-22"
+        "W-22",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2565,9 +3024,16 @@
         "W-04",
         "W-14",
         "W-15",
-        "W-22"
+        "W-22",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2597,11 +3063,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-08",
         "W-15",
-        "W-22"
+        "W-22",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2632,15 +3105,22 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-10",
         "W-11",
         "W-14",
         "W-15",
         "W-22",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2671,15 +3151,25 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
+        "W-08",
+        "W-10",
+        "W-11",
         "W-14",
         "W-15",
         "W-20",
         "W-22",
         "W-26",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2710,15 +3200,22 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-14",
         "W-15",
         "W-22",
         "W-26",
         "W-27",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2748,15 +3245,23 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-04",
         "W-08",
         "W-14",
         "W-15",
         "W-20",
         "W-22",
-        "W-26"
+        "W-26",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2787,8 +3292,11 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-05",
+        "W-06",
+        "W-07",
         "W-08",
         "W-10",
         "W-14",
@@ -2804,9 +3312,15 @@
         "W-33",
         "W-35",
         "W-36",
-        "W-37"
+        "W-37",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2842,9 +3356,16 @@
         "W-15",
         "W-22",
         "W-26",
-        "W-27"
+        "W-27",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2875,15 +3396,23 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-10",
         "W-11",
         "W-14",
         "W-15",
         "W-21",
-        "W-22"
+        "W-22",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2914,6 +3443,7 @@
       "contracts": [
         "W-01",
         "W-02",
+        "W-03",
         "W-04",
         "W-08",
         "W-10",
@@ -2923,9 +3453,16 @@
         "W-20",
         "W-22",
         "W-26",
-        "W-27"
+        "W-27",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -2956,9 +3493,15 @@
       "contracts": [
         "W-01",
         "W-03",
-        "W-15"
+        "W-15",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3002,9 +3545,16 @@
         "W-17",
         "W-18",
         "W-20",
-        "W-22"
+        "W-22",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3034,7 +3584,8 @@
       "intent": "plan",
       "contracts": [
         "W-01",
-        "W-13"
+        "W-13",
+        "W-38"
       ],
       "routes": [
         {
@@ -3044,6 +3595,11 @@
         {
           "call": 2,
           "url": "/"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -3101,9 +3657,15 @@
         "W-08",
         "W-09",
         "W-13",
-        "W-19"
+        "W-19",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3133,10 +3695,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-02",
         "W-11",
-        "W-13"
+        "W-13",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3176,10 +3746,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-02",
         "W-11",
-        "W-13"
+        "W-13",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3219,10 +3797,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-02",
         "W-11",
-        "W-13"
+        "W-13",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3262,11 +3848,19 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-02",
         "W-04",
         "W-11",
-        "W-13"
+        "W-13",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3306,10 +3900,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-02",
         "W-11",
-        "W-13"
+        "W-13",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3349,11 +3951,19 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-02",
         "W-11",
         "W-13",
-        "W-14"
+        "W-14",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3394,9 +4004,16 @@
       "contracts": [
         "W-01",
         "W-11",
-        "W-13"
+        "W-13",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3438,10 +4055,18 @@
         "W-01",
         "W-02",
         "W-09",
+        "W-11",
         "W-13",
-        "W-21"
+        "W-21",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3478,9 +4103,16 @@
         "W-01",
         "W-03",
         "W-13",
-        "W-22"
+        "W-22",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3516,9 +4148,16 @@
       "contracts": [
         "W-01",
         "W-03",
-        "W-13"
+        "W-13",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3554,9 +4193,16 @@
       "contracts": [
         "W-01",
         "W-13",
-        "W-31"
+        "W-31",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3592,9 +4238,16 @@
       "contracts": [
         "W-01",
         "W-13",
-        "W-31"
+        "W-31",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3630,9 +4283,16 @@
       "contracts": [
         "W-01",
         "W-13",
-        "W-31"
+        "W-31",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3668,9 +4328,16 @@
       "contracts": [
         "W-01",
         "W-13",
-        "W-31"
+        "W-31",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3706,9 +4373,16 @@
       "contracts": [
         "W-01",
         "W-13",
-        "W-29"
+        "W-29",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3744,9 +4418,16 @@
       "contracts": [
         "W-01",
         "W-13",
-        "W-29"
+        "W-29",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3781,10 +4462,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-02",
         "W-11",
-        "W-13"
+        "W-13",
+        "W-36",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3825,9 +4514,15 @@
       "contracts": [
         "W-01",
         "W-04",
-        "W-18"
+        "W-18",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3859,9 +4554,15 @@
         "W-01",
         "W-04",
         "W-18",
-        "W-19"
+        "W-19",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3893,9 +4594,15 @@
         "W-01",
         "W-04",
         "W-11",
-        "W-18"
+        "W-18",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3928,9 +4635,16 @@
         "W-04",
         "W-07",
         "W-08",
-        "W-18"
+        "W-09",
+        "W-18",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3961,9 +4675,15 @@
       "contracts": [
         "W-01",
         "W-04",
-        "W-18"
+        "W-18",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -3994,10 +4714,17 @@
       "contracts": [
         "W-01",
         "W-04",
+        "W-08",
         "W-09",
-        "W-18"
+        "W-18",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4028,9 +4755,15 @@
       "contracts": [
         "W-01",
         "W-18",
-        "W-19"
+        "W-19",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4062,9 +4795,15 @@
         "W-01",
         "W-04",
         "W-18",
-        "W-19"
+        "W-19",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4096,9 +4835,15 @@
         "W-01",
         "W-04",
         "W-18",
-        "W-29"
+        "W-29",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4129,9 +4874,15 @@
       "contracts": [
         "W-01",
         "W-04",
-        "W-18"
+        "W-18",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4162,7 +4913,8 @@
       "contracts": [
         "W-01",
         "W-05",
-        "W-23"
+        "W-23",
+        "W-38"
       ],
       "routes": [
         {
@@ -4172,6 +4924,11 @@
         {
           "call": 4,
           "url": "/api/follow/followers/00000000-0000-0000-0000-000000000000"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -4208,9 +4965,15 @@
       "contracts": [
         "W-01",
         "W-23",
-        "W-32"
+        "W-32",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4241,9 +5004,15 @@
       "contracts": [
         "W-01",
         "W-05",
-        "W-23"
+        "W-23",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4275,9 +5044,16 @@
         "W-01",
         "W-04",
         "W-10",
-        "W-34"
+        "W-25",
+        "W-34",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4309,9 +5085,15 @@
         "W-01",
         "W-05",
         "W-23",
-        "W-28"
+        "W-28",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4343,9 +5125,15 @@
         "W-01",
         "W-03",
         "W-05",
-        "W-23"
+        "W-23",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4377,9 +5165,16 @@
         "W-01",
         "W-05",
         "W-23",
-        "W-30"
+        "W-30",
+        "W-37",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4414,11 +5209,18 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-05",
         "W-23",
-        "W-25"
+        "W-25",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4448,14 +5250,22 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-03",
         "W-04",
         "W-05",
         "W-10",
         "W-14",
         "W-23",
-        "W-24"
+        "W-24",
+        "W-35",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4491,9 +5301,15 @@
       "contracts": [
         "W-01",
         "W-05",
-        "W-24"
+        "W-24",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4526,11 +5342,18 @@
         "W-04",
         "W-05",
         "W-08",
+        "W-10",
         "W-14",
         "W-24",
-        "W-25"
+        "W-25",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4563,9 +5386,15 @@
         "W-04",
         "W-05",
         "W-10",
-        "W-25"
+        "W-25",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4597,9 +5426,16 @@
         "W-01",
         "W-05",
         "W-23",
-        "W-30"
+        "W-30",
+        "W-37",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4636,9 +5472,16 @@
         "W-01",
         "W-05",
         "W-23",
-        "W-30"
+        "W-30",
+        "W-37",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4676,9 +5519,15 @@
         "W-05",
         "W-08",
         "W-28",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4711,9 +5560,15 @@
         "W-05",
         "W-10",
         "W-14",
-        "W-28"
+        "W-28",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4745,9 +5600,15 @@
         "W-01",
         "W-15",
         "W-28",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
@@ -4779,12 +5640,18 @@
         "W-01",
         "W-15",
         "W-28",
-        "W-33"
+        "W-33",
+        "W-38"
       ],
       "routes": [
         {
           "call": 1,
           "url": "/api/follow/payouts/00000000-0000-0000-0000-000000000000"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -4816,9 +5683,16 @@
       "contracts": [
         "W-01",
         "W-10",
-        "W-24"
+        "W-24",
+        "W-33",
+        "W-38"
       ],
       "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
         {
           "extra": "/api/debug/run",
           "kind": "api",
