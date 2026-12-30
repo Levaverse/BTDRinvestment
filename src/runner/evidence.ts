@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { addTradingDays, easternDate } from "@/lib/calendar";
 import type { Queryable } from "@/lib/db/types";
+import { MISSED_JOB } from "@/lib/runner/missed";
 import { MODULE_IDS, type ModuleId } from "@/lib/runner/types";
 
 // admin.ts 收集门槛证据的两段逻辑，拆出来是为了能单测（admin.ts 一加载就执行命令）。没有副作用。
@@ -91,28 +92,51 @@ export async function cleanShadowDays(db: Queryable, scope: string, now: Date): 
 /**
  * 进 live 的试单证据（plan 1.3、2.8）：试单"通过"，并且最近一次对账成功、完成时间晚于试单记成"通过"的时间（第四次审查 F3：
  * 早于试单通过的那次对账证明不了卖出到账后账实相符）。之后又有一次对账没成功，就以最近那次为准，判为不一致。
+ * 第 12 轮审查 F2："最近一次"包括还没完成的：按最后动静的时间排（完成了按完成时间，没完成的按登记时间），所以登记得更晚、
+ * 还停在 pending（正在跑，或中断后停在那里）、crashed、deferred、skipped、failed 的那一次排在旧的成功前面，判为不一致；
+ * 时间相同时按没成功的算。原来只看有完成时间的记录，没完成的那次被排除，旧的成功照样放行。
+ * 举一反三：成功的那次之后，runner 停机或上一轮没跑完、漏掉了一个该跑对账的时刻（foundation.cycle 的漏跑行，`missed.ts`），
+ * 那一次对账也没成功，同样判为不一致；漏跑超过 7 天只记一行汇总（due 为空、带 truncatedBefore），按漏过对账算。
  */
+export const RECONCILE_JOB = "trading.reconcile";
 export async function trialEvidence(db: Queryable, scope: string): Promise<{ status: string | null; ledgerMatches: boolean }> {
   const trial = (await db.query<{ status: string; updated_at: Date | string }>("select status, updated_at from trial_runs where scope = $1 order by updated_at desc limit 1", [scope])).rows[0];
-  const reconcile = (await db.query<{ status: string; finished_at: Date | string }>(
-    "select status, finished_at from job_runs where scope = $1 and job = 'trading.reconcile' and finished_at is not null order by finished_at desc limit 1",
-    [scope],
+  const latest = (await db.query<{ status: string; finished_at: Date | string | null }>(
+    `select status, finished_at from job_runs where scope = $1 and job = $2
+      order by greatest(created_at, coalesce(finished_at, created_at)) desc, (status <> 'ok') desc limit 1`,
+    [scope, RECONCILE_JOB],
   )).rows[0];
   const passedAt = trial?.status === "passed" ? new Date(trial.updated_at).getTime() : NaN;
-  const reconciledAt = reconcile?.status === "ok" ? new Date(reconcile.finished_at).getTime() : NaN;
-  return { status: trial?.status ?? null, ledgerMatches: Number.isFinite(passedAt) && Number.isFinite(reconciledAt) && reconciledAt > passedAt };
+  const reconciledAt = latest?.status === "ok" && latest.finished_at !== null ? new Date(latest.finished_at).getTime() : NaN;
+  const status = trial?.status ?? null;
+  if (!(Number.isFinite(passedAt) && Number.isFinite(reconciledAt) && reconciledAt > passedAt)) return { status, ledgerMatches: false };
+  const missed = (await db.query<{ n: string }>(
+    `select count(*)::text as n from job_runs
+      where scope = $1 and job = $2 and status = 'pending' and expected and created_at > $3
+        and (details->'due' @> $4::jsonb or details->>'truncatedBefore' is not null)`,
+    [scope, MISSED_JOB, new Date(reconciledAt).toISOString(), JSON.stringify([RECONCILE_JOB])],
+  )).rows[0];
+  return { status, ledgerMatches: Number(missed?.n ?? "0") === 0 };
 }
 
 /**
  * 心跳变绿的证据（plan 1.3"进入 watch"、第 11 节第 5 步）：since 之后有一次成功的心跳任务。心跳任务只在本轮应跑的任务都成功后才发
  * （plan 4.7），所以这里只读它的记录，不自己发心跳（第四次审查 F7：旧的首次启动检查直接 ping，用送达结果代替了任务完成的证据）。
+ * 第 12 轮审查 F2 举一反三："为绿"看的是现在：最近那次成功之后又有一次心跳任务失败或中断（failed、crashed），就不算绿。
+ * 还停在 pending 的不算失败——每轮开始时到点的任务先登记成 pending，deploy.sh 轮询 heartbeat-since 时正好碰上那一轮还在跑。
  */
 export async function heartbeatSince(db: Queryable, scope: string, since: Date): Promise<boolean> {
-  const r = await db.query<{ n: string }>(
-    "select count(*)::text as n from job_runs where scope = $1 and job = 'notify.heartbeat' and status = 'ok' and finished_at is not null and finished_at > $2",
+  const r = await db.query<{ ok_at: Date | string | null; bad_after: string }>(
+    `with last_ok as (
+       select max(finished_at) as at from job_runs where scope = $1 and job = 'notify.heartbeat' and status = 'ok' and finished_at is not null and finished_at > $2
+     )
+     select (select at from last_ok) as ok_at,
+            (select count(*)::text from job_runs, last_ok where scope = $1 and job = 'notify.heartbeat' and status in ('failed', 'crashed')
+               and last_ok.at is not null and greatest(created_at, coalesce(finished_at, created_at)) >= last_ok.at) as bad_after`,
     [scope, since.toISOString()],
   );
-  return Number(r.rows[0]?.n ?? "0") > 0;
+  const row = r.rows[0];
+  return !!row?.ok_at && Number(row.bad_after ?? "0") === 0;
 }
 
 /**

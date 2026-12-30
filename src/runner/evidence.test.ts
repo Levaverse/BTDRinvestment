@@ -182,6 +182,63 @@ describe("进 live 的试单证据（第四次审查 F3）", () => {
     await hb("ok", "2027-01-05T17:00:00Z");
     expect(await owner((q) => heartbeatSince(q, s, new Date("2027-01-05T15:00:00Z")))).toBe(true);
   });
+
+  // ---- 第 12 轮审查 F2（plan 1.3 进 live"账本与余额一致"）：最近一次对账还没完成（pending，包括中断后停在 pending）、
+  // 推迟或跳过，都不是"最近一次对账成功"；旧的成功记录不能放行。原来只看有完成时间的记录，把没完成的那次排除在外。
+  const reconcileRow = (s: string, status: string, createdAt: string, finishedAt: string | null) =>
+    owner((q) => q.query("insert into job_runs (scope, produced_by, created_at, cycle_id, job, status, finished_at) values ($1, 'fixture', $2, $3, 'trading.reconcile', $4, $5)", [s, createdAt, `c-${createdAt}`, status, finishedAt]));
+  it("最近一次对账还停在 pending（没有完成时间）：不相符（审查 F2 的复现）", async () => {
+    const s = scope();
+    await trial(s, "passed", "2027-01-05T10:00:00Z");
+    await reconcileRow(s, "ok", "2027-01-05T11:00:00Z", "2027-01-05T11:01:00Z");
+    expect(await owner((q) => trialEvidence(q, s))).toEqual({ status: "passed", ledgerMatches: true });
+    await reconcileRow(s, "pending", "2027-01-05T12:00:00Z", null);
+    expect(await owner((q) => trialEvidence(q, s))).toEqual({ status: "passed", ledgerMatches: false });
+  });
+  it.each(["crashed", "deferred", "skipped", "failed"])("最近一次对账是 %s：不相符；之后又有一次成功：相符", async (status) => {
+    const s = scope();
+    await trial(s, "passed", "2027-01-05T10:00:00Z");
+    await reconcileRow(s, "ok", "2027-01-05T11:00:00Z", "2027-01-05T11:01:00Z");
+    await reconcileRow(s, status, "2027-01-06T02:00:00Z", status === "crashed" ? null : "2027-01-06T02:01:00Z");
+    expect((await owner((q) => trialEvidence(q, s))).ledgerMatches).toBe(false);
+    await reconcileRow(s, "ok", "2027-01-07T02:00:00Z", "2027-01-07T02:01:00Z");
+    expect((await owner((q) => trialEvidence(q, s))).ledgerMatches).toBe(true);
+  });
+  it("完成时间相同的一次成功和一次没成功：按没成功算", async () => {
+    const s = scope();
+    await trial(s, "passed", "2027-01-05T10:00:00Z");
+    await reconcileRow(s, "ok", "2027-01-05T11:00:00Z", "2027-01-05T11:01:00Z");
+    await reconcileRow(s, "failed", "2027-01-05T11:00:30Z", "2027-01-05T11:01:00Z");
+    expect((await owner((q) => trialEvidence(q, s))).ledgerMatches).toBe(false);
+  });
+  it("举一反三：成功的对账之后，runner 停机漏掉了一次该跑对账的时刻（foundation.cycle 的漏跑行）：不相符", async () => {
+    const s = scope();
+    await trial(s, "passed", "2027-01-05T10:00:00Z");
+    await reconcileRow(s, "ok", "2027-01-05T11:00:00Z", "2027-01-05T11:01:00Z");
+    const missed = (at: string, due: string[]) =>
+      owner((q) => q.query("insert into job_runs (scope, produced_by, created_at, cycle_id, job, expected, status, reason, details) values ($1, 'foundation.run-cycle', $2, $3, 'foundation.cycle', true, 'pending', 'runner-not-running', $4::jsonb)", [s, at, `live:${at}`, JSON.stringify({ due })]));
+    // 漏掉的时刻没有对账要跑、或早于那次成功：不影响。
+    await missed("2027-01-05T12:00:00.000Z", ["disclosures.scan"]);
+    await missed("2027-01-05T10:30:00.000Z", ["trading.reconcile"]);
+    expect((await owner((q) => trialEvidence(q, s))).ledgerMatches).toBe(true);
+    await missed("2027-01-06T02:00:00.000Z", ["trading.reconcile", "notify.heartbeat"]);
+    expect((await owner((q) => trialEvidence(q, s))).ledgerMatches).toBe(false);
+  });
+  it("举一反三：心跳在 since 之后成功过、但之后最近一次心跳任务失败或中断：不算绿；还在跑（pending）的那一轮不算失败", async () => {
+    const s = scope();
+    const hb = (status: string, createdAt: string, finishedAt: string | null) =>
+      owner((q) => q.query("insert into job_runs (scope, produced_by, created_at, cycle_id, job, status, finished_at) values ($1, 'fixture', $2, $3, 'notify.heartbeat', $4, $5)", [s, createdAt, `hb-${createdAt}`, status, finishedAt]));
+    const since = new Date("2027-01-05T15:00:00Z");
+    await hb("ok", "2027-01-05T16:00:00Z", "2027-01-05T16:00:05Z");
+    await hb("pending", "2027-01-05T16:05:00Z", null);
+    expect(await owner((q) => heartbeatSince(q, s, since))).toBe(true);
+    await hb("failed", "2027-01-05T16:10:00Z", "2027-01-05T16:10:05Z");
+    expect(await owner((q) => heartbeatSince(q, s, since))).toBe(false);
+    await hb("ok", "2027-01-05T16:15:00Z", "2027-01-05T16:15:05Z");
+    expect(await owner((q) => heartbeatSince(q, s, since))).toBe(true);
+    await hb("crashed", "2027-01-05T16:20:00Z", null);
+    expect(await owner((q) => heartbeatSince(q, s, since))).toBe(false);
+  });
 });
 
 describe("管理命令的标准输入（第四次审查 F2）", () => {
