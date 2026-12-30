@@ -90,8 +90,12 @@ create policy price_readings_worker_read on price_readings for select to :"worke
       expect(text, f).not.toMatch(/createTestDb\(/);
     }
     const rls = readFileSync("src/lib/db/rls.test.ts", "utf8");
-    const block = rls.slice(rls.indexOf('describe("板块追加迁移之后'), rls.indexOf('describe("只有一份引导迁移'));
+    const block = rls.slice(rls.indexOf('describe("板块追加迁移之后'), rls.indexOf('describe("板块追加迁移的行级权限对照'));
     expect(block.match(/createBootstrapTestDb\("test", \{ extraMigrations:/g)).toHaveLength(3);
     expect(block).not.toMatch(/createTestDb\(/);
+    // G2-g6-02 举一反三追加的行级权限对照两项，同样只装引导迁移。
+    const controls = rls.slice(rls.indexOf('describe("板块追加迁移的行级权限对照'), rls.indexOf('describe("只有一份引导迁移'));
+    expect(controls.match(/createBootstrapTestDb\("test", \{ extraMigrations:/g)).toHaveLength(2);
+    expect(controls).not.toMatch(/createTestDb\(/);
   });
 });
