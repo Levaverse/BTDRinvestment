@@ -1003,3 +1003,102 @@ suggest 项这一轮没做。
 
 1. **要不要对新的头再跑一轮 E1b 审计**（手册 E1b 第 5 步写的是"回到第 1 步对新的头再审"，由你发起，要用另一家族的命令行）。推荐：要。在这一轮推送之后的 `stage-0` 头上，用同样的 7 路提示词再审，重点看这一轮新加和改过的东西：契约补充里 E1b 与 E1c 的出口、接线表追加的消费者用例、六份锁定 spec 的改动。`docs/contract-gaps.md`"返修记录"留第 2 轮的被审提交号。这一步要用另一家族的额度，所以由你决定。
 2. **V-10 两个取值口径和真实充值目的地**（真实账户的只读核对，再加一条地基配置的改动）。推荐：在 D1 或 F2 用只读的接口密钥读一次 `capital/config/getall` 和资金账户余额，核对上面两个字段的含义；把核对结果和目的地地址交给地基返修写进 `deposit-destinations.v1.json`。在那之前保持现状：live 不核对入账。
+
+### 第二轮
+
+**审计**：手册 E1b 第 5 步，对返修后的头再审一轮。同样用 Codex CLI 0.180.0（gpt-6.2-sol，推理强度 high，只读沙箱），7 路并行（g2、g6 因服务商限流 429 重跑一次），提示词在 P-E1b-gap 原文上加了第二轮说明（核对第一轮"已补"是否补好，重点看新加和改过的）；被审提交 `dab7e93b8a011fc1a4fca4636384a4d614139e0f`，状态"完成"。结果 45 条：[可直接地基修补] 31 条，[需要你决定] 14 条（G2-g1-01、G2-g2-01、G2-g3-05、G2-g3-06、G2-g4-03 到 G2-g4-08、G2-g5-04、G2-g6-04、G2-g6-05、G2-g6-06）。各路条数：g1 7、g2 6、g3 6、g4 8、g5 5、g6 6、g7 7。原文和逐条结论在 `docs/contract-gaps.md`"第二轮（被审 dab7e93）"。
+
+**E1c 验证了哪些板块**：按计划第 0 节，E1c 用参考实现验证 `rules` 和 `trading`；按 CR-002，E1c 还要验证 `follow` 的审批、赎回和付款核对。这三个板块的参考实现都已做出：`rules`（分支 `ref/rules`，提交 `d3e5a67`）、`trading`（分支 `ref/trading`，从 `f0fc172` 切出）、`follow`（分支 `ref/follow`，提交 `9ad2576`，从 `dab7e93` 切出）。候选树都在本机 `local/ref/<板块>/`，没推送、没合并，只改了本板块的可写路径。`console` 的参考实现是早先按 ref-verify 的建议做的，留作额外的证据，不算进高保障档要求的范围。这一轮把四份 `gaps.md`、`spec-suspect.md` 都核对了一遍（`trading/`、`console/` 下都没有 `foundation-asks.md`）：和 E1b 第二轮重复的，在对应条目后注"E1c 也发现"；新的 8 条编为 G-e1c-08 到 G-e1c-15，写在"E1c 参考实现发现的缺口"一节。
+
+**返修**：
+- 三条线并行，只追加提交，然后依次合进 `stage-0`（`a562761`、`6e847e0`、`99cd932`）：
+  - l1 共享契约与适配器：11 条，见 `docs/stage0-fixes/e1b2-l1.md`。
+  - l2 夹具、场景与锁定用例：17 条，见 `e1b2-l2.md`。
+  - l3 调试入口、服务端契约与 E1c、E2 设施：12 条，见 `e1b2-l3.md`。
+  - G2-g2-03 分在 l1、l2 两边。
+- 没分给线的 6 条由收尾做：G2-g1-02、G2-g4-02、G2-g5-05、G2-g2-06、G2-g1-05、G2-g1-06。
+- **收尾**（`bc2b7f5` 起）：
+  1. 合并后的基线：`verify` 的 typecheck、lint、test（90 个文件、1593 条）都过；acceptance 报 16 条 `contract-mismatch`，是 l1 在接线表追加了 W-03、W-33 的消费者用例，验收登记没跟上。
+  2. 三份报告"需要别的线配合"和标了"部分补"的条目，统一一种做法处理：
+
+     | 来源 | 要做的 | 怎么处理 | 提交 |
+     |---|---|---|---|
+     | l1 | `required-tests.json` 补 W-03（2 条）、W-33（14 条） | 已补，16 条 mismatch 清零 | `c567be6` |
+     | l1、l2 | G2-g2-03 夹具里的提现费快照与账本断言（l2 原想给 `payouts` 加列） | 统一用 l1 的结算记录，不加列、不写迁移。场景值新增 `~ref:` 写法，用来写关联单号。锁定用例追加 620.00、619.99、620.00 的过账断言，并核对已付出与应付余额 | `f63701b` |
+     | l1 | 两条连接的并发证明（G2-g3-03、G2-g7-06） | `src/lib/db/run-gate-concurrency.test.ts`，在 CI 的真实 PostgreSQL 上跑，本机跳过 | `c567be6` |
+     | l1 | W-35 到 W-37 的实现、各板块改用新出口 | 业务板块交付时照契约补充实现，不是返修项 | — |
+     | l2 | W-02 登记普通卖出确认的 7 条（G2-g3-01） | 已补 | `c567be6` |
+     | l2 | W-25 登记 `follow:approve`（G2-g2-05） | 已补 | `c567be6` |
+     | l2 | G2-g6-04：原子预留、预留前的同步点、两事务并发证明 | 地基一侧：契约补充写明原子预留的口径，以及 `facts` 交付时要带的并发单测与对照。原子预留和按 `data.accessions` 取披露归 `facts`。不加跨请求的同步点（理由见决策文件） | `c567be6` |
+     | l2 | G2-g6-06：`price_bars` 的列 | 地基在契约里写明最少列，`prices:split` 追加两步的 `price_bars` 断言；表仍由 `prices` 的迁移建 | `6828b83` |
+     | l3 | 预检核对 `mockLogin`（G2-g1-07） | 已补，三条单测 | `a92aaa7` |
+     | l3 | 134 条用例都登记 `GET /api/health`（G2-g6-03、G2-g5-01） | 已补。契约矩阵要求地基路由由某一行 W 的入口提供，所以新开 W-38，116 条业务用例引用 | `c567be6` |
+     | l3 | `contracts.test.ts` 的缺表对照（G2-g6-01） | 改到只装地基迁移的库 | `bc2b7f5` |
+     | l3 | RK-004 检查入口（G2-g7-02） | 已补 | `c567be6` |
+     | l3 | `rules` 参考实现候选树与第三种反例的双视口记录（G2-g7-03） | 候选树已有（`ref/rules` `d3e5a67`），记在上面"E1c 验证了哪些板块"；双视口实跑等 E2，见"还开着的事项" | — |
+     | l3 | `notify-fallback` 的 `restart` 步标记（G2-g5-03） | 已补；证明边界记进决策文件 | `8556bfb` |
+     | l3 | W-05 `--drop` 的说明（G2-g7-07） | 已补 | `c567be6` |
+
+  3. 没分给线的条目：
+     - G2-g1-02：W-08、W-10、W-11 登记 `trading:pool-allocation`，契约补充写明"同一事务"。
+     - G2-g4-02：W-14 登记两条卖出用例，契约补充写明周收盘与 R4 窗口怎么组合 W-05 和 W-14。
+     - G2-g5-05：W-08、W-09 互补登记；占位演练追加月报与提醒种子（`ba0efe7`）。
+     - G2-g2-06：W-35 到 W-37 与板块自有用例双向登记，契约补充写明 W-30 网页签名怎么选钱包。
+     - 举一反三：按"场景预置或任务读写的上游表 → W 行"把 134 条登记普查了一遍（`scenarios-e1b2-wrap.test.ts`）。补登的有 W-03 的 32 条、W-06 与 W-07 的 `trading:follow-chain`、W-10 的 `follow:lock`、W-11 的 `console:manual-sell`。不需要登记的 29 条逐条写了理由。
+     - G2-g1-05、G2-g1-06：地基一侧的开跑前提与拒绝路径都已登记；其余等上游板块按计划第 7 节交付。
+  4. E1c 第二轮的缺口与硬编码：
+     - `rules` 报的 `run.test.ts` 写死"`rules.decide` 未交付"已改用合成任务名。同类写法一起改了：`evidence.test.ts` 写死 `prices` 未交付、`delivered-gate.test.ts` 读真实交付文件、`contracts.test.ts` 假定没有行情表（`bc2b7f5`，G-e1c-11）。
+     - `follow`、`console` 直接读的三处补了只读出口（`3595cd9`，G-e1c-08 到 G-e1c-10）。
+     - W-03 后台读状态补登（G-e1c-12）。
+     - `rules:expiry` 场景补 R1 前提（`85b09ce`，G-e1c-13）。
+     - `console` 变异 M-18 补断言（`f518a6c`，G-e1c-14）。
+     - 确认报价的写入方改定（G-e1c-15）。
+  5. `docs/contract-gaps.md` 第二轮一节与返修记录、本节，以及决策文件里的"E1b 第二轮返修与收尾"。
+
+**[需要你决定] 的答复**：发起人对 14 条一律照推荐（推翻已有答案：否），三条线和收尾按推荐落地；逐条见 `docs/contract-gaps.md`。
+
+**这一轮对锁定验收、夹具、场景的改动与理由**（都只追加或改正，没删断言、没放宽期望值）：
+- `follow:payout-verify` 追加账本断言，`follow-payout-verify` 追加 8 条结算记录（G2-g2-03）。
+- `rules:expiry` 追加"没有红线"的断言，`rules-expiry-ready` 追加两条事实（G-e1c-13）。
+- `console:assign-transfer` 追加一次"填码后仍是灰的"（G-e1c-14）。
+- `prices:split` 追加 `price_bars` 的断言（G2-g6-06）。
+- `notify-fallback` 的 `restart` 步加标记（G2-g5-03）。
+- 三条线各自的改动见各自报告。
+
+**验证**：每组改动都带了用例，例如 `run.test.ts` 的合成任务名、`delivered-gate.test.ts` 开关为 true 的一条、`scenarios-e1b2-wrap.test.ts` 的登记普查与各条静态核对、`contracts/e1b2-wrap.test.ts` 的三个新出口、`preflight.test.ts` 的 `mockLogin`。
+
+**跑过的检查**：本机，在收尾最后一个代码提交 `a92aaa7` 的树上加本节文档；不启动开发服务器，不跑 e2e，不连数据库。
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿：
+  - typecheck；
+  - lint `--max-warnings 0`；
+  - 93 个测试文件，1617 条通过、1 条跳过（`run-gate-concurrency.test.ts` 的两连接一组，本机没有 `TEST_POSTGRES_URL`）；
+  - `LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=39 findings=0`。
+- 第一次全量跑出 1 条失败：`totp.test.ts` 要求每条用例最多一次 `code()`，M-18 追加的那次填码改用 `wrongCode()` 后通过。
+- `corepack pnpm secrets` 没有发现。
+- `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=633 gaps=0 todo=0 unresolved=0`。
+
+**还开着的事项**：
+1. **E1c 实跑**（同第一轮"还开着的事项"第 2 条），要等 E2 动作 1 到 5 做完：
+   - 第三种反例"任务没跑、结果已预置"的双视口记录（G2-g7-03）：在 `rules` 候选树上做 `rules:scout-buy` 的变异，记下提交号、两个视口的结果、失败在 `decisionOn` 的 `produced_by` 断言。
+   - 三棵候选树先跟上新的 `stage-0`，改用这一轮的出口（`redemptionSellState`、`holderBoughtAfterLock`、`proposalByCommand`、`readSystemState`），不再直接读这些表。
+2. **`facts` 交付时**（G2-g6-04）：
+   - 按 `data.accessions` 取披露。
+   - 按契约补充的口径做原子预留。
+   - 带上两连接并发单测和去掉锁的对照。
+3. **`prices` 交付时**（G2-g6-06）：`price_bars` 至少有契约里那几列；如果列名不同，就同步改契约补充那一条和 `prices:split` 的断言。
+4. **notify 交付时**（G2-g5-03）：在它自己的单测里用 `runStepsWithRestart` 证明 `restart` 步没有成功心跳。
+5. **两条链路用例的上游**（G2-g1-05、G2-g1-06）：照旧按计划第 7 节等各板块交付。
+6. 第一轮"还开着的事项"里没在这一轮关掉的（V-10、可选的 `profit_share` 种类、CI 上的 120 秒）照旧。
+7. 这一轮改过的锁定用例没在浏览器里跑，等 CI 的 e2e 在桌面、手机两个视口跑。
+
+**需要你决定**：
+1. **确认报价的有效期和 runner 的轮次对不上**（G-e1c-15 的另一半，影响生产上的主动卖出）。
+   - 现状：常规时段 runner 5 分钟一轮，网页只认 120 秒内的报价（l1 的小决定，依据 plan 2.6 第 8 项"报价不超过 2 分钟"）。所以一轮里大约后 3 分钟，主动卖出提交不了。
+   - 推荐：保留 120 秒，不改计划的轮次；在契约里让 `trading` 每轮写报价，页面上写明"报价超过 2 分钟，请稍后再试"。理由：卖出前 `trading.sell` 还会再判 98%，但 120 秒是计划写的报价新鲜度，放宽要你决定。
+   - 另一种办法：有效期改为 360 秒（一轮加 1 分钟余量），只改 `CONFIRM_QUOTE_MAX_AGE_SECONDS` 一个常量。它会放宽计划 2.6 第 8 项对网页确认价的口径，所以不自行改。
+2. **退款付款单、补付单的提现费由谁承担**（l1 的 need_decision；计划 2.8、2.9 没写）。
+   - 推荐：退款单由发起人承担（款没投出去，不该扣跟投人）；补付单不再收第二次（同一笔赎回只扣一次，已含在原付款单的快照里）。
+   - 定之前，`follow` 不对这两种单自行假设，`payOutForPayout` 照传入的快照记。
+3. **要不要对新的头再跑第三轮 E1b 审计**（手册 E1b 第 5 步）。这一轮又改了契约补充、接线表与验收登记、五份锁定 spec。
+   - 推荐：要，用同样的 7 路提示词。重点看 W-38、契约补充"E1b 第二轮返修（收尾）"、普查例外表和这一轮追加的断言。
+   - 这一步要用另一家族的额度，所以由你决定。

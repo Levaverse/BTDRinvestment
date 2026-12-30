@@ -206,3 +206,41 @@
 - **G-g2-02 记"已补"而不是"不是缺口"**：没分给任何一条线；地基缺的只是开跑前提的说明（任务名一节），`closeLockOnFirstMet` 早已交付，`rules.decide` 的实现归 `rules`。撤回：把结论改成"不是缺口"，删任务名一节的 `follow:lock` 一条和对应用例。
 - **分成不加新的变动种类**（l1 小决定第 2 条）这一轮仍不加迁移；以后要加 `profit_share` 种类时另写一条只追加的迁移。
 - **提交说明的笔误**：`42baed5` 的说明写"54 处 contracts"，实际是 57 处（1+13+2+2+1+1+1+3+1+23+3+6）；之后又给 `trading:permissions` 补了 W-20，共 58 处。已有提交不改写，以这里和报告为准。
+
+## E1b 第二轮返修与收尾（2026-12-30，可撤回）
+
+三条线（`stage0-e1b2/l1`、`l2`、`l3`）不能写这份文件，它们报告里的小决定由收尾抄在这里（原文见 `docs/stage0-fixes/e1b2-l1.md`"小决定"、`e1b2-l2.md`"小决定"、`e1b2-l3.md`"几处取舍"），后面是收尾自己的。
+
+**l1 代记**
+- **结算记录放在 `holder_ledger_moves`**：一条 `kind = 'settle'`、`ref = redemption-settlement:<赎回编号>`、金额与股数为 0 的流水，`reason` 写 `settlement.v1 …` 明细；已有读 `settle` 的三处（`closeReservation`、`reservationsFor`、`shareProfit`）都不会把它当成预留结算或分成。撤回：另写只追加的迁移建 `redemption_settlements` 表或给 `redemptions` 加列，`redemptionSettlement` 改读那里。
+- **卖出扣股记 `settle`（`sale:<executionId>`），所得入账记 `credit`（`sale-proceeds:<executionId>`）**：检查约束只认 7 种变动，不另加种类。撤回：迁移加 `sale`、`proceeds` 两种。
+- **付款核销过账 = min(付款单金额, 实际转账) + 提现费快照**：多付多出的部分不进账本（不是从应付里出的，由发起人线下追回、人工结清）；少付只记实际核销的部分，差额由补付单核销时另记。撤回：改 `payOutForPayout` 的金额算法和 `follow:payout-verify` 追加的 620 / 619.99 / 620 三个数。
+- **网页门禁放行没登记的 `e2e-` 范围和 `live`**（只有 `e2e-manual-test`），与 `admitAccountTx` 一致；已登记的不是 `active` 一律拒绝。撤回：`assertRunWritable` 对没登记的 `e2e-` 也抛 `RunClosedError`（manual-test 要先登记运行）。
+- **指定归属"没最终确认"可重试**：指令留到下一轮，不判失败。撤回：`judgeAssignedTransfer` 去掉 `retryable`，按失败记。
+
+**l2 代记**
+- G2-g4-01：直接改正三个场景里错误的条件键，没有另加正确的键。撤回：还原 `c15f385` 里这三个 JSON 的键名，按审计的办法追加。
+- G2-g4-06：直接改正 `rules-current`，没有另开对照场景。撤回：还原 `c15f385` 里 `rules-current.json` 的改动，另建场景放第三季度读数。
+- G2-g3-05：`clickAndAwaitCommand` 默认核对 202。撤回或改：只改 `e2e/support/web-submit.ts` 的默认参数。
+- G2-g6-06：l2 当时只核对 `price_readings`；收尾补了 `price_bars` 的最少列和断言（见下）。
+
+**l3 代记**
+- **G2-g1-07 健康探针只报布尔值 `mockLogin`**（同登录页的 `mockLoginAvailable`，生产固定 `false`，不报密钥长度与变量名）。撤回：删这个字段，并删收尾在 `preflight.ts` 里加的那条判断。
+- **G2-g6-01、G2-g6-02 引导迁移按文件名 `<14 位时间戳>_foundation_schema.sql` 认**，与 `release-preview.mjs`、`migrate-schema.mjs` 的第 0 批一致，不另立清单。撤回：改回 `createTestDb`。
+- **G2-g7-07 删兼容表前两层核对**：不是生产 schema、不是生产角色；表注释带 `btdr:w05-compat` 标记（关键一层，正式表没有标记，在哪个库都不会被删）。撤回：`scripts/w05-compat.mjs --drop` 去掉标记核对。
+- **G2-g5-03 重启用 `vi.resetModules` 模拟**，不加依赖、不起子进程；对照用的模块变量放在普通模块 `restart-memory.ts`。撤回：删 `src/lib/testing/restart.ts`，改用子进程。
+- **G2-g5-03 的证明边界**（要发起人知道）：部署上的调试入口跑在 Vercel 函数里，换不了进程，同一个热实例的模块变量可能沿用；`notify:fallback` 在部署上只能证明"每个请求重建适配器、时钟、规则和引用"，"换进程后计数不丢"由 notify 自己的单元测试经 `runStepsWithRestart(…, ["s1","s2","restart"])` 证明，只放内存的对照实现在那里失败。收尾按 l3 的建议定为单元测试这一层够用，不改锁定用例。撤回：另让 runner 进程跑 `restart` 步（要改调试入口与 runner 的分工，另立条目）。
+
+**收尾自己的**
+- **新开 W-38 一行（`GET /api/health`）**：验收登记给 134 条用例都补了这条路由（`global-setup.ts` 每轮先调一次），契约矩阵要求地基路由由某一行 W 的入口提供，所以开新行，116 条业务用例引用它，地基 18 条不引用。和 E1b 收尾"不另开 W-38 起的新行"不冲突：那条说的是挂在已有出口下的新函数。撤回：删 W-38 行、删各用例的 W-38 与 `/api/health` 路由（备份在 `local/e1b2-wrap/rt.bak` 的写法），`scenarios-e1b2-wrap.test.ts` 的对应两条一起删。
+- **场景值 `"~ref:<前缀>@<名字>"`** 显式写前缀才拼接，原有 `"R4:@proposal-1"` 之类照旧是字面值（场景里已有这种写法，自动识别会改变它们的含义）。撤回：删 `scenario.ts` 的 `PREFIXED_REF` 分支，`follow-payout-verify` 的结算记录改由别的办法写关联单号。
+- **付款核对的提现费快照统一用 l1 的结算记录，不加列、不写迁移**（l2 报告写的"`payouts` 加提现费快照列"不做）：一处真相，`follow.payouts` 已要先读 `redemptionSettlement`。退款单、补付单的提现费仍待发起人定（报告"需要你决定"）。撤回：另写只追加的迁移给 `payouts` 加 `withdraw_fee`，`payOutForPayout` 的 `withdrawFee` 改从付款单取。
+- **`follow:payout-verify` 追加的账本断言把金额钉死**：精确 620.00、少付 619.99、多付 620.00，已付出 1859.99，应付余 2581.01（= 4441 − 1859.99），不核销与冻结的都没有 `pay_out`，重跑不重复。依据是 plan 2.8 与上面 l1 的"min + 提现费"。撤回：只留"有/没有 `pay_out`"的断言，去掉金额。
+- **登记齐全的普查用例和 29 条例外**：`scenarios-e1b2-wrap.test.ts` 按"预置或读写的上游表 → W 行"核对 134 条用例；`EXEMPT` 里每条写理由（plan 2.6 第 5 项只对买入、`trading` 读自己的 `follow_allocations`、子场景继承的预置等），理由过期也失败。撤回：删这个 `describe`；例外有争议时把那条从 `EXEMPT` 移进登记。
+- **W-03 给 14 条 `rules` 和 18 条下单类 `trading` 用例补登**（E1c 两份参考实现都直接读了 `system_state`）：后台读状态归 W-03（`loadState`、`acknowledged`），网页读状态才是 `readSystemState`。撤回：删这 32 条的 W-03 与接线表里对应的消费者用例。
+- **确认报价改由 `trading` 每一轮都跑的任务写**（参考实现是 `trading.recover` 每轮都跑），`trading.reconcile` 照写；120 秒有效期不变，和 5 分钟一轮的冲突列进报告"需要你决定"。撤回：契约补充两处改回"由 `trading.reconcile` 每轮写"。
+- **G2-g6-04 不在调试入口加跨请求的同步点**：预览上两份披露的请求可能落在不同函数实例，进程内的同步点不可靠；确定的竞争由 `facts` 的两连接单测手动控制两个事务证明（契约补充写了 `pg_advisory_xact_lock` 的口径和对照要求），锁定用例的 `Promise.all` 照旧核对结果。撤回：在 `src/lib/debug/run.ts` 加一个按运行编号、存在库里的同步点（步骤可写 `barrier`），`facts` 在预留前调用。
+- **G2-g6-06 `price_bars` 的最少列由地基写进契约**（`scope`、`produced_by`、`trading_day`、`source`、`adj_close`，按 `(scope, source, trading_day)` 唯一），这样锁定断言写得出，不猜列名；其余列由 `prices` 自定。撤回：`prices` 迁移定了别的列名时，只改 `price-reading.ts` 开头的注释、契约补充一条和 `prices:split` 的 `price_bars` 断言。
+- **地基单测不依赖板块交付状态**（G-e1c-11）：`run.test.ts` 用合成任务名 `synthetic.undelivered-*`（并核对它不在任务登记里）；`contracts.test.ts` "行情表还没建"另开只装地基迁移的库；`evidence.test.ts` 按交付文件的实际值判断；`delivered-gate.test.ts` 在测试里替换读文件的结果，`true` 的情况另加一条。撤回：各自改回原写法（板块交付后会失败）。
+- **G2-g3-03、G2-g7-06 的两连接并发证明放在 `src/lib/db/run-gate-concurrency.test.ts`**，只在有 `TEST_POSTGRES_URL` 的地方（CI）跑；本机跳过（PGlite 只有一条连接）。撤回：删这个文件，并删契约补充里那一条。
+- **`rules-expiry-ready` 追加 `phase2_delivered`、`lc_effective` 两条已确认事实**（E1c `rules` spec-suspect 第 1 条）：不追加它们，R1 的期限早过了，证明不了"只因到期而不买"。撤回：删这两条事实和 `rules:expiry` 追加的"没有红线"断言。
