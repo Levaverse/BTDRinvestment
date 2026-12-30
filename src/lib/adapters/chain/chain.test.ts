@@ -257,7 +257,7 @@ describe("金额写法（审查建议 R2-F19）", () => {
 
   // R2-F19 举一反三（审查欠账一轮）：同一适配器里另外几处金额比较——回执核对按调用方给的金额比、付款核对的应付金额——也按六位小数规范化，
   // 写法不对或超过六位小数的明确拒绝（回执判"读不清"/不确认，付款核对判 unreadable），不因写法不同得到不同结果。
-  const receipt = script[`rpc eth_getTransactionReceipt:${H}`].body.result;
+  const receipt = script[`rpc eth_getTransactionReceipt:${H}`]?.body.result;
   const expected = (value: string) => ({ usdc: USDC, to: TO, value, hash: H, blockNumber: 0x3c, logIndex: 0 });
   it("回执核对：500、500.00、500.000000 都对得上；超过六位小数或写法不对判读不清", () => {
     for (const value of ["500", "500.00", "500.000000"]) {
