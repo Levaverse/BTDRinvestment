@@ -580,7 +580,7 @@
       {
         "fact_key": "phase1_delivered",
         "value": "false",
-        "unit": "n/a",
+        "unit": "bool",
         "period": "2026-Q4",
         "accession": "0001899123-27-000023",
         "quote": "synthetic quote for phase1_delivered",
@@ -590,7 +590,7 @@
       {
         "fact_key": "tydal_rent_collected",
         "value": "false",
-        "unit": "n/a",
+        "unit": "bool",
         "period": "2026-Q4",
         "accession": "0001899123-27-000023",
         "quote": "synthetic quote for tydal_rent_collected",
@@ -600,7 +600,7 @@
       {
         "fact_key": "ai_cloud_margin_positive_2q",
         "value": "false",
-        "unit": "n/a",
+        "unit": "bool",
         "period": "2026-Q4",
         "accession": "0001899123-27-000023",
         "quote": "synthetic quote for ai_cloud_margin_positive_2q",
@@ -610,7 +610,7 @@
       {
         "fact_key": "operating_cash_improved",
         "value": "false",
-        "unit": "n/a",
+        "unit": "bool",
         "period": "2026-Q4",
         "accession": "0001899123-27-000023",
         "quote": "synthetic quote for operating_cash_improved",
@@ -620,7 +620,7 @@
       {
         "fact_key": "operating_cash_ex_prepayments_usd",
         "value": "-257887000",
-        "unit": "n/a",
+        "unit": "usd",
         "period": "2026-Q4",
         "accession": "0001899123-27-000023",
         "quote": "synthetic quote for operating_cash_ex_prepayments_usd",
@@ -629,8 +629,8 @@
       },
       {
         "fact_key": "current_ratio",
-        "value": "0.85",
-        "unit": "n/a",
+        "value": "0.8165",
+        "unit": "ratio",
         "period": "2026-Q4",
         "accession": "0001899123-27-000023",
         "quote": "synthetic quote for current_ratio",
@@ -639,8 +639,8 @@
       },
       {
         "fact_key": "share_growth_yoy_pct",
-        "value": "21.00",
-        "unit": "n/a",
+        "value": "24.56",
+        "unit": "pct",
         "period": "2026-Q4",
         "accession": "0001899123-27-000023",
         "quote": "synthetic quote for share_growth_yoy_pct",
@@ -650,7 +650,7 @@
       {
         "fact_key": "cash_positive_or_runway",
         "value": "false",
-        "unit": "n/a",
+        "unit": "bool",
         "period": "2026-Q4",
         "accession": "0001899123-27-000023",
         "quote": "synthetic quote for cash_positive_or_runway",
@@ -660,7 +660,7 @@
       {
         "fact_key": "revenue_or_margin_improving",
         "value": "true",
-        "unit": "n/a",
+        "unit": "bool",
         "period": "2026-Q4",
         "accession": "0001899123-27-000023",
         "quote": "synthetic quote for revenue_or_margin_improving",

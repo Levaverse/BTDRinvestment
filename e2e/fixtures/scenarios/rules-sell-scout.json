@@ -810,7 +810,7 @@
           {
             "fact_key": "offering_announced_on",
             "value": "2027-02-26",
-            "unit": "n/a",
+            "unit": "date",
             "period": "2026-Q4",
             "accession": "0001899123-27-000022",
             "quote": "synthetic quote for offering_announced_on",

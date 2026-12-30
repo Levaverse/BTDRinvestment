@@ -52,7 +52,7 @@
           {
             "fact_key": "ai_cloud_margin_positive_2q",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for ai_cloud_margin_positive_2q",
@@ -62,7 +62,7 @@
           {
             "fact_key": "operating_cash_improved",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for operating_cash_improved",
@@ -980,7 +980,7 @@
           {
             "fact_key": "ai_cloud_margin_positive_2q",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for ai_cloud_margin_positive_2q",
@@ -990,7 +990,7 @@
           {
             "fact_key": "operating_cash_improved",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for operating_cash_improved",
@@ -1000,7 +1000,7 @@
           {
             "fact_key": "tydal_rent_collected",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for tydal_rent_collected",
@@ -1918,7 +1918,7 @@
           {
             "fact_key": "tydal_rent_collected",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for tydal_rent_collected",
@@ -1928,7 +1928,7 @@
           {
             "fact_key": "operating_cash_improved",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for operating_cash_improved",
@@ -2846,7 +2846,7 @@
           {
             "fact_key": "tydal_rent_collected",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for tydal_rent_collected",
@@ -2856,7 +2856,7 @@
           {
             "fact_key": "operating_cash_improved",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for operating_cash_improved",
@@ -2866,7 +2866,7 @@
           {
             "fact_key": "ai_cloud_margin_positive_2q",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for ai_cloud_margin_positive_2q",
@@ -3784,7 +3784,7 @@
           {
             "fact_key": "tydal_rent_collected",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for tydal_rent_collected",
@@ -3794,7 +3794,7 @@
           {
             "fact_key": "ai_cloud_margin_positive_2q",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for ai_cloud_margin_positive_2q",
@@ -4712,7 +4712,7 @@
           {
             "fact_key": "tydal_rent_collected",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for tydal_rent_collected",
@@ -4722,7 +4722,7 @@
           {
             "fact_key": "ai_cloud_margin_positive_2q",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for ai_cloud_margin_positive_2q",
@@ -4732,7 +4732,7 @@
           {
             "fact_key": "operating_cash_improved",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for operating_cash_improved",
@@ -5650,7 +5650,7 @@
           {
             "fact_key": "tydal_rent_collected",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for tydal_rent_collected",
@@ -5660,7 +5660,7 @@
           {
             "fact_key": "ai_cloud_margin_positive_2q",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for ai_cloud_margin_positive_2q",
@@ -5670,7 +5670,7 @@
           {
             "fact_key": "operating_cash_improved",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for operating_cash_improved",

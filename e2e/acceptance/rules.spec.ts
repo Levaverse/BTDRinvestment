@@ -93,6 +93,17 @@ test("rules:red-flags R1 到 R4 各一个场景，都停买，不会自动恢复
     expect((await r.rows("system_state"))[0], code).toMatchObject({ pause_level: "buy" });
     expect((await r.rows("state_events")).filter((e) => e.kind === "resume"), code).toEqual([]);
   }
+  // E1b 返修（l2，G-g4-10，RK-030）：原 R3 变体的随市增发净筹 1.5 亿美元同时触发 R4，第二天更正现金流后 R4 仍在，证明不了"R3 消失也不自动恢复"。
+  // 追加只触发 R3 的变体：随市增发净筹 0.4 亿美元（不到 R4 的 1 亿）、没有新申报或扩大额度，"其他增发"满足 R3；第二天的更正披露让 R3 的现金流条件不再成立。
+  const r3 = await run.child("r3-only");
+  await r3.scenario("rules-red-flags", { variant: "R3-only", step: "day-1" });
+  const r3Flags = (await r3.rows("red_flags")).filter((f) => f.produced_by === "rules.decide");
+  expect(r3Flags.map((f) => f.code)).toEqual(["R3"]);
+  expect((await r3.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
+  await r3.scenario("rules-red-flags", { variant: "R3-only", step: "day-2" });
+  expect((await r3.rows("red_flags")).filter((f) => f.produced_by === "rules.decide").map((f) => f.code)).toEqual(["R3"]);
+  expect((await r3.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
+  expect((await r3.rows("state_events")).filter((e) => e.kind === "resume")).toEqual([]);
   const exempt = await run.child("exempt");
   await exempt.scenario("rules-red-flags", { variant: "exempt" });
   expect(await exempt.rows("red_flags")).toEqual([]);
@@ -107,6 +118,28 @@ test("rules:red-flag-ack 恢复后，同一依据第二天不再触发；出现�
   await fresh.scenario("rules-red-flag-ack", { variant: "new-basis" });
   expect((await fresh.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
   expect((await fresh.rows("red_flags")).filter((f) => f.produced_by === "rules.decide" && f.basis === "0001899123-27-000031")).toHaveLength(1);
+
+  // E1b 返修（l2，G-g4-09）：同一场景链从停买开始证明一遍（plan 2.4"恢复时记下已知晓的红线"，W-10 → W-03）：
+  // 场景只预置停买状态和一条已核验、未执行的恢复指令（W-10 无上游时"场景预置已核验指令"），由 rules.decide 读到它、经 transition 执行；
+  // 执行后原依据进入已知晓，重遇原依据不再写停买事件；另一个运行出现新依据，由 rules.decide 写停买事件。
+  const resumed = await run.child("resume");
+  await resumed.scenario("rules-red-flag-ack-resume");
+  const commandId = (await resumed.read()).refs["@resume-verified"];
+  expect((await resumed.rows("commands")).find((c) => c.id === commandId)).toMatchObject({ kind: "resume", verify_status: "verified", exec_status: "done" });
+  const [state] = await resumed.rows("system_state");
+  expect(state).toMatchObject({ pause_level: "none" });
+  expect(state?.acknowledged_flags).toEqual(expect.arrayContaining([expect.objectContaining({ flag: "R4", basis: "0001899123-27-000022" })]));
+  const events = (await resumed.rows("state_events")).filter((e) => e.produced_by !== "fixture");
+  expect(events.filter((e) => e.kind === "resume" && e.command_id === commandId && e.to_value === "none")).toHaveLength(1);
+  expect(events.filter((e) => e.kind === "pause")).toEqual([]);
+  expect((await resumed.rows("red_flags")).filter((f) => f.produced_by === "rules.decide")).toEqual([]);
+  const resumedFresh = await run.child("resume-new-basis");
+  await resumedFresh.scenario("rules-red-flag-ack-resume", { variant: "new-basis" });
+  expect((await resumedFresh.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
+  const freshEvents = (await resumedFresh.rows("state_events")).filter((e) => e.produced_by !== "fixture");
+  expect(freshEvents.filter((e) => e.kind === "resume" && e.to_value === "none")).toHaveLength(1);
+  expect(freshEvents.filter((e) => e.kind === "pause" && e.to_value === "buy" && e.produced_by === "rules.decide")).toHaveLength(1);
+  expect((await resumedFresh.rows("red_flags")).filter((f) => f.produced_by === "rules.decide" && f.basis === "0001899123-27-000031")).toHaveLength(1);
 });
 
 test("rules:once-a-day 同一天重复运行只有一条结论", async ({ run }) => {
@@ -124,6 +157,17 @@ test("rules:current-no-buy 场景 2026-12 真实读数：结论不买，逐条�
     const unmet = d.results.filter((x) => x.tier === tier && x.state !== "met");
     expect(unmet.length, tier).toBeGreaterThan(0);
     expect(unmet.every((x) => x.basis !== ""), tier).toBe(true);
+  }
+  // E1b 返修（l2，G-g4-08）：场景读数按 CR-007 登记的 V-6 实测值（docs/changes.md CR-007 第 5 条：流动比率 0.8165、总股本同比 +24.56%、
+  // 剔除预付款后的经营现金流约 −2.58 亿美元）；三档各按自己的原因不满足，旧读数 0.85、21.00% 不再能代替。
+  const facts = await run.rows("facts");
+  const fact = (key: string) => facts.filter((f) => f.fact_key === key && f.status === "confirmed").map((f) => String(f.value));
+  expect(fact("current_ratio")).toEqual(["0.8165"]);
+  expect(fact("share_growth_yoy_pct")).toEqual(["24.56"]);
+  expect(fact("operating_cash_ex_prepayments_usd")).toEqual(["-257887000"]);
+  for (const [tier, key] of [["scout-1", "phase1-delivered"], ["confirm", "operating-cash-improved"], ["upgrade", "current-ratio"], ["upgrade", "share-growth"]] as const) {
+    expect(result(d, tier, key), `${tier} ${key}`).toMatchObject({ state: "unmet" });
+    expect(result(d, tier, key)?.basis, `${tier} ${key}`).toBeTruthy();
   }
 });
 
@@ -222,4 +266,22 @@ test("rules:replay 历史回放输出每个触发日；同样输入两次结果�
   expect(triggers.length).toBeGreaterThan(0);
   expect(triggers.map((t) => t.date)).toContain("2027-01-11");
   expect(second.details.triggers).toEqual(first.details.triggers);
+  // E1b 返修（l2，G-g4-11，发起人批准的追加，RK-030）：第二轮也要成功；两轮的任务记录都由 runner 写（不是场景预置的任务结果）；
+  // 只把趋势确认延后到 2027-01-19 的对照场景里，触发日随之移动——固定返回原日期、第二轮失败、只预置任务结果的实现都过不了。
+  expect(second.status).toBe("ok");
+  for (const job of [first, second]) {
+    expect(job.produced_by).toBe("foundation.run-cycle");
+    expect(job.finished_at).toBeTruthy();
+  }
+  expect((await run.rows("job_runs")).filter((j) => j.produced_by === "fixture")).toEqual([]);
+  const late = await run.child("late-trend");
+  await late.scenario("rules-replay-late-trend");
+  const lateFirst = await late.jobIn("first", "rules.replay");
+  const lateSecond = await late.jobIn("second", "rules.replay");
+  expect([lateFirst.status, lateSecond.status]).toEqual(["ok", "ok"]);
+  const lateDates = (lateFirst.details.triggers as Array<{ date: string; tier: string }>).map((t) => t.date);
+  expect(lateDates).toContain("2027-01-19");
+  for (const early of ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15"]) expect(lateDates, early).not.toContain(early);
+  expect(lateSecond.details.triggers).toEqual(lateFirst.details.triggers);
+  expect(lateFirst.details.triggers).not.toEqual(first.details.triggers);
 });

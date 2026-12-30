@@ -961,7 +961,7 @@
           {
             "fact_key": "phase1_delivered",
             "value": "false",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000021",
             "quote": "synthetic quote for phase1_delivered",
@@ -1435,7 +1435,7 @@
               {
                 "fact_key": "phase1_delivered",
                 "value": "true",
-                "unit": "n/a",
+                "unit": "bool",
                 "period": "2027-Q1",
                 "accession": "0001899123-27-000051",
                 "quote": "synthetic quote for phase1_delivered",
@@ -1453,7 +1453,7 @@
           {
             "fact_key": "financing_effective_rate_pct",
             "value": "9.80",
-            "unit": "n/a",
+            "unit": "pct",
             "period": "2026-Q4",
             "accession": "0001899123-27-000022",
             "quote": "synthetic quote for financing_effective_rate_pct",
@@ -1490,7 +1490,7 @@
               {
                 "fact_key": "financing_effective_rate_pct",
                 "value": "8.50",
-                "unit": "n/a",
+                "unit": "pct",
                 "period": "2026-Q4",
                 "accession": "0001899123-27-000052",
                 "quote": "synthetic quote for financing_effective_rate_pct",
@@ -1508,7 +1508,7 @@
           {
             "fact_key": "rent_full_quarters",
             "value": "2",
-            "unit": "n/a",
+            "unit": "quarters",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for rent_full_quarters",
@@ -1518,7 +1518,7 @@
           {
             "fact_key": "operating_cash_ex_prepayments_usd",
             "value": "-50000000",
-            "unit": "n/a",
+            "unit": "usd",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for operating_cash_ex_prepayments_usd",
@@ -1528,7 +1528,7 @@
           {
             "fact_key": "interest_expense_usd",
             "value": "20000000",
-            "unit": "n/a",
+            "unit": "usd",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for interest_expense_usd",
@@ -1538,7 +1538,7 @@
           {
             "fact_key": "maintenance_capex_usd",
             "value": "10000000",
-            "unit": "n/a",
+            "unit": "usd",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for maintenance_capex_usd",
@@ -1548,7 +1548,7 @@
           {
             "fact_key": "atm_quarter_net_usd",
             "value": "150000000",
-            "unit": "n/a",
+            "unit": "usd",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for atm_quarter_net_usd",
@@ -1585,7 +1585,7 @@
               {
                 "fact_key": "operating_cash_ex_prepayments_usd",
                 "value": "80000000",
-                "unit": "n/a",
+                "unit": "usd",
                 "period": "2026-Q4",
                 "accession": "0001899123-27-000053",
                 "quote": "synthetic quote for operating_cash_ex_prepayments_usd",
@@ -1603,7 +1603,7 @@
           {
             "fact_key": "offering_announced_on",
             "value": "2027-01-04",
-            "unit": "n/a",
+            "unit": "date",
             "period": "2026-Q4",
             "accession": "0001899123-27-000022",
             "quote": "synthetic quote for offering_announced_on",
@@ -1613,7 +1613,7 @@
           {
             "fact_key": "phase1_delivered",
             "value": "true",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000021",
             "quote": "synthetic quote for phase1_delivered",
@@ -2082,7 +2082,7 @@
           {
             "fact_key": "atm_existing_program_usd",
             "value": "1000000000",
-            "unit": "n/a",
+            "unit": "usd",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for atm_existing_program_usd",
@@ -2092,7 +2092,7 @@
           {
             "fact_key": "atm_new_or_expanded",
             "value": "false",
-            "unit": "n/a",
+            "unit": "bool",
             "period": "2026-Q4",
             "accession": "0001899123-27-000023",
             "quote": "synthetic quote for atm_new_or_expanded",
@@ -2101,6 +2101,121 @@
           }
         ]
       }
+    },
+    "R3-only": {
+      "seed": {
+        "facts": [
+          {
+            "fact_key": "rent_full_quarters",
+            "value": "2",
+            "unit": "quarters",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for rent_full_quarters",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "operating_cash_ex_prepayments_usd",
+            "value": "-50000000",
+            "unit": "usd",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for operating_cash_ex_prepayments_usd",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "interest_expense_usd",
+            "value": "20000000",
+            "unit": "usd",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for interest_expense_usd",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "maintenance_capex_usd",
+            "value": "10000000",
+            "unit": "usd",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for maintenance_capex_usd",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "atm_quarter_net_usd",
+            "value": "40000000",
+            "unit": "usd",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for atm_quarter_net_usd",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "other_offering",
+            "value": "true",
+            "unit": "bool",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for other_offering",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "atm_new_or_expanded",
+            "value": "false",
+            "unit": "bool",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for atm_new_or_expanded",
+            "method": "code+models",
+            "status": "confirmed"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "name": "day-1",
+          "clock": "2027-01-06T01:30:00Z",
+          "jobs": [
+            "rules.decide"
+          ]
+        },
+        {
+          "name": "day-2",
+          "clock": "2027-01-07T01:30:00Z",
+          "jobs": [
+            "rules.decide"
+          ],
+          "seed": {
+            "disclosures": [
+              {
+                "accession": "0001899123-27-000053",
+                "form": "6-K/A",
+                "filed_at": "2027-01-06T13:00:00.000Z",
+                "complete": true,
+                "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+              }
+            ],
+            "facts": [
+              {
+                "fact_key": "operating_cash_ex_prepayments_usd",
+                "value": "80000000",
+                "unit": "usd",
+                "period": "2026-Q4",
+                "accession": "0001899123-27-000053",
+                "quote": "synthetic quote for operating_cash_ex_prepayments_usd",
+                "method": "code+models",
+                "status": "confirmed"
+              }
+            ]
+          }
+        }
+      ]
     }
   }
 }
