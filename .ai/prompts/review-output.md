@@ -14,11 +14,12 @@ VERDICT: approve
 中间是一个 JSON 对象，只有两个键：
 - "findings"：意见数组，至多 30 项；没有意见写 []。每项只用这些字段；"repro" 至多 1000 字，其余字符串各至多 300 字，都不含换行：
   - "id"：F1、F2……，不重复
-  - "kind"："must"（必修，不改不能合并）或 "suggest"（建议，进审查遗留台账）。must 只给下面四类，其余 P2、P3 一律写成 suggest，"gate" 填 "F2-testnet"（F2 之前关闭），不挡合并：
+  - "kind"："must"（必修，不改不能合并）或 "suggest"（建议，进审查遗留台账）。命中下面四类中任一类的，必须写 must，不得写成 suggest（提示词前文或更严清单对同一问题另有更严的规定时，以更严的为准）；不属于这四类的 P2、P3 一律写成 suggest，"gate" 填 "F2-testnet"（F2 之前关闭），不挡合并：
     1. 严重程度 P1；
     2. 跟钱、权限、密钥有关：金额、账本、付款、预留与对账；角色、行级权限、鉴权、准入与越权；凭据、密钥与敏感信息；
     3. 会误导后面板块的：共享契约、共享接口、接线表、锁定用例或夹具写错（照着做会做错、或正确实现过不了）；
     4. 按更严清单审查时（提示词里有更严清单），这次改动放松了任何检查：守卫、CI、受保护路径、审查标准、锁定测试。
+    这四类问题写不出在被审提交上会失败的 repro 时，不降为 suggest（这一条优先于提示词前文"给不出 repro 的写成建议项"），结论写 VERDICT: human，summary 写明要人核对什么。
   - "severity"："P1"、"P2"、"P3"
   - "risk"："high"（涉及支付一致性、权限、真实外呼、迁移、受保护验收）或 "normal"
   - "path"：主要涉及的文件
@@ -30,7 +31,7 @@ VERDICT: approve
 结论规则：
 - VERDICT: approve：findings 里没有 must。
 - VERDICT: changes：至少一条 must，每条 must 的 repro 都不为空。
-- VERDICT: human：只用于"必须你"和两种"做不了"（.ai/prompts/must-human.md），summary 写要决定什么。
+- VERDICT: human：只用于"必须你"、两种"做不了"（.ai/prompts/must-human.md），以及上面四类问题写不出会失败的 repro 时；summary 写要决定或核对什么。
 - risk 为 high 的 P1 建议项，gate 不能写 none。
 - 提示词里若有"已仲裁"一节，那些意见已被独立仲裁驳回，不要原样再提，除非给出新的、能失败的 repro。
 
