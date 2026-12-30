@@ -107,6 +107,9 @@ test("follow:approved-view 跟投人 A 看到本金 500.00、份额、名下股�
   await expect(main).toContainText("99.00");
   await expect(ui(main, "invest.estimate")).toBeVisible();
   await expect(main).not.toContainText("300.00");
+  // 最终审查 r14 F2：计划 4.8 要看到份额。夹具 follow-view 当前快照里 A 的份额分子 500、分母 1800（计划 2.9"份额按本金原值存，分子分母都存"），
+  // 页面按"分子 / 分母"写出（小数位、全角斜杠、千分位不限）。
+  await expect(main).toContainText(/500(?:\.0+)?\s*[/／]\s*1,?800(?:\.0+)?/);
 });
 
 test("follow:switch-off 跟投开关关闭时没有收款地址和已跟投；已有本金的跟投人仍能看账和赎回；开关为 test 时只有测试账号看得到收款地址", async ({ page, run }) => {
