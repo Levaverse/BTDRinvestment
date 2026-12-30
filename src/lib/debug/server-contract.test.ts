@@ -107,6 +107,50 @@ describe("用了 run 夹具的用例都登记了清理后的 GET 读回（G-g3-0
   });
 });
 
+// E1b 第二轮（l3）G2-g7-04、G2-g5-01、G2-g6-03、G2-g1-07：global-setup.ts 在 S-81 之前先调 GET /api/health，这一步也要有自己的服务端契约行：
+// 平台放行（预览保护层）、应用层公开的浅探针返回哪些字段、healthProblems 判哪些中止条件、中止时一个运行都不登记。
+describe("开跑预检第一步 GET /api/health 有自己的服务端契约行（G2-g7-04、G2-g5-01、G2-g6-03、G2-g1-07）", () => {
+  it("G2-g7-01 S-84 一行引用动作的运行证明 debug-actions.test.ts", () => {
+    const row = serverRow("POST /debug");
+    expect(row?.cells[5]).toContain("src/lib/debug/debug-actions.test.ts");
+    expect(existsSync("src/lib/debug/debug-actions.test.ts")).toBe(true);
+    const test = readFileSync("src/lib/debug/debug-actions.test.ts", "utf8");
+    for (const needle of ['await import("@/app/debug/actions")', "cleanupAction()", "runScenarioAction(", "NEXT_NOT_FOUND", 'VERCEL_ENV = "production"']) expect(test).toContain(needle);
+  });
+  it("G2-g7-04 健康预检一行：类别、证明用例、平台放行凭据的来源", () => {
+    const row = serverRow("GET /api/health");
+    expect(row, "docs/wiring.md 服务端契约表缺 GET /api/health 这一行").toBeDefined();
+    expect(row?.kind).toBe("夹具授权");
+    expect(row?.proof).toEqual(expect.arrayContaining(["foundation:home-health", "foundation:debug-guard"]));
+    for (const p of row?.proof ?? []) expect(byId.get(p)?.module, p).toBe("foundation");
+    expect(row?.cells.every((c) => c.trim() !== "")).toBe(true);
+    for (const needle of ["x-vercel-protection-bypass", "VERCEL_AUTOMATION_BYPASS_SECRET", "stage0/github/workflows/e2e.yml", "不带 `x-debug-token`"]) expect(row?.cells[3]).toContain(needle);
+  });
+  it("G2-g5-01 返回字段与 src/lib/health.ts#shallowHealth 一致；中止条件写明提交号、适配器、Mock 登录、项目、槽位与代际，且在 S-81 和登记运行之前", () => {
+    const row = serverRow("GET /api/health");
+    const health = readFileSync("src/lib/health.ts", "utf8");
+    const body = health.slice(health.indexOf("export async function shallowHealth"), health.indexOf("class ProbeRollback"));
+    const fields = ["environment", "revision", "previewSchemaMode", "slot", "generation", "sharedDatabaseVars", "databaseProject", "workerProject", "auth", "mockLogin", "adapters"];
+    for (const f of fields) {
+      expect(body, `shallowHealth 返回 ${f}`).toMatch(new RegExp(`\\b${f}\\b`));
+      expect(row?.cells[4], `契约行写了 ${f}`).toContain(`\`${f}\``);
+    }
+    for (const needle of ["healthProblems", "DEPLOYMENT_SHA", "Mock", "EXPECTED_DATABASE_HOST", "EXPECTED_PREVIEW_SLOT", "EXPECTED_PREVIEW_GENERATION", "S-81", "一个运行都不登记", "e2e/support/preflight.test.ts"]) expect(row?.cells[5]).toContain(needle);
+  });
+  it("G2-g6-03 global-setup.ts 先调 /api/health、healthProblems 不过就中止，之后才调 S-81 的身份探测", () => {
+    const setup = readFileSync("e2e/support/global-setup.ts", "utf8");
+    const health = setup.indexOf('ctx.get("/api/health")');
+    const problems = setup.indexOf("healthProblems(health, process.env)");
+    const identity = setup.indexOf('ctx.get("/api/debug/run?op=identity"');
+    expect(health).toBeGreaterThan(0);
+    expect(problems).toBeGreaterThan(health);
+    expect(identity).toBeGreaterThan(problems);
+    expect(setup).toContain('"x-vercel-protection-bypass": bypass');
+    // 预检里不登记运行：global-setup 不调 POST /api/debug/run。
+    expect(setup).not.toMatch(/ctx\.post\(/);
+  });
+});
+
 describe("开跑预检的凭据来源（G-g5-07）", () => {
   it("暂存的 e2e 工作流在跑 Playwright 那一步给 DEBUG_TOKEN（仓库 secret）和 EXPECTED_DATABASE_HOST（仓库变量）", () => {
     const staged = "stage0/github/workflows/e2e.yml";

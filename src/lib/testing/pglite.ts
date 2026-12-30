@@ -64,6 +64,40 @@ export function migrationFiles(): string[] {
   return readdirSync(join(ROOT, "db/migrations")).filter((f) => f.endsWith(".sql")).sort();
 }
 
+/**
+ * 地基的引导迁移（E1b 第二轮 G2-g6-01、G2-g6-02）：与发布链（.github/scripts/release-preview.mjs、migrate-schema.mjs 的第 0 批）同一个认法，
+ * 文件名是 <14 位时间戳>_foundation_schema.sql。各板块以后追加的迁移（例如 prices 交付 price_readings 的 *_prices_*.sql）不在其中。
+ */
+export const BOOTSTRAP_MIGRATION = /^\d{14}_foundation_schema\.sql$/;
+
+export function bootstrapMigrationFiles(): string[] {
+  return migrationFiles().filter((f) => BOOTSTRAP_MIGRATION.test(f));
+}
+
+/**
+ * 引导迁移之外的文件是否都是合规的板块追加迁移（AGENTS.md 第 1 节：<14 位 UTC 时间戳>_<板块ID>_<说明>.sql）：板块 ID 在 docs/modules.json 里登记过，
+ * 时间戳晚于引导迁移，不能再出现第二份 *_foundation_schema.sql。返回不合规的地方（空数组表示都合规）。
+ */
+export function appendMigrationProblems(files: string[] = migrationFiles(), modules: string[] = moduleIds()): string[] {
+  const out: string[] = [];
+  const boot = files.filter((f) => BOOTSTRAP_MIGRATION.test(f));
+  if (boot.length !== 1) out.push(`引导迁移应正好一份，现在 ${boot.length} 份`);
+  const bootStamp = boot[0]?.slice(0, 14) ?? "";
+  for (const f of files) {
+    if (BOOTSTRAP_MIGRATION.test(f)) continue;
+    const m = /^(\d{14})_([a-z][a-z0-9-]*)_([a-z0-9][a-z0-9_-]*)\.sql$/.exec(f);
+    if (!m) out.push(`${f}：文件名不是 <14 位时间戳>_<板块ID>_<说明>.sql`);
+    else if (!modules.includes(m[2] as string)) out.push(`${f}：板块 ${m[2]} 不在 docs/modules.json`);
+    else if ((m[1] as string) <= bootStamp) out.push(`${f}：时间戳不晚于引导迁移`);
+  }
+  return out;
+}
+
+function moduleIds(): string[] {
+  const parsed = JSON.parse(readFileSync(join(ROOT, "docs/modules.json"), "utf8")) as { modules?: Array<{ id?: unknown }> };
+  return (parsed.modules ?? []).map((m) => String(m.id ?? "")).filter(Boolean);
+}
+
 export function migrationSql(file: string, scope: Scope): string {
   const source = readFileSync(join(ROOT, "db/migrations", file), "utf8");
   return source.replaceAll(':"web_role"', `${scope}_web`).replaceAll(':"worker_role"', `${scope}_worker`);
@@ -80,10 +114,25 @@ export type TestDb = {
 
 /** extraMigrations：在仓库的迁移之后再执行的 SQL（测试"以后的板块追加迁移"时用），同样以迁移角色执行。 */
 export async function createTestDb(scope: Scope = "test", opts: { extraMigrations?: string[] } = {}): Promise<TestDb> {
+  return openTestDb(migrationFiles(), scope, opts);
+}
+
+/**
+ * 只装地基引导迁移的测试库（E1b 第二轮 G2-g6-01、G2-g6-02）：给 W-05 兼容表演练、缺表对照和"板块追加迁移"的合成对照用。
+ * 这些测试自己建 price_readings（兼容表或合成表），或者要的就是"还没有 price_readings"；prices 按 plan 4.1 把正式表的迁移放进 db/migrations 之后，
+ * createTestDb 会先建好正式表，它们就会因同名表已存在而初始化失败、或读到正式表。正式迁移仍由 createTestDb（全部实际迁移）验证。
+ */
+export async function createBootstrapTestDb(scope: Scope = "test", opts: { extraMigrations?: string[] } = {}): Promise<TestDb> {
+  const files = bootstrapMigrationFiles();
+  if (files.length !== 1) throw new Error(`db/migrations 里的引导迁移应正好一份（<时间戳>_foundation_schema.sql），现在 ${files.length} 份`);
+  return openTestDb(files, scope, opts);
+}
+
+async function openTestDb(files: string[], scope: Scope, opts: { extraMigrations?: string[] }): Promise<TestDb> {
   const pg = await openBackend();
   await pg.exec(readFileSync(join(ROOT, ".github/scripts/local-roles.sql"), "utf8"));
   const schema = `business_${scope}`;
-  for (const sql of [...migrationFiles().map((file) => migrationSql(file, scope)), ...(opts.extraMigrations ?? [])]) {
+  for (const sql of [...files.map((file) => migrationSql(file, scope)), ...(opts.extraMigrations ?? [])]) {
     await pg.exec(`begin; set local role ${scope}_migrator; set local search_path to ${schema}, pg_catalog;\n${sql}\ncommit;`);
   }
   const wrap = (): Queryable => ({

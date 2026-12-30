@@ -10,9 +10,11 @@ import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// EXPECTED_DATABASE_HOST（E1b 第二轮 G2-g7-05）：e2e 开跑预检（S-81 的 identityProblems、S-85 的 healthProblems）核对测试项目用，缺了整轮中止；
+// 它是测试库主机名，不是密钥。
 export const SYNCED = [
   "DATABASE_URL", "WORKER_DATABASE_URL", "LOCAL_DATABASE_ROLE", "DEBUG_TOKEN", "MOCK_SESSION_SECRET", "AUTH_ADAPTER", "ADAPTER_MODE",
-  "TOTP_SECRET", "PORT",
+  "TOTP_SECRET", "PORT", "EXPECTED_DATABASE_HOST",
 ];
 
 /** 这两个开关在工作树里只能是 mock（plan 第 9 节"只往 worktree 同步 Mock 用的测试值"，第四次审查 F27）：主副本里写着 sandbox、privy 的不同步。 */

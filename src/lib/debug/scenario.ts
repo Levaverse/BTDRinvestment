@@ -22,6 +22,13 @@ const Step = z.object({
    * 与 set-mode.sh 走同一个入口；at 是这次切换记在状态事件里的时刻（场景值，默认这一步的时钟）。同一个运行里每步只切一次。
    */
   transitions: z.array(z.object({ kind: z.literal("mode").default("mode"), to: z.enum(["watch", "shadow", "trial", "live"]), at: z.string().optional() })).optional(),
+  /**
+   * 这一步代表进程重启（E1b 第二轮 G2-g5-03，notify:fallback 的 restart 步）：之前各步留在进程内存、模块变量里的东西都不能带进这一步，
+   * 只有数据库和已登记的运行范围沿用。单元测试经 src/lib/testing/restart.ts#runStepsWithRestart 执行：跑这一步之前换一套新的模块
+   * （vi.resetModules 后重新导入调试入口与全部任务），同一个测试库、同一个范围。调试入口（POST /api/debug/run）每次请求本来就重建
+   * 适配器、时钟、规则和引用，但起不了新进程，所以部署上的锁定用例证明不了这一点，见 docs/wiring.md"任务名"一节。
+   */
+  restart: z.boolean().optional(),
 });
 const Variant = z.object({
   seed: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).optional(),

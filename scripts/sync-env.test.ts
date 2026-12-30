@@ -25,6 +25,22 @@ describe("filterEnv", () => {
     expect(r.names).toEqual(["ADAPTER_MODE", "AUTH_ADAPTER", "TOTP_SECRET"]);
     expect(r.text).toBe('ADAPTER_MODE="mock"\nAUTH_ADAPTER=\nTOTP_SECRET=t\n');
   });
+  it("G2-g7-05 测试项目的预期主机 EXPECTED_DATABASE_HOST 照常同步（S-81 的 identityProblems 缺了它整轮中止）", () => {
+    const r = filter("EXPECTED_DATABASE_HOST=ep-fixture.example.invalid\nDEBUG_TOKEN=x\n");
+    expect(r.names).toEqual(["EXPECTED_DATABASE_HOST", "DEBUG_TOKEN"]);
+    expect(r.text).toContain("EXPECTED_DATABASE_HOST=ep-fixture.example.invalid\n");
+  });
+  it("G2-g7-05 名单里每个变量都在 .env.example 里、都不是只给 runner 的；e2e 本机预检读的测试变量都在名单里", async () => {
+    const { SYNCED } = (await import(/* @vite-ignore */ SCRIPT)) as { SYNCED: string[] };
+    const example = readFileSync(".env.example", "utf8");
+    for (const name of SYNCED) {
+      const line = example.split("\n").find((l) => l.startsWith(`# ${name}：`));
+      expect(line, name).toBeDefined();
+      expect(line, name).not.toMatch(/\[runner-only\]|\[never-in-tests\]/);
+    }
+    // 本机跑 e2e 时 preflight.ts、global-setup.ts 读的变量里，只有这几个要从主副本带过来（其余是 CI 才给的、或 Playwright 自己定的）。
+    for (const name of ["DEBUG_TOKEN", "EXPECTED_DATABASE_HOST", "PORT"]) expect(SYNCED).toContain(name);
+  });
 });
 
 describe("main：写入前过 check-stage0.mjs", () => {
@@ -47,6 +63,17 @@ describe("main：写入前过 check-stage0.mjs", () => {
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(readFileSync(join(target, ".env.local"), "utf8")).not.toContain("sandbox");
       expect(r.stdout).toContain("dropped-non-mock=ADAPTER_MODE");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  it("G2-g7-05 合成的主副本配置带 EXPECTED_DATABASE_HOST：写进工作树，过得了 check-stage0.mjs", () => {
+    const { root, source, target } = setup(`DEBUG_TOKEN=${"d".repeat(16)}\nMOCK_SESSION_SECRET=${"m".repeat(32)}\nEXPECTED_DATABASE_HOST=ep-fixture.example.invalid\n`);
+    try {
+      const r = spawnSync(process.execPath, [script, source, target], { encoding: "utf8" });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(readFileSync(join(target, ".env.local"), "utf8")).toContain("EXPECTED_DATABASE_HOST=ep-fixture.example.invalid\n");
+      expect(r.stdout).toContain("EXPECTED_DATABASE_HOST");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -47,6 +47,24 @@ describe("项目编号的取法统一：按 pg 实际连接的主机", () => {
     const env = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "integration", PREVIEW_SCHEMA_MODE: "shared", DATABASE_URL: "postgres://u@ep-a-pooler.example.tech/db?host=ep-b.example.tech", WORKER_DATABASE_URL: "postgres://u@ep-c.example.tech/db" };
     expect(connectionProjects(env)).toEqual({ databaseProject: databaseProject(env), workerProject: workerProject(env) });
   });
+  it("G2-g1-07 /api/health 报 Mock 登录是否就绪（mockLogin，只是布尔值）：签名密钥缺或不到 32 字符为 false，够长为 true，生产一律 false；不回密钥本身", async () => {
+    const base = { VERCEL_ENV: "preview", PREVIEW_SCHEMA_MODE: "shared", AUTH_ADAPTER: "mock", DATABASE_URL: "postgresql://test_web:pw@ep-fixture-pooler.invalid/neondb" };
+    delete process.env.MOCK_SESSION_SECRET;
+    Object.assign(process.env, base);
+    expect((await shallowHealth()).mockLogin).toBe(false);
+    process.env.MOCK_SESSION_SECRET = "s".repeat(31);
+    expect((await shallowHealth()).mockLogin).toBe(false);
+    const secret = "fixture-mock-session-secret-".padEnd(40, "x");
+    process.env.MOCK_SESSION_SECRET = secret;
+    const h = await shallowHealth();
+    expect(h.mockLogin).toBe(true);
+    expect(h.auth).toBe("mock");
+    expect(JSON.stringify(h)).not.toContain(secret);
+    process.env.AUTH_ADAPTER = "privy";
+    expect((await shallowHealth()).mockLogin).toBe(false);
+    Object.assign(process.env, { VERCEL_ENV: "production", AUTH_ADAPTER: "mock" });
+    expect((await shallowHealth()).mockLogin).toBe(false);
+  });
   it("/api/health 带 workerProject，不带连接串的其余部分", async () => {
     Object.assign(process.env, { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "integration", PREVIEW_SCHEMA_MODE: "shared", DATABASE_URL: "postgresql://test_web:pw@ep-fixture-pooler.invalid/neondb", WORKER_DATABASE_URL: "postgresql://test_worker:pw2@ep-fixture-pooler.invalid/neondb" });
     const h = await shallowHealth();

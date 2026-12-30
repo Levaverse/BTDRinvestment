@@ -57,3 +57,5 @@ create policy price_readings_worker_delete on price_readings for delete to :"wor
   using ((scope like 'e2e-%' and current_user in ('test_worker', 'preview_worker')));
 create policy price_readings_scope_fixed on price_readings as restrictive for update to :"web_role", :"worker_role"
   with check (scope = (select old_scope from price_readings as prior (old_id, old_scope) where old_id = id));
+-- 兼容表的标记（E1b 第二轮 G2-g7-07）：scripts/w05-compat.mjs --drop 只删带这个标记的 price_readings，prices 的正式表没有它。
+comment on table price_readings is 'btdr:w05-compat';

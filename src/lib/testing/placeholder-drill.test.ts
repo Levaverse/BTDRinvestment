@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Queryable } from "@/lib/db/types";
-import { createTestDb, type TestDb } from "./pglite";
+import { createBootstrapTestDb, type TestDb } from "./pglite";
 import { priceReadingsCompatSql } from "./price-readings-compat";
 
 // W-05 到 W-11 的占位演练（E1b G-g7-02、G-g6-10、G-g4-01）：在一次性测试库（PGlite，或 TEST_POSTGRES_URL 指的本机库）里，
@@ -31,7 +31,8 @@ const { verifiedCommands } = await import("@/lib/contracts/command");
 const { openProposal } = await import("@/lib/contracts/sell-proposal");
 
 beforeAll(async () => {
-  tdb = await createTestDb("test", { extraMigrations: [priceReadingsCompatSql("test")] });
+  // E1b 第二轮（l3）G2-g6-01：只装引导迁移再装兼容表；prices 的正式迁移进了 db/migrations 之后，全部迁移的库里已有同名表。
+  tdb = await createBootstrapTestDb("test", { extraMigrations: [priceReadingsCompatSql("test")] });
 }, 120_000);
 afterAll(() => tdb.close());
 
@@ -48,7 +49,30 @@ type Row = {
   reads: (q: Queryable, scope: string, id: string) => Promise<boolean>;
   /** 接线表"拒绝或清理结果"那一半：在同一个运行里按拒绝条件调用，返回 true 表示照契约拒绝了。 */
   refuses: (q: Queryable, scope: string, id: string) => Promise<boolean>;
+  /**
+   * E1b 第二轮（l3）G2-g7-02：灌完场景之后、读之前，在同一个运行里再加几行"已存在但不合格"的行（读不全的披露、待核实或作废的事实）。
+   * reads 仍要求只读到合格的那些、refuses 点名这些行也读不到：去掉入口里的完整性或确认状态过滤，这一行就变红。
+   */
+  ineligible?: (q: Queryable, scope: string) => Promise<void>;
 };
+
+// G2-g7-02 W-06 的不合格披露：披露头读全但有一份附件没读全、披露头没读全、读全了但没有附件。编号与场景里合格的那份不同。
+const W06_INELIGIBLE = { attachmentIncomplete: "0001899123-27-000012", headerIncomplete: "0001899123-27-000013", noDocuments: "0001899123-27-000014" };
+const disclosureHead = (accession: string, complete: boolean) => ({
+  accession,
+  form: "6-K",
+  filed_at: "2027-01-05T21:10:00.000Z",
+  url: `https://www.sec.gov/Archives/edgar/data/1899123/${accession.replaceAll("-", "")}/synthetic6k.htm`,
+  source_hash: "d".repeat(64),
+  complete,
+  fetched_at: "2027-01-05T21:20:00.000Z",
+});
+const disclosureDoc = (accession: string, name: string, complete: boolean) => ({ accession, name, content_type: "text/html", bytes: 64, sha256: "e".repeat(64), body: "<p>Synthetic.</p>", complete });
+// G2-g7-02 W-07 的不合格事实：场景里已确认的两个键，各加一条另一期间的待核实、作废记录（同键同期间不能重复，用 2026-Q4）。
+const W07_INELIGIBLE = [
+  { fact_key: "current_ratio", value: "0.90", unit: "ratio", period: "2026-Q4", accession: "0001899123-27-000031", quote: "synthetic pending quote", method: "code+models", status: "pending", reason: "models-disagree" },
+  { fact_key: "share_growth_yoy_pct", value: "45", unit: "pct", period: "2026-Q4", accession: "0001899123-27-000031", quote: "synthetic void quote", method: "code+models", status: "void", reason: "quote-missing" },
+];
 
 const CLOCK = new Date("2027-01-06T15:05:00.000Z");
 const ROWS: Row[] = [
@@ -68,14 +92,39 @@ const ROWS: Row[] = [
   {
     w: "W-06",
     scenario: "disclosure-6k",
+    ineligible: async (q, s) => {
+      await insertRow(q, "disclosures", s, disclosureHead(W06_INELIGIBLE.attachmentIncomplete, true));
+      await insertRow(q, "disclosure_documents", s, disclosureDoc(W06_INELIGIBLE.attachmentIncomplete, "synthetic6k.htm", true));
+      await insertRow(q, "disclosure_documents", s, disclosureDoc(W06_INELIGIBLE.attachmentIncomplete, "ex99-1.htm", false));
+      await insertRow(q, "disclosures", s, disclosureHead(W06_INELIGIBLE.headerIncomplete, false));
+      await insertRow(q, "disclosure_documents", s, disclosureDoc(W06_INELIGIBLE.headerIncomplete, "synthetic6k.htm", true));
+      await insertRow(q, "disclosures", s, disclosureHead(W06_INELIGIBLE.noDocuments, true));
+    },
     reads: async (q, s) => (await readComplete(q, s)).map((d) => d.accession).join() === "0001899123-27-000011",
-    refuses: async (q, s) => (await readComplete(q, s, "0001899123-27-999999")).length === 0,
+    // 不存在的编号，以及已存在但没读全的三份（点名读也读不到）。
+    refuses: async (q, s) => {
+      const named = [W06_INELIGIBLE.attachmentIncomplete, W06_INELIGIBLE.headerIncomplete, W06_INELIGIBLE.noDocuments, "0001899123-27-999999"];
+      for (const accession of named) if ((await readComplete(q, s, accession)).length !== 0) return false;
+      return true;
+    },
   },
   {
     w: "W-07",
     scenario: "facts-tiers",
-    reads: async (q, s) => (await confirmedFacts(q, s)).length === 10,
-    refuses: async (q, s) => (await confirmedFacts(q, s, ["no_such_fact"])).length === 0,
+    ineligible: async (q, s) => {
+      for (const f of W07_INELIGIBLE) await insertRow(q, "facts", s, f, "facts.extract");
+    },
+    // 恰好是场景里已确认的那 10 条：同范围已存在的待核实、作废记录不算进来。
+    reads: async (q, s) => {
+      const got = await confirmedFacts(q, s);
+      return got.length === 10 && got.every((f) => f.status === "confirmed" && f.period === "2026-Q3");
+    },
+    // 不存在的键；点名那两个键时只返回已确认的那一期，待核实、作废的那一期不返回。
+    refuses: async (q, s) => {
+      if ((await confirmedFacts(q, s, ["no_such_fact"])).length !== 0) return false;
+      const named = await confirmedFacts(q, s, W07_INELIGIBLE.map((f) => f.fact_key));
+      return named.length === 2 && named.every((f) => f.period === "2026-Q3" && f.status === "confirmed");
+    },
   },
   {
     w: "W-08",
@@ -129,6 +178,7 @@ describe("W-05 到 W-11 占位演练：预置、读取、拒绝、隔离、清�
     for (const s of [a, b]) {
       await registerRun(s);
       await runScenario({ scope: s, scenario: row.scenario });
+      if (row.ineligible) await worker((q) => (row.ineligible as NonNullable<Row["ineligible"]>)(q, s));
     }
     const idA = row.idFrom ? await idOf(a, row.idFrom) : "";
     const idB = row.idFrom ? await idOf(b, row.idFrom) : "";
@@ -165,7 +215,8 @@ describe("G-g6-10 W-05 占位读回的拒绝一半与读回里的行情表", () 
     expect((await readBack(other)).tables.price_readings).toEqual([]);
   });
   it("G-g6-10 没装兼容表、也没有 prices 迁移的库：返回 price-readings-missing（对照）", async () => {
-    const bare = await createTestDb("test");
+    // G2-g6-01：缺表对照只装引导迁移；prices 交付后全部迁移的库里有正式表，读不到 price-readings-missing。
+    const bare = await createBootstrapTestDb("test");
     try {
       expect(await bare.as("test_worker", (q) => latestReading(q, "e2e-drill-bare"))).toEqual({ status: "unavailable", reason: "price-readings-missing" });
     } finally {
