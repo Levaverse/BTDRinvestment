@@ -19,6 +19,11 @@
         {
           "extra": "/api/debug/run",
           "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
           "method": "DELETE"
         }
       ],
@@ -43,6 +48,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -89,6 +99,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -3039,6 +3054,11 @@
         {
           "extra": "/api/debug/run",
           "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
           "method": "DELETE"
         }
       ],
@@ -4139,6 +4159,11 @@
         {
           "extra": "/api/debug/run",
           "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
           "method": "DELETE"
         }
       ],
@@ -4162,6 +4187,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -4229,6 +4259,11 @@
         {
           "extra": "/api/debug/run",
           "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
           "method": "DELETE"
         }
       ],
@@ -4253,6 +4288,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -4319,6 +4359,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
