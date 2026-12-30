@@ -7,6 +7,9 @@ import { z } from "zod";
 // 写法：
 //   "@<名字>"            → 这次运行里固定的 UUID（按范围推导：并行的运行各用各的，互不冲突）；
 //   "~clock"、"~clock+90m"、"~clock-25m"、"~clock+2d" → 相对场景时钟的 UTC 时刻；
+//   "~ref:<前缀>@<名字>" → <前缀> 接上 "@<名字>" 推导出的 UUID（E1b 第二轮收尾，G2-g2-03：账本流水的关联单号
+//                         redemption-settlement:<赎回编号> 这类"固定前缀 + 本次运行的编号"）。只认 "~ref:" 开头的写法，
+//                         原有的 "R4:@proposal-1" 之类照旧是字面值，不会被改写；"@名字" 只能在末尾、只有一个；
 //   extends：继承另一个场景（种子按表追加，mocks、data 深合并，steps 有就覆盖）。
 const NAME = /^[a-z0-9][a-z0-9-]{1,60}$/;
 const Step = z.object({
@@ -167,6 +170,7 @@ export function scopedId(scope: string, ref: string): string {
 }
 
 const REF = /^@[a-z0-9][a-z0-9-]{0,60}$/;
+const PREFIXED_REF = /^~ref:([A-Za-z0-9_.:-]{1,80}?)(@[a-z0-9][a-z0-9-]{0,60})$/;
 const CLOCK = /^~clock(?:([+-])(\d+)([smhd]))?$/;
 const UNIT = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 
@@ -180,6 +184,12 @@ export function resolveValues<T>(value: T, ctx: { scope: string; clock: string; 
         const id = scopedId(ctx.scope, v);
         ctx.refs[v] = id;
         return id;
+      }
+      const p = PREFIXED_REF.exec(v);
+      if (p && p[1] && p[2]) {
+        const id = scopedId(ctx.scope, p[2]);
+        ctx.refs[p[2]] = id;
+        return `${p[1]}${id}`;
       }
       const m = CLOCK.exec(v);
       if (m) {

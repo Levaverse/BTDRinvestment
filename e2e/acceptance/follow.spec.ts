@@ -480,5 +480,25 @@ test("follow:payout-verify 链上转账正好等于应付、地址和链都对�
   expect(byRef("@frozen")).toMatchObject({ status: "void" });
   const replacement = rows.find((p) => p.previous_id === back.refs["@frozen"]);
   expect(replacement).toMatchObject({ version: 2, payout_address: "0x00000000000000000000000000000000000000c7", produced_by: "follow.commands" });
+  // E1b 第二轮收尾（G2-g2-03，plan 2.8"已付出（付款和退款，含提现费）"）：核销的凭证在同一事务里经 W-33 payOutForPayout 过账，
+  // 金额 = min(付款单金额, 实际转账) + 结算记录里的提现费 1.00（场景按赎回编号预置了结算记录）：精确 620.00，少付 619.99，多付只记 620.00。
+  // 不核销的（错地址、早于付款单、错链）、被拒的复用凭证、作废的旧版本，都没有 pay_out 流水；重跑不重复。
+  const follower = back.refs["@follower-a"];
+  const payOuts = (back.tables.holder_ledger_moves ?? []).filter((m) => m.kind === "pay_out" && m.holder === follower);
+  const TX = (n: number) => `0x${"0".repeat(60)}f00${n}`;
+  expect(payOuts.map((m) => String(m.ref)).sort()).toEqual([["@exact", TX(1)], ["@short", TX(2)], ["@over", TX(3)]].map(([r, tx]) => `payout:${back.refs[r as string]}:${tx}`).sort());
+  expect(payOuts.every((m) => typeof m.produced_by === "string" && m.produced_by.startsWith("follow."))).toBe(true);
+  const byPayout = (r: string) => payOuts.find((m) => String(m.ref).startsWith(`payout:${back.refs[r]}:`));
+  expect(Number(byPayout("@exact")?.amount)).toBe(620);
+  expect(Number(byPayout("@short")?.amount)).toBe(619.99);
+  expect(Number(byPayout("@over")?.amount)).toBe(620);
+  for (const r of ["@wrong-address", "@before-sheet", "@wrong-chain", "@reused", "@frozen"]) expect(byPayout(r), r).toBeUndefined();
+  const ledger = (back.tables.holder_ledger ?? []).find((h) => h.holder === follower);
+  expect(Number(ledger?.paid_out)).toBe(1859.99);
+  expect(Number(ledger?.payable)).toBe(2581.01);
+  await run.scenario("follow-payout-verify");
+  const again = await run.read();
+  expect((again.tables.holder_ledger_moves ?? []).filter((m) => m.kind === "pay_out" && m.holder === follower)).toHaveLength(3);
+  expect(Number((again.tables.holder_ledger ?? []).find((h) => h.holder === follower)?.paid_out)).toBe(1859.99);
   expect(nameOf("payouts.paid")).toBe("已付");
 });

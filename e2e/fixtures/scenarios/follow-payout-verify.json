@@ -155,6 +155,72 @@
         "paid_out": "0"
       }
     ],
+    "holder_ledger_moves": [
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@exact-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@short-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@over-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@wrong-address-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@before-sheet-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@reused-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@wrong-chain-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@frozen-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=101.000000 principal=101.000000 profit=0.000000 ownerTake=0.000000 withdrawFee=1.000000 payable=100.000000 at=2027-02-01T13:00:00.000Z"
+      }
+    ],
     "commands": [
       {
         "id": "@exact-proof",
