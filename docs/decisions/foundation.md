@@ -186,3 +186,23 @@
 - **F2 "最近一次对账"怎样排**：按最后一次状态变化的时间，即 `greatest(created_at, coalesce(finished_at, created_at))`，相同时先算没成功的那条。没用 `started_at`，因为没完成的那次也可能还没开始（每轮开始时到点的任务先登记成 pending）。除 `ok` 以外的状态（`pending`、`crashed`、`deferred`、`skipped`、`failed`）都判不一致：这样只会让 `set-mode.sh live` 拒绝，等下一次对账成功后再切就行。成功之后漏跑的对账时刻按"没成功"算，汇总行（漏跑超过 7 天）也算。撤回：查询改回 `finished_at is not null order by finished_at desc`，删掉漏跑那一段。
 - **F2 举一反三：心跳为绿**：最近那次成功之后有 `failed` 或 `crashed` 的心跳任务就不算绿；`pending` 不算失败，免得 `deploy.sh` 轮询时碰上正在跑的那一轮而来回跳。撤回：`heartbeatSince` 改回只数 since 之后成功的记录。
 - **F3 10 分钟从哪一刻算起**：从第一次查不到算起。plan 2.7 第 6 项写的是"停在预留且交易所查不到的，等 10 分钟再查一次"，先查不到、再等；第 11 轮按"两种算法都还在等待期"放 `wait`，没替计划选，审查指出这样会漏掉"从写预留起算"的实现，这一轮按计划原文定下来。原来那一步改名 `wait-early`，没有删：两种算法下它都在等待期里，留着不减少覆盖。撤回：删掉新加的 `wait`（+12 分钟）一步，`wait-early` 改回 `wait`，同时撤掉 spec 与场景单测里的对应改动（不建议，会重新放过从写预留起算、提前换号的实现）。
+
+## E1b 契约缺口审计返修与收尾（2026-12-30，可撤回）
+
+三条线（l1 共享契约与适配器、l2 夹具场景与锁定用例、l3 调试入口服务端契约与行情前提）各自报告里的小决定照旧有效，原文见 `docs/stage0-fixes/e1b-l1.md`、`e1b-l2.md`、`e1b-l3.md`"小决定"一节；l3 请收尾代记的几条和收尾自己的决定记在这里。
+
+- **l3 代记：调试读回的 `date` 列**写成 `YYYY-MM-DD`，在 SQL 里转，不经驱动按进程时区换算（G-g4-02）。撤回：`src/lib/debug/run.ts` 的 `readColumns` 改回 `select *`。
+- **l3 代记：场景点名了还没交付的任务**时，调试入口先回 400 `jobs-not-delivered:<任务名>`，不灌种子；`runCycle` 自己照旧拒绝（G-g1-05、G-g1-07）。撤回：删掉 `runScenario` 里那段核对。
+- **l3 代记：表读写样板往返不合格**时整笔回滚，再记失败结果（G-g7-04）。撤回：`src/features/foundation/samples.ts` 不抛 `RoundtripFailed`，改回提交后记结果。
+- **l3 代记：W-05 兼容表只打印 SQL、不连库**（G-g4-01），由维护者装进一次性库；SQL 遇到已有同名表或在 prod schema 时自己拒绝。撤回：删 `scripts/w05-compat.mjs`，改由测试库初始化脚本装表（要先解决一次性库与共享测试库 schema 同名的问题）。
+- **新出口登在哪里：一律挂在所属的 W 行**，接线表只在"消费者""消费者用例"两格末尾追加，验收登记的 `contracts` 同一提交引用（统一 l1"只写契约补充"和 l3"W-05 行追加"两种做法；l1 小决定第 1 条由此改为"已登记"）。不另开 W-38 起的新行：新出口读写的是原行的同一张表、提供者和证明用例都不变，新开行还得另找证明用例。撤回：给这些出口各开一行 W 编号，把追加的消费者用例从原行挪过去，登记的 `contracts` 同步改，两边要在同一个提交里。
+- **"使用方用例列全"按什么算**：W-22（判暂停）按"跑 `trading.buy`、`trading.sell`、`trading.redeem-sell`、`trading.trial` 的用例"全列（plan 2.6 第 2 项每次下单前判暂停，`placeOrder` 也再判一次），23 条；W-04（通知）按 plan 4.7 立即发信的几类（成交、卖出建议、自动暂停、试单结果）列会写这些通知的 trading 用例，追加 13 条；W-26 只追加 E1c 报的三条；W-33 追加 E1c 报的三条（`pool-allocation` 原来就有）和锁定断言核对持有人账本的 `timeout-filled`、`sell-confirmed`，以及 `follow:settlement`（`shareProfit`）；W-20 追加 l3 要的 `trading:follow-chain`，和会走到 plan 2.6 第 5 项（扫描）的 `pool-allocation`、`lock-wait`、`permissions`（权限是第 11 项，排在扫描之后）；`trial-gate` 没加（试单门禁属第 4 项，在读扫描回执之前就被拦下）。撤回：从接线表的消费者用例和登记的 `contracts` 两边同时删掉对应编号。
+- **确认报价挂在 W-02**（参考价），不挂 W-05（发起人对 G-g3-03 的答复不用 `price_readings`），也不挂 W-19（虽然数据放在 `job_runs`，但它是 runner 读到的参考价）。撤回：把 `console`、`console:manual-sell` 从 W-02 挪到 W-19，登记同步改。
+- **console-sell 的合成确认报价**采集时刻写 `~clock`（这个场景的时钟是 `now`，等于灌种那一刻），沿用 l1 的 120 秒新鲜度（plan 2.6 第 8 项"报价不超过 2 分钟"）。风险：CI 上从灌种到页面打开超过 120 秒，"提交"按钮会是灰的、用例失败。撤回或缓解：这时在 `console:manual-sell` 打开页面之前追加一次只灌种的步骤，不放宽 120 秒。
+- **`answerProposal` 的"同意卖出"不重复 `createProposal` 的⑥⑦**（同档已确认股数不超过持仓、模式与暂停）：这两项由 `trading.sell` 卖出前照计划再核对；这里只核对指令与建议绑定、确认价、价格下限和股数。撤回：在 `answerProposal` 的 confirm 分支里照 `createProposal` 加上这两项。
+- **`markProposalUsed`、`answerProposal` 认"担保"的口径**：建议记着指令编号时只认那条；没记的（场景预置的旧行）认指令的 `target` 或 `payload.proposalId` 指向这条建议。撤回：要求 `sell_proposals.command_id` 必填，并给 `trading-sell-confirmed`、`trading-paused`、`trading-expiry` 的预置建议补 `command_id`。
+- **`jobIssues` 的"久未结束"门槛 30 分钟**（可传 `stuckMinutes`）：短于一轮的正在跑的任务不报。撤回：调用方传别的值，或去掉 `stuck` 这一类。
+- **W-36 撤销批准被拒的原因写 `follower-has-claims`**，409 与跟投登记被拒一致（l2 定了状态码，收尾补原因和判定口径：`followerFunding.revocable`）。撤回：只改契约补充那一条和 `console` 的实现，锁定用例只核对 409。
+- **G-g2-02 记"已补"而不是"不是缺口"**：没分给任何一条线；地基缺的只是开跑前提的说明（任务名一节），`closeLockOnFirstMet` 早已交付，`rules.decide` 的实现归 `rules`。撤回：把结论改成"不是缺口"，删任务名一节的 `follow:lock` 一条和对应用例。
+- **分成不加新的变动种类**（l1 小决定第 2 条）这一轮仍不加迁移；以后要加 `profit_share` 种类时另写一条只追加的迁移。
+- **提交说明的笔误**：`42baed5` 的说明写"54 处 contracts"，实际是 57 处（1+13+2+2+1+1+1+3+1+23+3+6）；之后又给 `trading:permissions` 补了 W-20，共 58 处。已有提交不改写，以这里和报告为准。

@@ -919,3 +919,87 @@ suggest 项这一轮没做。
 **需要你做的**
 1. 没有新的外部动作。`trading` 板块实现 plan 2.7 第 6 项时要注意：10 分钟从第一次查不到算起；锁定用例在 +12 分钟那一步（写预留已满 10 分钟）也不许换号下单。
 2. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。
+
+## E1b 契约缺口审计与返修
+
+### 审计怎么做的
+
+- 手册 E1b：另一模型家族只读审计"消费者只改自己的可写路径、只用已列接线，这条锁定用例能不能通过"。审计用 Codex CLI 0.180.0（gpt-6.2-sol，推理强度 high，只读沙箱），按板块分 7 路并行（g1 trading、g2 follow、g3 console、g4 rules、g5 notify 与 disclosures、g6 facts 与 prices、g7 服务端契约与 review-risks）；作者家族 anthropic，审计家族 openai；被审提交 `f0fc172e77841ff193b1c8459291dd3107fd74a7`，状态"完成"。
+- 结果 58 条：[可直接地基修补] 49 条，[需要你决定] 9 条（G-g1-04、G-g2-04、G-g2-07、G-g3-03、G-g3-04、G-g4-01、G-g4-11、G-g5-06、G-g7-05）。各路条数：g1 8、g2 9、g3 6、g4 12、g5 7、g6 10、g7 6。原文和逐条结论提交在 `docs/contract-gaps.md`。
+- E1c 第 3 步的参考实现（`trading`、`console`，从 `f0fc172` 切出的候选树，只改本板块可写路径）另报了缺口与疑似用例错误：trading 8 条缺口、2 条 spec-suspect，console 5 条缺口、2 条 spec-suspect。和 E1b 重复的注在对应条目后面（"E1c 也发现"），新的 7 条编为 G-e1c-01 到 G-e1c-07。
+
+### 返修怎么做的
+
+- 三条线并行，各在自己的工作树和分支上只追加提交，然后依次合进 `stage-0`（`d66b072`、`3bcabfc`、`00312b9`）：
+  - **l1 共享契约与适配器**（27 条）：W-06 带正文的读取、W-07 面向规则的事实读取（全部状态、发布时间截止）、W-20 扫描之后的新披露、W-21 作废并重问、W-11 提醒候选、W-08 按任意结论读决策与按月读、状态级异常通知、收件人解析、免码指令、确认报价、跟投人投影、本金与撤销门槛、候选转账、分成过账、按交易编号读链上回执、可提现判定、子账户充值目的地。报告 `docs/stage0-fixes/e1b-l1.md`。
+  - **l2 夹具、场景与锁定用例**（14 条）：卖出分摊符号的最小勘误、跟投全链路的正文、展示页过期买入决策、批准与撤销专用场景、rules 夹具（V-13、单位、CR-007 读数、恢复指令、只触发 R3、回放对照）、notify 夹具（产生时间、心跳那一轮、超期提醒按 4.7）、第二个运行交给公共夹具清理。报告 `docs/stage0-fixes/e1b-l2.md`。
+  - **l3 调试入口、服务端契约与行情前提**（17 条）：S-81 到 S-84（身份预检、按范围读回、live 计数、`/debug` 页动作）、9 条用例补 GET 登记、读回的 `date` 列、往返样板回滚、W-05 开跑前提与一次性库兼容表、W-05 到 W-11 占位演练、未交付任务先拒绝、E1c 第三种反例场景。报告 `docs/stage0-fixes/e1b-l3.md`。
+  - G-g3-04 分在 l1（读取导出）与 l2（场景与用例）两边；G-g2-02 没分给任何一条线，由收尾处理。
+- **收尾**（本节所在的这一组提交，`453e347` 起）：
+  1. 合并后 `verify` 不绿：4 处类型错误（`latestScanCovering` 的联合类型收窄、`w05-compat.test.ts` 动态导入、合成场景缺 `clock`、账本合计的类型断言）和 2 处 lint 警告（`console.spec.ts` 的 `toHaveLength`，断言强度不变）。`453e347`。
+  2. 三份报告"需要别的线配合"与标了"部分补"的条目：
+
+     | 来源 | 要做的 | 怎么处理 | 提交 |
+     |---|---|---|---|
+     | l1 | 新出口登成接线行，`required-tests.json` 补 `contracts` | 统一做法：挂在所属 W 行，消费者、消费者用例两格追加，登记同一提交互指（不开新行，理由见决策文件） | `42baed5` |
+     | l1 | 三个场景的 `networkList` 写 `withdrawEnable`，`follow-payout-sheet` 加"余额够但不能提现"的反例（G-g2-07） | 已补；`follow:payout-sheet` 追加一步和一行断言 | `c34752f` |
+     | l1 | `console-sell` 预置确认报价（G-g3-03） | 已补：`job_runs.details.confirmQuote` 3.00，价格下限 2.94 | `c34752f` |
+     | l1 | `console-followers` 让 B 从未登记（G-g3-04 场景那一半） | l2 已用 `console-follower-approve` 做了（追加从未登记的 C，B 留作对照） | `88b2123` |
+     | l2 | 读"已计入本金、是否登记过"的导出 | l1 的 `followerFunding` 就是它 | `e0045cd` |
+     | l2 | W-36 追加撤销批准被拒 409 | 契约补充追加一条（原因 `follower-has-claims`，按 `revocable` 判） | `42baed5` |
+     | l2 | 任务名表 `rules.decide` 写明执行已核验的恢复指令 | 已补 | `42baed5` |
+     | l3 | W-14 登记 `rules:red-flags`、`rules:red-flag-ack`（G-g4-05） | 已补 | `42baed5` |
+     | l3 | W-16、W-20 登记 `trading:follow-chain`（G-g1-05） | 已补 | `42baed5` |
+     | 收尾自查 | W-20 漏了会走到扫描检查的 `trading:permissions` | 已补 | `d87412b` |
+     | l3 | 本报告记 E1c 第三种反例、决策文件记 l3 的小决定 | 反例的实跑记录还没有（见"还开着的事项"）；小决定已记 | 本节 |
+     | l1、l3 | `prices` 的迁移、各业务板块改用新出口、上游任务 | 不是地基能补的，列在"还开着的事项" | — |
+
+  3. E1c 参考实现发现的缺口：参考实现暂时直接读写的几张表，地基补上读写函数并登记使用方用例（`04a8e17`、`42baed5`）：
+     - G-e1c-01 卖出建议记已用、作废，带确认价读取：`confirmedProposal`、`markProposalUsed`、`voidProposal`（W-11）；
+     - G-e1c-02 指令执行结果回写：`markCommandExecuted`（W-10）；
+     - G-e1c-03 按关联单号读持有人预留：`reservationsFor`（W-33）；
+     - G-e1c-04、G-e1c-05 使用方用例没列全：W-26 追加 3 条，W-04 追加 13 条，W-22 追加 23 条；
+     - G-e1c-06 任务失败与中断记录：`jobIssues`（W-19，`console:status`）；
+     - G-e1c-07 `console.commands` 执行稍后、拒绝、同意卖出直接改建议：`answerProposal`（W-11；`gaps.md` 没列，核对参考实现代码时发现）。
+     - 和 E1b 重复的：按任意结论读最近决策、通知送达状态（G-g3-01）、跟投人本金（G-g3-04）、候选转账（G-g3-05）、扫描后的新披露（G-g1-02）、W-21 的 trading 使用方（G-g1-03）、两条链路用例的上游任务（G-g1-05、G-g1-07）。spec-suspect 4 条分别按 G-g1-04、G-g3-03、G-g3-04 的答复处理，没有另改锁定文件。
+  4. G-g2-02：地基一侧缺的是开跑前提；任务名一节追加 `follow:lock` 一条（`close` 步依赖真实的 `rules.decide`，交付前回 400）。`39a60a7`。
+  5. `docs/contract-gaps.md`、本节和决策文件。
+
+### [需要你决定] 的答复
+
+发起人对 9 条的答复（三份任务卡相同；E1b 第 4 步默认按推荐，G-g5-06 的推荐会推翻计划 4.7，按计划处理）：
+
+| 条目 | 答复 | 怎么落地 |
+|---|---|---|
+| G-g1-04 | 照推荐，最小改正两处锁定断言，按负股数核对卖出分摊 | 计划没规定符号，接线写负数；l2 改正两处断言，另加成交数量为正等断言 |
+| G-g2-04 | 照推荐，链上认领用发起人钱包地址，子账户入账用按链配置、经 V-10 确认的充值目的地 | `src/lib/policy/deposit.ts`；live 在 V-10 确认前不核对入账 |
+| G-g2-07 | 照推荐，交割与可提现双条件，Mock 分别覆盖 | `withdrawReadiness`；场景两个条件各一步 |
+| G-g3-03 | 照推荐，runner 保存带采集时刻的确认报价，网页只读，合成报价按范围隔离 | `latestConfirmQuote`；`console-sell` 的合成报价 |
+| G-g3-04 | 照推荐，沿用 2.9 的撤销门槛，从未登记的人可撤销，保留对照 | `followerFunding`；`console-follower-approve`；W-36 的 409 |
+| G-g4-01 | 照推荐，一次性测试库装 W-05 兼容表，不进 `db/migrations` | `scripts/w05-compat.mjs` 只打印 SQL |
+| G-g4-11 | 照推荐，追加第二轮成功、任务记录来源、触发日随输入改变 | `rules-replay-late-trend` 与追加断言 |
+| G-g5-06 | 不照推荐，保留 4.7：夜里超过 48 小时照常投递，下一轮重试 | 最终状态改为 `given_up`，场景本来符合 4.7 |
+| G-g7-05 | 照推荐，第二个运行加入现有夹具的清理清单 | `run.children.push(other)` 与静态核对 |
+
+### 验证
+
+- 收尾每组改动先写用例、在补之前的代码或夹具上跑（`e1c-gaps.test.ts` 7 条、`scenarios-e1b-wrap.test.ts` 3 条、`wiring-e1b-wrap.test.ts` 14 条，补之前全部失败），补后通过。
+- 完整检查的结果写在下面"跑过的检查"。
+
+**跑过的检查**（本机，在收尾最后一个代码提交 `d87412b` 加上本节文档的树上；不启动开发服务器，不跑 e2e，不连数据库）：`corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（typecheck、lint `--max-warnings 0`、82 个测试文件 1474 条、`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=35 findings=0`）；`corepack pnpm secrets` 没有发现；`node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=499 gaps=0 todo=0 unresolved=0`。这一轮改过的锁定用例（`follow:payout-sheet` 的追加断言，以及三条线各自的改动）没在浏览器里跑，等 CI 的 e2e 在桌面、手机两个视口跑。
+
+### 还开着的事项
+
+1. **E1b 再审一轮**：手册 E1b 第 5 步，返修改了 `docs/wiring.md` 的接线契约或锁定用例的，要对新的头再审一轮。这一轮改了契约（契约补充、接线表的消费者用例）和锁定用例（`trading.spec.ts`、`follow.spec.ts`、`console.spec.ts`、`rules.spec.ts`、`notify.spec.ts`、`foundation.spec.ts`），所以要再审，见下面"需要你决定"第 1 条。
+2. **E1c 实跑**：第 6 步要等 E2 动作 1 到 5 做完（测试库里有地基的表）。到时：① 候选树先合入新的 `stage-0`，参考实现改用这一轮的出口（`confirmedProposal`、`markProposalUsed`、`answerProposal`、`markCommandExecuted`、`reservationsFor`、`jobIssues`、`latestScanCovering`、`voidAndReask`、`latestDecision`、`statusIssues`、`followerFunding`、`claimCandidates`、`latestConfirmQuote`），不再直接读写这些表；② 测试库没有 `price_readings` 时，先在**一次性**库里执行 `node scripts/w05-compat.mjs` 打印的 SQL；③ 把第三种反例"任务没跑、结果已预置"记在这里（G-g7-06）：提交号、用例 `rules:scout-buy`、绑定断言 `decisionOn` 的 `expect(d.produced_by).toBe("rules.decide")`、两个视口、正例通过、反例在这条断言上失败；变异补丁照 `src/lib/testing/e1c-preseeded.test.ts` 的 `e1c-preseeded` 场景。
+3. **`prices` 的迁移**（`prices` 交付时）：`price_readings`、`price_bars` 按 W-05 说明的权限口径建（同时看 `scope` 与 `current_user`，测试角色对 `e2e-` 行可读写可删，按 `(scope, trading_day)` 唯一），之后 `prices:readings` 用它自己的迁移跑双视口验收（G-g2-01、G-g6-10、G-g1-05、G-g1-07）。
+4. **两条链路用例的上游**：`trading:full-chain`、`trading:follow-chain`、`follow:lock` 要 `disclosures`、`facts`、`prices`、`rules`、`notify`、`follow`、`console` 的真实任务和 W-35 到 W-37 三个路由，按计划第 7 节由各板块先交付（G-g1-05、G-g1-07、G-g2-02）；地基一侧已写明开跑前提，未交付时清楚地回 400。
+5. **各业务板块改用新出口**：l1 报告"需要别的线配合"的 trading、facts、rules、console、notify、follow 几行，加上 E1c 这 7 条，都写在 `docs/wiring.md`"契约补充"，消费者用例已登在对应 W 行。
+6. **V-10**：在真实账户上确认 `usdcFree` 是否就是"已交割"、`withdrawEnable` 是否就是"能提现"，再把真实的子账户充值目的地填进 `src/lib/policy/deposit-destinations.v1.json` 并把 `v10Confirmed` 改为 `true`。在那之前 live 不核对"已转入子账户"的入账（按待核实）。属于你的真实账户操作，见下面第 2 条。
+7. **可选**：给 `holder_ledger_moves.kind` 加 `profit_share` 种类（只追加的迁移），让分成流水更好认；不加不影响正确性。
+8. **CI 上要留意**：`console:manual-sell` 的合成确认报价按灌种那一刻算 120 秒新鲜度。CI 上从灌种到打开页面要是超过 120 秒，提交按钮会是灰的；出现时按决策文件的缓解办法处理，不放宽 120 秒。
+
+### 需要你决定
+
+1. **要不要对新的头再跑一轮 E1b 审计**（手册 E1b 第 5 步写的是"回到第 1 步对新的头再审"，由你发起，要用另一家族的命令行）。推荐：要。在这一轮推送之后的 `stage-0` 头上，用同样的 7 路提示词再审，重点看这一轮新加和改过的东西：契约补充里 E1b 与 E1c 的出口、接线表追加的消费者用例、六份锁定 spec 的改动。`docs/contract-gaps.md`"返修记录"留第 2 轮的被审提交号。这一步要用另一家族的额度，所以由你决定。
+2. **V-10 两个取值口径和真实充值目的地**（真实账户的只读核对，再加一条地基配置的改动）。推荐：在 D1 或 F2 用只读的接口密钥读一次 `capital/config/getall` 和资金账户余额，核对上面两个字段的含义；把核对结果和目的地地址交给地基返修写进 `deposit-destinations.v1.json`。在那之前保持现状：live 不核对入账。
