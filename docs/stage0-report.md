@@ -1096,9 +1096,11 @@ suggest 项这一轮没做。
    - 现状：常规时段 runner 5 分钟一轮，网页只认 120 秒内的报价（l1 的小决定，依据 plan 2.6 第 8 项"报价不超过 2 分钟"）。所以一轮里大约后 3 分钟，主动卖出提交不了。
    - 推荐：保留 120 秒，不改计划的轮次；在契约里让 `trading` 每轮写报价，页面上写明"报价超过 2 分钟，请稍后再试"。理由：卖出前 `trading.sell` 还会再判 98%，但 120 秒是计划写的报价新鲜度，放宽要你决定。
    - 另一种办法：有效期改为 360 秒（一轮加 1 分钟余量），只改 `CONFIRM_QUOTE_MAX_AGE_SECONDS` 一个常量。它会放宽计划 2.6 第 8 项对网页确认价的口径，所以不自行改。
+   - 已答复：发起人 2026-12-30 照推荐（保留 120 秒、不改轮次，推翻已有答案：否）；已落地：`12db977`（契约补充"地基返修（答复落地）·确认报价的有效期"，常量与代码不变；页面提示文案归 `console`，建议的 CR 见本节末"答复落地"）。
 2. **退款付款单、补付单的提现费由谁承担**（l1 的 need_decision；计划 2.8、2.9 没写）。
    - 推荐：退款单由发起人承担（款没投出去，不该扣跟投人）；补付单不再收第二次（同一笔赎回只扣一次，已含在原付款单的快照里）。
    - 定之前，`follow` 不对这两种单自行假设，`payOutForPayout` 照传入的快照记。
+   - 已答复：发起人 2026-12-30 照推荐（退款单由发起人承担，补付单不再收第二次，推翻已有答案：否）；已落地：`12db977`（新导出 `payOutForPayoutSheet`、`PAYOUT_FEE_BEARER`，已有导出签名不变；`holder-ledger-fee.test.ts` 证明三种单的过账结果）。
 3. **要不要对新的头再跑第三轮 E1b 审计**（手册 E1b 第 5 步）。这一轮又改了契约补充、接线表与验收登记、五份锁定 spec。
    - 推荐：要，用同样的 7 路提示词。重点看 W-38、契约补充"E1b 第二轮返修（收尾）"、普查例外表和这一轮追加的断言。
    - 这一步要用另一家族的额度，所以由你决定。
@@ -1114,3 +1116,19 @@ F7 两条和 `llm.test.ts` 的 Codex 到时用例改走假时钟，最小间隔�
 - **不是缺口的两半**：G3-a-06 的三条 `routes`（字面请求由契约矩阵直接识别，`extra` 只给辅助函数发的请求）；G3-c-02 的"部署上换进程"（Vercel 函数起不了新进程，改为 `notify` 交付时强制带 `runStepsWithRestart` 单测）。
 - **验证**：本机在 `686ef0e` 加本节文档的树上跑 `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（typecheck；lint `--max-warnings 0`；96 个测试文件，1641 条通过、1 条跳过，跳过的是 `run-gate-concurrency.test.ts`，本机没有 `TEST_POSTGRES_URL`；`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=40 findings=0`），`corepack pnpm secrets` 没有发现；`node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=633 gaps=0 todo=0 unresolved=0`。第一次完整 verify 红 1 条（`job-names.test.ts`：任务名一节漏了 `trading.reconcile`），`686ef0e` 修好；没有第二次红。改过的锁定用例没在浏览器里跑，等 CI 的 e2e 在桌面、手机两个视口跑。
 - **还开着的**：G3-a-01 的双视口实跑等 `trading`、`follow` 交付（同 G2-g1-05）；`follow.payouts` 改用 `payOutForPayoutOnChain`、`rules.decide` 第二轮 `skipped` 的原因写法、`notify` 的重启单测，都由各板块交付时照契约补充做。E1b 到此结束：之后的测试强度类问题交 E1c 的刻意写错实现检验，其余交合并前的最终审查。
+
+### 答复落地（2026-12-30）
+
+- **答复**：发起人 2026-12-30 对上面"E1b 第二轮返修 / 需要你决定"第 1、2 条照推荐（推翻已有答案：否；计划不改）。第 3 条（再审一轮）已由"第三轮"一节做过，不在这里。
+- **落地**（只追加提交，已有提交没有改写）：`12db977`。
+  1. 确认报价：`CONFIRM_QUOTE_MAX_AGE_SECONDS` 仍 120 秒，runner 轮次不变，代码不动。契约补充（`docs/wiring.md`"地基返修（答复落地）·确认报价的有效期"）写明：`trading` 每轮经现有出口 `job_runs.details.confirmQuote` 写一条带采集时刻的报价；网页在点确认那一刻按服务端时间再判一次，超过 120 秒不收（不写指令、不写确认）；页面提示"报价超过 2 分钟，请稍后再试"这一类意思。
+  2. 提现费：新导出 `src/lib/ledger/holder-ledger.ts#payOutForPayoutSheet` 与口径表 `PAYOUT_FEE_BEARER`。种类从 `payouts` 读：赎回单取结算快照，由跟投人承担；退款单、补付单跟投人一侧按 0，这次提现的实际提现费从发起人可用转进已付出（plan 2.8 CR-002"已付出含提现费"）。两边同一个保存点，任一边被拒整笔不写。`payOutForPayout`、`payOutForPayoutOnChain` 签名、行为不变。
+  3. 记录：答复、四条小决定和撤回办法在 `docs/decisions/foundation.md`"地基返修（答复落地）"。其中第三条"补付那次的实际提现费也记在发起人名下"是地基补的：答复只说了跟投人不再收第二次。要改就照撤回办法做。
+- **建议的 CR（归 `console`，地基没做）**：在 `e2e/support/labels.md` 加一项，例如 `sell.quote-stale | 卖出确认页 | text | 报价超过 2 分钟，请稍后再试`。再在 `console:manual-sell` 追加一条用例：把合成报价的采集时刻预置成 121 秒前，断言确认按钮是灰的、这句提示可见、没有写 `manual-sell` 指令。这两样都改的是名称表和锁定用例，所以写成 CR，由你定；地基这次没改 `docs/plan.md` 和锁定用例。
+- **对锁定验收、夹具、场景的改动**：没有。`follow:payout-verify` 里赎回单的过账（620.00、619.99、620.00）走新出口结果相同，用例照旧。
+- **验证**：本机在 `12db977` 加本节文档的树上跑：
+  - 改动相关的单测：`holder-ledger-fee.test.ts`（新，5 条）、`e1b3.test.ts` 都通过。
+  - `corepack pnpm verify` 全绿，没有出现红：typecheck；lint `--max-warnings 0`；97 个测试文件，1646 条通过、1 条跳过（`run-gate-concurrency.test.ts`，本机没有 `TEST_POSTGRES_URL`）；`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=40 findings=0`。
+  - `corepack pnpm secrets` 没有发现。
+  - `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=633 gaps=0 todo=0 unresolved=0`。
+  - 没有推送，没有用 GitHub 写命令。
