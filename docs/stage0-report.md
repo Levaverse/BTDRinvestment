@@ -1290,6 +1290,34 @@ F5 的用例（文件 `src/lib/testing/first-batch-shared.test.ts`，`describe`"
 
 **还开着的**：F5 的四条和 R1-F20 的两连接用例都要等推送后 CI 的 verify 作业给出实跑结果，看过运行编号再把 RK-040、RK-041 改成"已关闭"；F1 的 `need` 一步要等第一次开了槽位模式的 e2e 运行才在 GitHub 上实跑；F3 由编排处理；62 条 `reference` 要重跑 E1c 第 6 步（见上）。
 
+### F. 合并前最终审查第 15 轮（被审 `6206d8e`，结论 human）的返修
+
+回执在 `local/review/stage-0/r15/receipt.json`（同目录 `result.md`）。必修 4 条（F1 到 F4）都处理了：F1、F3、F4 在地基里修；F2 的补丁和核对都在 E1c 候选树里，交给编排。suggest 15 条没修，逐条登记成欠账（见下面"欠账"）。每条都先写一条在当前代码上失败的用例，或者先跑回执的复现命令确认它失败，再修。锁定验收只改正了一条断言的写法（F3），没有删断言。夹具、场景都没动。
+
+| 条目 | 改了什么 | 用例与证据 | 提交 |
+|---|---|---|---|
+| F1（CI，S2） | `.github/workflows/e2e.yml` 的 `slot` 作业 `need` 一步：部署记录写的是提交号时要读 PR，最多读三次，间隔 5 秒。三次都读不到，或者读到的认不出恰好一条（deploy 已经认过一次，再读一次结果变了），就打一条 `::warning::`、退出 0、不写 `required`。这样后三步不运行（不查状态），预期值为空，`slot` 作业算成功，browser 照跑，整次工作流的结论由 browser 决定。真要槽位的预览由开跑前核对中止：见到槽位模式却没有预期值（`e2e/support/preflight.ts` 第 77 行），不会假绿。deploy 作业、browser 的条件、证据文件一个字都没改。 | 回执的复现命令：改前 `AssertionError: Got unwanted exception`，改后通过（不设 `NEED_RETRY_MS`，实际等了两次 5 秒）。`src/lib/testing/stage0-workflows.test.ts` 新增 `r15-F1` 两条（第一、二次读失败、第三次读到时照常定 `required`；回执复现在 `vm` 里跑，不抛错、不写输出）。原来的 `r14-F1 读不到 PR、认不出……失败` 一条，期望改成"不失败、不写 required、不查状态、读三次"（改名 `r14-F1/r15-F1`）。改前这三条都失败，改后 30 条通过、1 条跳过。`node --test .github/scripts/test/workflow-shape-cases.mjs` 63 条全过 | `fa6bcc7` |
+| F2（E1c 第三种反例，G2-g7-03） | 地基里没有可改的。M-10 的实现补丁、预置补丁和 Codex 核对都在候选树 `../BTDRinvestment/local/ref/rules/m10/` 里，这一轮按要求不动。`check.md` 末行仍是 `M10-CHECK: 退回 实现补丁同时改变了任务详情和决策写入之外的行为`，回执的复现命令（`rg -q '^M10-CHECK: 合格…'`）照旧失败。`docs/contract-gaps.md` 的 G2-g7-03 记下这一轮的结论，还是"部分补"。 | 交编排，见下一行 | 本节文档提交 |
+| F3（锁定用例误导 follow） | `e2e/acceptance/follow.spec.ts` 的 `follow:approved-view`：r14 追加的份额断言只认"500 / 1800"。计划 2.9 规定的是份额怎么存（分子分母都存），4.8 只要求"看到……份额"，所以这是在改正写法，不是放松。现在认份额 500 ÷ 1800 的这几种写法：分子 / 分母（可约成 5/18，小数位、全角斜杠、千分位不限）、至少一位小数的百分数（27.8%、27.78%、27.7%、27.77%……，四舍五入或截断都算，全角 ％ 也算）、至少三位的小数（0.278、0.2778……）。前后紧挨着别的数字的不算。原有断言一条没动。 | 回执的复现命令：改前 `AssertionError … /500(?:\.0+)?\s*[/／]\s*1,?800(?:\.0+)?/`，改后通过。新文件 `src/lib/testing/follow-share-view.test.ts` 把这条用例的正文放在假的 page、expect 上实跑，共 4 条：回执复现；14 种正确写法都通过；13 种错的都失败（没写份额、`300 / 1800`、`1500 / 18000`、`500 / 18000`、`5/180`、`27.5%`、`127.78%`、`72.22%`、`28%`、`0.28`、`0.2`、`1/3`、`33.33%`）；原有的本金、估算、只看自己名下这几条断言照旧拦得住。改前 3 条失败（`27.78%` 被拒、`5/18` 被拒、`1500 / 18000` 被放过），改后 4 条全过。举一反三查了 9 份锁定用例里所有关于份额的断言，只有这一处规定了页面写法；`follow:lock` 第 281 行核对的是 `follow_locks` 里存的分子分母，那是计划 2.9 要求的存法，不改。 | `5e65def` |
+| F4（更严清单，人工核对） | 照回执写的核对过了：原来的 console 用例（`first-batch-shared.test.ts`，`8af8998`）第 200 行用一句 `update commands set verify_status = 'verified'` 代替核验，没有核过动态码，没有占用周期，执行后也只写一条通知、回写执行状态，没有证据证明批准真的生效；本机 verify 还整份跳过了它。缺的证据都补上了。新文件 `src/lib/testing/command-thread.ts` 给两个替身任务，经地基的 `runCycle` 跑，每一轮都在 `job_runs` 里有记录：`console.commands` 照 plan 4.6 做，按数据库写下的提交时间核动态码，前后各容许一个周期，在同一个事务里占用周期（`totp_uses`）、更新连错次数（`totp_locks`）、改指令状态、删码，故障点 `console.commands.after-verify-writes` 在提交之前；`follow.commands` 照 4.8 做，只取已核验的批准指令（W-10 `verifiedCommands`），写批准名单、发通知（W-04）、经 `markCommandExecuted` 回写，同一个事务，故障点 `follow.commands.after-apply` 在回写之前。替身只给测试导入，不代替 console、follow 的验收。 | ① `src/lib/testing/command-thread.test.ts`（不设跳过；本机 verify 在 PGlite 上跑，CI 服务容器那一步也点名在 PostgreSQL 上跑）用同一条批准指令依次走：提交（网页角色把指令和码写在同一个事务里）→ 第 1 轮核验中断（整体回滚：仍待核验、周期没占、码还在；`job_runs` 里 `console.commands` 是 `crashed`、`follow.commands` 是 `pending`）→ 第 2 轮核验通过、留下凭证（`verified_at`、占用的周期、码已删），执行中断（名单、通知都回滚）→ 第 3 轮恢复（不重新核验，`verified_at` 不变、周期只占一个；名单多一人，`produced_by = follow.commands`、`command_id` 是这条指令；通知一条；`job_runs` 两个都是 `ok`）→ 第 4 轮重跑什么都不变 → 用同一个码重放被拒（`totp-replay`），错码被拒（`totp-wrong`），连错次数是 2，码都删了，`job_runs` 里没有码。② `first-batch-shared.test.ts` 的 console 用例换成同一对替身、同一条线：runner A 的核验中断、A 的锁连接被断开；runner B 取锁后核验通过、执行中断；恢复时另一条连接上的重复执行先等着，之后返回 `not-pending`；名单多一人；三轮的 `job_runs` 逐行核对。③ `command-thread.test.ts` 里的守卫：`first-batch-shared.test.ts` 不许再出现 `update commands set verify_status`，必须用这两个替身经 `runCycle` 跑。改前守卫失败，改后通过。**证据在哪**：①在本机 verify 里实跑过，已通过。①②在 CI 服务容器上的实跑结果要看推送后 verify 作业的那一步（`.github/workflows/ci.yml` 已点名 `command-thread.test.ts`）。②只在 PostgreSQL 上跑，本机没有 PostgreSQL 服务端（只有客户端工具，docker 守护进程没起），所以还没实跑过。 | `9eb91d7` |
+
+**交编排**：M-10（r15-F2）按 `local/ref/rules/m10/check.md` 第 1、4 项改两处。一是把 `m10-impl.patch` 收窄到只跳过写当日决策那一句插入：任务详情（`details` 不加 `m10-not-written`）、已有决策查询、买入轮次到期更新、通知、跟投锁定截止都照原样。二是在同一基线上分两次实跑 `rules:scout-buy`，桌面、手机两个视口都跑：只打 `m10-seed.patch` 一次（`result.md` 指出参考实现当天已有决策就跳过插入，这个组合原来没跑过），收窄后的实现补丁加预置补丁一次。每次都核对 `job_runs` 里 `rules.decide` 那一行（`status`、`reason`、`produced_by`）。然后重新交 Codex 核对，`check.md` 末行要写成 `M10-CHECK: 合格`，再把结果回填到报告"E1c / 第三种反例"一节和 `docs/contract-gaps.md` 的 G2-g7-03。
+
+**交编排**：这一轮 F1、F3、F4 改了代码和锁定用例 `follow:approved-view`，所以 62 条 `reference` 在新的头上都会过期。下次重跑 E1c 第 6 步时，follow 参考实现的份额写法（现在是 `500.00 / 1800.00`）新断言照样认，不用改。
+
+**欠账**（suggest，没修。登记在 `docs/review-risks.md`，来源写"3.2b 审查 r15 的 <编号>"，负责 `foundation`，最迟关闭写"F2 之前"）：
+- 已有的 5 行只在"来源"一栏补上 r15 的编号：RK-038（R1-F21）、RK-039（R1-F23）、RK-040（R1-F22）、RK-041（R11-F5，证据一栏补上 r15 F4 的 `9eb91d7`）、RK-042（R3-F17）。
+- 新登记 10 行：RK-043（F5，第 5 节的未验证清单，未关闭）、RK-044（R1-F20，`caa85dd`）、RK-045（R2-F19，`245f302`、`123ac8a`）、RK-046（R3-F16，`df2cd29`）、RK-047（R4-F8，要等推送后 CI 的双视口报告，未关闭）、RK-048（R5-F5，`5055bec`）、RK-049（R7-F5，`5acc8a8`）、RK-050（R7-F6，`fa1ea17`）、RK-051（R10-F3，`fa1ea17`）、RK-052（R14-F6，`6e9d566`）。之前修过的写"已修待核对"，下次审查确认、或者 E3 实跑之后再改成"已关闭"。
+
+**验证**（本机，在 `9eb91d7` 加本节文档的树上）：
+- 平时只跑和改动有关的测试文件：`stage0-workflows.test.ts`、`follow-share-view.test.ts`、`command-thread.test.ts`、`first-batch-shared.test.ts`、`run-gate-concurrency.test.ts`（`r13-F2` 守卫在 `ci.yml` 多点名一个文件之后照样通过）。
+- `corepack pnpm verify` 只跑了一次，全绿：typecheck、lint `--max-warnings 0` 都通过；105 个测试文件，103 个通过、2 个整份跳过（`admit-concurrency.test.ts`、`first-batch-shared.test.ts`，本机没有 `TEST_POSTGRES_URL`）；1693 条通过、9 条跳过；acceptance 三行是 `LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=72`、`SPEC-LINT files=43 findings=0`。
+- `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=634 gaps=0 todo=0 unresolved=0`；`node --test .github/scripts/test/workflow-shape-cases.mjs` 63 条全过；`corepack pnpm secrets` 没有发现。
+- 回执里 F1、F3 的复现命令改后都通过；F2 的复现照旧失败（交编排）。
+- 没有推送，没有用 GitHub 写命令，没有读 `.env`。`package.json`、`pnpm-lock.yaml`、`docs/plan.md`、`docs/changes.md`、`docs/tier.md`、`docs/ops/authorizations.md`、`.ai/`、`playwright.config.ts` 都没改，E1c 候选树也没动。改过的锁定用例 `follow:approved-view` 没在浏览器里跑：全量 e2e 只由 CI 跑，follow 也还没交付。
+
+**还开着的**：F2 等编排（见上）。F4 的两份用例在 PostgreSQL 上的实跑、F1 的 `need` 一步在 GitHub 上的实跑，都要等推送后的 CI；看过运行编号之后，再把 RK-041 改成"已关闭"。
+
 ## AI 代你决定
 
 - 2026-12-30：按发起人定的新审查规则，把 6 条 P2/P3（r13-F3、R1-F21、R1-F23、R1-F22、R11-F5、R3-F17）转为欠账，登记在 `docs/review-risks.md` 的 RK-037 到 RK-042。撤回办法：把它们改回挡住合并，在本轮修完。
