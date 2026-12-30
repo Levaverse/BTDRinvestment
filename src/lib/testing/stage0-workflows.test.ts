@@ -472,3 +472,22 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
     expect(preflight).toContain('else if (env.CI) out.push("CI 里开了槽位却没有 EXPECTED_PREVIEW_SLOT、EXPECTED_PREVIEW_GENERATION，核对不了槽位和代际")');
   });
 });
+
+// 最终审查 r14 F5：只在 TEST_POSTGRES_URL 上跑的用例文件（describe.skipIf(!URL)），verify 那一步没设这个变量、会整份跳过；
+// 实跑证据只来自 ci.yml 里 PostgreSQL 服务容器那一步，所以每一份都要在那一步的 vitest 命令里点名，漏了就等于没跑。
+describe("只在 PostgreSQL 服务容器上跑的用例都在 CI 那一步点名（最终审查 r14 F5）", () => {
+  it("r14-F5 每一份顶格写 const URL = process.env.TEST_POSTGRES_URL、describe.skipIf(!URL) 的用例文件都在 ci.yml 的服务容器步骤里", () => {
+    const CI_WORKFLOW = ".github/workflows/ci.yml";
+    const ci = readFileSync(join(ROOT, CI_WORKFLOW), "utf8");
+    const step = /- name: 权限测试与双连接并发测试（PostgreSQL 服务容器）\n {8}run: corepack pnpm exec vitest run ([^\n]+) --no-file-parallelism\n {8}env:\n {10}TEST_POSTGRES_URL: /.exec(ci);
+    expect(step, "ci.yml 的服务容器步骤").not.toBeNull();
+    const named = new Set(step![1]!.split(" "));
+    const ls = spawnSync("git", ["ls-files", "-co", "--exclude-standard", "src/**/*.test.ts"], { cwd: ROOT, encoding: "utf8" });
+    const gated = ls.stdout.split("\n").filter((f) => f && existsSync(join(ROOT, f))).filter((f) => {
+      const text = readFileSync(join(ROOT, f), "utf8");
+      return /^const URL = process\.env\.TEST_POSTGRES_URL;$/m.test(text) && /^describe\.skipIf\(!URL\)\(/m.test(text);
+    });
+    expect(gated).toContain("src/lib/testing/first-batch-shared.test.ts");
+    for (const f of gated) expect(named.has(f), f).toBe(true);
+  });
+});
