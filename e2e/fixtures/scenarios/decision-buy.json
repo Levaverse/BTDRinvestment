@@ -12,19 +12,19 @@
         "results": [
           {
             "tier": "scout-1",
-            "key": "phase1_delivered",
+            "key": "phase1-delivered",
             "state": "met",
             "basis": "0001899123-27-000021"
           },
           {
             "tier": "scout-1",
-            "key": "financing_effective_rate_pct",
+            "key": "financing-rate",
             "state": "met",
             "basis": "0001899123-27-000021"
           },
           {
             "tier": "scout-1",
-            "key": "large_low_offering",
+            "key": "no-large-low-offering",
             "state": "met",
             "basis": "0001899123-27-000021"
           }

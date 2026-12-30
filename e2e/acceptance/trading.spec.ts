@@ -530,7 +530,14 @@ test("trading:follow-chain 只预置起点和外部 Mock：认领、转入子账
   expect(movedInRes.status(), await movedInRes.text()).toBe(202);
   const movedInId = String(((await movedInRes.json()) as Row).commandId ?? "");
   expect(movedInId).not.toBe("");
-  for (const name of ["moved-in", "decide", "freeze", "buy", "redeem-open"]) await step(name);
+  for (const name of ["moved-in", "decide", "freeze"]) await step(name);
+  // E1b 第二轮返修（l2，G2-g1-01，发起人照推荐批准的锁定勘误）：plan 2.9"快照带版本号，有人赎回后写一个新版本，旧版本保留，
+  // 每笔成交记下用的是哪个版本"，follow:redeem-cash 也要求赎回后当前快照由 follow.redemptions 写。原来在流程结束（赎回之后）
+  // 要求当前快照仍是 follow.lock 写的 1500.00，和这两处冲突；这几条断言原样移到冻结之后核对，流程结束时改核对新旧两个版本（见下）。
+  const frozenLock = ((await run.rows("follow_locks")) as Row[]).find((l) => l.is_current === true);
+  expect(frozenLock).toMatchObject({ state: "frozen", produced_by: "follow.lock" });
+  expect(usd(frozenLock?.total_principal)).toBe("1500.00");
+  for (const name of ["buy", "redeem-open"]) await step(name);
   await as("follower");
   // redeem-open 步的时钟 2027-03-01T15:00:30Z 是提交时刻；签名时间早 30 秒，在 5 分钟以内。
   // 跟投人 A 的签名专用钱包（场景预置的批准名单登记的就是这个地址；公开的开发链测试私钥，见 src/lib/follow/mock-wallet.ts）。
@@ -542,7 +549,9 @@ test("trading:follow-chain 只预置起点和外部 Mock：认领、转入子账
   expect(redeemRes.status(), await redeemRes.text()).toBe(201);
   const redemptionId = String(((await redeemRes.json()) as Row).redemptionId ?? "");
   expect(redemptionId).not.toBe("");
-  for (const name of ["redeem", "redeem-sell", "settle", "rerun"]) await step(name);
+  for (const name of ["redeem", "redeem-sell", "settle"]) await step(name);
+  const locksBeforeRerun = ((await run.rows("follow_locks")) as Row[]).length;
+  await step("rerun");
 
   const back = await run.read();
   const t = back.tables;
@@ -556,9 +565,17 @@ test("trading:follow-chain 只预置起点和外部 Mock：认领、转入子账
   expect(["confirmed", "moved_in"]).toContain(String((t.follow_claims ?? []).find((c) => c.id === claimId)?.status));
   expect((t.follow_deposits ?? []).filter((d) => d.produced_by === "follow.commands").map((d) => d.status)).toEqual(["credited"]);
   expect((t.commands ?? []).find((c) => c.id === movedInId)).toMatchObject({ verify_status: "verified", exec_status: "done" });
+  // E1b 第二轮返修（l2，G2-g1-01，勘误）：冻结时那一版（follow.lock 写，1500.00）还在、已不是当前版本，内容不变；
+  // A 赎回后当前版本由 follow.redemptions 写，版本号更大，剩余锁定总本金 1000.00（只剩发起人）；重跑不再写快照。
+  const oldLock = (t.follow_locks ?? []).find((l) => l.id === frozenLock?.id);
+  expect(oldLock).toMatchObject({ state: "frozen", produced_by: "follow.lock", is_current: false, version: frozenLock?.version });
+  expect(usd(oldLock?.total_principal)).toBe("1500.00");
   const lock = (t.follow_locks ?? []).find((l) => l.is_current === true);
-  expect(lock).toMatchObject({ state: "frozen", produced_by: "follow.lock" });
-  expect(usd(lock?.total_principal)).toBe("1500.00");
+  expect(lock).toMatchObject({ produced_by: "follow.redemptions" });
+  expect(n(lock?.version)).toBeGreaterThan(n(frozenLock?.version));
+  expect(usd(lock?.total_principal)).toBe("1000.00");
+  expect((t.follow_locks ?? []).filter((l) => l.is_current === true)).toHaveLength(1);
+  expect(t.follow_locks ?? []).toHaveLength(locksBeforeRerun);
   // 地基返修 a5 F10（R3 F4）：先按业务对象分开（买单、赎回卖单；买入分摊、卖出分摊），再分别核对各自的 produced_by。
   const intents = byTrading(t.order_intents ?? [], [...BUY, ...REDEEM]);
   const buyIntents = producedBy(intents, (i) => i.purpose === "buy", BUY, "买单");
@@ -574,6 +591,8 @@ test("trading:follow-chain 只预置起点和外部 Mock：认领、转入子账
   const pool = producedBy(allocationsOf(t.follow_allocations ?? [], buyFills), () => true, BUY_OR_RECOVER, "买入分摊");
   expect(pool.find((x) => x.holder === a)).toMatchObject({ produced_by: "trading.buy" });
   expect(n(pool.find((x) => x.holder === a)?.shares)).toBe(33);
+  // E1b 第二轮返修（l2，G2-g1-01）：买入在赎回之前，分摊记的是冻结时那一版快照（plan 2.9"每笔成交记下用的是哪个版本"）。
+  expect(pool.map((x) => n(x.lock_version))).toEqual(pool.map(() => n(frozenLock?.version)));
   // 赎回卖出只卖 A 名下的，分摊全部记在 A 名下，合计等于这笔卖出（plan 2.9、4.5）。
   const sellPool = producedBy(allocationsOf(t.follow_allocations ?? [], sellFills), () => true, REDEEM_OR_RECOVER, "赎回卖出分摊");
   expect(sellPool.length).toBeGreaterThan(0);

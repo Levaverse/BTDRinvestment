@@ -13,6 +13,17 @@
         "updated_by": "fixture"
       }
     ],
+    "chain_checks": [
+      {
+        "chain_id": 8453,
+        "available": true
+      },
+      {
+        "chain_id": 42161,
+        "available": false,
+        "reason": "synthetic-unavailable"
+      }
+    ],
     "commands": [
       {
         "id": "@approve",

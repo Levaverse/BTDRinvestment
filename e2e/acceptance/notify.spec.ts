@@ -167,6 +167,9 @@ test("notify:waiting-owner 场景等你处理：一张付款单 48 小时没处�
   const attemptsOf = async (id: unknown) => (await run.rows("delivery_attempts")).filter((a) => a.notification_id === id && a.produced_by === "notify.deliver" && a.outcome !== "started").map((a) => String(a.outcome));
   await run.scenario("notify-waiting-owner", { step: "first" });
   expect(await ownerFlags()).toEqual([]);
+  // E1b 第二轮返修（l2，G2-g5-04，发起人照推荐批准追加；投递时点与重试照 plan 4.7 不变）：47 小时一封都不发；
+  // night（59 小时）、next-day（71 小时）各恰好调用一次 Mock 发信，两封的事件键都只指向同一条付款提醒——只写失败记录、不真的调发信适配器的实现在这里失败。
+  expect(await mailsIn(run, "first")).toEqual([]);
   await run.scenario("notify-waiting-owner", { step: "night" });
   expect((await mailsIn(run, "night")).length).toBeLessThanOrEqual(1);
   const nightReminders = (await ownerFlags()).filter((x) => x.template === "reminder");
@@ -179,6 +182,11 @@ test("notify:waiting-owner 场景等你处理：一张付款单 48 小时没处�
   expect(reminders).toHaveLength(1);
   expect(reminders[0]).toMatchObject({ status: "given_up" });
   expect(await attemptsOf(reminders[0]?.id)).toEqual(["failed", "failed"]);
+  for (const step of ["night", "next-day"]) {
+    const sent = await mailsIn(run, step);
+    expect(sent, step).toHaveLength(1);
+    expect(sent[0]?.events, step).toEqual([reminders[0]?.event_key]);
+  }
   const overdue = notes.filter((x) => x.template === "overdue-issue" && x.produced_by === "notify.reminders");
   expect(overdue).toHaveLength(1);
   expect(overdue[0]).toMatchObject({ level: "status" });

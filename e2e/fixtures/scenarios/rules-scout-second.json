@@ -1153,6 +1153,96 @@
           }
         ]
       }
+    },
+    "offering-after-fill": {
+      "seed": {
+        "disclosures": [
+          {
+            "accession": "0001899123-27-000035",
+            "form": "6-K",
+            "filed_at": "2027-01-20T13:00:00.000Z",
+            "complete": true,
+            "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          }
+        ],
+        "facts": [
+          {
+            "fact_key": "large_low_offering",
+            "value": "false",
+            "unit": "bool",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000021",
+            "quote": "synthetic quote for large_low_offering",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "financing_terms_changed",
+            "value": "false",
+            "unit": "bool",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000021",
+            "quote": "synthetic quote for financing_terms_changed",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "large_low_offering",
+            "value": "true",
+            "unit": "bool",
+            "period": "2027-Q1",
+            "accession": "0001899123-27-000035",
+            "quote": "synthetic quote for large_low_offering",
+            "method": "code+models",
+            "status": "confirmed"
+          }
+        ]
+      }
+    },
+    "terms-withdrawn-after-fill": {
+      "seed": {
+        "disclosures": [
+          {
+            "accession": "0001899123-27-000036",
+            "form": "6-K",
+            "filed_at": "2027-01-20T13:00:00.000Z",
+            "complete": true,
+            "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          }
+        ],
+        "facts": [
+          {
+            "fact_key": "large_low_offering",
+            "value": "false",
+            "unit": "bool",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000021",
+            "quote": "synthetic quote for large_low_offering",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "financing_terms_changed",
+            "value": "false",
+            "unit": "bool",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000021",
+            "quote": "synthetic quote for financing_terms_changed",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "financing_terms_changed",
+            "value": "true",
+            "unit": "bool",
+            "period": "2027-Q1",
+            "accession": "0001899123-27-000036",
+            "quote": "synthetic quote for financing_terms_changed",
+            "method": "code+models",
+            "status": "confirmed"
+          }
+        ]
+      }
     }
   }
 }

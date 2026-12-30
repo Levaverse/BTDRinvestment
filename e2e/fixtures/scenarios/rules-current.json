@@ -32,6 +32,13 @@
         "filed_at": "2026-12-01T13:00:00.000Z",
         "complete": true,
         "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      {
+        "accession": "0001899123-26-000090",
+        "form": "6-K",
+        "filed_at": "2026-11-18T13:00:00.000Z",
+        "complete": true,
+        "source_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
       }
     ],
     "price_readings": [
@@ -621,9 +628,10 @@
         "fact_key": "operating_cash_ex_prepayments_usd",
         "value": "-257887000",
         "unit": "usd",
-        "period": "2026-Q4",
-        "accession": "0001899123-27-000023",
-        "quote": "synthetic quote for operating_cash_ex_prepayments_usd",
+        "period": "2026-Q3",
+        "as_of": "2026-09-30",
+        "accession": "0001899123-26-000090",
+        "quote": "Net cash provided by operating activities for the three months ended September 30, 2026 less the change in deferred revenue (synthetic restatement of the V-6 reading, CR-007): US$-257.887 million",
         "method": "code+models",
         "status": "confirmed"
       },
@@ -631,9 +639,10 @@
         "fact_key": "current_ratio",
         "value": "0.8165",
         "unit": "ratio",
-        "period": "2026-Q4",
-        "accession": "0001899123-27-000023",
-        "quote": "synthetic quote for current_ratio",
+        "period": "2026-Q3",
+        "as_of": "2026-09-30",
+        "accession": "0001899123-26-000090",
+        "quote": "Current ratio as of September 30, 2026 (total current assets ÷ total current liabilities, synthetic restatement of the V-6 reading, CR-007): 0.8165",
         "method": "code+models",
         "status": "confirmed"
       },
@@ -641,9 +650,10 @@
         "fact_key": "share_growth_yoy_pct",
         "value": "24.56",
         "unit": "pct",
-        "period": "2026-Q4",
-        "accession": "0001899123-27-000023",
-        "quote": "synthetic quote for share_growth_yoy_pct",
+        "period": "2026-Q3",
+        "as_of": "2026-09-30",
+        "accession": "0001899123-26-000090",
+        "quote": "Ordinary shares outstanding as of September 30, 2026 versus September 30, 2025 (synthetic restatement of the V-6 reading, CR-007): +24.56%",
         "method": "code+models",
         "status": "confirmed"
       },

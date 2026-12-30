@@ -77,6 +77,14 @@ test("follow:approve 预置一条已核验的批准跟投指令：签名钱包�
   const [f] = await run.rows("followers");
   expect(f).toMatchObject({ privy_user_id: "did:privy:candidate0000000000000000", signer_address: "0x00000000000000000000000000000000000000d1", email: "candidate@example.com", status: "approved", produced_by: "follow.commands" });
   expect((await run.rows("notifications")).filter((n) => n.template === "follower-approved-info" && n.recipient === "owner" && n.status === "pending")).toHaveLength(1);
+  // E1b 第二轮返修（l2，G2-g2-05）：plan 2.9"批准后给发起人发一封……核对信息：开放的链和发起人的收款地址"。
+  // 场景的 chain_checks 判 Base（8453）可用、Arbitrum（42161）不可用（W-25 没有可用记录的链按关闭），
+  // 这封待发的核对信息带配置里的收款地址（e2e 合成配置 0x…B0）和 Base，不列 Arbitrum；空的核对信息不算通过。
+  const info = (await run.rows("notifications")).find((n) => n.template === "follower-approved-info");
+  const infoText = JSON.stringify(info?.params ?? {}).toLowerCase();
+  expect(infoText).toContain("0x00000000000000000000000000000000000000b0");
+  expect(infoText).toContain("8453");
+  expect(infoText).not.toContain("42161");
   for (const variant of ["no-wallet", "sms-only", "no-email"]) {
     const r = await run.child(variant);
     await r.scenario("follow-approve", { variant });

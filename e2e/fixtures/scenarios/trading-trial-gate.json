@@ -281,13 +281,13 @@
               },
               {
                 "tier": "upgrade",
-                "key": "operating-cash-positive",
+                "key": "cash-runway",
                 "state": "met",
                 "basis": "synthetic"
               },
               {
                 "tier": "upgrade",
-                "key": "revenue-improving",
+                "key": "revenue-or-margin",
                 "state": "met",
                 "basis": "synthetic"
               },
@@ -506,13 +506,13 @@
                   },
                   {
                     "tier": "upgrade",
-                    "key": "operating-cash-positive",
+                    "key": "cash-runway",
                     "state": "met",
                     "basis": "synthetic"
                   },
                   {
                     "tier": "upgrade",
-                    "key": "revenue-improving",
+                    "key": "revenue-or-margin",
                     "state": "met",
                     "basis": "synthetic"
                   },
@@ -708,13 +708,13 @@
                   },
                   {
                     "tier": "upgrade",
-                    "key": "operating-cash-positive",
+                    "key": "cash-runway",
                     "state": "met",
                     "basis": "synthetic"
                   },
                   {
                     "tier": "upgrade",
-                    "key": "revenue-improving",
+                    "key": "revenue-or-margin",
                     "state": "met",
                     "basis": "synthetic"
                   },
