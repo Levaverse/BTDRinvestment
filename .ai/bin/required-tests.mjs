@@ -385,7 +385,8 @@ export function checkBinding({ binding, run, sha, reportRel, reportSha256 }) {
   if (run.head_sha !== sha) problems.push("run-head-mismatch");
   if (run.conclusion !== "success") problems.push("run-not-success");
   if (run.event !== "deployment_status") problems.push("run-event-unexpected");
-  if (typeof run.path !== "string" || !run.path.startsWith(".github/workflows/e2e.yml@")) problems.push("run-workflow-unexpected");
+  // GitHub 对 deployment_status 触发的运行，path 实测不带 "@<ref>"（2026-12-30）；和 preview-evidence、trusted-release 一样只比 "@" 之前的部分
+  if (typeof run.path !== "string" || run.path.split("@")[0] !== ".github/workflows/e2e.yml") problems.push("run-workflow-unexpected");
   if (typeof binding.repository !== "string" || binding.repository === "" || binding.repository !== run.repository?.full_name) problems.push("run-repository-mismatch");
   const entry = binding.files.find((f) => isObj(f) && f.path === reportRel);
   if (!entry) problems.push("report-not-in-binding");

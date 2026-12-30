@@ -790,6 +790,8 @@ test("RT-35 证据绑定的反例：sha、运行编号、运行头、运行结�
     ["运行没成功", { run: { ...RUN, conclusion: "failure" } }, null, /run-not-success/],
     ["事件不是 deployment_status", { run: { ...RUN, event: "pull_request" } }, null, /run-event-unexpected/],
     ["不是 e2e.yml 的运行", { run: { ...RUN, path: ".github/workflows/other.yml@refs/heads/main" } }, null, /run-workflow-unexpected/],
+    ["不带 @ 的别的工作流", { run: { ...RUN, path: ".github/workflows/other.yml" } }, null, /run-workflow-unexpected/],
+    ["前缀相同的别的文件", { run: { ...RUN, path: ".github/workflows/e2e.yml.bak" } }, null, /run-workflow-unexpected/],
     ["仓库不符", { run: { ...RUN, repository: { full_name: "evil/r" } } }, null, /run-repository-mismatch/],
     ["记录里没有这份报告", { files: [{ path: "test-results/other.json", sha256: "0".repeat(64) }] }, null, /report-not-in-binding/],
     ["报告的哈希不符", { files: [{ path: "test-results/report.json", sha256: "0".repeat(64) }] }, null, /report-hash-mismatch/],
@@ -836,6 +838,8 @@ test("RT-37 checkBinding 纯函数：全部成立无问题；sha 不是 40 位�
   const reportText = "{}";
   const binding = { version: 1, sha: SHA, runId: 77, repository: "o/r", files: [{ path: "a/b.json", sha256: sha256(reportText) }] };
   assert.deepEqual(checkBinding({ binding, run: RUN, sha: SHA, reportRel: "a/b.json", reportSha256: sha256(reportText) }), []);
+  // GitHub 对 deployment_status 触发的运行实测 path 不带 "@<ref>"（2026-12-30）：这种也要认
+  assert.deepEqual(checkBinding({ binding, run: { ...RUN, path: ".github/workflows/e2e.yml" }, sha: SHA, reportRel: "a/b.json", reportSha256: sha256(reportText) }), []);
   assert.ok(checkBinding({ binding, run: RUN, sha: "abc", reportRel: "a/b.json", reportSha256: sha256(reportText) }).includes("sha-invalid"));
   assert.deepEqual(checkBinding({ binding: null, run: RUN, sha: SHA, reportRel: "a", reportSha256: "x" }), ["binding-malformed"]);
   assert.ok(checkBinding({ binding, run: null, sha: SHA, reportRel: "a", reportSha256: "x" }).includes("run-malformed"));
