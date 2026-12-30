@@ -110,6 +110,13 @@ describe("用了 run 夹具的用例都登记了清理后的 GET 读回（G-g3-0
 // E1b 第二轮（l3）G2-g7-04、G2-g5-01、G2-g6-03、G2-g1-07：global-setup.ts 在 S-81 之前先调 GET /api/health，这一步也要有自己的服务端契约行：
 // 平台放行（预览保护层）、应用层公开的浅探针返回哪些字段、healthProblems 判哪些中止条件、中止时一个运行都不登记。
 describe("开跑预检第一步 GET /api/health 有自己的服务端契约行（G2-g7-04、G2-g5-01、G2-g6-03、G2-g1-07）", () => {
+  it("G2-g7-01 S-84 一行引用动作的运行证明 debug-actions.test.ts", () => {
+    const row = serverRow("POST /debug");
+    expect(row?.cells[5]).toContain("src/lib/debug/debug-actions.test.ts");
+    expect(existsSync("src/lib/debug/debug-actions.test.ts")).toBe(true);
+    const test = readFileSync("src/lib/debug/debug-actions.test.ts", "utf8");
+    for (const needle of ['await import("@/app/debug/actions")', "cleanupAction()", "runScenarioAction(", "NEXT_NOT_FOUND", 'VERCEL_ENV = "production"']) expect(test).toContain(needle);
+  });
   it("G2-g7-04 健康预检一行：类别、证明用例、平台放行凭据的来源", () => {
     const row = serverRow("GET /api/health");
     expect(row, "docs/wiring.md 服务端契约表缺 GET /api/health 这一行").toBeDefined();
