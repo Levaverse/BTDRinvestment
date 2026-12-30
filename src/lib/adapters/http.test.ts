@@ -20,7 +20,11 @@ const fake = (respond: (url: string) => Response | Promise<Response>) =>
     return respond(url);
   });
 
+// 全文件走假时钟（只换 setTimeout 与 Date）：限速间隔、429 冷却都不受机器负载影响，时间只在用例推进时走。
+const START = Date.parse("2027-01-05T15:00:00Z");
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  vi.setSystemTime(START);
   dir = mkdtempSync(join(tmpdir(), "btdr-http-"));
   sent = [];
   resetHttpState({ store: join(dir, "rate-limits.json") });
@@ -32,19 +36,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetHttpState();
   rmSync(dir, { recursive: true, force: true });
+  vi.useRealTimers();
 });
+/** 推进假时钟放行排队中的请求，再取结果。 */
+const settle = async <T>(pending: Promise<T>, ms: number): Promise<T> => {
+  pending.catch(() => undefined);
+  await vi.advanceTimersByTimeAsync(ms);
+  return pending;
+};
 
 const get = (service: "edgar" | "exchange" | "market" | "chain", extra: Partial<Parameters<typeof request>[1]> = {}) => request(service, { method: "GET", url: `https://${service}.invalid/x`, ...extra });
 
 describe("统一限速（F7）", () => {
-  // 假时钟（只换 setTimeout 与 Date）：间隔不受机器负载影响，断言按 MIN_INTERVAL_MS 原值，不留余量。
-  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }));
-  afterEach(() => vi.useRealTimers());
-  const settle = async <T>(pending: Promise<T>, ms: number): Promise<T> => {
-    pending.catch(() => undefined);
-    await vi.advanceTimersByTimeAsync(ms);
-    return pending;
-  };
+  // 断言按 MIN_INTERVAL_MS 原值，不留余量。
   const gaps = () => sent.slice(1).map((s, i) => s.at - (sent[i] as { at: number }).at);
 
   it("并发的请求也按最小间隔一个一个发出（EDGAR 每秒最多 2 次）", async () => {
@@ -86,14 +90,11 @@ describe("429 的等待（F8）", () => {
     expect(retryAfterMs(new Date(now - 5_000).toUTCString(), now)).toBe(0);
   });
   it("日期型 Retry-After 过了 61 秒仍在冷却", async () => {
-    let now = Date.parse("2027-01-05T15:00:00Z");
-    vi.spyOn(Date, "now").mockImplementation(() => now);
-    fake(() => new Response("", { status: 429, headers: { "Retry-After": new Date(now + 180_000).toUTCString() } }));
+    fake(() => new Response("", { status: 429, headers: { "Retry-After": new Date(START + 180_000).toUTCString() } }));
     await expect(get("chain")).rejects.toBeInstanceOf(Deferred);
-    now += 61_000;
+    vi.setSystemTime(START + 61_000);
     await expect(get("chain")).rejects.toBeInstanceOf(Deferred);
     expect(sent).toHaveLength(1);
-    vi.restoreAllMocks();
   });
   it("冷却截止时间写进状态文件；下一轮（新进程、内存清空）读回来照样生效，过期的不留", () => {
     const store = join(dir, "rate-limits.json");
@@ -106,21 +107,18 @@ describe("429 的等待（F8）", () => {
   });
   it("跨轮（a1 F25 与 a2 F8 统一按状态文件）：Retry-After 两小时，下一轮新进程过了 10 分钟仍不发出；过了截止时刻再发", async () => {
     const store = join(dir, "rate-limits.json");
-    let now = Date.parse("2027-01-05T15:00:00Z");
-    vi.spyOn(Date, "now").mockImplementation(() => now);
     fake(() => new Response("", { status: 429, headers: { "Retry-After": "7200" } }));
     await expect(get("edgar")).rejects.toBeInstanceOf(Deferred);
     // runner 每轮一个新进程：内存清空，只剩状态文件。
-    now += 10 * 60_000;
+    vi.setSystemTime(START + 10 * 60_000);
     resetHttpState({ store });
     await expect(get("edgar")).rejects.toBeInstanceOf(Deferred);
     expect(sent).toHaveLength(1);
-    now += 2 * 3_600_000;
+    vi.setSystemTime(START + 10 * 60_000 + 2 * 3_600_000);
     resetHttpState({ store });
     fake(() => new Response("{}"));
     await expect(get("edgar")).resolves.toMatchObject({ status: 200 });
     expect(sent).toHaveLength(2);
-    vi.restoreAllMocks();
   });
 });
 
@@ -135,13 +133,14 @@ describe("按服务商分开冷却（F9）与优先级（F11）", () => {
   it("排队时数小的先发：下单前检查 0 > 卖出 1 > 充值核对 2 > 行情 3，同级先来先发", async () => {
     fake(() => new Response("{}"));
     await get("exchange", { url: "https://exchange.invalid/warm" });
-    await Promise.all([
+    // 五个请求在同一个假时刻入队（间隔还没过，一个都发不出去），之后推进时钟逐个放行。
+    await settle(Promise.all([
       get("exchange", { url: "https://exchange.invalid/market", priority: 3 }),
       get("exchange", { url: "https://exchange.invalid/deposit", priority: 2 }),
       get("exchange", { url: "https://exchange.invalid/pre-order", priority: 0 }),
       get("exchange", { url: "https://exchange.invalid/sell", priority: 1 }),
       get("exchange", { url: "https://exchange.invalid/pre-order-2", priority: 0 }),
-    ]);
+    ]), 2_000);
     expect(sent.map((s) => s.url.split("/").pop())).toEqual(["warm", "pre-order", "pre-order-2", "sell", "deposit", "market"]);
   });
 });

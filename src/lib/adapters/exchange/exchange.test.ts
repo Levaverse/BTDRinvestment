@@ -236,7 +236,7 @@ describe("HTTP 200 带 -1003（F10，BN-19）", () => {
   });
   it("下单请求遇到 -1003：按不明返回（按同一编号查单），同时停 5 分钟", async () => {
     let calls = 0;
-    const ex = createExchange(async () => { calls++; return { status: 200, headers: {}, text: JSON.stringify({ code: -1003, msg: "synthetic" }) }; }, { real: false });
+    const ex = createExchange(async () => { calls++; return { status: 200, headers: {}, text: JSON.stringify({ code: -1003, msg: "synthetic" }) }; }, { real: false, now: () => Date.parse("2027-01-05T15:00:00Z") });
     expect(await ex.placeOrder(ORDER, testGate())).toEqual({ ok: false, failure: { kind: "unknown", reason: "rate-limited" } });
     await expect(ex.orderDetail(ORDER.clientOrderId)).rejects.toBeInstanceOf(Deferred);
     expect(calls).toBe(1);
