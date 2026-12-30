@@ -240,3 +240,29 @@ describe("no-egress 场景里，地基返修收尾改过和新增的样板都跑
     expect(r.status).toBe("ok");
   });
 });
+
+describe("tablesRoundtrip 失败时整笔回滚（E1b G-g7-04）", () => {
+  // e2e_runs 的往返在派生范围 <运行>-rt 里做；常规清理按原范围跑、跳过 e2e_runs，收不回这条登记。
+  // 读回不符、produced_by 不对、删不掉时，这一张表的写入要随事务回滚，再把失败结果记下来；之后用合格的合成行复跑照常成功。
+  const rowsIn = (table: string, scope: string) => db.as("test_migrator", async (q) => (await q.query<{ id: string }>(`select id from ${table} where scope = $1`, [scope])).rows);
+  const ctxWith = (scope: string, rows: Record<string, Record<string, JsonValue>>) =>
+    ({ ...ctxFor(scope, { real: false }), scenario: { name: "tables-roundtrip", step: "main", data: { rows } } }) as unknown as JobContext;
+  it("G-g7-04 e2e_runs 读回不符：任务失败、写明哪一列，派生范围没有残留登记；复跑合格的行成功", async () => {
+    const { tablesRoundtrip } = await import("./samples");
+    const s = "e2e-g7-04-rt";
+    // created_at 写成不是 ISO 的时刻：数据库照收，读回是完整的 ISO 时刻，比对判为不符。
+    const bad = await tablesRoundtrip(ctxWith(s, { e2e_runs: { id: "00000000-0000-4000-8000-0000000007a4", status: "active", created_at: "2027-01-05 16:00:00+00" } }));
+    expect(bad).toMatchObject({ status: "failed", reason: "roundtrip-mismatch", details: { e2e_runs: "mismatch:created_at" } });
+    expect(await rowsIn("e2e_runs", `${s}-rt`)).toEqual([]);
+    const good = await tablesRoundtrip(ctxWith(s, { e2e_runs: { id: "00000000-0000-4000-8000-0000000007a5", status: "active" } }));
+    expect(good).toMatchObject({ status: "ok", details: { e2e_runs: "ok" } });
+    expect(await rowsIn("e2e_runs", `${s}-rt`)).toEqual([]);
+  });
+  it("G-g7-04 举一反三：别的表读回不符也不留行（原来留在本运行范围里，靠清理收）", async () => {
+    const { tablesRoundtrip } = await import("./samples");
+    const s = "e2e-g7-04-other";
+    const bad = await tablesRoundtrip(ctxWith(s, { scan_receipts: { id: "00000000-0000-4000-8000-0000000007a6", scanned_at: "2027-01-05 16:00:00+00", complete: true } }));
+    expect(bad).toMatchObject({ status: "failed", details: { scan_receipts: "mismatch:scanned_at" } });
+    expect(await rowsIn("scan_receipts", s)).toEqual([]);
+  });
+});
