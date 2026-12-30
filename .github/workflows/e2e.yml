@@ -71,8 +71,79 @@ jobs:
           done
           echo "::error::No successful preview-schema result on $DEPLOYMENT_SHA"
           exit 1
-  browser:
+  # 地基新增（第二次审查 F19；a4 审计 F12；第 11 轮审查 F1）：给开跑前核对（e2e/support/preflight.ts）取预期的槽位与代际。
+  # deploy 作业与模板逐字相同（.github/scripts/test/workflow-shape-cases.mjs 的"e2e.yml 的新步骤"三条要它只多那一步、输出不变），
+  # 所以取值放在这个单独的只读作业里，browser 作业的权限也不变（它跑 PR 的代码，不给它读状态和运行的令牌）。
+  # 开关没设或是 integration 部署时，下面三步都不运行，两项输出为空，browser 与原来相同。
+  # 每一轮只取一次状态列表，在同一份列表上用 preview-evidence.mjs 的 slotExitCode 核验（来源工作流、状态、运行结论、代际、提交），
+  # 再从通过核验的那一条状态的说明（slot=<槽位> gen=<代际> base=…）取出预期值，不在核验之后另取一次。
+  # 这个提交上没有任何 preview-schema 状态：deploy 那一步没有等槽位（目标是 main 的 PR，requiresSlot 为假），输出留空；
+  # 要等槽位的 PR 到这里时 deploy 已经等到过一条就绪的状态，状态不会消失。槽位模式的 PR 预览拿不到预期值时由开跑前核对中止。
+  # 退出码与 preview-evidence.mjs slot 相同（0 就绪、3 再等、其余失败）：两次读之间被重建（3）就照 deploy 的循环再等，被回收（2）就失败。
+  slot:
     needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      statuses: read
+      actions: read
+    outputs:
+      slot: ${{ steps.slot.outputs.slot }}
+      generation: ${{ steps.slot.outputs.generation }}
+    steps:
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - if: vars.PREVIEW_SCHEMA_MODE == 'slots' && needs.deploy.outputs.integration != 'true'
+        id: slot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_SHA: ${{ needs.deploy.outputs.sha }}
+          SLOT_CHECK: |
+            import { execFileSync } from "node:child_process";
+            import { appendFileSync } from "node:fs";
+            import { slotExitCode } from "./.github/scripts/preview-evidence.mjs";
+            const repo = process.env.GITHUB_REPOSITORY;
+            const sha = process.env.DEPLOYMENT_SHA ?? "";
+            const api = (path) => JSON.parse(execFileSync("gh", ["api", "--method", "GET", "repos/" + repo + "/" + path], { encoding: "utf8", timeout: 15000 }));
+            let code = 1;
+            try {
+              if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("Require the full preview SHA.");
+              const statuses = api("commits/" + sha + "/statuses?per_page=100");
+              const slotStatuses = statuses.filter((s) => s.context === "preview-schema" && s.creator?.login === "github-actions[bot]");
+              if (slotStatuses.length === 0) {
+                console.log("No preview-schema status on this commit: the preview did not wait for a slot.");
+                code = 0;
+              } else {
+                code = slotExitCode({ statuses, repo, serverUrl: process.env.GITHUB_SERVER_URL, getRun: (id) => api("actions/runs/" + id), sha });
+                if (code === 0) {
+                  const match = /^slot=([0-9]+) gen=([1-9][0-9]*) /.exec(slotStatuses[0].description ?? "");
+                  if (!match) throw new Error("preview-schema status has no slot and generation");
+                  appendFileSync(process.env.GITHUB_OUTPUT, "slot=" + match[1] + "\ngeneration=" + match[2] + "\n");
+                }
+              }
+            } catch (error) {
+              console.error("::error::" + error.message);
+              code = 1;
+            }
+            process.exitCode = code;
+        run: |
+          for attempt in {1..90}; do
+            if node --input-type=module -e "$SLOT_CHECK"; then exit 0; else code=$?; fi
+            if [[ "$code" != 3 ]]; then exit "$code"; fi
+            sleep 20
+          done
+          echo "::error::No successful preview-schema result on $DEPLOYMENT_SHA"
+          exit 1
+  browser:
+    needs: [deploy, slot]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -104,6 +175,11 @@ jobs:
           INTEGRATION: ${{ needs.deploy.outputs.integration }}
           MODULE_ID: ${{ needs.deploy.outputs.module }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          # 地基新增（docs/wiring.md"服务端契约"的夹具凭据、e2e/support/global-setup.ts 的开跑前核对）：
+          DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
+          EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
+          EXPECTED_PREVIEW_SLOT: ${{ needs.slot.outputs.slot }}
+          EXPECTED_PREVIEW_GENERATION: ${{ needs.slot.outputs.generation }}
         run: |
           if [[ "$INTEGRATION" == true ]]; then
             corepack pnpm e2e
@@ -113,6 +189,66 @@ jobs:
             corepack pnpm e2e "${paths[@]}"
           fi
           corepack pnpm exec tsx e2e/support/check-delivered.ts
+      # 地基新增（a4 审计 F9，plan 3.1"口令不进网址和日志"）：上传前去掉可能带口令的东西。锁定用例在登录页 fill 调试口令、夹具请求头带 x-debug-token，
+      # 预览保护的放行头也在每个请求里；Playwright 的跟踪（trace.zip，HTML 报告的 data/ 里也有一份）原样留着动作参数和请求头。
+      # 所以：删掉全部跟踪和其他 zip；其余文件里出现的口令换成 [redacted]；HTML 报告内嵌的报告数据里有口令就不上传 index.html。
+      # 处理出错时整份报告都不上传（宁缺勿漏）。放在绑定记录之前：记录里的哈希对应脱敏后的文件。
+      # 第六轮审查 F3：脱敏出错时删掉两个报告目录，然后这一步失败（整个作业失败）；删不掉也失败。上传只在这一步成功时运行，
+      # 所以可能没脱敏的报告不会被当作产物上传。
+      # 第 11 轮审查 F1：绑定记录那一步的条件与模板相同（always()；.github/scripts/test/required-tests-cases.mjs 的 RT-38 要它测试失败时也写记录）。
+      # 它只写提交号、运行编号和报告文件的哈希，不带报告内容，也不上传；脱敏失败时两个报告目录已删，记录里没有文件，而且不会上传。
+      - id: redact
+        if: ${{ always() }}
+        env:
+          DEBUG_TOKEN: ${{ secrets.DEBUG_TOKEN }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          python3 -I - <<'PY'
+          import base64, io, os, re, shutil, sys, zipfile
+          secrets = [s.encode() for s in (os.environ.get("DEBUG_TOKEN", ""), os.environ.get("VERCEL_AUTOMATION_BYPASS_SECRET", "")) if len(s) >= 8]
+          roots = [r for r in ("playwright-report", "test-results") if os.path.isdir(r)]
+          def has_secret(data):
+              return any(s in data for s in secrets)
+          def embedded_clean(html):
+              if has_secret(html):
+                  return False
+              for m in re.finditer(rb"data:application/zip;base64,([A-Za-z0-9+/=]+)", html):
+                  with zipfile.ZipFile(io.BytesIO(base64.b64decode(m.group(1)))) as z:
+                      if any(has_secret(z.read(n)) for n in z.namelist()):
+                          return False
+              return True
+          try:
+              for root in roots:
+                  for d, _, files in os.walk(root):
+                      for f in files:
+                          p = os.path.join(d, f)
+                          if f.endswith((".zip", ".trace", ".network")):
+                              os.remove(p)
+                              continue
+                          with open(p, "rb") as fh:
+                              data = fh.read()
+                          if p == os.path.join("playwright-report", "index.html"):
+                              if not embedded_clean(data):
+                                  os.remove(p)
+                                  print("::warning::playwright-report/index.html withheld: its embedded report carries a secret")
+                              continue
+                          if has_secret(data):
+                              for s in secrets:
+                                  data = data.replace(s, b"[redacted]")
+                              with open(p, "wb") as fh:
+                                  fh.write(data)
+          except Exception as error:
+              print("::error::report redaction failed (" + type(error).__name__ + "); the report is withheld")
+              for root in roots:
+                  try:
+                      shutil.rmtree(root)
+                  except Exception as cleanup:
+                      print("::error::could not remove " + root + " (" + type(cleanup).__name__ + ")")
+              left = [r for r in roots if os.path.exists(r)]
+              if left:
+                  print("::error::unredacted report directories remain: " + ", ".join(left))
+              sys.exit(1)
+          PY
       # 绑定记录（E2 动作 8b 用）：把这一次运行的提交号、运行编号、仓库和报告文件的哈希写进产物，
       # 维护者本机再用 gh api 取同一次运行的记录，由 main 上固定提交的 required-tests.mjs proofs 逐项核对。
       - if: ${{ always() }}
@@ -130,7 +266,7 @@ jobs:
             printf ']}\n'
           } > e2e-binding.json
       - uses: actions/upload-artifact@v4
-        if: ${{ always() }}
+        if: ${{ always() && steps.redact.outcome == 'success' }}
         with:
           name: playwright-${{ needs.deploy.outputs.sha }}
           path: |
