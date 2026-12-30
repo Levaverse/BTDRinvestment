@@ -64,6 +64,26 @@ test("prices:split 场景拆合股：历史价整体重算，不误报突破", a
   expect(r).toMatchObject({ usable: true, weekly_signal: false, produced_by: "prices.daily" });
   expect(num(r?.close_primary)).toBeCloseTo(3.0, 2);
   expect(num(r?.high_13w)).toBeCloseTo(3.0, 2);
+  // E1b 第二轮返修（l2，G2-g6-06，发起人照推荐批准追加）：上面只有拆合股之后一步，两源直接给复权后的历史，库里没有旧口径的历史可留。
+  // 追加两步：before-split（2027-01-08 收盘后）两源给拆合股之前的价（0.30），任务写下旧口径；after-split 换成复权后的两源行情重跑。
+  // 同一个交易日只有一条读数，已按新口径重算（2027-01-08 变成 3.00），当日没有虚假突破；留着旧历史只追加新一天的实现会在这里报突破而失败。
+  const two = await run.child("two-step");
+  await two.scenario("prices-split", { variant: "two-step", step: "before-split" });
+  const old = ((await two.rows("price_readings")) as Reading[]).filter((x) => dayOf(x) === "2027-01-08");
+  expect(old).toHaveLength(1);
+  expect(old[0]).toMatchObject({ usable: true, produced_by: "prices.daily" });
+  expect(num(old[0]?.close_primary)).toBeCloseTo(0.3, 2);
+  await two.scenario("prices-split", { variant: "two-step", step: "after-split" });
+  const after = (await two.rows("price_readings")) as Reading[];
+  expect(after).toHaveLength(new Set(after.map(dayOf)).size);
+  const redone = after.filter((x) => dayOf(x) === "2027-01-08");
+  expect(redone).toHaveLength(1);
+  expect(num(redone[0]?.close_primary)).toBeCloseTo(3.0, 2);
+  const today = after.find((x) => dayOf(x) === "2027-01-15");
+  expect(today).toMatchObject({ usable: true, weekly_signal: false, produced_by: "prices.daily" });
+  expect(num(today?.close_primary)).toBeCloseTo(3.0, 2);
+  expect(num(today?.high_13w)).toBeCloseTo(3.0, 2);
+  for (const step of ["before-split", "after-split"]) expect((await two.jobIn(step, "prices.daily")).status, step).toBe("ok");
 });
 
 test("prices:missing 场景缺一天数据：缺数、收盘价为 0 或形状不对标无法判断，不用旧数据顶替；连续 3 个交易日就停买", async ({ run }) => {

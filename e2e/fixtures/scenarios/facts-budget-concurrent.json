@@ -117,13 +117,23 @@
       "name": "a",
       "jobs": [
         "facts.extract"
-      ]
+      ],
+      "data": {
+        "accessions": [
+          "0001899123-26-000101"
+        ]
+      }
     },
     {
       "name": "b",
       "jobs": [
         "facts.extract"
-      ]
+      ],
+      "data": {
+        "accessions": [
+          "0001899123-26-000111"
+        ]
+      }
     }
   ]
 }

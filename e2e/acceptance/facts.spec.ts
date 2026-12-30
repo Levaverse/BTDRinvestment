@@ -131,6 +131,26 @@ test("facts:escalate 场景 48 小时未解决：超过 48 小时通知发起人
   expect(notes).toHaveLength(1);
   expect(notes[0]).toMatchObject({ produced_by: "facts.extract", recipient: "owner" });
   expect(one(await facts(run), "current_ratio", A3).filter((x) => x.status === "confirmed")).toEqual([]);
+  // E1b 第二轮返修（l2，G2-g6-05，发起人照推荐批准追加）：原场景较早事项的首次出现早于披露发布，Codex 的数值也和它引的原文不符，
+  // 而且只在两步都结束后数一次通知，47 小时提前发的实现也能过。追加边界场景：两家各按原文引出不同的流动资产（1,200.0 与含受限现金的 1,210.0），
+  // 披露都先于事项首次出现；47 小时没有通知，49 小时只为较早事项通知发起人一次，重跑后仍只有这一条；两份都没有已确认的流动比率。
+  const EARLY = "0001899123-26-000121";
+  const LATE = "0001899123-26-000131";
+  const edge = await run.child("boundary");
+  const overdue = async () => (await edge.rows("notifications")).filter((n) => n.template === "overdue-issue");
+  await edge.scenario("facts-escalate-boundary", { step: "h47" });
+  expect(await overdue()).toEqual([]);
+  await edge.scenario("facts-escalate-boundary", { step: "h49" });
+  const at49 = await overdue();
+  expect(at49).toHaveLength(1);
+  expect(at49[0]).toMatchObject({ produced_by: "facts.extract", recipient: "owner" });
+  const about = JSON.stringify([at49[0]?.event_key, at49[0]?.params]);
+  expect(about).toContain(EARLY);
+  expect(about).not.toContain(LATE);
+  await edge.scenario("facts-escalate-boundary", { step: "rerun" });
+  expect((await overdue()).map((n) => n.id)).toEqual([at49[0]?.id]);
+  for (const step of ["h47", "h49", "rerun"]) expect((await edge.jobIn(step, "facts.extract")).status, step).not.toBe("crashed");
+  for (const acc of [EARLY, LATE]) expect(one(await facts(edge), "current_ratio", acc).filter((x) => x.status === "confirmed"), acc).toEqual([]);
 });
 
 test("facts:budget 场景达到限额：预留后会超限的调用不发出，外呼次数不再增加，通知一次；超时的调用仍占额度；并发两份不会一起超限；Codex 第 4 次不发出", async ({ run }) => {
@@ -183,4 +203,16 @@ test("facts:budget 场景达到限额：预留后会超限的调用不发出，�
   expect(month.filter((c) => c.produced_by === "facts.extract")).toHaveLength(sent.length);
   // 剩下的额度只够一份：另一份到上限停读并通知一次。
   expect((await concurrent.rows("notifications")).filter((n) => n.template === "budget-reached")).toHaveLength(1);
+  // E1b 第二轮返修（l2，G2-g6-04 的夹具一半，发起人照推荐批准追加）：a、b 两步各点名一份披露（步骤 data.accessions，docs/wiring.md"场景约定"），
+  // 两份都走到预留这一步：只有一步发出了 Claude 请求、记账的那一次调用就是这一步点名的披露；另一步没发出，任务记录写明原因（"场景约定·被拦下"）。
+  const NAMED: Record<string, string> = { a: A3, b: "0001899123-26-000111" };
+  const claudeIn = async (step: string) => (await concurrent.read()).mockLog.filter((s) => s.step === `facts-budget-concurrent:${step}`).flatMap((s) => s.requests).filter((q) => q.adapter === "claude" || q.adapter.startsWith("claude:"));
+  const perStep = await Promise.all(["a", "b"].map(async (step) => ({ step, count: (await claudeIn(step)).length })));
+  const sentSteps = perStep.filter((x) => x.count > 0).map((x) => x.step);
+  expect(sentSteps).toHaveLength(1);
+  const won = sentSteps[0] ?? "";
+  const lost = ["a", "b"].find((x) => x !== won) ?? "";
+  expect(sent).toHaveLength(1);
+  expect(month.filter((c) => c.produced_by === "facts.extract").map((c) => c.accession)).toEqual([NAMED[won]]);
+  expect(String((await concurrent.jobIn(lost, "facts.extract")).reason ?? "")).not.toBe("");
 });
