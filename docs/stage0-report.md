@@ -876,3 +876,46 @@ suggest 项这一轮没做。
 1. E2 动作 3 照第 3.1 节第 1 步，`diff` 应当只有那里列的四处，`deploy` 作业一个字不改。`.github/scripts/test/` 下的可信断言不用改。装进去后本机跑 `node --test .github/scripts/test/workflow-shape-cases.mjs .github/scripts/test/required-tests-cases.mjs` 应当全过。
 2. E3 动作 3 之前按上面第 1 条设好 `manual-test` 的 `DEBUG_TOKEN`；跑完按 `docs/acceptance-script.md`"真实读取披露"清理两组记录并核对。
 3. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。
+
+## 第 12 轮审查返修
+
+第 12 轮审查（`local/review/stage-0/r12/receipt.json`，被审提交 `ca8e5c0`，结论 `changes`）有 3 条必修：F1、F2、F3，这一轮都修了。其余 13 条是建议项（R1-F20 到 R11-F5），回执里都标为延后，这一轮没有专门处理。本轮由服务器上的循环自动发起，协调者不在场。
+
+三条都先在 `ca8e5c0` 上跑了回执给的复现命令，都失败，问题确实存在。接着补了在旧代码上失败的用例：F1 的 4 条（公链 3 条、行情 1 条）、F2 的 5 条（其中一条按 crashed、deferred、skipped、failed 各跑一次，新状态里只有 crashed 那一次在旧代码上失败；其余三种旧代码本来就判对，留作回归）、F3 的 2 条场景单测。F3 的两条是把旧场景文件换回来跑的，都失败。改完后这些用例和三条复现命令都通过。
+
+以计划为准：F1 按 plan 2.9 Q8，"转账时间晚于付款单生成时间"是核对依据之一，日子不存在的时间读不出，按 `unreadable` 处理，不核销。F2 按 plan 1.3 进 `live` 的"账本与余额一致"，最近一次对账没成功或还没完成，都不算一致。F3 按 plan 2.7 第 6 项"停在预留且交易所查不到的，等 10 分钟再查一次"，10 分钟从第一次查不到算起，不从写预留算起。
+
+| # | 事项 | 结论 | 改动文件 | 用例 | 提交 |
+|---|---|---|---|---|---|
+| F1 | 付款核对用 `new Date()` 读时间，`2027-02-29T15:00:00Z` 被换成 3 月 1 日，晚于付款单，于是判"已付"并核销 | 已修。`src/lib/contracts/common.ts` 新导出 `isoInstant`，原来是 `command.ts` 私有的，搬出来共用：时间必须是带时区的完整 ISO 时刻，日期也必须真实存在，否则返回 null。`judgePayoutDetail` 的齐全检查和"早于付款单"比较都改用它。这类时间判 `unreadable`，判"金额不符"，不核销、不出补付单。真实的闰日（2028-02-29）、带毫秒、带时区偏移都照常读 | `src/lib/contracts/common.ts`、`src/lib/contracts/command.ts`、`src/lib/adapters/chain/parse.ts`、`src/lib/adapters/chain/index.ts`、`src/lib/adapters/market/parse.ts`、`src/lib/adapters/chain/chain.test.ts`、`src/lib/adapters/market/market.test.ts` | `chain.test.ts`"时间写法必须是真实的日历日（第 12 轮审查 F1）"组："付款核对：转账时间是 2027-02-29（2027 年不是闰年）——读不出，不核销，不判已付"、"转账候选的区块时间是不存在的日历日：整页读不出，不当作另一天的候选"、"认领窗口的开始、结束是不存在的日历日：不查，不可用"；`market.test.ts`"报价时间必须是真实的日历日（第 12 轮审查 F1 举一反三）"组："不存在的日历日读不出；真实的闰日照常读"；原有 `variants.test.ts` CH-06 照常全过 | `dfda762` |
+| F2 | 进 `live` 的对账证据只查有完成时间的对账记录。最近一次对账还在跑、或中断后停在 `pending` 时，旧的那次成功照样放行 | 已修。`trialEvidence` 把"最近一次对账"按最后一次状态变化的时间排序：完成了的用完成时间，没完成的用登记时间；时间相同时先算没成功的那条。最近那次是 `pending`、`crashed`、`deferred`、`skipped`、`failed` 都判不一致。最近那次成功、完成时间又晚于试单通过，才算一致 | `src/runner/evidence.ts`、`src/runner/evidence.test.ts` | `evidence.test.ts`"进 live 的试单证据"组："最近一次对账还停在 pending（没有完成时间）：不相符（审查 F2 的复现）"、"最近一次对账是 crashed／deferred／skipped／failed：不相符；之后又有一次成功：相符"、"完成时间相同的一次成功和一次没成功：按没成功算"、"举一反三：成功的对账之后，runner 停机漏掉了一次该跑对账的时刻（foundation.cycle 的漏跑行）：不相符"、"举一反三：心跳在 since 之后成功过、但之后最近一次心跳任务失败或中断：不算绿；还在跑（pending）的那一轮不算失败" | `e85143b` |
+| F3 | `trading:crash-restart` 的 after-intent 只有一步等待 `wait`（+9 分钟），离写预留、离第一次查不到都不满 10 分钟。从写预留起算 10 分钟就换号的实现，在这一步本来也不会下单，所以这个锁定用例照样通过 | 已修（改正锁定用例，不删断言、不放松期望值）。原来的 +9 分钟一步改名 `wait-early`，内容和断言都不变。新加一步 `wait`（+12 分钟）：离写预留已满 10 分钟，离第一次查不到（restart，+5 分钟）只有 7 分钟。这一步配了新鲜报价（离这一步 30 秒），扫描、决策也放行，所以挡住下单的只剩"还没等满 10 分钟"。锁定 spec 要求 `wait-early`、`wait` 两步都不下单。`settle`（+16 分钟）离第一次查不到已满 10 分钟，原有断言不变：先按第 1 号再查一次，再下第 2 号 | `e2e/fixtures/scenarios/trading-crash-restart.json`、`e2e/acceptance/trading.spec.ts`、`src/lib/debug/scenarios-a6-trading-gates.test.ts` | 锁定用例 `trading:crash-restart`（追加 `wait-early` 不发单的断言，`wait` 的断言说明改写，交付前跳过）；`scenarios-a6-trading-gates.test.ts`："第 11 轮 F2、第 12 轮 F3 trading-crash-restart：after-intent 的步骤是 crash、restart、wait-early、wait、settle；…"、"第 12 轮审查 F3 trading-crash-restart：wait 一步把\"离写预留\"和\"离第一次查不到\"分开——前者满 10 分钟、后者不满" | `26bd66a` |
+
+**顺带补的**
+1. F1，同一组公链解析：`parseTransfersPage` 读候选的区块时间（`metadata.blockTimestamp`）也改用 `isoInstant`。日子不存在的时间算写法不对，整页读不出（"不可用"）；原来这样的候选会被当成另一天的。
+2. F1，同一份契约 `usdcTransfersTo`：认领窗口的开始和结束原来也用 `new Date()` 读，现在改用 `isoInstant`。读不出就不查，返回"不可用"，不会把窗口挪到另一天去查。窗口内候选的时间比较也改用同一个函数，读不出就整次不可用；原来遇到读不出的时间，两个比较都不成立，这一笔会被留在窗口里。
+3. F1，同类的外部时间解析：行情报价时间 `parseNanoTime` 原来只核对写法，`2027-02-29`、`24:00` 也会被换成另一天。现在改用 `isoInstant`，这两种都读不出，报价判不可用。
+4. F1，原有实现并入共用：`command.ts` 里卖出确认的有效期和 `pauseSeenAt` 原来用一份私有的 `isoInstant`，现在改用 `common.ts` 里那份，行为不变，原有用例照常全过。
+5. F1，核过、没改：`transport.ts#secondsOf`（Mock 时间线，只读场景文件）、`inbox` 的收信时间（IMAP 库给的是 Date 对象，不是字符串）、`http.ts` 的 `Retry-After`（HTTP 日期，不是 ISO 时刻），都不是这一类入口。
+6. F2，同一组门槛证据：对账成功之后，如果 runner 停机或上一轮没跑完，漏掉了该跑对账的时刻（`missed.ts` 记成 `foundation.cycle` 的 pending 行，`details.due` 里有 `trading.reconcile`），也判不一致。漏跑超过 7 天时只记一行汇总（带 `truncatedBefore`），也按漏过对账算。这一步只在对账记录本身已经判一致之后才查。
+7. F2，同一组门槛证据：`heartbeatSince`（进 `watch` 的"心跳为绿"，以及 `deploy.sh` 等心跳变绿）原来只要 since 之后成功过一次就算绿。现在还要求最近那次成功之后没有 `failed` 或 `crashed` 的心跳任务。`pending` 不算失败，因为每轮开始时到点的任务先登记成 pending，`deploy.sh` 轮询时正好会碰上还在跑的那一轮。
+8. F2，核过、没改：`cleanShadowDays` 本来就把 `failed`、`crashed` 和漏跑（`pending` 且 `expected`）的那一天算作有异常，没有同类缺口。
+9. F3，同一组锁定用例：`trading:unknown-halt`（plan 2.7 第 5 项，10 分钟内查不清就全停）。标成"不明"、写意向、发单都在 `buy` 那一步，起算点只有一个，`five-min`、`eleven-min` 两步分得清。`trading:trial-partial`（3 天）如果从试单开始那天算，只会卖两次，断言 `[5, 3, 3]` 能抓住，也分得清。这两条都没有同类缺口。
+
+本节和决策文件"第 12 轮审查返修"一节都在本节所在的提交里。
+
+**跑过的检查**（本机，不启动开发服务器，不跑 e2e）：
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿：typecheck、lint（`--max-warnings 0`）、64 个测试文件 1240 条、`LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=134`、`SPEC-LINT files=34 findings=0`。本机 PATH 里没有 `pnpm`，`verify` 脚本里裸写的 `pnpm` 找不到。这次用 `corepack enable --install-directory local/bin pnpm` 把垫片装进 Git 忽略的 `local/bin`，只给这条命令加进 PATH，没有改共用环境。
+- 改动中途只跑 `src/lib/adapters` 时，`http.test.ts`"并发的请求也按最小间隔一个一个发出"按墙钟计时，并行负载下失败过一次。单独跑和整套 `verify` 都通过，这一轮没有碰那部分代码。
+- `corepack pnpm secrets` 退出码 0。
+- `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=488 gaps=0 todo=0 unresolved=0`。
+- 回执 F1、F2、F3 的复现命令改完后都通过（退出码 0）。
+- 锁定 spec 这一轮只改了 `e2e/acceptance/trading.spec.ts` 的 `trading:crash-restart`：追加一条 `wait-early` 不发单的断言，改写 `wait` 那条断言的说明文字，原有断言和期望值都没变。
+
+**需要你决定**
+
+无。
+
+**需要你做的**
+1. 没有新的外部动作。`trading` 板块实现 plan 2.7 第 6 项时要注意：10 分钟从第一次查不到算起；锁定用例在 +12 分钟那一步（写预留已满 10 分钟）也不许换号下单。
+2. 这一轮没改迁移和类型文件，第 3.1 节第 6 条的 `bootstrap-test` 不用为这一轮重跑。

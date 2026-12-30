@@ -179,3 +179,10 @@
 - **F2 举一反三：restart 一步的报价**：四个变体 restart 一步的报价原来都是过期的，"重启不再发单"可能只是被过期报价挡住。现在每个 restart 一步都补了一份新鲜报价（离那一步 30 秒），扫描、决策本来就放行。撤回：删掉各 restart 一步的 `market` Mock。
 - **F3 联调分支的触发凭据**：不新增变量名，也不改代码，交接改为 `manual-test` 用分支级变量把 `DEBUG_TOKEN` 覆盖成另一个值，CI 拿不到。适配器不能用 `REAL_CHAIN_TOKEN`：运行器 `.ai/bin/real-chain.mjs` 的 `NEVER_SECRET` 禁止 `REAL_CHAIN_` 开头的名字，`x-real-chain-token` 也是适配器的禁用请求头。这个值要你生成和保管，所以同时列进报告"需要你决定"。撤回：删掉第 4 步里那一句，`manual-test` 继承全部预览的值。
 - **F4 怎样清理**：用现有的 `DELETE /api/debug/run?scope=…`（S-03），对 `e2e-<运行编号>` 和 `e2e-<运行编号>-f` 各清一次，用 `GET` 读回、用 `/api/debug/real-chain?op=lookup` 复核。`manual-test` 用 Privy 登录，`/debug` 是只读的，没有"清理本次数据"按钮可点，所以写成本机 `curl`，凭据用 `read -rs` 从终端读入。
+
+## 第 12 轮审查返修（2026-12-30，可撤回）
+
+- **F1 什么时间算读得出**：带时区的完整 ISO 时刻（zod `datetime({ offset: true })`），而且年月日真实存在，返回毫秒；`src/lib/contracts/common.ts#isoInstant` 共用。付款核对、公链候选的区块时间、认领窗口、行情报价时间、指令有效期都用它。不在读的时候替调用方纠正日期（例如把 2 月 29 日改成 28 日）：读不出就按 plan 2.9 Q8 判"核实不了"，不核销。撤回：`parse.ts` 的 `validTime` 和"早于付款单"比较改回 `new Date()`，其余几处同样改回（不建议，会重新放行不存在的日子）。
+- **F2 "最近一次对账"怎样排**：按最后一次状态变化的时间，即 `greatest(created_at, coalesce(finished_at, created_at))`，相同时先算没成功的那条。没用 `started_at`，因为没完成的那次也可能还没开始（每轮开始时到点的任务先登记成 pending）。除 `ok` 以外的状态（`pending`、`crashed`、`deferred`、`skipped`、`failed`）都判不一致：这样只会让 `set-mode.sh live` 拒绝，等下一次对账成功后再切就行。成功之后漏跑的对账时刻按"没成功"算，汇总行（漏跑超过 7 天）也算。撤回：查询改回 `finished_at is not null order by finished_at desc`，删掉漏跑那一段。
+- **F2 举一反三：心跳为绿**：最近那次成功之后有 `failed` 或 `crashed` 的心跳任务就不算绿；`pending` 不算失败，免得 `deploy.sh` 轮询时碰上正在跑的那一轮而来回跳。撤回：`heartbeatSince` 改回只数 since 之后成功的记录。
+- **F3 10 分钟从哪一刻算起**：从第一次查不到算起。plan 2.7 第 6 项写的是"停在预留且交易所查不到的，等 10 分钟再查一次"，先查不到、再等；第 11 轮按"两种算法都还在等待期"放 `wait`，没替计划选，审查指出这样会漏掉"从写预留起算"的实现，这一轮按计划原文定下来。原来那一步改名 `wait-early`，没有删：两种算法下它都在等待期里，留着不减少覆盖。撤回：删掉新加的 `wait`（+12 分钟）一步，`wait-early` 改回 `wait`，同时撤掉 spec 与场景单测里的对应改动（不建议，会重新放过从写预留起算、提前换号的实现）。
