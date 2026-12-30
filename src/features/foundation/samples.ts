@@ -312,6 +312,15 @@ export const outboxSample: Sample = async (ctx) => {
   });
 };
 
+/** tablesRoundtrip 里一张表的往返没通过：带着结果抛出，事务回滚后由外层记下（E1b G-g7-04）。 */
+class RoundtripFailed extends Error {
+  readonly outcome: string;
+  constructor(outcome: string) {
+    super("roundtrip-failed");
+    this.outcome = outcome;
+  }
+}
+
 /** 表读写样板（S-05 起）：对地基的每张表写入、读回、删除一条合成数据（合成行由场景给出），与写入时一致、删后为空。 */
 export const tablesRoundtrip: Sample = async (ctx) => {
   const rows = (data(ctx).rows as Record<string, Record<string, JsonValue>> | undefined) ?? {};
@@ -320,7 +329,9 @@ export const tablesRoundtrip: Sample = async (ctx) => {
     // e2e_runs 每个范围只有一行（就是这次运行的登记），它的读写放在一个派生的 e2e- 范围里做。
     const scope = table === "e2e_runs" ? `${ctx.scope}-rt` : ctx.scope;
     try {
-      const outcome = await ctx.db(async (db: Queryable) => {
+      // 不合格的结果抛 RoundtripFailed，让这张表的写入随事务回滚，回滚之后再记失败结果（E1b G-g7-04）：
+      // e2e_runs 的往返在派生范围里做，常规清理收不回那里的登记；别的表也不该留下读回不符的行。
+      const check = async (db: Queryable): Promise<string> => {
         await insertRow(db, table, scope, row, "foundation.tables-roundtrip");
         const back = (await db.query<Record<string, unknown>>(`select * from ${table} where scope = $1 and id = $2`, [scope, row.id])).rows[0];
         if (!back) return "missing";
@@ -339,10 +350,15 @@ export const tablesRoundtrip: Sample = async (ctx) => {
         await db.query(`delete from ${table} where scope = $1 and id = $2`, [scope, row.id]);
         const left = await db.query(`select 1 from ${table} where scope = $1 and id = $2`, [scope, row.id]);
         return left.rows.length === 0 ? "ok" : "not-deleted";
+      };
+      const outcome = await ctx.db(async (db: Queryable) => {
+        const result = await check(db);
+        if (result !== "ok") throw new RoundtripFailed(result);
+        return result;
       });
       results[table] = outcome;
     } catch (error) {
-      results[table] = `error:${error instanceof Error ? error.message.slice(0, 80) : "unknown"}`;
+      results[table] = error instanceof RoundtripFailed ? error.outcome : `error:${error instanceof Error ? error.message.slice(0, 80) : "unknown"}`;
     }
   }
   const allOk = Object.values(results).every((v) => v === "ok");

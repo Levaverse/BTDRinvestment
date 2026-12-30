@@ -10,6 +10,7 @@ import { SCENARIO_CLOCK_REF } from "@/lib/contracts/follow";
 import { STEP_CLOCK_REF } from "@/lib/contracts/web-clock";
 import { loadRules, type Rules } from "@/lib/policy/rules";
 import { runCycle, type CycleReport } from "@/lib/runner/run-cycle";
+import { allJobs } from "@/lib/runner/registry";
 import { SimulatedCrash, type Clock, type JobContext, type JsonValue } from "@/lib/runner/types";
 import { isE2eScope } from "@/lib/runtime";
 import { transition } from "@/lib/state/system-state";
@@ -131,6 +132,11 @@ export async function runScenario(input: { scope: unknown; scenario: unknown; va
   // 先核对请求本身（点名的步骤存在），再写任何数据：无效的请求不能先灌种子、记 seeded（a4 审计 F11）。
   const steps = typeof input.step === "string" ? scenario.steps.filter((s) => s.name === input.step) : scenario.steps;
   if (steps.length === 0) throw new DebugRequestError(400, "no-such-step");
+  // 点名的任务都已在各板块的 jobs.ts 里登记（E1b G-g1-07、G-g1-05）：上游板块还没交付时（例如 disclosures.scan、rules.decide），
+  // 照样先拒绝再写数据，回 400 与缺的任务名，不先灌种子、记 seeded 再由 runCycle 抛出没有分类的错误（路由只能回 500 internal）。
+  const known = new Set(allJobs().map((j) => j.name));
+  const undelivered = [...new Set(steps.flatMap((s) => s.jobs ?? []))].filter((name) => !known.has(name));
+  if (undelivered.length) throw new DebugRequestError(400, `jobs-not-delivered:${undelivered.join(",")}`);
   // "~clock" 记下这次运行最近一次场景的时钟（"now" 已换成当时的时刻）：e2e- 范围里网页写跟投登记时取它作登记时间
   // （src/lib/contracts/follow.ts#claimRegisteredAt，发起人 2026-12-29 定，报告第 6 条）。它不是 "@名字"，不参与编号推导。
   const refs: Record<string, string> = { [SCENARIO_CLOCK_REF]: scenario.clock };
@@ -210,6 +216,27 @@ async function scopedTables(db: Queryable): Promise<string[]> {
 
 export type ReadBack = { scope: string; status: string; refs: Record<string, string>; mockLog: unknown[]; tables: Record<string, Array<Record<string, unknown>>> };
 
+/**
+ * 读回用的列清单（E1b G-g4-02）：date 列在 SQL 里转成 YYYY-MM-DD 字符串。node-postgres 把 date 解析成进程时区的午夜，
+ * 柏林时区里 2027-01-05 会序列化成 2027-01-04T23:00:00.000Z，按前 10 位取日期的用例就错一天；date[] 同样逐个转成字符串。
+ * 其余列（含 timestamptz）原样，读回格式不变。
+ */
+async function readColumns(db: Queryable, table: string): Promise<string> {
+  const r = await db.query<{ column_name: string; data_type: string; udt_name: string }>(
+    "select column_name, data_type, udt_name from information_schema.columns where table_schema = current_schema() and table_name = $1 order by ordinal_position",
+    [table],
+  );
+  const cols = r.rows.filter((c) => IDENT.test(c.column_name));
+  if (cols.length === 0) return "*";
+  return cols
+    .map((c) => {
+      if (c.data_type === "date") return `to_char(${c.column_name}, 'YYYY-MM-DD') as ${c.column_name}`;
+      if (c.data_type === "ARRAY" && c.udt_name === "_date") return `(select array_agg(to_char(d, 'YYYY-MM-DD')) from unnest(${c.column_name}) as d) as ${c.column_name}`;
+      return c.column_name;
+    })
+    .join(", ");
+}
+
 /** 按运行编号读回：这个范围在每张带 scope 的表里的行（动态码只说有没有，披露正文只给长度）。 */
 export async function readBack(scope: unknown): Promise<ReadBack> {
   assertE2eScope(scope);
@@ -219,7 +246,7 @@ export async function readBack(scope: unknown): Promise<ReadBack> {
     const tables: ReadBack["tables"] = {};
     for (const t of await scopedTables(db)) {
       if (t === "e2e_runs") continue;
-      const rows = (await db.query<Record<string, unknown>>(`select * from ${t} where scope = $1 limit 500`, [scope])).rows;
+      const rows = (await db.query<Record<string, unknown>>(`select ${await readColumns(db, t)} from ${t} where scope = $1 limit 500`, [scope])).rows;
       for (const r of rows) for (const col of REDACT[t] ?? []) if (col in r) r[col] = r[col] === null ? null : `[redacted:${String(r[col]).length}]`;
       tables[t] = rows;
     }

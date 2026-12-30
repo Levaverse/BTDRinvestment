@@ -19,6 +19,11 @@
         {
           "extra": "/api/debug/run",
           "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
           "method": "DELETE"
         }
       ],
@@ -43,6 +48,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -89,6 +99,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -1514,6 +1529,7 @@
         "W-01",
         "W-03",
         "W-04",
+        "W-05",
         "W-07"
       ],
       "routes": [
@@ -1547,6 +1563,7 @@
       "contracts": [
         "W-01",
         "W-03",
+        "W-05",
         "W-07",
         "W-10"
       ],
@@ -2729,6 +2746,7 @@
         "W-01",
         "W-02",
         "W-04",
+        "W-05",
         "W-08",
         "W-10",
         "W-14",
@@ -3035,6 +3053,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -4082,6 +4105,7 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-05",
         "W-23"
       ],
       "routes": [
@@ -4139,6 +4163,11 @@
         {
           "extra": "/api/debug/run",
           "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
           "method": "DELETE"
         }
       ],
@@ -4155,6 +4184,7 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-05",
         "W-23"
       ],
       "routes": [
@@ -4162,6 +4192,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -4229,6 +4264,11 @@
         {
           "extra": "/api/debug/run",
           "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
           "method": "DELETE"
         }
       ],
@@ -4246,6 +4286,7 @@
       "contracts": [
         "W-01",
         "W-03",
+        "W-05",
         "W-23"
       ],
       "routes": [
@@ -4253,6 +4294,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -4273,6 +4319,7 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-05",
         "W-23",
         "W-30"
       ],
@@ -4311,6 +4358,7 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-05",
         "W-23",
         "W-25"
       ],
@@ -4319,6 +4367,11 @@
           "extra": "/api/debug/run",
           "kind": "api",
           "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
         },
         {
           "extra": "/api/debug/run",
@@ -4340,6 +4393,7 @@
       "contracts": [
         "W-01",
         "W-04",
+        "W-05",
         "W-10",
         "W-14",
         "W-23",
@@ -4380,6 +4434,7 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-05",
         "W-24"
       ],
       "routes": [
@@ -4413,6 +4468,7 @@
       "contracts": [
         "W-01",
         "W-04",
+        "W-05",
         "W-08",
         "W-14",
         "W-24",
@@ -4449,6 +4505,7 @@
       "contracts": [
         "W-01",
         "W-04",
+        "W-05",
         "W-10",
         "W-25"
       ],
@@ -4482,6 +4539,7 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-05",
         "W-23",
         "W-30"
       ],
@@ -4520,6 +4578,7 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-05",
         "W-23",
         "W-30"
       ],
@@ -4558,6 +4617,7 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-05",
         "W-08",
         "W-28",
         "W-33"
@@ -4592,6 +4652,7 @@
       "intent": "plan",
       "contracts": [
         "W-01",
+        "W-05",
         "W-10",
         "W-14",
         "W-28"

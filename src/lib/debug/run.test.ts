@@ -35,6 +35,8 @@ vi.mock("./scenario", async (importOriginal) => {
       clock: "2027-02-01T16:00:00Z",
       clockIsNow: false,
     },
+    // E1b G-g1-07：点名了还没交付的任务（业务板块的 jobs.ts 还是空的），种子写一行，看拒绝时有没有先灌进去。
+    "synthetic-undelivered": orig.ScenarioSchema.parse({ name: "synthetic-undelivered", label: "未交付的任务", module: "foundation", clock: "2027-01-05T15:00:00Z", seed: { system_state: [{ mode: "live", pause_level: "none", updated_by: "fixture" }] }, steps: [{ name: "scan", jobs: ["foundation.self-check", "disclosures.scan"] }, { name: "decide", jobs: ["rules.decide"] }] }),
     "synthetic-now-clock": { ...orig.ScenarioSchema.parse({ name: "synthetic-now-clock", label: "真实时钟", module: "foundation", clock: "now", seed: {}, steps: [{ name: "start", jobs: [] }] }), clock: new Date().toISOString(), clockIsNow: true },
   };
   return { ...orig, loadScenario: (name: string) => synthetics[name] ?? orig.loadScenario(name) };
@@ -169,5 +171,49 @@ describe("scenarioAdapters（a4 审计 F8）", () => {
     expect(reals(scenarioAdapters("edgar-sample", opts(), { ...manualTest, REAL_CHAIN_ENABLED: undefined }))).toEqual([]);
     expect(reals(scenarioAdapters("edgar-sample", opts(), { ...manualTest, ADAPTER_MODE: "mock" }))).toEqual([]);
     expect(reals(scenarioAdapters("edgar-sample", opts(), { ...manualTest, VERCEL_ENV: undefined }))).toEqual([]);
+  });
+});
+
+describe("读回里 date 列按业务日返回（E1b G-g4-02）", () => {
+  // node-postgres 把 date 解析成进程时区的午夜：柏林时区里 2027-01-05 序列化成 2027-01-04T23:00:00.000Z，按前 10 位取日期就错一天。
+  // 读回在 SQL 里把 date 列转成 YYYY-MM-DD 字符串，不再经驱动的时区换算；时刻列（timestamptz）沿用原来的格式。
+  it.each(["UTC", "Europe/Berlin"])("G-g4-02 进程时区 %s：decision_date、valid_until、opened_on、expires_on 读回都是写入的那一天", async (tz) => {
+    const saved = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      const scope = `e2e-g4-02-${tz.toLowerCase().replace(/[^a-z]/g, "")}`;
+      await registerRun(scope);
+      await runScenario({ scope, scenario: "decision-buy" });
+      const back = JSON.parse(JSON.stringify(await readBack(scope))) as { tables: Record<string, Array<Record<string, unknown>>> };
+      expect(back.tables.decisions?.[0]).toMatchObject({ decision_date: "2027-01-05", valid_until: "2027-01-19" });
+      expect(back.tables.buy_rounds?.[0]).toMatchObject({ opened_on: "2027-01-05", expires_on: "2027-01-19" });
+      // 时刻列照旧是完整的 ISO 时刻。
+      expect(String(back.tables.decisions?.[0]?.created_at)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      await cleanupRun(scope);
+    } finally {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
+    }
+  });
+});
+
+describe("场景点名的任务还没交付：先拒绝，不灌种子（E1b G-g1-07、G-g1-05）", () => {
+  it("G-g1-07 400 jobs-not-delivered，列出缺的任务名；不写种子、不记 seeded、不留 job_runs", async () => {
+    const scope = "e2e-g1-07-undelivered";
+    await registerRun(scope);
+    await expect(runScenario({ scope, scenario: "synthetic-undelivered" })).rejects.toMatchObject({ status: 400, message: "jobs-not-delivered:disclosures.scan,rules.decide" });
+    // 只跑一步时只看这一步点名的任务。
+    await expect(runScenario({ scope, scenario: "synthetic-undelivered", step: "decide" })).rejects.toMatchObject({ status: 400, message: "jobs-not-delivered:rules.decide" });
+    expect(await count("system_state", scope)).toBe(0);
+    expect(await count("job_runs", scope)).toBe(0);
+    const run = await tdb.as("test_migrator", async (q) => (await q.query<{ seeded: string[] }>("select seeded from e2e_runs where scope = $1", [scope])).rows[0]);
+    expect(run?.seeded).toEqual([]);
+    await cleanupRun(scope);
+  });
+  it("G-g1-07 错误类型是 DebugRequestError（路由回 400 和这条简因，不是 500 internal）", async () => {
+    const scope = "e2e-g1-07-type";
+    await registerRun(scope);
+    await expect(runScenario({ scope, scenario: "synthetic-undelivered" })).rejects.toBeInstanceOf(DebugRequestError);
+    await cleanupRun(scope);
   });
 });
