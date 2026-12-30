@@ -171,3 +171,26 @@ describe("scenarioAdapters（a4 审计 F8）", () => {
     expect(reals(scenarioAdapters("edgar-sample", opts(), { ...manualTest, VERCEL_ENV: undefined }))).toEqual([]);
   });
 });
+
+describe("读回里 date 列按业务日返回（E1b G-g4-02）", () => {
+  // node-postgres 把 date 解析成进程时区的午夜：柏林时区里 2027-01-05 序列化成 2027-01-04T23:00:00.000Z，按前 10 位取日期就错一天。
+  // 读回在 SQL 里把 date 列转成 YYYY-MM-DD 字符串，不再经驱动的时区换算；时刻列（timestamptz）沿用原来的格式。
+  it.each(["UTC", "Europe/Berlin"])("G-g4-02 进程时区 %s：decision_date、valid_until、opened_on、expires_on 读回都是写入的那一天", async (tz) => {
+    const saved = process.env.TZ;
+    process.env.TZ = tz;
+    try {
+      const scope = `e2e-g4-02-${tz.toLowerCase().replace(/[^a-z]/g, "")}`;
+      await registerRun(scope);
+      await runScenario({ scope, scenario: "decision-buy" });
+      const back = JSON.parse(JSON.stringify(await readBack(scope))) as { tables: Record<string, Array<Record<string, unknown>>> };
+      expect(back.tables.decisions?.[0]).toMatchObject({ decision_date: "2027-01-05", valid_until: "2027-01-19" });
+      expect(back.tables.buy_rounds?.[0]).toMatchObject({ opened_on: "2027-01-05", expires_on: "2027-01-19" });
+      // 时刻列照旧是完整的 ISO 时刻。
+      expect(String(back.tables.decisions?.[0]?.created_at)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      await cleanupRun(scope);
+    } finally {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
+    }
+  });
+});

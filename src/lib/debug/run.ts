@@ -210,6 +210,27 @@ async function scopedTables(db: Queryable): Promise<string[]> {
 
 export type ReadBack = { scope: string; status: string; refs: Record<string, string>; mockLog: unknown[]; tables: Record<string, Array<Record<string, unknown>>> };
 
+/**
+ * 读回用的列清单（E1b G-g4-02）：date 列在 SQL 里转成 YYYY-MM-DD 字符串。node-postgres 把 date 解析成进程时区的午夜，
+ * 柏林时区里 2027-01-05 会序列化成 2027-01-04T23:00:00.000Z，按前 10 位取日期的用例就错一天；date[] 同样逐个转成字符串。
+ * 其余列（含 timestamptz）原样，读回格式不变。
+ */
+async function readColumns(db: Queryable, table: string): Promise<string> {
+  const r = await db.query<{ column_name: string; data_type: string; udt_name: string }>(
+    "select column_name, data_type, udt_name from information_schema.columns where table_schema = current_schema() and table_name = $1 order by ordinal_position",
+    [table],
+  );
+  const cols = r.rows.filter((c) => IDENT.test(c.column_name));
+  if (cols.length === 0) return "*";
+  return cols
+    .map((c) => {
+      if (c.data_type === "date") return `to_char(${c.column_name}, 'YYYY-MM-DD') as ${c.column_name}`;
+      if (c.data_type === "ARRAY" && c.udt_name === "_date") return `(select array_agg(to_char(d, 'YYYY-MM-DD')) from unnest(${c.column_name}) as d) as ${c.column_name}`;
+      return c.column_name;
+    })
+    .join(", ");
+}
+
 /** 按运行编号读回：这个范围在每张带 scope 的表里的行（动态码只说有没有，披露正文只给长度）。 */
 export async function readBack(scope: unknown): Promise<ReadBack> {
   assertE2eScope(scope);
@@ -219,7 +240,7 @@ export async function readBack(scope: unknown): Promise<ReadBack> {
     const tables: ReadBack["tables"] = {};
     for (const t of await scopedTables(db)) {
       if (t === "e2e_runs") continue;
-      const rows = (await db.query<Record<string, unknown>>(`select * from ${t} where scope = $1 limit 500`, [scope])).rows;
+      const rows = (await db.query<Record<string, unknown>>(`select ${await readColumns(db, t)} from ${t} where scope = $1 limit 500`, [scope])).rows;
       for (const r of rows) for (const col of REDACT[t] ?? []) if (col in r) r[col] = r[col] === null ? null : `[redacted:${String(r[col]).length}]`;
       tables[t] = rows;
     }
