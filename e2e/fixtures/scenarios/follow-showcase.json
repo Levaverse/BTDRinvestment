@@ -94,5 +94,54 @@
       "name": "main",
       "jobs": []
     }
-  ]
+  ],
+  "variants": {
+    "expired-buy": {
+      "seed": {
+        "decisions": [
+          {
+            "id": "@decision-expired-buy",
+            "decision_date": "2027-01-20",
+            "rule_version": "rules.v1",
+            "results": [
+              {
+                "tier": "scout-1",
+                "key": "phase1-delivered",
+                "state": "met",
+                "basis": "合成依据 3.4567 美元 2468 股"
+              }
+            ],
+            "condition_states": [
+              {
+                "tier": "scout-1",
+                "key": "phase1-delivered",
+                "state": "met"
+              },
+              {
+                "tier": "confirm",
+                "key": "rent-collected",
+                "state": "pending"
+              }
+            ],
+            "conclusion": "buy",
+            "tier": "scout-1",
+            "tranche": 1,
+            "ratio": "0.10",
+            "valid_until": "2027-01-27",
+            "chase_cap": "3.4567"
+          }
+        ],
+        "buy_rounds": [
+          {
+            "tier": "scout-1",
+            "tranche": 1,
+            "opened_on": "2027-01-21",
+            "expires_on": "2027-01-27",
+            "status": "expired",
+            "decision_id": "@decision-expired-buy"
+          }
+        ]
+      }
+    }
+  }
 }
