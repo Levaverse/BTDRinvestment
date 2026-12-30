@@ -147,6 +147,14 @@
         "created_at": "~clock-2h"
       }
     ],
+    "holder_ledger": [
+      {
+        "holder": "@follower-a",
+        "available": "0",
+        "payable": "4441.000000",
+        "paid_out": "0"
+      }
+    ],
     "commands": [
       {
         "id": "@exact-proof",
