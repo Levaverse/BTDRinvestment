@@ -1169,9 +1169,11 @@ describe("下载位置：系统“下载”文件夹被挪到别的盘、浏览�
   });
 });
 
-describe("头脑风暴的短填写页：P-B1-explore 第 9 条", () => {
+// 本项目建得早，prompts/ 下没有头脑风暴提示词（main 维护类别也不收 prompts/），没有它时跳过这一条。
+const explorePrompt = join(binDir, "..", "..", "prompts", "P-B1-explore.md");
+describe("头脑风暴的短填写页：P-B1-explore 第 9 条", { skip: existsSync(explorePrompt) ? false : "项目里没有 prompts/P-B1-explore.md" }, () => {
   test("QH-84 照第 9 条写的短页（几个画面、一题有推荐、一题关于感受不写推荐）能做成填写页：没推荐的题提示要你来定，留空写回时保持原样并列出来", () => {
-    const prompt = readFileSync(join(binDir, "..", "..", "prompts", "P-B1-explore.md"), "utf8");
+    const prompt = readFileSync(explorePrompt, "utf8");
     assert.ok(prompt.includes("docs/explore/pick-<N>.md"));
     assert.ok(prompt.includes("关于我自己的感受、给谁用、钱、公开不公开的题不写推荐"));
     const md = [
