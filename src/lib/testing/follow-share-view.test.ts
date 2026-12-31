@@ -12,8 +12,9 @@ type Matcher = { toBe(v: unknown): void; toBeVisible(): void; toContainText(v: s
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (...args: string[]) => (...a: unknown[]) => Promise<void>;
 const run = new AsyncFunction("page", "run", "expect", "ui", body);
 const has = (text: string, v: string | RegExp) => (typeof v === "string" ? text.includes(v) : v.test(text));
-const viewPasses = async (text: string) => {
-  // r16 F4 起用例还会读 main.innerText()、用 expect(…).toBe：假的 main 是带 innerText 的字符串。
+// 审查 r1 F2 起用例在页面文字里找标签"份额"、只看紧跟它的数。假的 main 是一串元素的文字，按块级元素那样用换行连起来（innerText 的样子）。
+const viewPasses = async (content: string | string[]) => {
+  const text = typeof content === "string" ? content : content.join("\n");
   const main = Object.assign(new String(text), { innerText: async () => text });
   const expectFn = (x: unknown): Matcher => ({
     toBe(v) { if (x !== v) throw new Error(`expected ${String(v)}`); },
@@ -28,6 +29,8 @@ const viewPasses = async (text: string) => {
     return false;
   }
 };
+/** 本金、份额、股数、估算各占一个元素；split 时份额的标签和数分在两个并列元素里（<dt>份额</dt><dd>…</dd>）。 */
+const items = (share: string, split = false): string[] => ["本金 500.00", ...(split ? ["份额", share] : [`份额 ${share}`]), "33 股", "估算 99.00", "估算，以卖出成交为准"];
 const page = (share: string) => `本金 500.00，份额 ${share}，33 股，估算 99.00，以卖出成交为准`;
 
 describe("follow:approved-view 的份额断言（最终审查 r15 F3）", () => {
@@ -58,13 +61,34 @@ describe("follow:approved-view 的份额断言（最终审查 r15 F3）", () => 
   it("最终审查 r17 F3 回执的复现：写 -27.78% 的页面失败（份额是正数 500 ÷ 1800）", async () => {
     expect(await viewPasses("本金 500.00，份额 -27.78%，33 股，估算 99.00，以卖出成交为准")).toBe(false);
   });
-  it("最终审查 r17 F3：数前带正负号、减号、连字符、破折号（可隔空白）的都失败；不带符号的照旧通过", async () => {
-    for (const share of ["-27.78%", "−27.78%", "－27.78%", "﹣27.78%", "‐0.2778", "–27.78%", "—27.78%", "+27.78%", "＋27.78%", "±27.78%", "- 27.78%", "− 0.2778", "-500 / 1800", "500 / -1800", "−5/18", "5/−18"]) {
+  it("最终审查 r17 F3：数前带负号、减号、连字符、短破折号、± 的（可隔空白）都失败；不带符号的照旧通过", async () => {
+    for (const share of ["-27.78%", "−27.78%", "－27.78%", "﹣27.78%", "‐0.2778", "–27.78%", "±27.78%", "- 27.78%", "− 0.2778", "-500 / 1800", "500 / -1800", "−5/18", "5/−18"]) {
       expect(await viewPasses(page(share)), share).toBe(false);
     }
     for (const share of ["27.78%", "0.2778", "500 / 1800", "5/18", "（27.78%）"]) {
       expect(await viewPasses(page(share)), share).toBe(true);
     }
+  });
+  it("审查 r1 F2 回执的复现：份额 — 27.78%、份额 +27.78% 通过；份额 -5 / 0.2778 失败（不把分母当份额）", async () => {
+    expect(await viewPasses(items("— 27.78%"))).toBe(true);
+    expect(await viewPasses(items("+27.78%"))).toBe(true);
+    expect(await viewPasses(items("-5 / 0.2778"))).toBe(false);
+    for (const share of ["—27.78%", "―27.78%", "＋27.78%", "：27.78%", ": 5/18", "约 27.78%", "≈ 0.2778", "(500 / 1800)"]) {
+      expect(await viewPasses(items(share)), share).toBe(true);
+    }
+  });
+  it("审查 r1 F2：只认份额那一项里紧跟标签的数；别的数、分母、页面别处的 27.78% 都不算", async () => {
+    for (const share of ["5 / 0.2778", "1800 中的 500", "500", "1800", "27.78", "27.78‰", "500 / 1800 / 2", "5/18%", "0.2778.1", "33 股"]) {
+      expect(await viewPasses(items(share)), share).toBe(false);
+    }
+    // 份额那一项写错，别处（说明文字里）出现正确的 27.78% 也不算。
+    expect(await viewPasses([...items("33.33%"), "例：500 ÷ 1800 ≈ 27.78%"])).toBe(false);
+    // 没有份额那一项（标签不对）也失败，即使页面上有 27.78%。
+    expect(await viewPasses(["本金 500.00", "比例 27.78%", "33 股", "估算 99.00", "估算，以卖出成交为准"])).toBe(false);
+  });
+  it("审查 r1 F2：标签和数分在两个并列元素里（<dt>份额</dt><dd>…</dd>，innerText 里隔一个换行）时照样只看紧跟标签的数", async () => {
+    for (const share of ["27.78%", "500 / 1800", "5/18", "0.2778", "+27.78%"]) expect(await viewPasses(items(share, true)), share).toBe(true);
+    for (const share of ["-27.78%", "−5 / 0.2778", "33.33%", "1800"]) expect(await viewPasses(items(share, true)), share).toBe(false);
   });
   it("原有断言没动：本金、股数、估算价值、只看得到自己名下的数", async () => {
     expect(await viewPasses("本金 500.00，份额 27.78%，33 股，估算 98.00，以卖出成交为准")).toBe(false);

@@ -121,16 +121,27 @@ test("follow:approved-view 跟投人 A 看到本金 500.00、份额、名下股�
   await expect(main).toContainText(
     /\d\s*[/／]\s*\d|\d\.\d+\s*[%％]|0\.\d/,
   );
+  // 审查 r1 F2（地基修订 r17 之后，换做法，不再从整页文字里抠数；r17 F3 里"正号、破折号也不算"那半条一并改正）：
+  // 按标签找"份额"那一项，只看标签后面紧跟着的那个数。labels.md 没有份额这一项，锁定用例又不能拿字面名称去定位（spec-lint literal-name），
+  // 按计划 4.8"看到……份额"在断言里写明要找的标签文字"份额"：页面文字里第一个后面隔不超过 4 个非数字字符就是数的"份额"就是那一项
+  // （<p>份额：27.78%</p>、<li>份额 — 5/18</li>、<dt>份额</dt><dd>500 / 1800</dd> 都是；块级元素之间的换行也算分隔）。
+  // 去掉它前面的文字、"份额"和它后面的分隔（空白、冒号、破折号 — ―、左括号、"约"、≈），紧接着的必须就是份额，按数值和 500 ÷ 1800 比：
+  // 百分数（至少一位小数）、0. 开头的小数、分数（分子 / 分母，可约分，小数位、全角斜杠、千分位不限），可带正号 + ＋；
+  // 差不超过 0.0008（容差同 r16 F4；计划没有规定页面上写几位，存的是分子分母，见 2.9）。
+  // 带负号或别的符号（- − － ﹣ ‐ ‑ ‒ – ± ∓）、分母带符号、后面还接着 / % ‰ 或数字、紧跟标签的不是份额而是别的数、页面别处的数，都不算。
+  await expect(main).toContainText(/份额\D{0,4}\d/);
   const shown = await main.innerText();
   const NUM = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
-  const SIGN = String.raw`[+\-−－﹣‐‑‒–—―±∓＋]`;
-  const shares = [...shown.matchAll(new RegExp(String.raw`(?<!\d|\d[.,]|${SIGN}\s*)(${NUM})(?:\s*([%％])|\s*[/／]\s*(${NUM}))?(?!\.?\d|,\d)`, "g"))].flatMap((m) => {
+  const value = shown.replace(/^[\s\S]*?份额(?=\D{0,4}\d)/, "");
+  const head = new RegExp(String.raw`^[\s:：—―(（约≈]*[+＋]?(${NUM})(?:\s*([%％])|\s*[/／]\s*[+＋]?(${NUM}))?(?![.,]?\d|\s*[/／%％‰])`).exec(value);
+  const shares = [head].flatMap((m) => {
+    if (!m) return [];
     const a = Number((m[1] ?? "").replace(/,/g, ""));
     if (m[2]) return (m[1] ?? "").includes(".") ? [a / 100] : [];
     if (m[3]) return [a / Number(m[3].replace(/,/g, ""))];
     return /^0\.\d+$/.test(m[1] ?? "") ? [a] : [];
   });
-  expect(shares.some((v) => Math.abs(v - 500 / 1800) <= 0.0008), `份额 500 ÷ 1800 没写对：${shown}`).toBe(true);
+  expect(shares.some((v) => Math.abs(v - 500 / 1800) <= 0.0008), `份额 500 ÷ 1800 没写对（份额那一项：${value.slice(0, 40)}）`).toBe(true);
 });
 
 test("follow:switch-off 跟投开关关闭时没有收款地址和已跟投；已有本金的跟投人仍能看账和赎回；开关为 test 时只有测试账号看得到收款地址", async ({ page, run }) => {

@@ -1,4 +1,5 @@
 import { skipUnlessDelivered } from "../support/delivered";
+import { fixtureDocument, sha256Hex } from "../support/fixture-docs";
 import { expect, test } from "../support/fixtures";
 
 skipUnlessDelivered("disclosures");
@@ -24,14 +25,22 @@ test("disclosures:dedupe 场景新披露：同一份出现两次只记一条，�
     ["synthetic6k.htm", { sha256: "01f4b3790510b2a1ee5b8521d400b7225825b50e2ff5960999e928a3e35fd208", length: 83 }],
     ["ex99-1.htm", { sha256: "47eb2b7cfe1d7bf216ac271222cc19546eb1698aad89a85c99a1fe32f6bfce1e", length: 96 }],
   ]);
+  // 审查 r1 F3（地基修订 r17 之后，换做法，不放松）：只看 sha256 字段和正文长度时，存一份同长度的占位正文、sha256 字段照抄夹具的哈希也能过。
+  // 改为在用例里按夹具原文（rawBody 原样）现算 SHA-256，和保存下来的正文本身的内容哈希比：调试读回把 disclosure_documents.body 写成
+  // [redacted:<长度>:sha256=<库里存的正文按 UTF-8 算的 SHA-256>]（src/lib/debug/redact.ts），这个哈希由读回按存下的正文现算，不取 sha256 字段。
+  // 原文哈希、每份文件的 sha256 字段也和现算的比；上面写死的值只作对照，现算的和它不一致就是夹具改了，用例跟着改。
   expect(filings[0]?.source_hash).toBe(fixtureDocs.get("synthetic6k.htm")?.sha256);
+  expect(filings[0]?.source_hash).toBe(sha256Hex(fixtureDocument("disclosures-new", A1, "synthetic6k.htm")));
   const docs = (await run.rows("disclosure_documents")).filter((d) => d.accession === A1);
   expect(docs.map((d) => d.name).sort()).toEqual(["ex99-1.htm", "synthetic6k.htm"]);
   for (const d of docs) {
     expect(d).toMatchObject({ complete: true, produced_by: "disclosures.scan" });
     const want = fixtureDocs.get(String(d.name));
     expect(d.sha256, String(d.name)).toBe(want?.sha256);
-    expect(d.body, String(d.name)).toBe(`[redacted:${want?.length}]`);
+    const raw = fixtureDocument("disclosures-new", A1, String(d.name));
+    expect({ sha256: sha256Hex(raw), length: raw.length }, String(d.name)).toEqual(want);
+    expect(d.sha256, String(d.name)).toBe(sha256Hex(raw));
+    expect(d.body, String(d.name)).toBe(`[redacted:${raw.length}:sha256=${sha256Hex(raw)}]`);
   }
 });
 
