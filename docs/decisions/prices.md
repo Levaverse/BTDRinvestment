@@ -35,3 +35,14 @@
 8. **拆合股**：本次取回的复权价与库里同一来源同一天的不一致，就按新口径 upsert 全部 `price_bars`，并按新口径重算这段时间里已有的每条读数（只 upsert，不删行，`prod_worker` 本来也不能删）。
 9. **连续缺数停买**：读数日往前数，连续不可用的读数（没有读数的那天算断开）达到 `rules.thresholds.missingDataPauseTradingDays`（3）个交易日，经 `transition` 停买（只升级不降级）；原因 `prices-unusable-3d:<这一段第一天>`，同一段只停一次，重跑不再记第二条。两源不一致也算不可用（"读不到关键数据"按保守口径）。
 10. **取数范围**：读数日往前 450 个自然日，够 13 周高点和 10 个月均线。
+
+## 人工单
+
+- 类别：B（要更严清单的地基修订，`foundation-repair` / `main-maintenance`，手册 §3.1c；高保障档，审查通过后由维护者放行）
+- 待决定事项：是否另开地基维护 PR，修正 `src/lib/testing/stage0-workflows.test.ts:337-341` 的 F1 用例，使它和 `979926d`（#46，r17-F2）改过的 `.github/workflows/e2e.yml` 一致：提交上没有 `preview-schema` 状态时，预期从"退出 0"改为 `{ status: 1, out: "" }`。两份文件都是受保护路径，prices 无权修改。
+- 推荐：★ 批准另开独立地基维护 PR，按上文"需要地基变更"的最小补丁修改（只改这条用例的标题、说明和预期值，保留两条断言，`required=false` 用例不动）。由另一模型家族按 `.ai/prompts/strict-review.md` 审查，通过后维护者点合并进 `main` 和 `integration`，然后重提 prices。不推荐回退 #46 的 e2e.yml，因为回退会重新放行写入型验收误连共享测试库。
+- 证据：本分支与 `origin/integration`（17d68b6）里这两份文件没有差异。Mock 联跑地基测试和 prices 单测：49 通过、1 跳过、1 失败，失败的是第 339 行，预期 0、实际 1。合并 integration（503b3cc）之前 `pnpm verify` 全绿。prices 自己的用例（863 通过）、typecheck、lint、acceptance、secrets 都是绿的。`classify-failure.mjs --show 43 <HEAD>` 输出 `none`，说明不是基础设施红。没有 judge 的 stop.md。
+- 最迟决定时间：2027-01-02 00:00 UTC（本批收尾前）。过时未决定，就按"暂缓"处理，prices 推到下一批。
+- 暂缓时继续项：保留 `module/prices` 分支、工作树和现有检查结果，代码不再改动。与 prices 无依赖的板块照常进行，依赖 prices 读数的板块等待，不跳过。
+- 恢复条件：修订已合进 `integration`，并且 `stage0-workflows.test.ts` 在可信基线上为绿。之后用 `ledger.sh` 续做 prices：同步 integration，跑 `pnpm verify` 全绿，在预览上用桌面、手机两个视口实跑 prices 锁定验收，再由有权限的一方把 `e2e/acceptance/delivered/prices.json` 改为 `true`。
+- 撤销办法：维护 PR 合并前关闭即可撤回，什么也没改。合并后发现问题，就按同一 B 类维护流程另开 PR 改回或修订这条用例，在可信基线重新通过后再恢复板块交付。prices 分支本身不需要回滚。
