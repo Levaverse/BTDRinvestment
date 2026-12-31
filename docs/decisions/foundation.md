@@ -360,7 +360,7 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 
 ### `console:payout-mark` 勘误证据（地基修订入口，意图未变）
 
-1. 用例与级别：`console:payout-mark`（`e2e/acceptance/console.spec.ts`），L1（加断言与步骤）；`required-tests.mjs diff` 末行见提交后的 PR 材料。
+1. 用例与级别：`console:payout-mark`（`e2e/acceptance/console.spec.ts`），L1（加断言与步骤）。`origin/main` 导出副本的 `required-tests.mjs diff f8896a3 c835a5a --trusted-ref origin/main`（8c246c3）退出码 10，末行 `SPEC-DIFF level=L1 weakening=0 expect=161->164`；逐项：`console.spec.ts` L1 structure-changed、matcher-changed，`labels.md` L1 labels-structure，`labels.ts` L1 follows-labels.md，`trading-follow-chain.json` L2 fixture-data（只加一行取数凭据，买入结果不变：没有它 W-20 会以 `disclosure-not-extracted` 拒绝）。审查者用材料里固定的 diffBase 与头提交号重跑。
 2. 原意：计划 2.9"多付……再在控制台点'人工结清'（要动态码），写明原因"，计划 4.6 `console:payout-mark`"多付的付款单有'人工结清'，要动态码"。
 3. 原测试如何误判：去掉 `SettleForm` 的默认原因（console 审查 C7、C12）后，原用例只填动态码就等 W-36 的 202，按钮因原因为空不可用，等待超时；保留默认原因才能过，等于替发起人声称"多付部分已由跟投人线下退回"。
 4. 修后正确实现通过：console 未交付（`delivered/console.json` 为 `false`），本机不跑浏览器（全量 e2e 只由 CI 跑）；console 返修去掉默认值后，在同一待交付提交上用 Mock 跑桌面、手机两个视口，运行编号记进 `docs/decisions/console.md`。
