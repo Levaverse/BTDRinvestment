@@ -47,6 +47,27 @@
         "src/lib/contracts/scan-receipt.ts"
       ],
       "migrationMode": "none"
+    },
+    {
+      "approvalId": "pr69-aafb819004b6",
+      "kind": "foundation-repair",
+      "pr": 69,
+      "targetSha": "aafb819004b6ca2d2d04a0271b4b7940fa5b9393",
+      "baseSha": "673ecef6dc1f97be24afe8d8122a2d5aacaf3947",
+      "headSha": "15374af27a9fd413e32a2ff72b92eb7279892072",
+      "mergedTree": "17476d51b3927b148e463a15b0d4623e79aa3fe1",
+      "allowedPaths": [
+        "docs/decisions/foundation.md",
+        "e2e/fixtures/scenarios/rules-red-flag-ack-resume.json",
+        "e2e/fixtures/scenarios/state.json",
+        "src/features/foundation/samples.test.ts",
+        "src/features/foundation/samples.ts",
+        "src/lib/contracts/pause-snapshot.test.ts",
+        "src/lib/contracts/pause-snapshot.ts",
+        "src/lib/state/state.test.ts",
+        "src/lib/state/system-state.ts"
+      ],
+      "migrationMode": "none"
     }
   ]
 }
