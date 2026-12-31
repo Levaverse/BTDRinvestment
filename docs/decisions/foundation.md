@@ -325,3 +325,9 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - **F4 份额按数值比较**（`follow:approved-view`）：先等页面出现份额样子的数，再从页面文字解析出百分数（至少一位小数）、`0.` 开头的小数、分数，和 500 ÷ 1800 的差不超过 0.0008 就算对。三种写法用同一个容差。这一条取代 r15 的"F3 份额断言认几种写法"。撤回办法：`git revert 75aad74`。
 - **F2 slot 作业读取统一可重试**（`.github/workflows/e2e.yml`）：`need`、`slot` 两步里逐字相同的 `read`，调用失败、读回的不是 JSON 都退出 3，由同一个 90×20 秒的循环重读，超时才失败；只有槽位失败状态（2）、来源不对、数据不合法（1）才不重试。这一条取代 r15 的"F1 need 一步读不到 PR 时不失败、不写 required"中读不到的那一半（认不出恰好一条时仍不失败、不写 `required`）。回执复现要的退出 0 没照做，理由见报告"G"节。撤回办法：`git revert 5b2ff64`。
 - **r16 的 suggest**（`docs/review-risks.md`）：15 条都已有行，只在"来源"一栏补上 r16 的编号，没有新开行，状态没改。撤回办法：删掉补上的"；3.2b 审查 r16 的 …"。
+
+## 地基修订：最终审查 r17 的返修（2026-12-31，可撤回）
+
+- **F2 要槽位却读不到状态就失败**（`.github/workflows/e2e.yml`）：`slot` 一步只在 `need` 定下 `required=true` 后运行，这时提交上没有 `preview-schema` 状态（只认 `github-actions[bot]` 发的）直接退出 1、不重试、不写预期值，`slot` 作业变红，`browser` 不跑。没有改成退出 3 重读：`deploy` 已等到过一条就绪状态，读到的列表里没有它不是短暂故障。这一条取代 r11 F1 的"提交上没有 preview-schema 状态就成功、不写预期值"。撤回办法：`SLOT_CHECK` 里那一行 `throw` 改成 `code = 3`（由循环重读，超时才失败）。
+- **F3 份额只认不带符号的正数**（`follow:approved-view`）：数前（中间可隔空白）有 `+ - − － ﹣ ‐ ‑ ‒ – — ― ± ∓ ＋` 之一的不算份额；分母前带符号的分数整条不算。破折号也算在内，页面用 `份额—27.78%` 这种写法会被拒，只能用冒号、空格或括号隔开。全角括号 `（27.78%）` 照旧通过，没有把括号当负数记号。撤回办法：从 `SIGN` 里删掉 `—―`；整条撤回就删掉 `SIGN` 和正则里的 `|${SIGN}\s*`。
+- **F4 存的必须是夹具返回的那一份**（`disclosures:dedupe`）：每份文件 `sha256` 等于夹具 `rawBody` 原样内容的 SHA-256，正文读回 `[redacted:<长度>]` 的长度等于 `rawBody` 的长度。披露的 `source_hash`（计划 4.2"原文哈希"、契约 `Disclosure.sourceHash`）定为主文件（submissions 的 `primaryDocument`，这里是 `synthetic6k.htm`）原样内容的 SHA-256。计划没写原文哈希按哪份算，disclosures 板块照这一条实现。期望值写在用例正文里，`src/lib/testing/disclosures-dedupe-content.test.ts` 核对它和夹具一致。撤回办法：`source_hash` 那一行改成认两份文件任一份的哈希（`[...fixtureDocs.values()].map((d) => d.sha256)` 里 `toContain`）。
