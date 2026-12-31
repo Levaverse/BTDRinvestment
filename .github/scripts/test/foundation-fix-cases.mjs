@@ -142,7 +142,7 @@ describe("走图", () => {
     const w = prepared({ script: { review: [10, 0], repro: [0] } });
     assert.equal(runFix(w.io, {}), 0);
     const trail = trailOf(w);
-    assert.deepEqual(trail.slice(5, 13), ["review.fail", "review_changes.true", "judge_round.pass", "repro_check.pass", "fix.done", "verify.pass", "commit.done", "review.pass"]);
+    assert.deepEqual(trail.slice(5, 14), ["review.fail", "review_changes.true", "judge_round.pass", "repro_check.pass", "review_round.repeat", "fix.done", "verify.pass", "commit.done", "review.pass"]);
     const agents = w.calls.filter((c) => c.command === "claude");
     assert.equal(agents.length, 2);
     assert.deepEqual(agents[1].args.slice(-2), ["--resume", agents[0].args.at(-1)]);
