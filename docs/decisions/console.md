@@ -101,4 +101,22 @@
 - 第 2 阶段（完成）：改完 F1–F7，补 `guards`、`body`、`tx-use`、`ui/format`、`ui/forms` 单测；`scenarios.test.ts` 用 5 个锁定场景的预置数据在 PGlite 上走读取、提交和核验。
 - 通过的检查：`vitest run src/features/console`、`typecheck`、`eslint`（console 与页面）、`build`。
 - 没做的：19 条锁定用例没有在浏览器里跑过（C11），所以交付开关保持 `false`。
-- 第 3 阶段（本次）：审查返回 `VERDICT: human`，确认 F1 需要独立地基修订并登记。恢复条件见 C13。
+- 第 3 阶段（完成）：审查返回 `VERDICT: human`，确认 F1 需要独立地基修订并登记。恢复条件见 C13。
+- 第 4 阶段（本次）：只写卡点和人工单，没改代码。F1–F6 都还没修，F7、F8 是建议项。
+
+### 卡点核对（PR #68，被审提交 `8477824`）
+- 停在哪：独立审查第 1 轮结论 `human`，`independent-review` 为红；`verify`、`guard`、`e2e`、Vercel 都是绿。`classify-failure.mjs --show 68`（`8477824` 与 `b16e0ab`）都输出 `none`，不是基础设施红。没有 `local/judge/*/stop.md`。
+- 为什么本板块修不了：F1 要改 `src/lib/state/system-state.ts` 和 `docs/wiring.md`，两者归地基。读代码核对属实：恢复分支只经 `seenLatestPause` 比时间，不看 `payload.pauseSnapshot`。没有另写复现用例。
+- 现在的实际影响：`rules` 还是空任务，目前仓库里走到 W-03 恢复的业务任务只有 `console.commands`，它自己会先比快照。`rules.decide` 按接线表做出来之后，缺口才会真的出现，所以要在 `rules` 合入之前补上。
+- `e2e` 为绿不代表 console 验收过：同提交报告里 console 用例桌面、手机各跳过 19 条。交付开关为 `false` 时它们一直跳过，等"实际通过再翻开关"等不到。C11 和 C13 说开关不在可写路径内，但 `AGENTS.md` 第 4 节允许改本板块这一个文件，notify（#62）也是这样做的。续做时由 console 先翻成 `true`，再看 CI 两个视口的结果；不通过就不合并。
+
+## 人工单
+
+- 类别：B（地基修订 `foundation-repair`；不涉及花钱、真实资金、生产、新账号，也不改你在问卷里的答案）
+- 待决定事项：要不要现在另开一个地基修订 PR，让"恢复交易"在所有入口都核对"你确认时看到的暂停原因，和执行时的是不是同一份"。现在只有网页这条路会核对；以后 `rules` 任务也会执行恢复，可能把你没看过的新红线一起解除，并记成你已知晓
+- 推荐：★ 现在安排这个地基修订，审查通过后由你点合并，再让 console 续做，修 F2–F6 并跑完自己的验收。其他选项：① 先让 console 修完 F2–F6 并合入，F1 记欠账，在 `rules` 合入之前必须还掉（`follow`、`trading` 能早些解锁，代价是要靠人记住这个先后）；② console 整个推迟到下一批
+- 证据：`local/review/console/r1/result.md`（被审提交 `8477824`，结论 human，F1 为 P1）；`src/lib/state/system-state.ts` 的恢复分支；`src/features/console/execute.ts:47`；`docs/wiring.md:207`、`docs/wiring.md:300`（`rules.decide` 也执行恢复）；计划 1.5"恢复必须由发起人确认"、问卷 Q11 与 S3；上面的"卡点核对"
+- 最迟决定时间：`rules` 开始合入之前。没有查到外部截止时间；本批停止派发时限是 2027-01-01 00:26 UTC，过了仍能续做，只是命令要加 `--extend-hours <1-12>`
+- 暂缓时继续项：不依赖 console 的 `facts`、`rules` 可以照计划开发，但 `rules` 要等 F1 补上才合入；`follow`、`trading` 依赖 console，等待，不跳过；PR #68 保持草稿，不合并
+- 恢复条件：选★：地基修订合入，且带两条回归（直接调用 W-03 时，快照不一致就维持暂停、原因和知晓记录不变；快照一致仍能恢复），并写明没有快照的旧指令怎么处理；然后停提交服务，运行 `bash .ai/bin/ledger.sh redo console --reason "<原因>"`，再启动服务。选①：在 PR #68 上用 `node .ai/bin/approvals.mjs decide` 留下决定，再同样 `redo`。`redo` 会关掉 PR #68、删掉同名分支并打归档标签，新一次尝试要从归档标签取回本次成果。两种都要 console 的 19 条锁定用例在桌面、手机实际通过，并重新独立审查
+- 撤销办法：地基修订合入前关掉那个 PR 即可；合入后另开 PR 用 `git revert` 撤回，撤回后 console 回到等待状态。console 的改动在合进 `integration` 之前都不生效，不要的提交用 `git revert`；本次成果保留在 `module/console`，`redo` 之后在归档标签里
