@@ -401,3 +401,7 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - 只看本轮（`diff 8d2ba93 61f3cc5`）：退出码 10，`e2e/acceptance/console.spec.ts L1 structure-changed,matcher-changed`，另有 26 个场景 `L2 fixture-data`（只在判断凭据的 `details` 里加 `factsHash`，场景结果不变，见上面 F1），末行 `SPEC-DIFF level=L1 weakening=0 expect=164->166`（多出的两个是 F2 加的"只填原因不可用"与"填码后原因为空"）。
 - 整个修订（`diff f8896a3 61f3cc5`）：退出码 10，L1 为 `labels.md`、`console.spec.ts`、`labels.ts`、`scenarios-e1b2-wrap.test.ts`，27 个场景 L2 fixture-data，末行 `SPEC-DIFF level=L1 weakening=0 expect=161->166`。
 - 退出码 10 只说明动了 L1、没命中放松检查，不代表断言没被改弱；审查者按 S3 逐处核对。
+
+## 地基修订 5：恢复指令的暂停快照统一由 W-03 核对（console 审查 r1 F1，P1，2026-12-31，可撤回）
+
+- W-03 `transition` 的 `resume` 分支在锁住系统状态行和这条指令之后，先照旧比时刻（`resume-older-than-pause`），再把 `payload.pauseSnapshot` 和按当前状态重算的快照比（`src/lib/contracts/pause-snapshot.ts`：暂停级别加每条原因的级别、文字、时刻、红线、依据，SHA-256，格式第 1 版，与 console 原有写法逐字节一致）；缺快照或写法认不出（包括没有快照的旧指令；plan 1.5、问卷 Q11、S3 都没另作规定）拒绝为 `resume-needs-pause-snapshot`，不一致拒绝为 `pause-changed`，两种都维持暂停，原因、已知晓记录、指令状态都不动。场景 `state`、`rules-red-flag-ack-resume` 预置的恢复指令补上按预置状态算好的快照，场景结果不变；回归见 `src/lib/state/state.test.ts` 的两条"直接调用 W-03"（撤掉核对后第一条实跑失败，已恢复）。console 的 `execute.ts` 不改，板块以后可删掉重复核对；`docs/wiring.md`"已核验的恢复指令"与"恢复指令的 `payload.pauseSeenAt`"两条要补写 `pauseSnapshot` 为必填，不在本次可写范围，待 `main` 同步时补。撤回：`git revert` 本次提交。
