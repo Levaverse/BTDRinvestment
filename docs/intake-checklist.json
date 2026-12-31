@@ -1152,9 +1152,13 @@
         "expect": "权限为 write，没有绕过权"
       },
       "verify_step": "E3",
-      "status": "configured",
+      "status": "verified",
       "notes": "高保障档不放进任何越过名单；令牌不带 workflow 权限。2026-12-27～28：组织成员账号直接给本仓库 Write（读回 push 是，admin、maintain 否）。用细粒度令牌，只授权本仓库，90 天，组织批准后才能写。实际以 GH_TOKEN 放在服务器仓库外的单独文件，由驾驶舱服务读取，不在项目环境文件里。E3 再按 smoke 读回",
-      "evidence": null,
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-31T14:40:00Z",
+        "summary": "读回权限 write，越过名单只有管理员角色；机器账号合并目标为 main 的 PR 被拒（演练 C5，含 admin）"
+      },
       "batch": 1,
       "consumers": [
         {
@@ -1353,9 +1357,13 @@
         "with_automation_bypass": true
       },
       "verify_step": "E2",
-      "status": "not_started",
+      "status": "verified",
       "notes": "D1 配置，E2 有预览后验",
-      "evidence": null,
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-31T14:40:00Z",
+        "summary": "带放行头打开三个预览的 /login 都是 HTTP 200，不带是 302；PR 54 预览浏览器验收跑完"
+      },
       "batch": 1,
       "consumers": [
         {
@@ -1420,9 +1428,13 @@
         "with_automation_bypass": true
       },
       "verify_step": "E2",
-      "status": "not_started",
+      "status": "verified",
       "notes": "全部预览都要有。DEBUG_TOKEN 放仓库级 Secrets 是发起人同意的例外（plan 第 15 节第 8 条），每次发布后更换。生产的动态码种子另外生成。AUTH_ADAPTER（CR-002）：本机、开发服务器、全部预览都是 mock；Vercel Preview 的 AUTH_ADAPTER=privy 只给 manual-test 分支",
-      "evidence": null,
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-31T14:40:00Z",
+        "summary": "三个预览不带令牌请求 /api/debug/run 都是 HTTP 404；PR 54 预览 Mock 登录下锁定用例桌面、手机通过"
+      },
       "batch": 1,
       "consumers": [
         {
@@ -1477,9 +1489,13 @@
         "expect": "五个都在且取值形如说明"
       },
       "verify_step": "E2",
-      "status": "not_started",
+      "status": "verified",
       "notes": "DATABASE_CA_CERT_BASE64 不用设，Neon 用公共证书；RELEASE_CHAIN_MODE 可不设，设为 full 才强制全量核验",
-      "evidence": null,
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-31T14:40:00Z",
+        "summary": "五个 Actions 变量都在，主机不含 pooler，提交号 40 位；c2932ca 的 integration-schema 可信为绿"
+      },
       "batch": 1,
       "consumers": [
         {
@@ -1530,9 +1546,13 @@
         "expect": "integration 规则集存在且为 active"
       },
       "verify_step": "E3",
-      "status": "not_started",
+      "status": "verified",
       "notes": "越过名单只有你",
-      "evidence": null,
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-31T14:40:00Z",
+        "summary": "integration 规则集 active，四类规则齐，越过名单只有管理员角色；用户账号与部署密钥直推都被拒"
+      },
       "batch": 1,
       "consumers": [
         {
@@ -1578,9 +1598,13 @@
         "with_automation_bypass": true
       },
       "verify_step": "E3",
-      "status": "not_started",
+      "status": "verified",
       "notes": "先收窄共享测试库变量，再加槽位变量，最后才设仓库变量。派发 prices 之前做完",
-      "evidence": null,
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-31T14:40:00Z",
+        "summary": "建 10 个槽位；preview_web 碰不到 business_test；PR 预览共享变量名单为空；PR 54 槽位 e2e 桌面、手机通过"
+      },
       "batch": 1,
       "consumers": [
         {
@@ -1602,7 +1626,11 @@
       "contract_smoke": {
         "when": "E3",
         "how": "新开一个只改文档的 PR，看健康检查：有槽位和代际，共享库变量名单为空；integration 和 manual-test 仍连共享测试库",
-        "evidence": null
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-31T14:40:00Z",
+          "summary": "建 10 个槽位；preview_web 碰不到 business_test；PR 预览共享变量名单为空；PR 54 槽位 e2e 桌面、手机通过"
+        }
       }
     },
     {
@@ -1635,9 +1663,13 @@
         "expect": "preview-schema 状态为成功"
       },
       "verify_step": "E3",
-      "status": "not_started",
+      "status": "verified",
       "notes": "和 preview-slots 一起做",
-      "evidence": null,
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-31T14:40:00Z",
+        "summary": "db-admin 已放迁移角色直连串；试点 PR 54 上 preview-schema 成功，日志没有缺凭据"
+      },
       "batch": 1,
       "consumers": [
         {
@@ -1685,9 +1717,13 @@
         "expect": "脚本退出码 0，刷新后编号仍在"
       },
       "verify_step": "E3",
-      "status": "not_started",
+      "status": "verified",
       "notes": "Vercel Preview 的 REAL_CHAIN_TOKEN、REAL_CHAIN_ENABLED 只给 manual-test 分支",
-      "evidence": null,
+      "evidence": {
+        "conclusion": "pass",
+        "checked_at": "2026-12-31T14:40:00Z",
+        "summary": "manual-test 上 c2932ca 实跑退出码 0：3 项通过、5 项按计划不适用；按运行编号清理后读回 cleaned，查询 found=false"
+      },
       "batch": 2,
       "consumers": [
         {
@@ -1700,7 +1736,11 @@
         "when": "E3",
         "how": "真实读取一次提交清单并入库，刷新仍在；再请求一个不存在的编号，看到失败记录和原因；两条都能按运行编号清理",
         "sample": "docs/provider-variants.md 的 SEC EDGAR 一节",
-        "evidence": null
+        "evidence": {
+          "conclusion": "pass",
+          "checked_at": "2026-12-31T14:40:00Z",
+          "summary": "manual-test 上 c2932ca 实跑退出码 0：3 项通过、5 项按计划不适用；按运行编号清理后读回 cleaned，查询 found=false"
+        }
       }
     },
     {
