@@ -38,4 +38,5 @@
 - 已完成：五个任务（`src/features/notify/*.ts`）；`scenarios.test.ts` 在 PGlite 上经调试入口按锁定断言跑通 10 个锁定场景；`rules.test.ts` 测口径（提醒时点、每日上限、汇总时刻、美东日界）；`delivered/notify.json` 已改为 `true`。
 - 已通过：`vitest run src/features/notify`，以及 `e2e/support/notify-restart.test.ts`、`scenarios-e1b3.test.ts`、`check-delivered.test.ts`、`delivered-gate.test.ts`、`src/lib/runner`、`src/lib/notify` 各组；`pnpm typecheck`、notify 目录的 eslint、`pnpm acceptance` 也已通过。
 - 第 1 轮审查 F1–F3 已修，`vitest run src/features/notify`、typecheck、eslint 已通过。
+- `5dc8a5b` 的一次全量 verify 里，`scripts/runner/runner-scripts.test.ts`（受保护路径，本板块没改 `scripts/`）有一条 sudo 规则用例失败；同一提交的复跑全绿，单独跑这个文件两次也都通过。判为全量并行下的偶发失败，不改代码。
 - 下一步：由工作流跑全量 `pnpm verify`；桌面、手机两个视口的浏览器锁定验收由 CI 跑。
