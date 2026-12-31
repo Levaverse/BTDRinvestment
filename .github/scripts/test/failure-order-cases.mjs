@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
 const EDGE = /^\s*- \{ from: ([\w.]+), to: (\w+) \}\s*$/;
-const OUTCOMES = ["pass", "done", "created", "implemented", "approve"];
+const OUTCOMES = ["pass", "done", "created", "implemented", "approve", "true"];
 
 function loadEdges(name) {
   const text = readFileSync(new URL("../../../.ai/cezar/workflows/" + name + ".yaml", import.meta.url), "utf8");
@@ -19,7 +19,7 @@ function loadEdges(name) {
   return edges;
 }
 
-// 从边键（如 prepare_blocked.pass，或没有后缀的 start）出发，之后每个节点按 OUTCOMES 的顺序取第一条存在的出边，到 ok 或 blocked 为止；返回经过的节点（不含起点本身）。
+// 从边键（如 prepare_blocked.pass，或没有后缀的 start）出发，之后每个节点按 OUTCOMES 的顺序取第一条存在的出边（成功路上的 if 节点取 true，例如地基的 reviewed），到 ok 或 blocked 为止；返回经过的节点（不含起点本身）。
 function walk(edges, from) {
   const path = [];
   let next = edges.get(from);

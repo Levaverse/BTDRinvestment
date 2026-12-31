@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Exit 0: the requested delivery operation was confirmed. Exit 1: stop delivery.
+# Foundation repairs (manual E1b "foundation repair task card"): the cockpit opens a new branch for every run, so a repair runs on
+# stage-0-<suffix> (Cezar adds the suffix because stage-0 exists). "scope" moves such a fresh branch onto origin/stage-0 (and merges new
+# main commits), and refuses while another foundation worktree holds work that is not on origin/stage-0. "land" fast-forwards
+# refs/heads/stage-0 on GitHub to the pushed repair head (never forced) and deletes the repair branch; "pr" finds or opens the one
+# draft PR whose head is stage-0 and prints its number.
 set -euo pipefail
 export LC_ALL=C.UTF-8 LANG=C.UTF-8
 [[ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" == true && -z "$(git rev-parse --show-prefix 2>/dev/null)" ]] ||
@@ -20,17 +25,27 @@ branch=${CEZ_BRANCH:-}
 case "$phase" in
   foundation)
     base=main
-    [[ "$branch" == stage-0 ]] || fail 'Foundation must use stage-0.'
+    case "$branch" in
+      stage-0) repair=false ;;
+      stage-0-*)
+        [[ "$branch" =~ ^stage-0-[A-Za-z0-9._-]{1,60}$ ]] || fail 'Invalid foundation repair branch.'
+        repair=true
+        ;;
+      *) fail 'Foundation must use stage-0 or a stage-0-<suffix> repair branch.' ;;
+    esac
+    pr_head=stage-0
     item=foundation
     note=docs/stage0-report.md
+    review_task=stage-0
     ;;
   module)
     base=$(node "$(dirname "$0")/delivery-base.mjs") || fail 'The delivery branch could not be read.'
     case "$branch" in
-      module/*) item=${branch#module/} ;;
+      module/*) item=${branch#module/}; review_task=$item ;;
       fix/*)
         item=${branch#fix/}
         [[ "$item" =~ -[0-9]+$ ]] || fail 'A fix branch must include its sequence number.'
+        review_task="${item%-*}-fix-${item##*-}"
         item=${item%-*}
         ;;
       *) fail 'Expected a module or fix branch.' ;;
@@ -47,6 +62,7 @@ case "$phase" in
   *) fail 'Unknown delivery phase.' ;;
 esac
 [[ ${CEZ_BASE:-} == "$base" || ${CEZ_BASE:-} == "origin/$base" ]] || fail 'Unexpected delivery base.'
+pr_head=${pr_head:-$branch}
 
 mode_file=$(git rev-parse --git-path cezar-delivery-mode)
 mode() {
@@ -63,17 +79,88 @@ read_pr() {
   local data values
   data=$(timeout 20s gh pr view "$1" --json baseRefName,headRefName,state,isCrossRepository,isDraft,autoMergeRequest 2>/dev/null) ||
     fail 'Could not read the delivery pull request.'
-  values=$(jq -er --arg branch "$branch" --arg base "$base" '
-    select(.baseRefName==$base and .headRefName==$branch and .isCrossRepository==false and
+  values=$(jq -er --arg head "$pr_head" --arg base "$base" '
+    select(.baseRefName==$base and .headRefName==$head and .isCrossRepository==false and
       .state=="OPEN" and (.isDraft|type)=="boolean") | [.isDraft,.autoMergeRequest!=null] | @tsv' <<< "$data") ||
     fail 'The pull request is outside this delivery scope.'
   IFS=$'\t' read -r draft auto <<< "$values"
 }
 
+# The foundation's own half of "scope": bring a fresh repair branch onto origin/stage-0, then allow one foundation run at a time.
+foundation_scope() {
+  local has_stage0=false here busy path head name
+  if timeout 30s git ls-remote --exit-code --heads origin stage-0 >/dev/null 2>&1; then
+    timeout 60s git fetch -q --no-tags origin '+refs/heads/stage-0:refs/remotes/origin/stage-0' >/dev/null 2>&1 || fail 'Could not fetch stage-0.'
+    has_stage0=true
+  fi
+  if [[ "$repair" == true ]]; then
+    [[ "$has_stage0" == true ]] || fail 'A repair branch needs origin/stage-0. Deliver the foundation first; if it was never delivered, delete the leftover local stage-0 branch so the cockpit can use that name.'
+    if ! git merge-base --is-ancestor refs/remotes/origin/stage-0 HEAD; then
+      [[ -z "$(git status --porcelain --untracked-files=no)" ]] || fail 'The repair worktree has changes before the repair starts.'
+      [[ "$(git rev-list --count "refs/remotes/origin/$base..HEAD")" == 0 ]] || fail 'The repair branch has commits that are not on stage-0.'
+      git reset -q --hard refs/remotes/origin/stage-0 || fail 'Could not move the repair branch onto stage-0.'
+      printf 'Repair branch %s now starts at origin/stage-0.\n' "$branch" >&2
+    fi
+    if ! git merge-base --is-ancestor "refs/remotes/origin/$base" HEAD; then
+      if ! git merge -q --no-edit "refs/remotes/origin/$base" >/dev/null 2>&1; then
+        git merge --abort >/dev/null 2>&1 || true
+        fail 'New commits on main conflict with stage-0. Merge main into stage-0 by hand (manual E2 action 3), then submit the repair again.'
+      fi
+      printf 'Merged the new commits of %s into %s.\n' "$base" "$branch" >&2
+    fi
+  fi
+  [[ "$has_stage0" == true ]] || return 0
+  here=$(git rev-parse --show-toplevel) || fail 'Not inside a repository.'
+  busy=$(git worktree list --porcelain | awk -v here="$here" '
+    /^worktree /{path=substr($0, 10)}
+    /^HEAD /{head=$2}
+    /^branch /{ref=$2; if (path != here && (ref == "refs/heads/stage-0" || ref ~ /^refs\/heads\/stage-0-/)) printf "%s\t%s\t%s\n", path, head, substr(ref, 12)}')
+  while IFS=$'\t' read -r path head name; do
+    [[ -n "$path" ]] || continue
+    git merge-base --is-ancestor "$head" refs/remotes/origin/stage-0 2>/dev/null ||
+      fail "Another foundation run holds work that is not on origin/stage-0: branch $name in $path. Make sure no foundation task is running in the cockpit, back up that worktree's local/, then remove it with: git worktree remove --force $path"
+  done <<< "$busy"
+}
+
 case "$action" in
   scope)
+    if [[ "$phase" == foundation ]]; then foundation_scope; fi
     git merge-base --is-ancestor "refs/remotes/origin/$base" HEAD ||
       fail 'The delivery branch does not include its base.'
+    ;;
+  land)
+    [[ "$phase" == foundation ]] || fail 'Only the foundation lands on stage-0.'
+    if [[ "$repair" == false ]]; then exit 0; fi
+    head=$(git rev-parse HEAD) || fail 'Could not read HEAD.'
+    timeout 60s git fetch -q --no-tags origin '+refs/heads/stage-0:refs/remotes/origin/stage-0' >/dev/null 2>&1 || fail 'Could not fetch stage-0.'
+    git merge-base --is-ancestor refs/remotes/origin/stage-0 HEAD ||
+      fail "stage-0 moved while this repair ran; nothing was pushed to it. The repair stays on $branch."
+    pushed=$(timeout 30s git ls-remote origin "refs/heads/$branch" | cut -f1) || fail 'Could not read the pushed repair branch.'
+    [[ "$pushed" == "$head" ]] || fail 'The repair branch on origin is not this repair head.'
+    timeout 30s gh api -X PATCH "repos/{owner}/{repo}/git/refs/heads/stage-0" -f sha="$head" -F force=false >/dev/null 2>&1 ||
+      fail "Could not fast-forward stage-0 to $head. The repair stays on $branch."
+    now=$(timeout 30s git ls-remote origin refs/heads/stage-0 | cut -f1) || fail 'Could not read stage-0 back.'
+    [[ "$now" == "$head" ]] || fail 'stage-0 on origin does not point at the repair head.'
+    timeout 60s git fetch -q --no-tags origin '+refs/heads/stage-0:refs/remotes/origin/stage-0' >/dev/null 2>&1 || true
+    if ! timeout 30s gh api -X DELETE "repos/{owner}/{repo}/git/refs/heads/$branch" >/dev/null 2>&1; then
+      printf 'stage-0 now points at %s, but the repair branch %s could not be deleted; delete it on GitHub.\n' "$head" "$branch" >&2
+    fi
+    printf 'stage-0 fast-forwarded to %s.\n' "$head" >&2
+    ;;
+  pr)
+    [[ "$phase" == foundation ]] || fail 'Only the foundation looks up its pull request here.'
+    title='Stage 0 foundation draft'
+    if [[ "${3:-}" == failure ]]; then title='[未通过] 地基交付受阻（正文更新中）'; fi
+    number=$(timeout 20s gh pr list --head stage-0 --base main --state open --limit 2 --json number \
+      --jq 'if length==0 then "none" elif length==1 then .[0].number else "ambiguous" end' 2>/dev/null) ||
+      fail 'Could not look up the foundation pull request.'
+    if [[ "$number" == none ]]; then
+      url=$(timeout 30s gh pr create --draft --base main --head stage-0 --title "$title" --body '占位，由 delivery.sh body 覆盖' 2>/dev/null) ||
+        fail 'Could not open the foundation draft pull request.'
+      number=${url##*/}
+    fi
+    [[ "$number" =~ ^[1-9][0-9]*$ ]] || fail 'Expected one open foundation pull request.'
+    printf '%s' "$number"
     ;;
   mode)
     value=$(mode "${3:-}") || exit 1
@@ -94,7 +181,7 @@ case "$action" in
     ;;
   draft)
     if [[ "$phase" == module ]]; then exec bash "$(dirname "$0")/automerge.sh" --disarm; fi
-    number=$(timeout 20s gh pr list --head "$branch" --state open --limit 2 --json number \
+    number=$(timeout 20s gh pr list --head "$pr_head" --state open --limit 2 --json number \
       --jq 'if length==0 then "none" elif length==1 then .[0].number else "ambiguous" end' 2>/dev/null) ||
       fail 'Could not verify whether a delivery pull request exists.'
     [[ "$number" != none ]] || exit 0
@@ -125,7 +212,7 @@ case "$action" in
     printf '%s\n' "$new"
     ;;
   body)
-    number=${3:-}
+    number=$(printf '%s' "${3:-}" | tr -d '[:space:]')
     [[ "$number" =~ ^[1-9][0-9]*$ ]] || fail 'A delivery pull request number is required.'
     read_pr "$number"
     [[ "$draft" == true && "$auto" == false ]] || fail 'Only a safe draft may be updated.'
@@ -139,6 +226,15 @@ case "$action" in
     trap 'rm -f -- "$body"' EXIT
     printf '## 完成内容\n\n本次变更见 PR，交付状态见 %s。\n\n## 决策\n\n见 %s。\n\n## 需要地基变更\n\n如有要求，见 %s。\n\n## 卡点\n\n%s\n' \
       "$note" "$note" "$note" "$blocking" > "$body"
+    if [[ "$value" == blocked && -n "${review_task:-}" ]]; then
+      # 审查回执被拒、直接转进受阻时，审查者写出的意见原文只留在本工作树的 local/review/ 下（不进仓库）：列出路径，返修时接力（手册"地基返修任务卡"）。
+      # 分块审查（手册 3.2）每块的回复在 r<轮次>/chunks/<块>/result.md。
+      found=$( { compgen -G "local/review/$review_task/r*/result.md" || true; compgen -G "local/review/$review_task/r*/chunks/*/result.md" || true; } | sort -V | head -n 20) || true
+      if [[ -n "$found" ]]; then
+        printf '\n审查者写出的意见原文留在本次任务工作树里，不在仓库里；删工作树之前先备份，返修时整理进返修任务卡：\n\n' >> "$body"
+        while IFS= read -r path; do printf -- '- `%s`\n' "$path" >> "$body"; done <<< "$found"
+      fi
+    fi
     if [[ "$value" == needs-human && -f "$note" ]]; then
       # 按行截（不按字节截，避免截断半个汉字）；|| true：节超过 40 行时 awk 收到 SIGPIPE，不能让 pipefail 把整个脚本带停。
       section=$(awk '/^## 人工单[[:space:]]*$/{f=1;print;next} f&&/^## /{exit} f' "$note" | head -n 40) || true

@@ -2,7 +2,7 @@
 //   node .ai/bin/run-report.mjs --ledger <文件> [--ledger <文件> …] [--at <ISO>] [--out <文件>|-] [--json]
 // .json 按云端台账读（v1 先升级），.md 按本地台账读。先 git fetch origin --prune；PR 与合并提交用 gh、git 核对；交付分支取 delivery-base.mjs 的输出（读不出时退回台账里记的）。
 // 退出码：0 写出；1 读不了任何台账；2 用法错。外部调用都经可注入的 io。
-// 事实表不抄决策文件和 PR 正文，只数决策文件里"AI 代决"开头的行；原因文字只取台账里的原因。
+// 事实表不抄决策文件和 PR 正文，只数决策文件里"AI 代决"开头的行（judge.mjs 记的"AI 代你决定"也算）；原因文字只取台账里的原因。
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { basename } from 'node:path';
@@ -116,7 +116,7 @@ export function latestAttempts(entries) {
 
 export function countAiDecisions(text) {
   if (typeof text !== 'string') return null;
-  return text.split('\n').filter(line => /^\s*(?:[-*]\s+|#{1,6}\s+)?(?:\*\*)?AI 代决(?:\b|[\s：:*])/u.test(line)).length;
+  return text.split('\n').filter(line => /^\s*(?:[-*]\s+|#{1,6}\s+)?(?:\*\*)?AI 代(?:决|你决定)(?:\b|[\s：:*（(])/u.test(line)).length;
 }
 
 const waitingStates = new Set(['parked', 'reconcile', 'external', 'unparsed']);

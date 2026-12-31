@@ -1472,11 +1472,92 @@ describe("预演与合并入口看到同一棵候选树（collectPrFacts 共用�
   });
 });
 
+describe("还地基欠账（手册 F1，授权清单 A12）：高保障档默认模式也照标准档走，别的地基修订照旧交维护者", () => {
+  const DECISIONS = "docs/decisions/foundation.md";
+  const debtFiles = (n, lines = ["- 债务关闭 D-1-a" + n + "：统一错误提示的写法"]) => ({ ...HELPER(300 + n), [DECISIONS]: "# foundation\n\n" + lines.join("\n") + "\n" });
+  // 欠账编号 D-1-… 的来源：1 号 PR 是已合并的 stage-0 → main（地基 PR）；5 号是一个板块 PR。
+  const sources = (w) => {
+    w.routes["pulls/1"] = { number: 1, state: "closed", head: { ref: "stage-0", sha: hex(1), repo: { full_name: REPO } }, base: { ref: "main" }, merged_at: "2026-01-02T00:00:00Z" };
+    w.routes["pulls/5"] = { number: 5, state: "closed", head: { ref: "module/storefront", sha: hex(5), repo: { full_name: REPO } }, base: { ref: "integration" }, merged_at: "2026-01-03T00:00:00Z" };
+    return w;
+  };
+  const highWorld = (name) => sources(world(name, { tier: "high" }));
+  test("新增了债务关闭行、审查通过、还没有记录：deny approval-record-missing，没有 handoff，checks.debtRepair 是 pass", () => {
+    const w = highWorld("gate-debt-missing");
+    const r = gate(w, w.green(w.pr({ branch: "fix/foundation-71", files: debtFiles(1) }), { review: STRICT }).number);
+    assert.deepEqual(verdict(r), ["deny", "approval-record-missing"]);
+    assert.equal(r.out.handoff, null);
+    assert.equal(r.out.classId, "foundation-repair");
+    assert.equal(r.out.checks.debtRepair, "pass");
+  });
+  test("记录合进 main 之后：allow，squash", () => {
+    const w = highWorld("gate-debt-record");
+    const p = w.green(w.pr({ branch: "fix/foundation-72", files: debtFiles(2) }), { review: STRICT });
+    w.advance("main", { ".github/release-approvals.json": JSON.stringify({ approvals: [recordFor(w, p)] }) + "\n" });
+    const r = gate(w, p.number);
+    assert.deepEqual(verdict(r), ["allow", "ok"]);
+    assert.equal(r.out.mergeMethod, "squash");
+    assert.equal(r.out.checks.approval, "record");
+  });
+  test("替它签发的批准记录 PR：allow；被审的是不还欠账的修订：照旧 maintainer-required", () => {
+    const w = highWorld("gate-debt-approval");
+    const p = w.green(w.pr({ number: 12, branch: "fix/foundation-73", files: debtFiles(3) }), { review: STRICT });
+    const rec = { ...recordFor(w, p), review: { context: "independent-review", headSha: p.head, runId: 712 } };
+    const rp = w.pr({ number: 13, branch: "approval/pr-12", base: "main", files: { ".github/release-approvals.json": JSON.stringify({ approvals: [rec] }, null, 2) + "\n" } });
+    const r = gate(w, rp.number);
+    assert.deepEqual(verdict(r), ["allow", "ok"]);
+    assert.equal(r.out.classId, "approval-record");
+    assert.equal(r.out.checks.debtRepair, "pass");
+    const plain = w.green(w.pr({ number: 14, branch: "fix/foundation-76", files: HELPER(376) }), { review: STRICT });
+    const recPlain = { ...recordFor(w, plain), review: { context: "independent-review", headSha: plain.head, runId: 714 } };
+    const rpPlain = w.pr({ number: 15, branch: "approval/pr-14", base: "main", files: { ".github/release-approvals.json": JSON.stringify({ approvals: [recPlain] }, null, 2) + "\n" } });
+    assert.deepEqual(verdict(gate(w, rpPlain.number)), ["deny", "maintainer-required"]);
+  });
+  test("替欠账修订签发的记录过期了（integration 在签发之后前进）：deny approval-record-conflict，不报 maintainer-required", () => {
+    const w = highWorld("gate-debt-stale");
+    const p = w.green(w.pr({ number: 12, branch: "fix/foundation-77", files: debtFiles(7) }), { review: STRICT });
+    const rec = { ...recordFor(w, p), review: { context: "independent-review", headSha: p.head, runId: 712 } };
+    w.advance("integration", { "src/features/storefront/late.ts": "export const late = 1;\n" });
+    const rp = w.pr({ number: 13, branch: "approval/pr-12", base: "main", files: { ".github/release-approvals.json": JSON.stringify({ approvals: [rec] }, null, 2) + "\n" } });
+    assert.deepEqual(verdict(gate(w, rp.number)), ["deny", "approval-record-conflict"]);
+  });
+  test("新增的欠账编号来自板块的 PR（不是地基 PR）：maintainer-required", () => {
+    const w = highWorld("gate-debt-module-id");
+    const r = gate(w, w.green(w.pr({ branch: "fix/foundation-78", files: debtFiles(8, ["- 债务关闭 D-5-F1：顺手修了板块的遗留"]) }), { review: STRICT }).number);
+    assert.deepEqual(verdict(r), ["deny", "maintainer-required"]);
+  });
+  test("夹带了 e2e/ 的改动：maintainer-required（锁定的验收在高保障档仍要你）", () => {
+    const w = highWorld("gate-debt-e2e");
+    const files = { ...debtFiles(9), "e2e/support/helper.ts": "export const h = 1;\n" };
+    const r = gate(w, w.green(w.pr({ branch: "fix/foundation-79", files }), { review: STRICT }).number);
+    assert.equal(r.out.decision === "allow" || r.out.checks.debtRepair === "pass", false);
+  });
+  test("只改了旧关闭行的文字（编号目标上早就有）：maintainer-required", () => {
+    const w = highWorld("gate-debt-reword");
+    w.advance("integration", { [DECISIONS]: "# foundation\n\n- 债务关闭 D-1-a10：统一错误提示的写法\n" });
+    const r = gate(w, w.green(w.pr({ branch: "fix/foundation-80", files: debtFiles(10, ["- 债务关闭 D-1-a10：统一错误提示的写法（补了一句）"]) }), { review: STRICT }).number);
+    assert.deepEqual(verdict(r), ["deny", "maintainer-required"]);
+  });
+  test("改了决策文件但没有债务关闭行：maintainer-required", () => {
+    const w = highWorld("gate-debt-noline");
+    const r = gate(w, w.green(w.pr({ branch: "fix/foundation-74", files: debtFiles(4, ["- 决策：改了错误提示"]) }), { review: STRICT }).number);
+    assert.deepEqual(verdict(r), ["deny", "maintainer-required"]);
+  });
+  test("债务关闭行目标上早就有了（不是这次新增的）：maintainer-required", () => {
+    const w = highWorld("gate-debt-old");
+    const files = debtFiles(5);
+    w.advance("integration", { [DECISIONS]: files[DECISIONS] });
+    const r = gate(w, w.green(w.pr({ branch: "fix/foundation-75", files: { ...files, [DECISIONS]: files[DECISIONS] + "- 决策：顺手记一句\n" } }), { review: STRICT }).number);
+    assert.deepEqual(verdict(r), ["deny", "maintainer-required"]);
+  });
+});
+
 describe("不变式：对本文件全部高保障档夹具跑默认模式，allow 的个数为 0；handoff 只有 maintainer-required 与 migration-cap", () => {
-  test("高保障档默认模式没有一个 allow", () => {
+  test("高保障档默认模式没有一个 allow（初次地基、还地基欠账的修订和它的批准记录除外，各有自己的一组）", () => {
     const highs = seen.filter(({ out, io }) => out.tier === "high" && out.as === "default" && io !== undefined);
     assert.ok(highs.length >= 8, "高保障档的默认模式夹具不少于 8 个：" + highs.length);
-    assert.equal(highs.filter(({ out }) => out.decision === "allow").length, 0);
+    const exempt = ({ out }) => out.classId === "bootstrap" || out.checks.debtRepair === "pass";
+    assert.equal(highs.filter((r) => r.out.decision === "allow" && !exempt(r)).length, 0);
   });
   test("handoff 全局断言：不为 null 的恰好是 maintainer-required，以及 ⑬ 的 migration-cap", () => {
     const withHandoff = seen.filter(({ out }) => out.handoff !== null);
@@ -1487,5 +1568,58 @@ describe("不变式：对本文件全部高保障档夹具跑默认模式，allo
   });
   test("每个 allow 都带 mergeMethod，且只取 squash 或 merge", () => {
     for (const { out } of seen.filter(({ out: o }) => o.decision === "allow")) assert.ok(["squash", "merge"].includes(out.mergeMethod), out.reason);
+  });
+});
+
+describe("初次地基（stage-0 → main）：三个档位都由机器账号经本入口合（手册 E2 动作 9）", () => {
+  // main 停在交接之前（地基开关是 false），PR 头把它翻成 true 并带一个地基文件。
+  const bootstrapPr = (tier) => {
+    const w = world("gate-boot-" + tier, { tier });
+    w.advance("main", { "e2e/acceptance/delivered/foundation.json": '{"delivered":false}\n' }, "before delivery");
+    const pr = w.pr({ branch: "stage-0", base: "main", files: { "e2e/acceptance/delivered/foundation.json": '{"delivered":true}\n', "src/lib/boot.ts": "export const boot = 1;\n" } });
+    return { w, pr };
+  };
+  test("地基里没有恰好一份能执行的 foundation_schema 迁移 → 拒绝，不看检查", () => {
+    const w = world("gate-boot-mig", { tier: "standard" });
+    w.advance("main", { "e2e/acceptance/delivered/foundation.json": '{"delivered":false}\n' }, "before delivery");
+    const pr = w.green(w.pr({ branch: "stage-0", base: "main", files: {
+      "e2e/acceptance/delivered/foundation.json": '{"delivered":true}\n', [mig("20260103000000_foundation_extra.sql")]: "create table x (id int);\n",
+    } }), { review: true });
+    assert.deepEqual(verdict(gate(w, pr.number)), ["deny", "bad-migration"]);
+  });
+  for (const tier of ["minimal", "standard", "high"]) {
+    test(tier + "：四项检查全绿、审查通过 → 放行，merge commit", () => {
+      const { w, pr } = bootstrapPr(tier);
+      w.green(pr, { review: true });
+      const { out } = gate(w, pr.number);
+      assert.deepEqual(verdict({ out }), ["allow", "ok"]);
+      assert.equal(out.classId, "bootstrap");
+      assert.equal(out.mergeMethod, "merge");
+      assert.equal(out.handoff, null);
+      assert.equal(out.checks.evidence, "pass");
+      assert.equal(out.checks.review, "pass");
+    });
+  }
+  test("检查全绿但头上没有审查 → 等审查", () => {
+    const { w, pr } = bootstrapPr("standard");
+    w.green(pr);
+    assert.deepEqual(verdict(gate(w, pr.number)), ["wait", "review-pending"]);
+  });
+  test("有审查但 e2e 没有结论 → 不放行", () => {
+    const { w, pr } = bootstrapPr("high");
+    w.green(pr, { review: true, evidence: { e2e: { present: false } } });
+    const { out } = gate(w, pr.number);
+    assert.notEqual(out.decision, "allow");
+    assert.match(out.reason, /^evidence-(pending|missing)$/);
+  });
+  test("verify 失败 → 拒绝", () => {
+    const { w, pr } = bootstrapPr("minimal");
+    w.green(pr, { review: true, evidence: { verify: { conclusion: "failure" } } });
+    assert.deepEqual(verdict(gate(w, pr.number)), ["deny", "evidence-missing"]);
+  });
+  test("地基已交接后再来的 stage-0 PR → 认不出", () => {
+    const w = world("gate-boot-late", { tier: "standard" });
+    const pr = w.green(w.pr({ branch: "stage-0", base: "main", files: { "src/lib/boot.ts": "export const boot = 2;\n" } }), { review: true });
+    assert.deepEqual(verdict(gate(w, pr.number)), ["deny", "unclassified"]);
   });
 });

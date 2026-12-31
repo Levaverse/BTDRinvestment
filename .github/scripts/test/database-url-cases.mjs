@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { PROVIDER_PUBLIC_ROLES, SEED_FILE, checkup, databaseClientConfig, migrate } from "../migrate-schema.mjs";
+import { isTemplateRepo } from "./helpers/template-only.mjs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const script = read("../migrate-schema.mjs");
@@ -361,7 +362,14 @@ describe("db-advisors.yml：只读体检，不再调用服务商接口", () => {
   });
   test("触发事件、权限、作业名、环境、两块 if 都没变；检出不留凭据；只读权限", () => {
     assert.match(advisors, /^name: test database advisors\non:\n  workflow_call:\n  workflow_dispatch:\n  schedule:\n    - cron: '0 22 \* \* \*'\npermissions:\n  contents: read\njobs:\n  security:\n/);
-    assert.ok(advisors.includes("#@cloud\n    if: github.ref == 'refs/heads/main'\n#@/cloud\n#@local\n    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.DB_ADVISORS_ENABLED == 'true')\n#@/local\n"));
+    const ifCloud = "    if: github.ref == 'refs/heads/main'\n";
+    const ifLocal = "    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.DB_ADVISORS_ENABLED == 'true')\n";
+    if (isTemplateRepo) assert.ok(advisors.includes("#@cloud\n" + ifCloud + "#@/cloud\n#@local\n" + ifLocal + "#@/local\n"));
+    else {
+      // 定型后的项目：只留所选执行器那一行，标记行都删掉了
+      const executor = readFileSync(new URL("../../../.ai/executor", import.meta.url), "utf8").trim();
+      assert.ok(advisors.includes(executor === "local" ? ifLocal : ifCloud) && !/^#@/m.test(advisors), executor);
+    }
     assert.ok(advisors.includes("    environment: db-admin\n"));
     assert.ok(advisors.includes("      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n"));
     assert.ok(!/permissions:\s*\n\s+(?:contents|statuses|actions|checks|pull-requests): write/.test(advisors));
