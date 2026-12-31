@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastOp": "878310a2-843e-4ea3-bed0-1d1b58b18d53",
+  "lastOp": "bf35964c-0abf-4de0-b64a-35081401722a",
   "claims": [
     {
       "id": "c-5e925404831a",
@@ -14,26 +14,6 @@
       "startedAt": "2026-12-31T05:40:35.515Z",
       "heartbeatAt": "2026-12-31T05:40:35.515Z",
       "expiresAt": "2026-12-31T11:40:35.515Z",
-      "pr": null
-    },
-    {
-      "id": "c-c63bf2400ba6",
-      "ref": "cezar:btdrinvestment/e3pilot:prices:attempt-4",
-      "module": "prices",
-      "kind": "module",
-      "branch": "module/prices",
-      "holder": "cezar:btdrinvestment/e3pilot",
-      "base": null,
-      "paths": [
-        "src/features/prices/**",
-        "src/features/prices/jobs.ts",
-        "db/migrations/*_prices_*.sql",
-        "e2e/features/prices/**",
-        "docs/decisions/prices.md"
-      ],
-      "startedAt": "2026-12-31T06:14:53.292Z",
-      "heartbeatAt": "2026-12-31T06:14:53.292Z",
-      "expiresAt": "2026-12-31T12:14:53.292Z",
       "pr": null
     }
   ],
@@ -76,6 +56,14 @@
       "branch": "module/prices",
       "holder": "cezar:btdrinvestment/e3pilot",
       "releasedAt": "2026-12-31T06:13:38.897Z",
+      "reason": "reconcile"
+    },
+    {
+      "id": "c-c63bf2400ba6",
+      "module": "prices",
+      "branch": "module/prices",
+      "holder": "cezar:btdrinvestment/e3pilot",
+      "releasedAt": "2026-12-31T06:15:27.528Z",
       "reason": "reconcile"
     }
   ],
