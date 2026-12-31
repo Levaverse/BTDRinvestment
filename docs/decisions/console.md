@@ -88,3 +88,15 @@
 - 第 2 阶段（已完成）：补 `execute.test.ts`（7 条：同意卖出绑定报价与有效期、报价过期拒绝、稍后与拒绝、主动卖出由 console.commands 建确认且重跑不重复、恢复记已知晓红线、两个中断点整体回滚、同码两条只一条有效）。`corepack pnpm verify` 全绿（单元测试 111 个文件 1766 条通过）；`corepack pnpm secrets` 通过。
 - 没做的：本机跑不了锁定用例（C11），19 条锁定用例两段都还没在两个视口实跑过；交付开关保持 `false`。
 - 下一步：由 CI 按段跑 `console` 的锁定用例；失败按报告修。
+- 第 1 轮审查（需要你决定）：`5ac1e02` 的 verify 与 CI 步骤通过，审查结论 `human`，提出 F1–F7（F1 为 P1），已逐条读代码核实（见 C12）。其中 F4 要改锁定用例 `console:payout-mark` 的步骤，超出本板块权限，也不属于 `spec_suspect`，按 needs-human 停下，现场保留在 `module/console`，没有改代码。
+
+## 人工单
+
+- 类别：B（锁定测试勘误 `locked-test-erratum`，连带 `e2e/support/labels.md` 名称表的地基修订 `foundation-repair`；不涉及 M、R、C、D 类和"必须你"清单，业务意图沿用计划 2.9）
+- 待决定事项：现在要不要安排一项独立的 B 类地基修订，让 `console:payout-mark` 先断言原因留空时不能提交、再填写合成原因，并为"结清原因"补登记名称；还是把 Console 推迟到下一批
+- 推荐：★ 现在安排这项 B 类修订（经另一模型家族按 `.ai/prompts/strict-review.md` 审查）；修订合进后，Console 删掉 C7 的默认理由、要求发起人自己填写，同时在 Console 范围内修 F1–F3、F5–F7（修法见 C12 的表），在同一待交付提交上用 Mock 跑桌面、手机两套锁定用例（其他选项：Console 推迟到下一批，现在就停；保留默认理由、不改锁定用例——不推荐，会替发起人声称对方已线下退回多付金额，违背计划 2.9）
+- 证据：`local/review/console/latest.md`、`local/review/console/r1/`（被审提交 `5ac1e029df62fc1d0a033a740b9a149bd25c4607`，清单 standard，结论 human）；F4 `src/features/console/ui/forms.tsx:465` 的 `SettleForm` 默认值；`e2e/acceptance/console.spec.ts:506–517` 只填动态码就等 202；F1 `src/app/payouts/page.tsx:50` 把 `619.005000` 显示成 `619.00`；`classify-failure.mjs --show 61 5c8b1e1` 没有输出（不是基础设施红）；没有 `local/judge/*/stop.md`
+- 最迟决定时间：没有外部截止时间；建议在本批收尾之前决定（2027-01-04 前），以免 Console 草稿与 `main` 拉开太远
+- 暂缓时继续项：不依赖 Console 的其他板块照常进行；PR #61 保持草稿，不合并；交付开关 `e2e/acceptance/delivered/console.json` 保持 `false`
+- 恢复条件：B 类修订经严格审查合进 `main` 后，你在 PR #61 上用 `node .ai/bin/approvals.mjs decide` 留下决定评论或把决定写进任务说明；然后在同一批里用 `ledger.sh redo console` 续做，从 `fix` 开始，范围是 F1–F7
+- 撤销办法：返修只在 `module/console` 上追加提交，合进 `integration` 之前都不生效；不要哪一项就 `git revert` 对应提交（不改写历史）后重新审查；地基修订另成一个 PR，可单独 revert；也可以回到 `5ac1e02` 加本节这次提交的状态重新决定
