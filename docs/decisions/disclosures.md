@@ -33,3 +33,15 @@
 - 第 1 阶段（已完成）：`scan.ts`、`inbox.ts`、`shared.ts`、`jobs.ts`；PGlite 单元测试 `disclosures.test.ts` 12 条通过（7 条锁定场景各重放一遍，另有排程、去重、发布时间、哈希、漏读判定、未知类型、限频推迟、收信排在扫描前）。`typecheck`、`lint` 通过；相关的 `src/lib/runner`、`src/runner`、`src/lib/contracts`、`src/lib/debug/run.test.ts`、`src/lib/testing/first-batch-shared.test.ts`、`src/lib/testing/disclosures-dedupe-content.test.ts`、`scenarios-a6-trading-ledger` 测试通过。
 - 第 2 阶段（已完成）：`e2e/acceptance/delivered/disclosures.json` 改为 `true`（第 14 条）；`pnpm acceptance`、`pnpm secrets` 通过；读开关的 `src/runner/evidence.test.ts`、`e2e/support/delivered-gate.test.ts`、`e2e/support/notify-restart.test.ts` 通过。
 - 第 3 阶段（审查决定）：PR #60 的 `11f61fd` 在 CI 通过 `verify`、`guard` 和浏览器验收（锁定用例桌面 7/7、手机 7/7）。独立审查第 1 轮为 `human`。本步只记录搁置原因及恢复条件，待独立地基返修放行后恢复板块返修并重新验证。
+- 第 3 阶段补记（搁置，等你决定）：审查第 1 轮（被审提交 `11f61fdd4e01bac5ed6a06a8a705f42a00d9f97d`）结论 `human`，必修 F1（P1）、F2、F3（P2），建议 F4–F7。F1 缺的是跨 `disclosures`、`facts`、`rules` 的共享契约，属于"做不了"里的"缺共享契约"，按 needs-human 搁置。`classify-failure.mjs --show 60 11f61fd…` 输出 `none`（不是基础设施红）；没有 `local/judge/*/stop.md`。没有改代码，现场留在 `module/disclosures`。
+
+## 人工单
+
+- 类别：B（地基修订 `foundation-repair`，缺共享契约：取数与红线判断的完成凭据；不涉及资金、生产、新账号或推翻问卷答案）
+- 待决定事项：要不要另开一个地基返修任务，给 W-07（取数）和 W-08（红线判断）补上按运行范围、披露编号和原文哈希核对的完成凭据，让 `disclosures` 只在凭据齐全时把回执记为 `all_judged = true`；还是先推迟，让 PR #60 保持待处理
+- 推荐：★ 批准在驾驶舱另开地基返修任务（B 类，另一模型家族按 `.ai/prompts/strict-review.md` 审查，按档位放行），内容照上面"需要地基变更"的推荐；地基合入后对本板块续做一轮返修，一并修 F1–F3，每条配 PGlite Mock 回归（其他选项：推迟到下一批，PR #60 不合并；找人看 F1 的契约设计）
+- 证据：`local/review/disclosures/r1/result.md`、`local/review/disclosures/latest.md`（被审提交 `11f61fdd4e01bac5ed6a06a8a705f42a00d9f97d`，结论 human）；F1 `src/features/disclosures/scan.ts` 第 196–199 行与 `disclosures.test.ts` 第 150–160 行；F2 `scan.ts` 第 153–159 行、`src/lib/adapters/http.ts` 的 `response.text()`；F3 `src/features/disclosures/inbox.ts` 第 57 行对照 `docs/wiring.md` 第 287 行；CI 的 `verify`、`guard`、e2e（桌面 7/7、手机 7/7）都通过；`classify-failure.mjs --show 60` 输出 `none`
+- 最迟决定时间：没有外部截止时间；建议在 2027-01-04（下一个交易日）美东 20:30 之前决定，最晚在 F2 测试网开跑之前（F1–F3 的门都是 `F2-testnet`）
+- 暂缓时继续项：不依赖 W-20 回执 `all_judged` 的板块照常进行；依赖 `disclosures` 的板块等待，不跳过；PR #60 保持草稿，不合并；F4–F7 作为建议项跟踪
+- 恢复条件：地基返修 PR 合进 `main` 并给出凭据接口后，你在 PR #60 上用 `node .ai/bin/approvals.mjs decide` 留下决定评论（或写进任务说明），再用 `ledger.sh redo disclosures` 从 `fix` 续做，范围 F1–F3，之后重跑 verify、CI 与独立审查
+- 撤销办法：地基返修合入前可直接取消该任务，本板块继续搁置；合入后要撤销，只能经另行审查的修订，并保持"缺凭据即拒绝"；本板块的返修只在 `module/disclosures` 上追加提交，合进 `integration` 前都不生效，不要的用 `git revert`（不改写历史）
