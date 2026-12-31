@@ -14,8 +14,8 @@
   - 回归用例：`src/features/prices/daily-edges.test.ts`（F2–F5 各一条，另有"第一条读数之前不算缺数"）、`indicators.test.ts` 加一条。
 - 通过：`vitest run src/features/prices`（含六个锁定场景）、`pnpm typecheck`、`eslint src/features/prices`；审查给的 F2–F5 四条复现命令均退出 0。
 - CI（PR #49，头 36ed50e）：`verify`、`guard`、`secrets` 绿；`browser`（预览 e2e，运行 52935251892）红——六条 prices 锁定验收在桌面、手机都读不到任何 `price_readings` 行（`expected length 1, received 0`、`received undefined`），本地 PGlite 上同样的六个场景全绿。
-- 卡点：预览没有用槽位库。e2e.yml 的 `slot` 作业三步全部跳过（`vars.PREVIEW_SCHEMA_MODE` 不是 `slots`），`EXPECTED_PREVIEW_SLOT`、`EXPECTED_PREVIEW_GENERATION` 为空，开跑前核对也通过了，说明部署报的不是槽位模式；预览连的是共享测试库，那里没有应用本板块的迁移（`price_bars`、`price_readings` 不存在，调试读回按表目录取，没有这张表就返回空）。计划"验证清单·预览槽位"一行要求派发 prices 之前就开好槽位（PR 预览有槽位和代际、`sharedDatabaseVars` 为空）。这是发起人的配置，代码改不了，见下面"人工单"。
-- 下一步：发起人开好预览槽位（或另行决定在测试库应用本迁移）后重跑预览 e2e；代码不再改。
+- 卡点：PR 头 `36ed50e` 的 `preview slots request` 被跳过，预览 e2e 的 `slot` 作业也跳过全部槽位步骤。`EXPECTED_PREVIEW_SLOT`、`EXPECTED_PREVIEW_GENERATION` 为空，浏览器在共享库模式下进入验收。共享库未应用本板块迁移是目前的判断，尚未直接查验远端表目录。计划 3.2 和第 7 节要求派发 prices 前由发起人开启并验证预览槽位。
+- 下一步：发起人按手册附录 B.6 开启并验证预览槽位，再为 PR #49 触发新的预览验收。
 
 ## 需要地基变更
 
@@ -40,10 +40,10 @@
 
 ## 人工单
 
-- 类别：基础设施／发起人配置（计划"验证清单·预览槽位"：地基写访问层，发起人建库开开关）。改仓库变量、给测试库手工迁移都不在本板块权限内（授权文件"永远不允许"：改仓库设置），不绕过。`classify-failure.mjs 49 36ed50e` 输出 `content`，但证据指向配置：同一批场景本地全绿，预览读不到 prices 自己的表。
-- 待决定事项：怎样让 PR #49 的预览 e2e 连到已应用 `db/migrations/20261231070000_prices_tables.sql` 的库。
-- 推荐：★ 按计划开启预览槽位：设仓库变量 `PREVIEW_SCHEMA_MODE=slots`，并确认槽位库与代际就绪，`/api/health` 报 PR 预览有槽位和代际、`sharedDatabaseVars` 为 `[]`；然后重跑 PR #49 的 e2e（release-preview 会给槽位应用本分支的迁移）。不推荐在共享测试库上手工执行本迁移：未经合并的结构改动会污染其他板块共用的库。
-- 证据：运行 52935251892 的 `slot` 作业只有 Set up / Complete 两步；`browser` 的 env 里 `EXPECTED_PREVIEW_SLOT`、`EXPECTED_PREVIEW_GENERATION` 为空；e2e/support/preflight.ts 只在部署报 `slots` 时才核对槽位，这次通过了。六条锁定用例 12 次失败都在第一个读回断言上。
-- 恢复条件：槽位开好、预览 e2e 在新运行里对本头提交 12 次实跑全绿；之后照常走审查与合并。
-- 撤销办法：变量改回原值即可，本分支不需要回滚。
-
+- 类别：发起人配置。即使发起人答「照推荐」，本会话也没有更改 GitHub 仓库设置、Vercel 和测试库配置所需的权限。《授权清单》禁止开发会话更改仓库设置，计划 3.2 也把建库和开关交给发起人。
+- 待决定事项：现在配置独立的预览测试库，还是暂缓行情板块交付？
+- 推荐：★ 按手册附录 B.6 开启独立预览库。先完成角色和 Vercel 侧的隔离核对，再设置 GitHub Actions 变量 `PREVIEW_SCHEMA_MODE=slots`，用受控 PR 验证。之后给 PR #49 触发新的槽位申请和预览部署，让 `preview slots apply` 在槽位里应用本分支迁移，再跑锁定验收。
+- 暂缓选项：保留 PR #49，等预览库配置完成后恢复验收。有依赖的板块按计划等待。
+- 证据：运行 52935208901 的 `request` 作业被跳过，运行 52935251892 的 `slot` 作业跳过全部槽位步骤。六条锁定用例均在两个视口执行，12 次都在读回 `price_readings` 时失败。`classify-failure.mjs 49 36ed50e` 输出 `content`。读取当前仓库变量时 GitHub 返回 HTTP 403，因此变量当前值未核实。
+- 恢复条件：同一 PR 头有成功的 `preview-schema` 状态，预览 `/api/health` 的槽位和代际与状态一致且 `sharedDatabaseVars` 为 `[]`，六条锁定用例在桌面和手机共 12 次通过。随后完成对同一提交的独立审查及其余交付检查。
+- 撤销办法：按手册附录 B.6「关掉」步骤恢复 GitHub 和 Vercel 两侧的配置。
