@@ -13,8 +13,9 @@
   - F2：周期收盘按交易日历认收盘日，缺数为空（决定 11）。F3：漏跑的交易日计入连续不可用（决定 12）。F4：单源修订历史、另一源失败时推迟改写与重算（决定 13）。F5：停买时入队 auto-pause（决定 14）。
   - 回归用例：`src/features/prices/daily-edges.test.ts`（F2–F5 各一条，另有"第一条读数之前不算缺数"）、`indicators.test.ts` 加一条。
 - 通过：`vitest run src/features/prices`（含六个锁定场景）、`pnpm typecheck`、`eslint src/features/prices`；审查给的 F2–F5 四条复现命令均退出 0。
-- 下一步：CI 在新头上跑 `pnpm verify` 和预览桌面、手机两个视口的 prices 锁定验收。
-- 卡点：无。
+- CI（PR #49，头 36ed50e）：`verify`、`guard`、`secrets` 绿；`browser`（预览 e2e，运行 52935251892）红——六条 prices 锁定验收在桌面、手机都读不到任何 `price_readings` 行（`expected length 1, received 0`、`received undefined`），本地 PGlite 上同样的六个场景全绿。
+- 卡点：预览没有用槽位库。e2e.yml 的 `slot` 作业三步全部跳过（`vars.PREVIEW_SCHEMA_MODE` 不是 `slots`），`EXPECTED_PREVIEW_SLOT`、`EXPECTED_PREVIEW_GENERATION` 为空，开跑前核对也通过了，说明部署报的不是槽位模式；预览连的是共享测试库，那里没有应用本板块的迁移（`price_bars`、`price_readings` 不存在，调试读回按表目录取，没有这张表就返回空）。计划"验证清单·预览槽位"一行要求派发 prices 之前就开好槽位（PR 预览有槽位和代际、`sharedDatabaseVars` 为空）。这是发起人的配置，代码改不了，见下面"人工单"。
+- 下一步：发起人开好预览槽位（或另行决定在测试库应用本迁移）后重跑预览 e2e；代码不再改。
 
 ## 需要地基变更
 
@@ -36,3 +37,13 @@
 12. **漏跑算不可用**（审查 F3）：连续不可用天数按交易日历逐日往回数，本范围第一条读数之后、没有读数的交易日也算不可用；第一条读数之前的日子不算（任务还没开始跑）。去重仍按这一段的第一天。
 13. **单源修订历史时另一源失败**（审查 F4）：这次有一源没取到，就不改写复权价变了的历史日线（新日子照写），也不重算历史读数；两源都取到的那次，库里旧口径与新取回的不一致，照决定 8 改写并重算。
 14. **停买通知**（审查 F5）：停买成功时在同一事务里经 W-04 `enqueueAt` 入队一封 `auto-pause`（立即，收件人发起人），事件键就是停买原因 `prices-unusable-3d:<第一天>`，参数只有原因、档、第一天、读数日、天数；重跑不重复入队。
+
+## 人工单
+
+- 类别：基础设施／发起人配置（计划"验证清单·预览槽位"：地基写访问层，发起人建库开开关）。改仓库变量、给测试库手工迁移都不在本板块权限内（授权文件"永远不允许"：改仓库设置），不绕过。`classify-failure.mjs 49 36ed50e` 输出 `content`，但证据指向配置：同一批场景本地全绿，预览读不到 prices 自己的表。
+- 待决定事项：怎样让 PR #49 的预览 e2e 连到已应用 `db/migrations/20261231070000_prices_tables.sql` 的库。
+- 推荐：★ 按计划开启预览槽位：设仓库变量 `PREVIEW_SCHEMA_MODE=slots`，并确认槽位库与代际就绪，`/api/health` 报 PR 预览有槽位和代际、`sharedDatabaseVars` 为 `[]`；然后重跑 PR #49 的 e2e（release-preview 会给槽位应用本分支的迁移）。不推荐在共享测试库上手工执行本迁移：未经合并的结构改动会污染其他板块共用的库。
+- 证据：运行 52935251892 的 `slot` 作业只有 Set up / Complete 两步；`browser` 的 env 里 `EXPECTED_PREVIEW_SLOT`、`EXPECTED_PREVIEW_GENERATION` 为空；e2e/support/preflight.ts 只在部署报 `slots` 时才核对槽位，这次通过了。六条锁定用例 12 次失败都在第一个读回断言上。
+- 恢复条件：槽位开好、预览 e2e 在新运行里对本头提交 12 次实跑全绿；之后照常走审查与合并。
+- 撤销办法：变量改回原值即可，本分支不需要回滚。
+
