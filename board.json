@@ -1,26 +1,7 @@
 {
   "version": 1,
-  "lastOp": "539a6d34-e367-4450-835d-7bc39ea3483f",
+  "lastOp": "c0331499-f344-481b-a0cc-56f6a3cfe807",
   "claims": [
-    {
-      "id": "c-db6ccf71832c",
-      "ref": "cezar:btdrinvestment/f1b1:disclosures:attempt-1",
-      "module": "disclosures",
-      "kind": "module",
-      "branch": "module/disclosures",
-      "holder": "cezar:btdrinvestment/f1b1",
-      "base": null,
-      "paths": [
-        "src/features/disclosures/**",
-        "src/features/disclosures/jobs.ts",
-        "e2e/features/disclosures/**",
-        "docs/decisions/disclosures.md"
-      ],
-      "startedAt": "2026-12-31T15:10:13.495Z",
-      "heartbeatAt": "2026-12-31T15:10:13.495Z",
-      "expiresAt": "2026-12-31T21:10:13.495Z",
-      "pr": null
-    },
     {
       "id": "c-96b171c3aa04",
       "ref": "cezar:btdrinvestment/f1b1:console:attempt-1",
@@ -154,6 +135,14 @@
       "holder": "session:debt-r17",
       "releasedAt": "2026-12-31T14:56:30.509Z",
       "reason": "#45 已合入旧 integration，integration 已重建，地基修订改 F1 重做"
+    },
+    {
+      "id": "c-db6ccf71832c",
+      "module": "disclosures",
+      "branch": "module/disclosures",
+      "holder": "cezar:btdrinvestment/f1b1",
+      "releasedAt": "2026-12-31T15:54:00.637Z",
+      "reason": "parked"
     }
   ],
   "seq": {
