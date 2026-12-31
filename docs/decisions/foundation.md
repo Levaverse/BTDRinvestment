@@ -325,3 +325,44 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - **F4 份额按数值比较**（`follow:approved-view`）：先等页面出现份额样子的数，再从页面文字解析出百分数（至少一位小数）、`0.` 开头的小数、分数，和 500 ÷ 1800 的差不超过 0.0008 就算对。三种写法用同一个容差。这一条取代 r15 的"F3 份额断言认几种写法"。撤回办法：`git revert 75aad74`。
 - **F2 slot 作业读取统一可重试**（`.github/workflows/e2e.yml`）：`need`、`slot` 两步里逐字相同的 `read`，调用失败、读回的不是 JSON 都退出 3，由同一个 90×20 秒的循环重读，超时才失败；只有槽位失败状态（2）、来源不对、数据不合法（1）才不重试。这一条取代 r15 的"F1 need 一步读不到 PR 时不失败、不写 required"中读不到的那一半（认不出恰好一条时仍不失败、不写 `required`）。回执复现要的退出 0 没照做，理由见报告"G"节。撤回办法：`git revert 5b2ff64`。
 - **r16 的 suggest**（`docs/review-risks.md`）：15 条都已有行，只在"来源"一栏补上 r16 的编号，没有新开行，状态没改。撤回办法：删掉补上的"；3.2b 审查 r16 的 …"。
+
+## 地基修订：F1 首批卡点（2026-12-31，可撤回）
+
+起因：`docs/decisions/disclosures.md`"需要地基变更"（审查 F1：W-20 只信回执里的 `all_judged`，证明不了指定编号、指定原文版本已经取数、判断红线）；`origin/module/console` 的 `docs/decisions/console.md` C7、C12（`console:payout-mark` 只填动态码就等 202，迫使板块预填结清原因）。分支 `fix/foundation-4`（从 `origin/integration` 切出），PR 目标 `integration`。两件事各一行：
+
+- **一、取数与红线判断的完成凭据**：新增 `src/lib/contracts/completion.ts`（W-07 取数、W-08 判断各一张凭据，按范围、披露编号、原文哈希匹配），W-20 `latestScanCovering` 下单前逐份核对，缺凭据、未完成、对应旧原文、写入者不对、判断早于取数时都不可用；PGlite 回归 `src/lib/contracts/completion.test.ts`（只扫两轮仍拒、只覆盖部分披露仍拒、哈希不符仍拒、全部齐了才可用）。
+- **二、`console:payout-mark` 勘误与名称表**：`e2e/support/labels.md` 补 `payouts.settleReason`（付款单页、textbox、"结清原因"，计划第 14 节没有这一行，按计划 2.9"写明原因"取名），重新生成 `labels.ts`；锁定用例改为先填动态码、断言结清原因空白（值为空、提交按钮不可用），再填合成原因提交，保留 202、付款单绑定和动态码核验断言，另核对指令 `payload` 保存了所填原因。
+
+### 契约说明（W-07、W-08、W-20；`docs/wiring.md` 待 `main` 同步补写）
+
+`docs/wiring.md` 属于只能先改 `main` 的文档，这次不改；W-07、W-08、W-20 三行的接线不变，下面这段等 `main` 同步时补进"契约补充"。
+
+- **凭据**（`src/lib/contracts/completion.ts`）：`CompletionStage = "extract" | "judge"`；写入者固定 `COMPLETION_WRITERS`：`extract` 只由 `facts.extract` 写，`judge` 只由 `rules.decide` 写（e2e- 范围另认场景预置的 `fixture`）。一张凭据是 `{ scope, stage, accession, sourceHash, done, at, producedBy, reason }`；`sourceHash` 就是 `disclosures.source_hash`（disclosures 决策 3 的整份原文哈希）。
+- **写**：`recordCompletion(db, { scope, stage, accession, sourceHash, done, at, producedBy, reason? })`，在写入者自己的事务里和这一阶段的产物（`facts` 行、`decisions` 行）一起提交。披露不在本范围、没读全、传入哈希不是现在的 `source_hash` 时不写，返回 `{ recorded: false, reason: "no-disclosure" | "disclosure-unread" | "hash-mismatch" }`；阶段与写入者对不上、哈希写法不对、`done = false` 却没写原因时抛错。每份每阶段只留一张，重写覆盖。
+  - `facts.extract`：对一份读全的披露（W-06 `readComplete` 给出 `sourceHash`）取完数——每个键都写成 `confirmed`、`pending` 或 `void`（重读用完记"待核实"也算完成）——写 `extract`、`done = true`；还在重读、被限额挡住、没读成的写 `done = false` 和简短原因。
+  - `rules.decide`：判断红线（plan 2.4）时把看过的每份披露写 `judge`、`done = true`；只在这份披露的 `extract` 已完成、哈希相同时写。
+  - 结论没变的重跑不必再写：重写会把时刻往后挪，判断凭据早于取数凭据就按没判断（只会少买，不会多买）。
+- **读回**：`readCompletions(db, scope, accessions?)`，不论完成与否，按编号、阶段排序。
+- **核对**：`checkCompletion(db, scope, accessions)` 逐份给 `{ accession, sourceHash, extract, judge, ok }`，状态取 `done`、`missing`、`incomplete`、`stale-hash`、`untrusted`、`before-extract`（只有 judge）、`no-source`（披露不在、没读全或没有原文哈希）；`ok` 只在两个阶段都是 `done` 时为真。
+- **回执**（W-20 写入方 `disclosures`）：写 `scan_receipts.all_judged` 时用 `allJudged(db, scope, 本轮清单里的编号)`；缺凭据、未完成或对应旧原文时回执保持 `all_judged = false`（空清单为 true）。
+- **下单前**（W-20 读取方 `trading`）：只用 `latestScanCovering`。原有判断之后，回执覆盖的每一份披露（扫描之前发布的、发布时间不明而正是回执最新那一份的）都要 `checkCompletion` 为 `ok`，否则不可用，原因新增 `disclosure-not-extracted`（取数凭据不齐）、`disclosure-not-judged`（取数齐、判断凭据不齐）；排在 `new-disclosure`、`disclosure-undated`、`disclosure-unread` 之后。
+- **场景预置**：预置了事实、不跑 `facts.extract` 的场景同时预置取数凭据（`job_runs` 一行，见下面"存放"）；`trading-follow-chain` 起点已补，`rules.decide` 在 `decide` 步写判断凭据后，`buy` 步的 W-20 才可用。`trading:full-chain` 由 `facts.extract`、`rules.decide` 自己写。
+
+### 这次的小决定（可撤回）
+
+- **借 `job_runs` 存凭据，不新建表**：这次可写范围不含 `db/migrations`。每份每阶段一行：`cycle_id = "completion:<编号>"`、`job = "completion:<阶段>"`、`expected = false`，完成记 `ok`、未完成记 `deferred`（不进 `jobIssues`、漏跑、shadow 天数的失败计数，也不落在任何真实任务名上）；`details` 只有 `{ completion: 1, stage, accession, sourceHash }`，不放原文和入参。调用方只经 `completion.ts` 的函数读写，以后改成专用表只改这一个文件和预置这一行的夹具。撤回办法：新建专用表的迁移（另行批准）后改 `completion.ts` 的三条查询。
+- **`latestScan` 不变，只收紧 `latestScanCovering`**：`latestScan` 仍只看回执这一行；`trading` 下单前按 `docs/wiring.md`"契约补充"本来就用 `latestScanCovering`。收紧 `latestScan` 会让 `src/features/disclosures/disclosures.test.ts` 里记录现状的那条用例变红（业务板块文件，本任务不能改）；`disclosures` 返修 F1 时改掉那条用例后，可以再把核对挪进 `latestScan`。撤回办法：删掉 `latestScanCovering` 里调用 `checkCompletion` 的那一段。
+- **回执点名、表里没有的编号不核对**：没有披露行就没有原文哈希可对；真实扫描先写披露行再写回执（disclosures 决策 4、7）。只放回执、不放披露行的 trading 占位场景（`scan-fresh`、`trading-buy` 等）因此照旧可用，不用改。撤回办法：在 `latestScanCovering` 里把 `receipt.latestAccession` 也加进核对清单，并给这些场景补披露行和凭据。
+- **写入者按任务名核对**：凭据行的 `produced_by` 不是这一阶段的任务（e2e- 范围另认 `fixture`）就不算；`details` 与行的键对不上的按哈希不符。撤回办法：删掉 `trustedWriter` 的判断。
+- **判断要晚于取数**：取数在判断之后又改过结论（例如 48 小时升级后重读），旧判断不算，等下一次 `rules.decide`（plan 2.6 第 5 项"有一份新披露还没判断，当天跳过，20:30 重新决策"）。撤回办法：删掉 `before-extract` 那一段。
+- **已有用例跟着补凭据**：`src/lib/contracts/e1b-l1.test.ts` 的 G-g1-02 原来在没有凭据时断言 `latestScanCovering` 可用；现在先断言没凭据时报 `disclosure-not-extracted`，写齐两张凭据后原断言照旧（"之后出现新披露"那几步没动）。撤回办法：随本节一起 `git revert`。
+- **对后面板块的影响**：`disclosures` 返修 F1 时用 `allJudged` 写回执，并改掉 `disclosures.test.ts` 第 150–160 行记录现状的断言；`facts`、`rules` 交付时按上面"写"一节调用 `recordCompletion`，否则 `trading:full-chain`、`trading:follow-chain` 的买入会被 W-20 拒绝（这是预期的"缺凭据即拒绝"）。`trading:stale-evidence` 三个变体的原因不变（新披露优先、过期、不完整都先于凭据核对）。
+
+### `console:payout-mark` 勘误证据（地基修订入口，意图未变）
+
+1. 用例与级别：`console:payout-mark`（`e2e/acceptance/console.spec.ts`），L1（加断言与步骤）；`required-tests.mjs diff` 末行见提交后的 PR 材料。
+2. 原意：计划 2.9"多付……再在控制台点'人工结清'（要动态码），写明原因"，计划 4.6 `console:payout-mark`"多付的付款单有'人工结清'，要动态码"。
+3. 原测试如何误判：去掉 `SettleForm` 的默认原因（console 审查 C7、C12）后，原用例只填动态码就等 W-36 的 202，按钮因原因为空不可用，等待超时；保留默认原因才能过，等于替发起人声称"多付部分已由跟投人线下退回"。
+4. 修后正确实现通过：console 未交付（`delivered/console.json` 为 `false`），本机不跑浏览器（全量 e2e 只由 CI 跑）；console 返修去掉默认值后，在同一待交付提交上用 Mock 跑桌面、手机两个视口，运行编号记进 `docs/decisions/console.md`。
+5. 刻意错误的行为仍失败：预填原因的实现在 `toHaveValue("")` 失败；原因空白也能提交的实现在第二个 `toBeDisabled()` 失败；不保存原因的实现在 `payload` 包含合成原因那一句失败。原有 202、付款单绑定、核验后 `verified` 的断言都没动。
+6. 意图有没有变：未变（计划 2.9、4.6）。名称"结清原因"在计划第 14 节没有，按计划 2.9 的用语登记；计划这一节待 `main` 并回（`pnpm acceptance` 只打提示）。审查者的模型家族与回执编号由严格审查填写。

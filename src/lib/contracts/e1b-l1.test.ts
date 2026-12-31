@@ -7,6 +7,7 @@ import { decisionsInMonth, latestDecision } from "./decision";
 import { readComplete, readCompleteWithBodies } from "./disclosure";
 import { confirmedFacts, factsForRules } from "./fact";
 import { claimCandidates, followerFunding, followerProjectionTx, isCandidate } from "./follow";
+import { recordCompletion } from "./completion";
 import { latestScan, latestScanCovering } from "./scan-receipt";
 import { createProposal, ProposalRejected, reminderCandidates, voidAndReask } from "./sell-proposal";
 
@@ -111,7 +112,12 @@ describe("E1b l1：共享契约追加的读取导出（真实表结构）", () =
       const now = new Date("2027-01-06T15:00:00Z");
       const s = "e2e-l1-scan-new";
       await q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, latest_accession, all_judged) values ($1, 'fixture', '2027-01-06T14:50:00Z', true, '0001899123-27-000021', true)", [s]);
-      await q.query("insert into disclosures (scope, produced_by, accession, form, filed_at, complete) values ($1, 'fixture', '0001899123-27-000021', '6-K', '2027-01-05T13:00:00Z', true)", [s]);
+      await q.query("insert into disclosures (scope, produced_by, accession, form, filed_at, complete, source_hash) values ($1, 'fixture', '0001899123-27-000021', '6-K', '2027-01-05T13:00:00Z', true, $2)", [s, "2".repeat(64)]);
+      // 地基修订（F1 首批卡点）：回执覆盖的披露还要有取数、判断凭据（completion.test.ts 另有完整回归）；没有凭据时拒绝，写齐两张之后这里只看"之后有没有新披露"。
+      expect(await latestScanCovering(q, s, now)).toEqual({ status: "unavailable", reason: "disclosure-not-extracted" });
+      for (const [stage, producedBy, at] of [["extract", "facts.extract", "2027-01-05T14:00:00Z"], ["judge", "rules.decide", "2027-01-06T01:30:00Z"]] as const) {
+        expect(await recordCompletion(q, { scope: s, stage, accession: "0001899123-27-000021", sourceHash: "2".repeat(64), done: true, at: new Date(at), producedBy })).toEqual({ recorded: true });
+      }
       // 旧入口只看回执：照样可用（这就是缺口）。
       expect(await latestScan(q, s, now)).toMatchObject({ allJudged: true });
       expect(await latestScanCovering(q, s, now)).toMatchObject({ allJudged: true, latestAccession: "0001899123-27-000021" });

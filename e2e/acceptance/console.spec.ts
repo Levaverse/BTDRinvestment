@@ -507,12 +507,19 @@ test("console:payout-mark 付款单页列出待付款单；填交易编号、输
   const over = main.locator("tr, li, section, article").filter({ has: ui(page, "payouts.settleManually") }).last();
   await expect(ui(over, "payouts.settleManually")).toBeDisabled();
   await fillSecret(ui(over, "payouts.code"), await codes.next());
+  // 地基修订（F1 首批卡点，console 审查 C7、C12）：plan 2.9"人工结清……写明原因"——原因由发起人自己写，不预填；
+  // 只填了动态码、原因空白时仍不能提交。填一条合成原因后才提交，指令里保存的就是这条原因。
+  await expect(ui(over, "payouts.settleReason")).toHaveValue("");
+  await expect(ui(over, "payouts.settleManually")).toBeDisabled();
+  const settleReason = "合成原因：e2e 人工结清核对";
+  await ui(over, "payouts.settleReason").fill(settleReason);
   // E1b 第二轮返修（l2，G2-g3-05）：等这一次 W-36 的成功响应再读表。
   await clickAndAwaitCommand(page, ui(over, "payouts.settleManually"));
   const settle = (await run.rows("commands")).filter((c) => c.kind === "settle-manually");
   expect(settle).toHaveLength(1);
   expect(settle[0]).toMatchObject({ verify_status: "pending", produced_by: "console.web" });
   expect(JSON.stringify([settle[0]?.target, settle[0]?.payload])).toContain((await run.read()).refs["@payout-over"] ?? "@payout-over");
+  expect(JSON.stringify(settle[0]?.payload)).toContain(settleReason);
   await run.scenario("console-payouts", { attempt: 2 });
   expect((await run.rows("commands")).find((c) => c.kind === "settle-manually")).toMatchObject({ verify_status: "verified" });
 });

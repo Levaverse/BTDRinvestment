@@ -111,6 +111,22 @@
         "status": "confirmed"
       }
     ],
+    "job_runs": [
+      {
+        "cycle_id": "completion:0001899123-27-000041",
+        "job": "completion:extract",
+        "expected": false,
+        "status": "ok",
+        "details": {
+          "completion": 1,
+          "stage": "extract",
+          "accession": "0001899123-27-000041",
+          "sourceHash": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "started_at": "~clock",
+        "finished_at": "~clock"
+      }
+    ],
     "price_readings": [
       {
         "trading_day": "2026-12-01",

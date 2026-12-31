@@ -1,8 +1,11 @@
 import { z } from "zod";
 import type { Queryable } from "@/lib/db/types";
 import { iso, IsoTime, Scope, unavailable, type Unavailable } from "./common";
+import { checkCompletion } from "./completion";
 
 // ScanReceipt：disclosures 提供，trading 使用（W-20）。没有、过期、晚于现在或不完整时返回"不可用"。
+// latestScan 只核对回执这一行本身（含它自称的 all_judged）；下单前一律用下面的 latestScanCovering，它另外核对回执之后的新披露
+// 和每一份披露的取数、判断凭据（completion.ts）。只看 latestScan 证明不了计划 2.6 第 5 项。
 export const ScanReceiptSchema = z.object({ scope: Scope, scannedAt: IsoTime, complete: z.literal(true), latestAccession: z.string().nullable(), allJudged: z.literal(true) });
 export type ScanReceipt = z.infer<typeof ScanReceiptSchema>;
 
@@ -28,9 +31,15 @@ export async function latestScan(db: Queryable, scope: string, now: Date, freshM
 //   - latestScan 的原因（no-scan、scan-stale、scan-future、scan-incomplete、scan-not-judged）；
 //   - new-disclosure：有披露的发布时间晚于回执的扫描时间（不论是否读全）；
 //   - disclosure-undated：有披露没有发布时间、又不是回执记下的最新那一份，证明不了它在扫描之前；
-//   - disclosure-unread：有披露在回执的未读清单里，或在扫描之前发布却还没读全（回执说读全了，表里却不是，按没读全处理）。
+//   - disclosure-unread：有披露在回执的未读清单里，或在扫描之前发布却还没读全（回执说读全了，表里却不是，按没读全处理）；
+//   - disclosure-not-extracted、disclosure-not-judged（地基修订 F1 首批卡点，disclosures 审查 F1）：回执覆盖的每一份披露
+//     （扫描之前发布的；发布时间不明而正是回执记下的最新那一份的）都要有取数凭据和判断凭据，按范围、编号、现在的原文哈希匹配
+//     （completion.ts#checkCompletion）。缺取数凭据（没有、未完成、对应旧原文、写入者不对）报 not-extracted；取数齐了、
+//     缺判断凭据（同上，或判断早于最近一次取数）报 not-judged。不再只信回执里的 all_judged。
+//     回执点名、表里却没有的编号不在核对之内：没有行就没有原文哈希可对；真实扫描先写披露行再写回执（disclosures 决策 4、7），
+//     只放回执的场景（trading 占位）照旧可用。
 // 不看 disclosures.created_at：场景预置的行由数据库按真实时间写，和场景时钟无关。
-export type ScanCoverageReason = "new-disclosure" | "disclosure-undated" | "disclosure-unread";
+export type ScanCoverageReason = "new-disclosure" | "disclosure-undated" | "disclosure-unread" | "disclosure-not-extracted" | "disclosure-not-judged";
 
 export async function latestScanCovering(db: Queryable, scope: string, now: Date, freshMinutes = 30): Promise<ScanReceipt | Unavailable> {
   const receipt = await latestScan(db, scope, now, freshMinutes);
@@ -39,17 +48,26 @@ export async function latestScanCovering(db: Queryable, scope: string, now: Date
   const unread = new Set(r?.unread_accessions ?? []);
   const rows = (await db.query<{ accession: string; filed_at: unknown; complete: boolean }>("select accession, filed_at, complete from disclosures where scope = $1", [scope])).rows;
   const scannedAt = new Date(receipt.scannedAt).getTime();
-  // 多份披露各有问题时报最要紧的一种：新披露 > 发布时间不明 > 没读全。
-  const order: ScanCoverageReason[] = ["new-disclosure", "disclosure-undated", "disclosure-unread"];
+  // 多份披露各有问题时报最要紧的一种：新披露 > 发布时间不明 > 没读全 > 没取数 > 没判断。
+  const order: ScanCoverageReason[] = ["new-disclosure", "disclosure-undated", "disclosure-unread", "disclosure-not-extracted", "disclosure-not-judged"];
   const found = new Set<ScanCoverageReason>();
+  const covered: string[] = [];
   for (const d of rows) {
     const filed = iso(d.filed_at);
     const unreadHere = d.complete !== true || unread.has(d.accession);
     if (filed === null) {
       if (d.accession !== receipt.latestAccession) found.add("disclosure-undated");
       else if (unreadHere) found.add("disclosure-unread");
+      else covered.push(d.accession);
     } else if (new Date(filed).getTime() > scannedAt) found.add("new-disclosure");
     else if (unreadHere) found.add("disclosure-unread");
+    else covered.push(d.accession);
+  }
+  if (found.size === 0) {
+    for (const c of await checkCompletion(db, scope, covered)) {
+      if (c.extract !== "done") found.add("disclosure-not-extracted");
+      else if (c.judge !== "done") found.add("disclosure-not-judged");
+    }
   }
   const worst = order.find((x) => found.has(x));
   return worst === undefined ? receipt : unavailable(worst);
