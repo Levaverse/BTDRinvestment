@@ -19,10 +19,10 @@
 |---|---|---|---|---|---|---|---|---|
 | RK-001 | direction-review #1 | 免费行情取不到可用的实时参考价，交易长期停在 shadow | 已改计划 | plan V-7 的取样记录 | 你 | E2 | 未关闭 | |
 | RK-002 | direction-review #3 | 数据库免费额度用完停机，或模型被反复调用 | 已改计划 | `facts:budget`；生产 CU-小时到 70 的告警演练记录 | foundation | F2 | 未关闭 | |
-| RK-003 | direction-review #4 | prices 带新表，没有预览槽位就过不了验收 | 已改计划 | E3 动作 2（带迁移的试点） | foundation | E3 | 未关闭 | |
+| RK-003 | direction-review #4 | prices 带新表，没有预览槽位就过不了验收 | 已改计划 | E3 动作 2（带迁移的试点） | foundation | E3 | 已关闭 | 2026-12-31 预览槽位已开（10 个），prices 迁移在 PR #54 的槽位里执行，6 条锁定用例桌面、手机通过，合并提交 c2932ca 的 integration-schema 与集成 e2e 绿 |
 | RK-004 | direction-review #5 | 批次与验收互相等待 | 已改计划 | `node .ai/bin/check-modules.mjs docs/modules.json`；契约矩阵 W-05 到 W-11 的占位跑通；`src/lib/testing/placeholder-drill.test.ts`（W-05 到 W-11 逐行：预置、经登记的入口读回、拒绝的一半含已存在的不合格行、两个运行互不可见、清理后为空；E1b 第二轮收尾追加月报与提醒种子的读取）；E2 的逐行记录写在 `docs/stage0-report.md` 的 E2 一节 | foundation | E2 | 未关闭 | |
 | RK-005 | direction-review #6 | 币安账号、地区（含服务器 IP）或权限不满足 | 已改计划 | plan V-1、V-2、V-3 的核实记录 | 你 | F2 | 未关闭 | V-1 已核实（接入清单 `binance-access`：服务器访问币安返回 200，子账户能看到并买入 BTDR）；V-2 按计划在 runner 装好、派发 `trading` 之前做；V-3 发起人 2026-12-23 定推迟到试单前。发起人 2026-12-28 同意把最迟关闭从 D3 改到 F2，V-2 仍须在派发 `trading` 之前完成 |
-| RK-006 | direction-review #7 | D 阶段人工配置漏项，开跑后卡住 | 已改计划 | plan 第 10 节末尾"操作顺序"逐项核对记录 | 你 | E3 | 未关闭 | 2026-12-28 逐项核对：清理提交记录与问卷、建公开仓库并首次推送（D2）；机器账号、`main-lock`、`db-admin`、`prod-db-admin`（D2、D3）；关联 Vercel、Neon 测试项目、Privy 测试应用（D1）都已完成。生产 Neon 项目和 Privy 生产应用排到上正式版之前（花费上限、新账号要发起人定）；`integration` 规则集、预览槽位和完整的预览验收按原文在地基之后。发起人 2026-12-28 同意把最迟关闭从 D3 改到 E3 |
+| RK-006 | direction-review #7 | D 阶段人工配置漏项，开跑后卡住 | 已改计划 | plan 第 10 节末尾"操作顺序"逐项核对记录 | 你 | E3 | 已关闭 | 2026-12-28 逐项核对：清理提交记录与问卷、建公开仓库并首次推送（D2）；机器账号、`main-lock`、`db-admin`、`prod-db-admin`（D2、D3）；关联 Vercel、Neon 测试项目、Privy 测试应用（D1）都已完成。生产 Neon 项目和 Privy 生产应用排到上正式版之前（花费上限、新账号要发起人定）；`integration` 规则集、预览槽位和完整的预览验收按原文在地基之后。发起人 2026-12-28 同意把最迟关闭从 D3 改到 E3；2026-12-31 E 结束：integration 规则集、预览槽位、db-admin 迁移串、Vercel 预览范围都已配好并实测；config-schedule --at e-end 硬断点 0 个。生产 Neon 与 Privy 生产应用仍按原文排在上正式版之前 |
 | RK-007 | direction-review #8 | 试单与 live 互为前置 | 已改计划 | `trading:trial`、`trading:trial-gate` | trading | F2 | 未关闭 | |
 | RK-008 | direction-review #9 | 交易所一侧挡不住其他标的；密钥误开杠杆、合约或划转权限 | 已改计划 | `trading:permissions`、`trading:token-found`、`foundation:exchange-contract` | trading | F2 | 未关闭 | |
 | RK-009 | direction-review #10 | 暂停、恢复、卖出确认的权限边界有缺口 | 已改计划 | `foundation:web-role-limits`、`console:totp-replay`、`console:bound`、`trading:sell-denied` | foundation | F2 | 未关闭 | |
@@ -41,7 +41,7 @@
 | RK-022 | plan-review #8 | 生产网页角色能写或删账本 | 已改计划 | `foundation:web-role-limits`；`pnpm test` 里 `prod_web`、`prod_worker` 的权限测试 | foundation | E2 | 未关闭 | |
 | RK-023 | plan-review #9 | 写入型测试打到正式站 | 已改计划 | `pnpm test` 里生产环境下调试入口 404 的测试；`prod-readonly.yml` 的 `/debug` 404 | foundation | E2 | 未关闭 | |
 | RK-024 | plan-review #10 | `DEBUG_TOKEN` 泄露后被滥用 | 你决定后改 | `foundation:run-scope-denied`、`foundation:debug-guard` | foundation | E2 | 未关闭 | |
-| RK-025 | plan-review #11 | 预览连错数据库，或槽位没就绪时回落 | 已改计划 | E3 动作 2；逐个部署的 `/api/health` 记录 | foundation | E3 | 未关闭 | |
+| RK-025 | plan-review #11 | 预览连错数据库，或槽位没就绪时回落 | 已改计划 | E3 动作 2；逐个部署的 `/api/health` 记录 | foundation | E3 | 已关闭 | 2026-12-31 /api/health：PR 预览（module/prices）previewSchemaMode=slots、sharedDatabaseVars=[]；integration 预览 sharedDatabaseVars 含 DATABASE_URL、WORKER_DATABASE_URL；共享测试库旧凭据已轮换、旧会话已断 |
 | RK-026 | plan-review #12 | 生产迁移、网页、runner 版本不一致 | 已改计划 | plan 第 11 节六步的发布记录 | 你 | F2 | 未关闭 | |
 | RK-027 | plan-review #13 | 接线表格式不合，或缺入口 | 已改计划 | `node .ai/bin/required-tests.mjs check`；`node .ai/bin/contract-matrix.mjs` 输出 `gaps=0 todo=0` | foundation | E2 | 未关闭 | |
 | RK-028 | plan-review #14 | 消费者需要的数据没有登记接线 | 已改计划 | `docs/contract-gaps.md` 的 E1b 审计 | foundation | E2 | 未关闭 | |
@@ -51,7 +51,7 @@
 | RK-032 | plan-review #18 | 模型费用超限，或 CI 发出真实请求 | 已改计划 | `facts:budget`、`foundation:no-egress` | foundation | F2 | 未关闭 | |
 | RK-033 | plan-review #20 | 漏跑的任务没被发现 | 已改计划 | `notify:heartbeat` | notify | F2 | 未关闭 | |
 | RK-034 | plan-review #21 | 并行测试互删数据 | 已改计划 | `foundation:cleanup` | foundation | E2 | 未关闭 | |
-| RK-035 | plan-review #22 | 真实联调没有可判定的完成条件 | 已改计划 | E3 动作 3（`real-chain.mjs` 退出码 0）；plan V-7 的取样记录 | foundation | E3 | 未关闭 | |
+| RK-035 | plan-review #22 | 真实联调没有可判定的完成条件 | 已改计划 | E3 动作 3（`real-chain.mjs` 退出码 0）；plan V-7 的取样记录 | foundation | E3 | 已关闭 | 2026-12-31 real-chain.mjs 在 manual-test（受测提交 c2932ca）退出码 0：endpoint、failure-lookup、external-roundtrip 通过，其余按计划不适用 |
 | RK-036 | plan-review #23 | 发信结果不明时重复轰炸或漏发 | 已改计划 | `notify:once`、`notify:fallback` | notify | F2 | 未关闭 | |
 | RK-037 | 3.2b 审查 r13（被审 249ec61）的 r13-F3 | 槽位模式下免领槽位的 stage-0 预览仍运行 slot 查询，查询失败会挡住 browser、让 E2 用的验收证据变红 | F1 开跑时的地基欠账 PR 修 | `corepack pnpm vitest run src/lib/testing/stage0-workflows.test.ts -t "r13-F3"`；下一次 3.2b 审查确认 | foundation | F2 之前 | 已修待核对 | b7e0614（下次审查确认后改"已关闭"） |
 | RK-038 | 3.2b 审查 r13（被审 249ec61）的 R1-F21；3.2b 审查 r15 的 R1-F21；3.2b 审查 r16 的 R1-F21 | 备份用后台角色导出整库，没限定业务表、没排除迁移账本，导出与恢复范围没按正式角色验证过 | F1 开跑时的地基欠账 PR 修 | 隔离演练：按正式后台角色跑 `bash scripts/runner/backup.sh`，导出、恢复到隔离库后读回业务表并核对迁移账本的处理，记录运行编号 | foundation | F2 之前 | 未关闭 | |
@@ -66,6 +66,14 @@
 | RK-047 | 3.2b 审查 r15 的 R4-F8；3.2b 审查 r16 的 R4-F8 | 登记里业务用例都是 unverified，缺本提交的双视口报告与 E1c 参考实现证据 | F1 开跑时的地基欠账 PR 修 | E2 动作 8a、8b、8d：`required-tests.mjs status` 对着 E1c `result.json` 核对；推送后 CI 在地基 PR 最后提交上的双视口报告 | foundation | F2 之前 | 未关闭 | 5412522（门一只核地基证明）；E1c 登记 6206d8e；双视口报告要等推送后的 CI |
 | RK-048 | 3.2b 审查 r15 的 R5-F5；3.2b 审查 r16 的 R5-F5 | 只读模拟 E2 安装暂存工作流时可信形状测试三条失败 | F1 开跑时的地基欠账 PR 修 | `node --test .github/scripts/test/workflow-shape-cases.mjs` 对着 `.github/workflows/e2e.yml` 全过 | foundation | F2 之前 | 已修待核对 | 5055bec（暂存副本已移进 `.github/`、删掉 `stage0/`；下次审查确认后改"已关闭"） |
 | RK-049 | 3.2b 审查 r15 的 R7-F5；3.2b 审查 r16 的 R7-F5 | 交接步骤没写启用槽位时只给 manual-test 设 PREVIEW_SCHEMA_MODE=shared、共享测试库凭据收窄到 integration 和 manual-test | F1 开跑时的地基欠账 PR 修 | 按 `docs/stage0-report.md` 第 3.1 节逐项核对 Vercel 的分支级变量 | foundation | F2 之前 | 已修待核对 | 5acc8a8（下次审查确认后改"已关闭"） |
-| RK-050 | 3.2b 审查 r15 的 R7-F6；3.2b 审查 r16 的 R7-F6 | 真实读取披露的联调步骤没写读回后按两个运行编号清理并确认无残留 | F1 开跑时的地基欠账 PR 修 | E3 动作 3 按 `docs/acceptance-script.md`"真实读取披露"实跑一次，记下运行编号与清理读回 | foundation | F2 之前 | 已修待核对 | fa1ea17（文档已补；E3 实跑后改"已关闭"） |
-| RK-051 | 3.2b 审查 r15 的 R10-F3；3.2b 审查 r16 的 R10-F3 | E3 交接步骤没写人工读回后按运行编号清理成功与故意失败两组样板记录（P3） | F1 开跑时的地基欠账 PR 修 | E3 动作 3 实跑：读回 `cleaned`、各表为空、`lookup` 两次 `found:false` | foundation | F2 之前 | 已修待核对 | fa1ea17（文档已补；E3 实跑后改"已关闭"） |
+| RK-050 | 3.2b 审查 r15 的 R7-F6；3.2b 审查 r16 的 R7-F6 | 真实读取披露的联调步骤没写读回后按两个运行编号清理并确认无残留 | F1 开跑时的地基欠账 PR 修 | E3 动作 3 按 `docs/acceptance-script.md`"真实读取披露"实跑一次，记下运行编号与清理读回 | foundation | F2 之前 | 已关闭 | fa1ea17（文档已补；E3 实跑后改"已关闭"）；2026-12-31 E3 实跑 run=rc202612311420301c0a：两个范围清理与读回都是 cleaned、各表为空 |
+| RK-051 | 3.2b 审查 r15 的 R10-F3；3.2b 审查 r16 的 R10-F3 | E3 交接步骤没写人工读回后按运行编号清理成功与故意失败两组样板记录（P3） | F1 开跑时的地基欠账 PR 修 | E3 动作 3 实跑：读回 `cleaned`、各表为空、`lookup` 两次 `found:false` | foundation | F2 之前 | 已关闭 | fa1ea17（文档已补；E3 实跑后改"已关闭"）；2026-12-31 E3 实跑：读回 cleaned、各表为空，lookup external 与 failure 两次都是 found:false |
 | RK-052 | 3.2b 审查 r15 的 R14-F6；3.2b 审查 r16 的 R14-F6 | 交接第 3.1 节仍要求移动已清掉的 stage0/github 工作流副本、从只返回状态的深度健康探针核对数据库角色（P3） | F1 开跑时的地基欠账 PR 修 | 按当前 `.github/workflows/` 与 S-81 身份探针 `GET /api/debug/run?op=identity` 逐项核对第 3.1 节 | foundation | F2 之前 | 已修待核对 | 6e9d566（下次审查确认后改"已关闭"） |
+| RK-053 | PR #45 审查 r3 的 F1 | 份额断言按标签读数值时可能读到隐藏或相邻的数字 | 你决定后改 | 地基修订（带批准记录）重做 #45 时补测：隐藏元素与相邻数字各一条 | foundation | F2 | 未关闭 | 发起人 A 规则记欠账（P2 不挡合并），2026-12-31；2026-12-31 integration 重建后 #45 没带进来，随地基修订一起重做；最迟在 F2-testnet 之前 |
+| RK-054 | PR #45 审查 r3 的 F2 | 份额格式要求会把"份额：0.2778"这种写法判错 | 你决定后改 | 同上；follow 板块若被误拒走 locked-test-erratum | foundation | F2 | 未关闭 | 发起人 A 规则记欠账（P2 不挡合并），2026-12-31；最迟在 F2-testnet 之前 |
+| RK-055 | PR #45 审查 r3 的 F3 | 披露去重断言让全零 sourceHash 也能通过 | 你决定后改 | 同上，补一条全零哈希被拒的用例 | foundation | F2 | 未关闭 | 发起人 A 规则记欠账（P2 不挡合并），2026-12-31；最迟在 F2-testnet 之前 |
+| RK-056 | prices 审查 r4 的 F1 | 漏跑的交易日不计入连续缺数，停买判断会晚 | 你决定后改 | fix/prices-1：5 日失败、6 日漏跑、7 日失败，到 7 日应停买 | prices | F2 | 未关闭 | 发起人 A 规则记欠账（P2 不挡合并），2026-12-31；最迟在 F2-testnet 之前 |
+| RK-057 | prices 审查 r4 的 F2 | 复权变化后只回当天的响应会让当天恢复可用，库里留着旧口径日线 | 你决定后改 | fix/prices-1：记"待重算"，补齐历史后才清，期间当天读数为无法判断 | prices | F2 | 未关闭 | 发起人 A 规则记欠账（P2 不挡合并），2026-12-31；最迟在 F2-testnet 之前 |
+| RK-058 | prices 审查 r4 的 F3 | 周线、月线描述性指标（均线、13 周高点）跨过日历缺口取窗口 | 你决定后改 | fix/prices-1：按相邻日历周、月取窗口，缺周期写空 | prices | F2 | 未关闭 | 发起人 A 规则记欠账（P2 不挡合并），2026-12-31；最迟在 F2-testnet 之前 |
+| RK-059 | prices 审查 r4 的 F4 | 读响应体超时与 AbortError 没被认作网络错误 | 你决定后改 | fix/prices-1：TimeoutError、AbortError 归入 fetch-network，补连续三天用例；地基 http.ts 响应体超时另记建议 | prices | F2 | 未关闭 | 发起人 A 规则记欠账（P2 不挡合并），2026-12-31；最迟在 F2-testnet 之前 |
+| RK-060 | PR #46（r17-F2） | e2e.yml 读槽位状态失败时没有退出 1 | 你决定后改 | 随 #45 地基修订一起重做，经 main 同步带进 integration | foundation | F2 | 未关闭 | 发起人 A 规则记欠账（P2 不挡合并），2026-12-31；2026-12-31 撤回原因：配套用例改 src，不能经 main 同步；最迟在 F2-testnet 之前 |

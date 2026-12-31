@@ -1149,3 +1149,25 @@ D 阶段发起人的操作顺序：清理提交记录里的邮箱和问卷里的
 CR-002 的评审与处理见 `docs/direction-review.md` 第四轮和 `docs/plan-draft.md` 第 11.10 节。
 
 第二轮细节评审（CR-002 并回之后）24 条加接线表，处理见 `docs/plan-review.md` 末尾"第二轮处理"；要发起人决定的 Q5 到 Q13 已答，连同 CR-003（入金改为转到发起人钱包）于 2026-12-23 并回本文。
+
+## 配置排程
+
+> C5 时没建这一节（漏项，E 结束时补上）。下面是 E 结束的重跑：`node .ai/bin/config-schedule.mjs --at e-end --e3 passed:c2932ca5d26515ececd2412846fd959bd2f4738d`，2026-12-31，退出码 0。运行前按 E2、E3 的实测把接入清单里 machine-account、vercel-automation-bypass、app-test-config、migration-variables、github-ruleset、preview-slots、preview-slots-migrator、real-chain 改为 verified 并写了证据。
+
+```text
+配置排程（检查点：E 结束后；排的是 F1 第 1 轮）
+prices  第1轮可跑
+disclosures  第1轮可跑
+console  第1轮可跑
+notify  第1轮可跑
+facts  第1轮可跑
+rules  第1轮可跑
+follow  第1轮可跑
+trading  第1轮在 Mock 上可跑（真实验证要等：binance-access（第1批，D1 门禁漏项））
+人工窗口  要等：binance-access（第1批，D1 门禁漏项）、contract-f2（第3批）
+预期断点：硬断点 0 个，软断点 3 个，已接受 0 个
+调整建议：
+- trading：照常在 Mock 上做完，只把要真实 binance-access 才能验的验收用例留到对应批次配好之后；板块不拆。
+- binance-access：第 1 批的项在 E 开跑前（D1 门禁）或它的 D1 就该验完，先补上。
+E3 带迁移真实链路：已确认通过，链路提交 c2932ca5d265。本脚本只预判配置断点，地基自身的缺口要靠 E3 真实链路发现。
+```
