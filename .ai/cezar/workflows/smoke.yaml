@@ -6,7 +6,7 @@ nodes:
   - { id: scope, type: check, command: "bash .ai/bin/smoke.sh scope" }
   - id: implement
     type: agent
-    runner: codex
+    runner: claude
     prompt: |
       {{task}}
 
@@ -20,7 +20,7 @@ nodes:
   - { id: mark, type: check, command: "bash .ai/bin/smoke.sh mark '{{nodes.pr.number}}'" }
   - id: review
     type: agent
-    runner: claude
+    runner: codex
     allowedTools: [Read, Grep, Glob, Bash]
     bashAllowlist: [git diff, git show, git log, git status, git merge-base, git rev-parse]
     verdicts: [approve, changes]
@@ -37,7 +37,7 @@ nodes:
   - { id: retry, type: loop, max: 2 }
   - id: fix
     type: agent
-    runner: codex
+    runner: claude
     session: { continue: implement }
     prompt: |
       Correct the one added README.md line based on the latest review.

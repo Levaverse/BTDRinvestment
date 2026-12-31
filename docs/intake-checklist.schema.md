@@ -31,7 +31,7 @@ python3 -I .ai/bin/intake_md.py docs/intake-checklist.json
 |---|---|---|
 | `id` | 是 | 小写字母、数字、连字符，整个文件内唯一 |
 | `name` | 是 | 项目名称 |
-| `where_to_get` | 是 | 去哪里取、点什么 |
+| `where_to_get` | 是 | 去哪里取、点什么：写完整网址，尽量直达要操作的那一页，只用服务商官方站点；网址里的用户名、仓库名写成 `<owner>`、`<repo>`（最长 300 字） |
 | `budget_alert` | 是 | 预算或告警；没有写 `null` |
 | `callback_url` | 是 | 固定回调地址（路径或不带查询串的 URL）；没有写 `null`。示例用 `example.com`，不得带 `?`、`#`、`@` |
 | `placements` | 是 | 落点，见第 3 节。值只写变量名 |
@@ -85,7 +85,7 @@ python3 -I .ai/bin/intake_md.py docs/intake-checklist.json
 | `dns_resolve` | `domain`、`record_type`（`A` / `AAAA` / `CNAME` / `MX` / `TXT` / `NS`）、`expect_value` | 域名可写占位 `<域名>` |
 | `tcp_connect` | `host`、`port`（1-65535） | 可选 `timeout_seconds`（1-30）。只测端口通不通 |
 | `gh_api_read` | `api_path`（以 `/repos`、`/orgs`、`/user`、`/users`、`/rate_limit` 开头，无查询串，无 `..`）、`method`（只能 `GET`）、`expect_status`、`expect`（预期结果的文字说明） | 只读 `gh api`；路径里的占位用英文，如 `<owner>`、`<repo>` |
-| `file_perm` | `path`（以 `/` 或 `~/` 开头，不含空格、引号和 shell 符号）、`expect_mode`（如 `600`） | 只查权限位 |
+| `file_perm` | `path`（以 `/` 或 `~/` 开头，不含空格、引号和 shell 符号）、`expect_mode`（如 `600`） | 用 `.ai/bin/file-perm.mjs check <路径> --mode <expect_mode>` 核对：Linux、macOS 查权限位；Windows 的磁盘没有权限位，改用 icacls，只允许当前用户、系统和 Administrators，出现 Everyone、Users 等别的账号就不通过（`lock` 子命令可自动锁定） |
 | `manual` | `how_to_confirm`（人怎么确认，至少 12 个字）、`expect`（至少 4 个字） | 人工确认 |
 
 `manual_only` 里的项只能用 `manual`。人工项不写 `batch`、`consumers`、`contract_smoke`，可以写 `covers`。

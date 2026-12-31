@@ -26,7 +26,7 @@ import {
 } from "./release-preview.mjs";
 import { GATE_DEBT_FULL_TIMEOUT_MS, GATE_DEBT_QUICK_TIMEOUT_MS, checksForClass, countNewMigrations, deliveryBranchFor, readProdMigrationCap, readTier, requiredChecksFromRules } from "./tier.mjs";
 import {
-  defaultIo, hasPlaywrightArtifact, hasTrustedSchemaStatus, inspectEvidence, inspectGuardStatus, recordReviewBackRef, verifyReview,
+  BOOTSTRAP_CHECKS, defaultIo, hasPlaywrightArtifact, hasTrustedSchemaStatus, inspectEvidence, inspectGuardStatus, recordReviewBackRef, verifyReview,
 } from "./trusted-release.mjs";
 
 export const TRUSTED_COPY_PATHS = Object.freeze([".github/scripts", ".ai/bin/batch-state.mjs", ".ai/bin/debt.mjs"]);
@@ -114,6 +114,30 @@ const readBlobAt = (commit, path, io) => {
     return null;
   }
 };
+
+// 还地基欠账的地基修订（手册 F1"还地基欠账"，授权清单 A12）：合并结果相对目标，在地基的决策文件里新增了至少一行"- 债务关闭 D-…：…"（debt.mjs 的关闭行）。
+// 高保障档的默认模式只对它（和替它签发的批准记录 PR）不交维护者，照标准档审查、签发记录、合并。这只是认"这是哪一类修订"，不是权限边界：
+// 守卫为红，高保障档机器账号不在 integration 的越过名单里，GitHub 只让维护者的登录合（替维护者走流程的 AI 在他电脑的主副本里运行 merge-pr.sh）。
+// 认的条件全部满足才算：① 不碰 e2e/ 与迁移（锁定的验收、交付开关、库结构在高保障档仍是"必须你"）；② 决策文件新增了至少一个此前没有的欠账编号（改旧行的文字不算）；
+// ③ 新增的编号都来自地基 PR 本身（D-<n>-… 的 n 是一个已合并、stage-0 → main 的 PR）：只还 E 阶段地基审查记下的欠账，不替板块的欠账开口子。
+const FOUNDATION_DECISIONS = "docs/decisions/foundation.md";
+const DEBT_CLOSE_ID = /^- 债务关闭 (D-([1-9][0-9]*)-[A-Za-z0-9_-]{1,24})：.+$/;
+export function repaysFoundationDebt({ changes, before, after }, io) {
+  if (!changes.some(({ path }) => path === FOUNDATION_DECISIONS)) return false;
+  if (changes.some(({ path }) => path.startsWith("e2e/") || path.startsWith(MIGRATIONS_DIR))) return false;
+  const ids = (text) => new Map((text ?? "").split("\n").map((line) => DEBT_CLOSE_ID.exec(line.replace(/\r$/, ""))).filter(Boolean).map((m) => [m[1], m[2]]));
+  const old = ids(before);
+  const added = [...ids(after)].filter(([id]) => !old.has(id));
+  if (added.length === 0) return false;
+  return [...new Set(added.map(([, pr]) => pr))].every((pr) => {
+    try {
+      const source = io.api("pulls/" + pr);
+      return source?.head?.ref === "stage-0" && source?.base?.ref === "main" && Boolean(source?.merged_at);
+    } catch {
+      return false;
+    }
+  });
+}
 
 // 目标分支当前头 T、候选树的改动等都是只读取数；evaluate 不改任何东西。
 export function evaluate({ pr: number, as = "default", expectHead, expectTarget }, io) {
@@ -226,9 +250,12 @@ export function evaluate({ pr: number, as = "default", expectHead, expectTarget 
 
   // 普通板块、报告进 integration：交给普通路径（本入口不查检查与审查）。
   if (["module", "report"].includes(classId) && base === "integration") return done("deny", "ordinary-path");
-  // 高保障档（默认模式）：守卫为红的类别、批准记录 PR、main 维护、发布……一律交维护者。
-  if (column === "high") return handoff("maintainer-required");
-  if (classId === "bootstrap") return handoff("maintainer-required");
+  // 高保障档（默认模式）：守卫为红的类别、批准记录 PR、main 维护、发布……一律交维护者。初次地基除外（见下面"初次地基"）；
+  // 还地基欠账的地基修订除外（repaysFoundationDebt），替它签发的批准记录 PR 在 approvalRecordGate 里认出被审的 PR 之后再判。
+  const debtRepair = column === "high" && classId === "foundation-repair" && base === "integration" &&
+    repaysFoundationDebt({ changes, before: readBlobAt(T, FOUNDATION_DECISIONS, io), after: readBlobAt(tree, FOUNDATION_DECISIONS, io) }, io);
+  if (column === "high" && !["bootstrap", "approval-record"].includes(classId) && !debtRepair) return handoff("maintainer-required");
+  if (debtRepair) out.checks.debtRepair = "pass";
 
   const reviewStep = (need) => {
     if (!need.required) return null;
@@ -286,8 +313,23 @@ export function evaluate({ pr: number, as = "default", expectHead, expectTarget 
   const allowWith = (mergeMethod, patch = {}) => done("allow", "ok", { mergeMethod, ...patch });
   const methodOf = (row) => (tier === "minimal" && base === "main" ? "squash" : row.merge);
 
+  // ───── 初次地基（stage-0 → main）：三个档位都经本入口放行（手册 E2 动作 9，授权清单 A10） ─────
+  // 核对：地基迁移的形状、头上 verify、guard、e2e、Vercel 四项全绿（各档位一样，不读 main 规则集的名单）、头上的独立审查通过；用 merge commit 合。
+  // 合并的是维护者的登录（替维护者走流程的 AI 在维护者电脑的主副本里运行 merge-pr.sh），高保障档的机器账号不在 main-lock 的越过名单里，
+  // GitHub 不让它合；万一别的档位由机器账号合了，发布链认同样四项加同一份审查（trusted-release.mjs 的 BOOTSTRAP_CHECKS）。
+  // E2 动作 8 那几项锁定前核对要在本机检出 PR 头才能跑，不在这里重跑：跑完、都过了，才调用本入口。
+  if (classId === "bootstrap") {
+    // 发布链要地基恰好一份能执行的 <时间戳>_foundation_schema.sql（collectBatches 第 0 批）：合进去之后撤不回来，所以合之前在这里先核对。
+    if (migrationProblem({ changes, existing: timestampsAt(T, io), tree, bootstrap: true, io }) !== null) return done("deny", "bad-migration", { checks: { migration: "fail" } });
+    out.checks.migration = "pass";
+    const result = inspectEvidence({ evidence: "head-checks", guardExempt: false }, H, io, { requiredChecks: BOOTSTRAP_CHECKS });
+    if (!result.ok) return result.pending ? done("wait", "evidence-pending", { checks: { evidence: "pending" } }) : done("deny", "evidence-missing", { checks: { evidence: "fail" } });
+    out.checks.evidence = "pass";
+    return reviewStep({ required: true, strict: false }) ?? allowWith("merge");
+  }
+
   // ───── 批准记录 PR（approval-record） → main ─────
-  if (classId === "approval-record") return approvalRecordGate({ out, done, io, collected, minimal, methodOf, deliveryBranch });
+  if (classId === "approval-record") return approvalRecordGate({ out, done, handoff, io, collected, minimal, high: column === "high", methodOf, deliveryBranch });
 
   // ───── 普通板块、报告 → main（极简档一层） ─────
   if (["module", "report"].includes(classId)) {
@@ -333,7 +375,7 @@ export function evaluate({ pr: number, as = "default", expectHead, expectTarget 
 // 批准记录 PR：差异是只追加一条记录；记录与被审的 PR 一致；被审 PR 头上的审查通过且为 strict，产物里的头与运行号等于记录的 review。
 // 追加之前先在原 PR 上重算一遍：原 PR 来自本仓库、目标是这一档的交付分支、头分支是地基修订，并按签发时同一套算法（checkRecordBinding，即 printApproval：迁移预检、
 // 重算记录、带这条记录跑 classify）重算出记录，与待追加的记录逐字段相同（审查回指另由下面的 verifyReview 与 recordReviewBackRef 核对）。
-function approvalRecordGate({ out, done, io, collected, minimal, methodOf, deliveryBranch }) {
+function approvalRecordGate({ out, done, handoff, io, collected, minimal, high, methodOf, deliveryBranch }) {
   const added = JSON.parse(collected.facts.approvalFiles.after).approvals.at(-1);
   const reviewed = io.api("pulls/" + added.pr);
   let window = null;
@@ -356,7 +398,23 @@ function approvalRecordGate({ out, done, io, collected, minimal, methodOf, deliv
     }
   }
   const binding = window ? checkRecordBinding({ added, reviewed, ...window, deliveryBranch, repository: io.repository() }, io) : { ok: false };
+  // 高保障档：只有替还地基欠账的修订签发的记录不交维护者，别的照旧交维护者。记录过期（批次在跑，integration 在签发之后前进了）时按被审头与当前
+  // integration 头重算一次来认：认出的是欠账修订就报 approval-record-conflict（合并脚本关旧记录、重新签发），不误报"要你合并"。
+  const debtWindow = () => {
+    if (window) return window;
+    const integration = fetchTip("integration", io);
+    const merged = SHA40.test(added.headSha) ? candidateTree(integration, added.headSha, io) : { conflict: true };
+    return merged.conflict ? null : { targetSha: integration, tree: merged.tree, changes: changesBetween(integration, merged.tree, io) };
+  };
+  const isDebtRepair = () => {
+    if (reviewed.base?.ref !== "integration") return false;
+    const w = debtWindow();
+    return w !== null && repaysFoundationDebt({ changes: w.changes, before: readBlobAt(w.targetSha, FOUNDATION_DECISIONS, io), after: readBlobAt(w.tree, FOUNDATION_DECISIONS, io) }, io);
+  };
+  const debtRepair = high && isDebtRepair();
+  if (high && !debtRepair) return handoff("maintainer-required", { classId: "approval-record" });
   if (!binding.ok) return done("deny", "approval-record-conflict", { classId: "approval-record", checks: { approval: "conflict" } });
+  if (high) out.checks.debtRepair = "pass";
   const verified = verifyReview(added.pr, added.headSha, { strict: true }, io);
   if (verified.url) out.links.review = verified.url;
   if (!verified.ok && verified.reason === "review-pending") return done("wait", "review-pending", { classId: "approval-record" });

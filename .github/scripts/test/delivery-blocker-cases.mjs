@@ -34,6 +34,7 @@ case "$1 $2" in
     ;;
   "pr edit")
     printf '%s\\n' "$@" >> "$GH_CALLS"
+    prev=""; for arg in "$@"; do [[ "$prev" == --body-file ]] && cat "$arg" >> "$GH_CALLS"; prev=$arg; done
     ;;
   *) echo "fake gh: unsupported call: $*" >&2; exit 1 ;;
 esac
@@ -192,6 +193,27 @@ describe("delivery.sh validate：失败落盘先提交再校验（HEAD 里的说
     const got = w.run(["body", "foundation", "5", "blocked"], { ...foundation, FAKE_BASE: "main", FAKE_HEAD: "stage-0" });
     assert.equal(got.code, 0, got.err);
     assert.ok(w.calls().includes("[未通过] foundation"), w.calls().join("\n"));
+  });
+
+  test("B-10c 受阻：工作树里有审查者的回复原文（local/review/<任务名>/r<轮次>/result.md，分块审查在 r<轮次>/chunks/<块>/result.md）→ 正文按轮次列出路径；需要你决定的不列；修复分支的任务名是 <板块>-fix-<序号>", { skip: toolsReason }, () => {
+    const w = stage0(repo());
+    for (const round of [1, 2, 10]) w.write("local/review/stage-0/r" + round + "/result.md", "REVIEW-FINDINGS\n");
+    w.write("local/review/stage-0/r3/chunks/c2/result.md", "REVIEW-FINDINGS\n");
+    const got = w.run(["body", "foundation", "5", "blocked"], { ...foundation, FAKE_BASE: "main", FAKE_HEAD: "stage-0" });
+    assert.equal(got.code, 0, got.err);
+    const lines = w.calls();
+    assert.ok(lines.some((line) => line.startsWith("审查者写出的意见原文留在本次任务工作树里")), lines.join("\n"));
+    assert.deepEqual(lines.filter((line) => line.startsWith("- `local/review/")), ["- `local/review/stage-0/r1/result.md`", "- `local/review/stage-0/r2/result.md`", "- `local/review/stage-0/r3/chunks/c2/result.md`", "- `local/review/stage-0/r10/result.md`"]);
+    const human = stage0(repo());
+    human.write("local/review/stage-0/r1/result.md", "x\n");
+    assert.equal(human.run(["body", "foundation", "5", "needs-human"], { ...foundation, FAKE_BASE: "main", FAKE_HEAD: "stage-0" }).code, 0);
+    assert.ok(!human.calls().some((line) => line.startsWith("- `local/review/")));
+    const fix = repo();
+    fix.git("switch", "-q", "-c", "fix/shop-3", "origin/integration");
+    fix.write("local/review/shop-fix-3/r1/result.md", "x\n");
+    const fixed = fix.run(["body", "module", "5", "blocked"], { CEZ_BRANCH: "fix/shop-3", CEZ_BASE: "origin/integration", FAKE_BASE: "integration", FAKE_HEAD: "fix/shop-3" });
+    assert.equal(fixed.code, 0, fixed.err);
+    assert.ok(fix.calls().includes("- `local/review/shop-fix-3/r1/result.md`"), fix.calls().join("\n"));
   });
 
   test("B-10b 标题：需要你决定 → body 把 PR 标题改成 [需要你决定] shop", { skip: toolsReason }, () => {

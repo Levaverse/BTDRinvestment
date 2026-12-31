@@ -14,7 +14,7 @@ import { assertNoOpenWaivers, cachedAssert } from './waivers-check.mjs';
 import { maybeNotifyDigest, listPending, openApprovalsIo } from './approvals.mjs';
 import {
   appendInfraEvent, archiveInfraEvents, classifyIntegrationRed, gitCommonDir, infraSummary, listProjectLedgers, openCezar, openForge,
-  readInfraEvents, verifyCarried,
+  readAgents, readInfraEvents, verifyCarried,
 } from './batch-io.mjs';
 
 // Errors the operator has to fix; restarting every 15 seconds cannot help (exit code 78, see submit-modules.service).
@@ -114,9 +114,10 @@ async function runBatch() {
   const cezar = await openCezar(address, repo);
   const config = await cezar.configuration();
   const local = JSON.parse(fs.readFileSync(join(repo, '.ai/cezar/config.json'), 'utf8'));
-  if (![base, 'origin/' + base].includes(config.baseBranch) || config.defaultRunner !== 'codex' ||
-      !config.branchNaming?.includes('Task branch:') || !local.namerModels?.codex) {
-    throw new Error('The Cezar project is missing the verified integration branch naming settings');
+  const { worker } = readAgents(repo); // 开发用哪款：.ai/cezar/agents.json
+  if (![base, 'origin/' + base].includes(config.baseBranch) || config.defaultRunner !== worker ||
+      !config.branchNaming?.includes('Task branch:') || !local.namerModels?.[worker]) {
+    throw new Error('The Cezar project is missing the verified integration branch naming settings'); // 默认 runner 和命名模型都要是 agents.json 的 worker
   }
   await cezar.verifyWorkflows();
 
@@ -216,7 +217,8 @@ async function runBatch() {
 }
 
 await runBatch().catch(error => {
-  const configuration = configurationErrors.has(error.message);
+  // agents.json 读不到或写错也是要使用者改的：重启救不了
+  const configuration = configurationErrors.has(error.message) || error.message.includes('.ai/cezar/agents.json');
   console.error(configuration ? error.message : 'The batch service could not safely start.');
   if (configuration) {
     try {
