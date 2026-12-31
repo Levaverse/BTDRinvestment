@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { DateTime } from "luxon";
+import type { DailyBars } from "@/lib/adapters/market";
 import type { Bar, Read } from "@/lib/adapters/market/parse";
 import { addTradingDays, easternDate, easternInstant, isTradingDay, nextTradingDay, previousTradingDay, tradingDay, ZONE } from "@/lib/calendar";
 import type { Queryable } from "@/lib/db/types";
@@ -48,12 +49,27 @@ function lastOfPeriod(day: string, keyOf: (d: string) => string): boolean {
   }
 }
 
-/** 一源的日线按交易日去重排序，只留 [start, end]。 */
-function series(read: SourceRead, start: string, end: string): Map<string, Bar> | null {
-  if (!read.ok) return null;
+/** 真实的日历日、写成 YYYY-MM-DD（第 1 轮审查 F4：2026-12-XX、2027-02-30 这类日期不进库）。 */
+export function realDate(v: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) && DateTime.fromISO(v, { zone: "utc" }).isValid;
+}
+
+/**
+ * 一源的日线按交易日去重排序，只留 [start, end]。有一条日期不是真实日历日：这一源形状不对（bad-date），
+ * 整源按读不到处理，当天照常写"无法判断"、照常判断连续停买，不让写库校验中止整笔事务（第 1 轮审查 F4）。
+ */
+function series(read: SourceRead, start: string, end: string): { bars: Map<string, Bar> | null; reason: string | null } {
+  if (!read.ok) return { bars: null, reason: read.reason };
+  if (read.value.some((b) => !realDate(b.date))) return { bars: null, reason: "bad-date" };
   const map = new Map<string, Bar>();
   for (const b of read.value) if (b.date >= start && b.date <= end) map.set(b.date, b);
-  return new Map([...map.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
+  return { bars: new Map([...map.entries()].sort(([a], [b]) => (a < b ? -1 : 1))), reason: null };
+}
+
+function inputsOf(bars: DailyBars, start: string, end: string): Inputs {
+  const p = series(bars.primary, start, end);
+  const s = series(bars.secondary, start, end);
+  return { primary: p.bars, secondary: s.bars, primaryReason: p.reason, secondaryReason: s.reason };
 }
 
 type Inputs = { primary: Map<string, Bar> | null; secondary: Map<string, Bar> | null; primaryReason: string | null; secondaryReason: string | null };
@@ -95,25 +111,42 @@ async function upsertReading(db: Queryable, r: PriceReadingRow, now: Date) {
   );
 }
 
-/** 写日线，返回复权口径有没有变（库里已有的同一天同一源的复权价和这次不同）。 */
-async function upsertBars(db: Queryable, scope: string, source: Source, bars: Map<string, Bar>, start: string, end: string, now: Date): Promise<boolean> {
-  const stored = new Map(
-    (await db.query<{ d: string; adj: string }>("select trading_day::text as d, adj_close::text as adj from price_bars where scope = $1 and source = $2 and trading_day between $3::date and $4::date", [scope, source, start, end])).rows.map((r) => [r.d, r.adj]),
-  );
-  let revised = false;
+/** 复权口径有没有变：库里已有的同一天同一源的复权价和这次不同。 */
+async function barsRevised(db: Queryable, scope: string, source: Source, bars: Map<string, Bar>, start: string, end: string): Promise<boolean> {
+  const stored = (await db.query<{ d: string; adj: string }>("select trading_day::text as d, adj_close::text as adj from price_bars where scope = $1 and source = $2 and trading_day between $3::date and $4::date", [scope, source, start, end])).rows;
+  return stored.some((r) => {
+    const now = bars.get(r.d);
+    return now !== undefined && !sameNumber(r.adj, now.adjClose);
+  });
+}
+
+async function upsertBars(db: Queryable, scope: string, source: Source, bars: Map<string, Bar>, now: Date): Promise<void> {
   const rows = [...bars.values()].map((b) => PriceBarRow.parse({ scope, produced_by: JOB, trading_day: b.date, source, close: b.close, adj_close: b.adjClose }));
-  for (const r of rows) {
-    const old = stored.get(r.trading_day);
-    if (old !== undefined && !sameNumber(old, r.adj_close)) revised = true;
-  }
-  if (rows.length === 0) return revised;
+  if (rows.length === 0) return;
   await db.query(
     `insert into price_bars (scope, produced_by, trading_day, source, close, adj_close, created_at, updated_at)
      select $1, $2, d, $3, c, a, $7, $7 from unnest($4::date[], $5::numeric[], $6::numeric[]) as t (d, c, a)
      on conflict (scope, source, trading_day) do update set produced_by = excluded.produced_by, close = excluded.close, adj_close = excluded.adj_close, updated_at = excluded.updated_at`,
     [scope, JOB, source, rows.map((r) => r.trading_day), rows.map((r) => r.close), rows.map((r) => r.adj_close), now.toISOString()],
   );
-  return revised;
+}
+
+type PastReading = { d: string; usable: boolean; high_13w: string | null; ma_10w: string | null; ma_10m: string | null };
+
+/** 重算后不能比原来少：原来可用的仍要可用，原来有的指标仍要有（第 1 轮审查 F3）。 */
+function rebuilt(old: PastReading, next: PriceReadingRow): boolean {
+  if (old.usable && !next.usable) return false;
+  return (["high_13w", "ma_10w", "ma_10m"] as const).every((k) => old[k] === null || next[k] !== null);
+}
+
+/** 两次读到的同一源在重叠的交易日上复权价一致（同一复权口径）。 */
+function sameBasis(a: Map<string, Bar> | null, b: Map<string, Bar> | null): boolean {
+  if (!a || !b) return false;
+  for (const [d, bar] of a) {
+    const other = b.get(d);
+    if (!other || !sameNumber(bar.adjClose, other.adjClose)) return false;
+  }
+  return true;
 }
 
 const sameNumber = (a: string, b: string) => new Decimal(a).eq(b);
@@ -150,36 +183,65 @@ async function pauseIfStreak(db: Queryable, ctx: JobContext, day: string): Promi
   return { streak: days, paused: true };
 }
 
+const minusDays = (day: string, n: number) => DateTime.fromISO(day, { zone: ZONE }).minus({ days: n }).toISODate() ?? day;
+
 export async function runDaily(ctx: JobContext): Promise<JobResult> {
   const day = readingDay(ctx.now);
-  const start = DateTime.fromISO(day, { zone: ZONE }).minus({ days: LOOKBACK_DAYS }).toISODate() ?? day;
-  const bars = await ctx.adapters.market.readDailyBars(SYMBOL, start, day);
-  const inputs: Inputs = {
-    primary: series(bars.primary, start, day),
-    secondary: series(bars.secondary, start, day),
-    primaryReason: bars.primary.ok ? null : bars.primary.reason,
-    secondaryReason: bars.secondary.ok ? null : bars.secondary.reason,
-  };
-  return ctx.db(async (db) => {
+  const start = minusDays(day, LOOKBACK_DAYS);
+  let inputs = inputsOf(await ctx.adapters.market.readDailyBars(SYMBOL, start, day), start, day);
+
+  // 复权口径变了（拆合股）：库里已有的历史读数要整体重算。最早那条读数也要有算指标所需的前置历史，
+  // 不够就用同一个双源接口从更早处补取，并核对补取的和这次读到的是同一口径（第 1 轮审查 F3）。
+  const probe = await ctx.db(async (db) => {
     let revised = false;
-    if (inputs.primary) revised = (await upsertBars(db, ctx.scope, PRIMARY_SOURCE, inputs.primary, start, day, ctx.now)) || revised;
-    if (inputs.secondary) revised = (await upsertBars(db, ctx.scope, SECONDARY_SOURCE, inputs.secondary, start, day, ctx.now)) || revised;
-    // 拆合股等改了复权口径：这段日线里已有读数的交易日按新口径整体重算，同一天仍只有一条。
+    if (inputs.primary) revised = (await barsRevised(db, ctx.scope, PRIMARY_SOURCE, inputs.primary, start, day)) || revised;
+    if (inputs.secondary) revised = (await barsRevised(db, ctx.scope, SECONDARY_SOURCE, inputs.secondary, start, day)) || revised;
+    const past = revised
+      ? (await db.query<PastReading>("select trading_day::text as d, usable, high_13w::text as high_13w, ma_10w::text as ma_10w, ma_10m::text as ma_10m from price_readings where scope = $1 and trading_day < $2::date order by trading_day", [ctx.scope, day])).rows
+      : [];
+    return { revised, past };
+  }, { readOnly: true });
+
+  let historyIncomplete = false;
+  let rebuiltRows: PriceReadingRow[] = [];
+  if (probe.revised && probe.past.length) {
+    const earliest = probe.past[0]?.d ?? day;
+    const extStart = minusDays(earliest, LOOKBACK_DAYS);
+    if (extStart < start) {
+      const ext = inputsOf(await ctx.adapters.market.readDailyBars(SYMBOL, extStart, day), extStart, day);
+      if (sameBasis(inputs.primary, ext.primary) && sameBasis(inputs.secondary, ext.secondary)) inputs = ext;
+      else historyIncomplete = true;
+    }
+    if (!historyIncomplete) {
+      rebuiltRows = probe.past.map((old) => buildReading(ctx.scope, old.d, inputs));
+      historyIncomplete = probe.past.some((old, i) => !rebuilt(old, rebuiltRows[i] as PriceReadingRow));
+    }
+  }
+
+  return ctx.db(async (db) => {
     let recomputed = 0;
-    if (revised) {
-      const past = (await db.query<{ d: string }>("select trading_day::text as d from price_readings where scope = $1 and trading_day between $2::date and $3::date and trading_day < $3::date order by trading_day", [ctx.scope, start, day])).rows;
-      for (const { d } of past) {
-        await upsertReading(db, buildReading(ctx.scope, d, inputs), ctx.now);
+    let reading: PriceReadingRow;
+    if (historyIncomplete) {
+      // 历史补不齐：整批旧历史（日线与读数）原样保留，不混用两种复权口径；当天写"无法判断"，任务记失败，补齐后重跑。
+      reading = PriceReadingRow.parse({ ...buildReading(ctx.scope, day, { ...inputs, primary: null, primaryReason: "split-history-incomplete" }), reason: "split-history-incomplete" });
+    } else {
+      // 日线与受影响的历史读数在同一个事务里一起改写，同一天仍只有一条。
+      if (inputs.primary) await upsertBars(db, ctx.scope, PRIMARY_SOURCE, inputs.primary, ctx.now);
+      if (inputs.secondary) await upsertBars(db, ctx.scope, SECONDARY_SOURCE, inputs.secondary, ctx.now);
+      for (const r of rebuiltRows) {
+        await upsertReading(db, r, ctx.now);
         recomputed += 1;
       }
+      reading = buildReading(ctx.scope, day, inputs);
     }
-    const reading = buildReading(ctx.scope, day, inputs);
     await upsertReading(db, reading, ctx.now);
     const pause = reading.usable ? { streak: 0, paused: false } : await pauseIfStreak(db, ctx, day);
+    // 行情"无法判断"的那天任务记失败（第 1 轮审查 F1）：读数、停买和通知已在本事务里写好；job_runs 里的 failed
+    // 让这一天不算进 shadow 的正常交易日（src/runner/evidence.ts#cleanShadowDays）。
     return {
-      status: "ok",
+      status: reading.usable ? "ok" : "failed",
       reason: reading.reason ?? undefined,
-      details: { tradingDay: day, usable: reading.usable, weeklySignal: reading.weekly_signal, monthlySignal: reading.monthly_signal, revised, recomputed, unusableStreak: pause.streak, paused: pause.paused },
+      details: { tradingDay: day, usable: reading.usable, weeklySignal: reading.weekly_signal, monthlySignal: reading.monthly_signal, revised: probe.revised, recomputed, historyIncomplete, unusableStreak: pause.streak, paused: pause.paused },
     } satisfies JobResult;
   });
 }

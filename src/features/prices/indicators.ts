@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { DateTime } from "luxon";
+import { isTradingDay } from "@/lib/calendar";
 
 // 指标与信号（plan 2.x"周线信号、月线信号、趋势确认"，4.1）。纯函数：输入是某一源按交易日排好的复权收盘价（截止读数日，含读数日）。
 //   - 周收盘：一周里最后一个有数的交易日的收盘；本周还没走完时取到读数日为止。月收盘同理。
@@ -9,8 +10,11 @@ import { DateTime } from "luxon";
 //     按"最近走完的一周"判断：读数日是本周最后一个交易日时就是本周，否则是上一周（周中不拿没走完的一周去确认）。
 //   - 月线信号：月末收盘高于 10 个月均线，突破点是当时的均线；同样按最近走完的一个月判断。
 //   - 两个都有时突破点取较低的；都没有时为空。
+//   - 信号只认日历上相邻的周期、实际最后一个交易日的收盘（第 1 轮审查 F2）：突破周与确认周必须是相邻的两个日历周，
+//     最近走完的一周必须就是本周或上一个日历周；每一周都要有那周按交易日历最后一个交易日的收盘（假日缩短的周按实际最后一天）。
+//     月线同样要求那个月实际最后一个交易日的收盘，且是本月或上一个日历月。日历核不了、缺这天的收盘，信号都不确认。
 export type DailyClose = { date: string; close: string };
-export type Period = { key: string; close: Decimal };
+export type Period = { key: string; close: Decimal; last: string };
 export type Indicators = {
   high13w: string | null;
   ma10w: string | null;
@@ -35,11 +39,34 @@ export function periods(closes: DailyClose[], keyOf: (date: string) => string): 
   for (const c of closes) {
     const key = keyOf(c.date);
     const last = result[result.length - 1];
-    if (last && last.key === key) last.close = new Decimal(c.close);
-    else result.push({ key, close: new Decimal(c.close) });
+    if (last && last.key === key) {
+      last.close = new Decimal(c.close);
+      last.last = c.date;
+    } else result.push({ key, close: new Decimal(c.close), last: c.date });
   }
   return result;
 }
+
+/** 一段日期（含两端）里按交易日历的最后一个交易日；日历核不了返回 null。 */
+function lastTradingDayIn(from: DateTime, to: DateTime): string | null {
+  try {
+    for (let d = to; d >= from; d = d.minus({ days: 1 })) {
+      const iso = d.toISODate();
+      if (iso && isTradingDay(iso)) return iso;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+const utc = (date: string) => DateTime.fromISO(date, { zone: "utc" });
+export const weekEndOf = (date: string): string | null => lastTradingDayIn(utc(date).startOf("week"), utc(date).endOf("week").startOf("day"));
+export const monthEndOf = (date: string): string | null => lastTradingDayIn(utc(date).startOf("month"), utc(date).endOf("month").startOf("day"));
+/** b 所在的日历周（月）正好是 a 所在的下一周（月）。 */
+const nextWeek = (a: Period, b: Period) => +utc(a.last).startOf("week").plus({ weeks: 1 }) === +utc(b.last).startOf("week");
+const nextMonth = (a: Period, b: Period) => +utc(a.last).startOf("month").plus({ months: 1 }) === +utc(b.last).startOf("month");
+const endsWeek = (p: Period | undefined): p is Period => !!p && weekEndOf(p.last) === p.last;
+const endsMonth = (p: Period | undefined): p is Period => !!p && monthEndOf(p.last) === p.last;
 
 function maxBefore(list: Period[], i: number, n: number): Decimal | null {
   if (i < n) return null;
@@ -73,7 +100,11 @@ export function computeIndicators(closes: DailyClose[], opts: { weekComplete: bo
   const confirmMa = avgEnding(weeks, L, 10);
   const breakoutWeek = weeks[L - 1];
   const confirmWeek = weeks[L];
-  if (brokenHigh && confirmMa && breakoutWeek && confirmWeek && breakoutWeek.close.gt(brokenHigh) && confirmWeek.close.gt(confirmMa)) {
+  const current = weeks[cw];
+  // 最近走完的一周要么就是本周，要么是紧挨本周的上一个日历周；突破周紧挨确认周；两周都用实际最后交易日的收盘。
+  const confirmIsRecent = !!current && !!confirmWeek && (opts.weekComplete || nextWeek(confirmWeek, current));
+  const weeksAligned = confirmIsRecent && endsWeek(breakoutWeek) && endsWeek(confirmWeek) && nextWeek(breakoutWeek, confirmWeek);
+  if (weeksAligned && brokenHigh && confirmMa && breakoutWeek && confirmWeek && breakoutWeek.close.gt(brokenHigh) && confirmWeek.close.gt(confirmMa)) {
     weeklySignal = true;
     weeklyBreakout = brokenHigh;
   }
@@ -84,7 +115,9 @@ export function computeIndicators(closes: DailyClose[], opts: { weekComplete: bo
   let monthlyBreakout: Decimal | null = null;
   const monthMa = avgEnding(months, M, 10);
   const monthClose = months[M];
-  if (monthMa && monthClose && monthClose.close.gt(monthMa)) {
+  const currentMonth = months[cm];
+  const monthAligned = !!currentMonth && endsMonth(monthClose) && (opts.monthComplete || nextMonth(monthClose, currentMonth));
+  if (monthAligned && monthMa && monthClose && monthClose.close.gt(monthMa)) {
     monthlySignal = true;
     monthlyBreakout = monthMa;
   }
