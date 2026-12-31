@@ -1,22 +1,7 @@
 {
   "version": 1,
-  "lastOp": "fd21d85b-662c-4aae-a3ad-c5e615f58f1d",
-  "claims": [
-    {
-      "id": "c-3d83e607fd06",
-      "ref": "session:e3-erratum:foundation",
-      "module": "foundation",
-      "kind": "fix",
-      "branch": "fix/foundation-2",
-      "holder": "session:e3-erratum",
-      "base": "3b095724264a2b61ebaa10eeb4ebefb95a3f6d04",
-      "paths": [],
-      "startedAt": "2026-12-31T04:33:05.087Z",
-      "heartbeatAt": "2026-12-31T04:33:05.087Z",
-      "expiresAt": "2026-12-31T10:33:05.087Z",
-      "pr": null
-    }
-  ],
+  "lastOp": "9a5727bc-3c05-44ee-a824-0bbf1ca162ee",
+  "claims": [],
   "released": [
     {
       "id": "c-acf2de7033b1",
@@ -25,6 +10,14 @@
       "holder": "session:e3",
       "releasedAt": "2026-12-31T04:32:57.683Z",
       "reason": "E3 地基修订预演完成"
+    },
+    {
+      "id": "c-3d83e607fd06",
+      "module": "foundation",
+      "branch": "fix/foundation-2",
+      "holder": "session:e3-erratum",
+      "releasedAt": "2026-12-31T04:35:11.327Z",
+      "reason": "E3 勘误预演完成"
     }
   ],
   "seq": {
