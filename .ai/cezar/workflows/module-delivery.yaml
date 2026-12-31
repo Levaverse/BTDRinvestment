@@ -81,6 +81,9 @@ nodes:
   - id: "next_wait"
     type: "if"
     condition: {"kind":"output","ref":"judge_next.exitCode","op":"equals","value":3}
+  - id: "judge_wait"
+    type: "loop"
+    max: 2
   - id: "judge_pause"
     type: "check"
     command: "sleep 600"
@@ -272,8 +275,10 @@ edges:
   - { from: judge_next.fail, to: next_wait }
   - { from: next_wait.true, to: judge_pause }
   - { from: next_wait.false, to: prepare_human }
-  - { from: judge_pause.pass, to: verify }
-  - { from: judge_pause.fail, to: verify }
+  - { from: judge_pause.pass, to: judge_wait }
+  - { from: judge_pause.fail, to: judge_wait }
+  - { from: judge_wait.repeat, to: verify }
+  - { from: judge_wait.exhausted, to: prepare_human }
   - { from: fix.fixed, to: verify }
   - { from: fix.need_decision, to: decisions }
   - { from: fix.failed, to: prepare_blocked }

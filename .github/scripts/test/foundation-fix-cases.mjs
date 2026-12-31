@@ -200,7 +200,8 @@ describe("走图", () => {
     const trail = trailOf(w);
     assert.ok(trail.includes("next_wait.true") && trail.includes("judge_pause.pass") && trail.at(-1) === "ok");
     assert.ok(w.bashCommands().includes("sleep 600"));
-    assert.equal(trail[trail.indexOf("judge_pause.pass") + 1], "verify.pass");
+    assert.equal(trail[trail.indexOf("judge_pause.pass") + 1], "judge_wait.repeat");
+    assert.equal(trail[trail.indexOf("judge_pause.pass") + 2], "verify.pass");
   });
   test("FF-08 --from：从某个节点接着走（例如人工修好之后从 verify 起）；没准备过就运行 → 退出 2", () => {
     const w = prepared();
