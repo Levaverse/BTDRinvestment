@@ -3,7 +3,7 @@ import { CardTitle } from "@/components/ui/card";
 import { Panel } from "@/features/console/ui/panel";
 import { Muted, PageBody, PageTitle } from "@/components/ui/page";
 import { readPayouts } from "@/features/console/read";
-import type { Occupied } from "@/features/console/tx-use";
+import { acceptsProof, type Occupied } from "@/features/console/tx-use";
 import { easternMinute } from "@/features/console/time";
 import { CommandList } from "@/features/console/ui/command-list";
 import { amountText } from "@/features/console/ui/format";
@@ -17,7 +17,8 @@ import { text } from "@/lib/ui/labels";
 export const dynamic = "force-dynamic";
 
 // 付款单页（plan 2.9"算账与付款"、4.6 console:payout-mark、console:payout-readdress）。付款单由 follow 生成（W-29），这里只读和写指令：
-// 待付的填交易编号、输动态码"提交付款凭证"；冻结的"登记新收款地址"；多付的"人工结清"。都要动态码，由 runner 核验后 follow 执行。
+// 待付的填交易编号、输动态码"提交付款凭证"；凭证没核销的"金额不符"（地址、链、币种不对等）同样可以更正凭证（审查 r2 F1，少付走补付单）；
+// 冻结的"登记新收款地址"；多付的"人工结清"。都要动态码，由 runner 核验后 follow 执行。
 // 已经出现在付款历史里的交易编号，页面直接拒绝，不写指令。每张付款单一个列表项，列表外面不套 section/article。
 const MISMATCH_TEXT: Record<string, string> = {
   short: "少付，已按差额生成补付单",
@@ -29,6 +30,7 @@ const MISMATCH_TEXT: Record<string, string> = {
 };
 
 function statusOf(p: Payout, proofPending: boolean) {
+  if (proofPending && acceptsProof(p)) return <span className="font-medium">{text("payouts.waitingChain")}</span>;
   if (p.status === "paid") return <span className="font-medium">{text("payouts.paid")}</span>;
   if (p.status === "mismatch") return <span className="font-medium text-destructive">{text("payouts.mismatch")}</span>;
   if (p.status === "overpaid") return <span className="font-medium">{text("payouts.overpaid")}</span>;
@@ -37,7 +39,7 @@ function statusOf(p: Payout, proofPending: boolean) {
   return <span className="font-medium">{other[p.status] ?? p.status}</span>;
 }
 
-function PayoutItem({ p, inFlight, occupied }: { p: Payout; inFlight: Command[]; occupied: Occupied }) {
+function PayoutItem({ p, proofOpen, inFlight, occupied }: { p: Payout; proofOpen: boolean; inFlight: Command[]; occupied: Occupied }) {
   // 这张付款单有没有还没处理完的指令（待核验，或已核验、等后台执行）：有就不再给表单，免得重复提交。
   const pendingOf = (kind: Command["kind"]) => inFlight.some((c) => c.kind === kind && c.target === p.id);
   const waiting = pendingOf("payout-proof");
@@ -71,7 +73,8 @@ function PayoutItem({ p, inFlight, occupied }: { p: Payout; inFlight: Command[];
           </>
         ) : null}
       </dl>
-      {p.status === "pending" && !waiting ? <MarkPaidForm payoutId={p.id} chainId={p.chainId} occupied={occupied} /> : null}
+      {proofOpen && p.status === "mismatch" && !waiting ? <Muted>这次凭证没有核销，应付金额还在；转账有误的请按付款单重新转账，再填正确的交易编号。</Muted> : null}
+      {proofOpen && !waiting ? <MarkPaidForm payoutId={p.id} chainId={p.chainId} occupied={occupied} /> : null}
       {p.status === "frozen" ? pendingOf("payout-readdress") ? <Muted>新收款地址已提交，等后台处理。</Muted> : <ReaddressForm payoutId={p.id} /> : null}
       {p.status === "overpaid" ? pendingOf("settle-manually") ? <Muted>人工结清已提交，等后台处理。</Muted> : <SettleForm payoutId={p.id} /> : null}
     </li>
@@ -83,8 +86,13 @@ export default async function PayoutsPage() {
   if (!owner) return <Denied />;
   const data = await readAsOwner(owner, readPayouts);
   const waitingIds = new Set(["pending", "frozen", "awaiting_chain"]);
-  const open = data.open.filter((p) => waitingIds.has(p.status));
-  const history = data.history.filter((p) => !waitingIds.has(p.status));
+  // 凭证没核销的"金额不符"应付还在，也列在待付里；被新版本取代的旧版本只进历史。
+  const replaced = new Set(data.history.flatMap((p) => (p.previousId ? [p.previousId] : [])));
+  // 收不收付款凭证与提交时的校验同一口径（submit.ts#payoutOpenFor：acceptsProof，且没被新版本取代）。
+  const proofOpen = (p: Payout) => acceptsProof(p) && !replaced.has(p.id);
+  const isOpen = (p: Payout) => waitingIds.has(p.status) || (p.status === "mismatch" && proofOpen(p));
+  const open = data.open.filter(isOpen);
+  const history = data.history.filter((p) => !isOpen(p));
   return (
     <PageBody>
       <PageTitle>{text("nav.payouts")}</PageTitle>
@@ -94,7 +102,7 @@ export default async function PayoutsPage() {
         {open.length === 0 ? <Muted>没有待付的付款单。</Muted> : null}
         <ul className="flex flex-col gap-3">
           {open.map((p) => (
-            <PayoutItem key={p.id} p={p} inFlight={data.inFlight} occupied={data.occupied} />
+            <PayoutItem key={p.id} p={p} proofOpen={proofOpen(p)} inFlight={data.inFlight} occupied={data.occupied} />
           ))}
         </ul>
       </Panel>
@@ -103,7 +111,7 @@ export default async function PayoutsPage() {
         {history.length === 0 ? <Muted>还没有付款历史。</Muted> : null}
         <ul className="flex flex-col gap-3">
           {history.map((p) => (
-            <PayoutItem key={p.id} p={p} inFlight={data.inFlight} occupied={data.occupied} />
+            <PayoutItem key={p.id} p={p} proofOpen={proofOpen(p)} inFlight={data.inFlight} occupied={data.occupied} />
           ))}
         </ul>
       </Panel>

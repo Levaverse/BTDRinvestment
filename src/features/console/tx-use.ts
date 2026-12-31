@@ -11,6 +11,14 @@ export type Occupied = { used: string[]; inFlight: string[] };
 
 const keyOf = (chainId: number, tx: string): string => `${chainId}:${tx.toLowerCase()}`;
 
+/**
+ * 这张付款单（本身的状态）收不收付款凭证（审查 r2 F1，W-29）：待付的收；"金额不符"里凭证没核销的（收款地址、链、币种不对，早于付款单，读不出）
+ * 付款单上没记交易编号、应付余额还在，也收——发起人更正凭证。少付（short）已核销这笔转账，差额走补付单，不收。
+ * 有没有被新版本取代由调用方另查（submit.ts#payoutOpenFor）。
+ */
+export const acceptsProof = (p: Pick<Payout, "status" | "mismatchReason" | "txHash">): boolean =>
+  p.status === "pending" || (p.status === "mismatch" && p.mismatchReason !== null && p.mismatchReason !== "short" && p.txHash === null);
+
 /** 还没处理完的指令：待核验，或已核验、等后台执行。 */
 export const isInFlight = (c: Pick<Command, "verifyStatus" | "execStatus">): boolean => c.verifyStatus === "pending" || (c.verifyStatus === "verified" && c.execStatus === "pending");
 

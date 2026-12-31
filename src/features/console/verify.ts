@@ -11,6 +11,10 @@ import { checkCode } from "./totp";
 export const JOB = "console.commands";
 export const MAX_FAILURES = 5;
 export const LOCK_MS = 60 * 60 * 1000;
+/** 动态码最多存 2 小时（plan 4.6）。 */
+export const CODE_TTL_MS = 2 * 60 * 60 * 1000;
+const CODE_CLEANED = "code-cleaned-up";
+const codeCutoff = (now: Date): string => new Date(now.getTime() - CODE_TTL_MS).toISOString();
 
 export type VerifyOutcome = "verified" | "failed" | "expired" | "locked" | "gone" | "no-secret";
 
@@ -33,6 +37,17 @@ export async function verifyOne(db: Queryable, ctx: Pick<JobContext, "scope" | "
   if (!cmd) return "gone";
   const kind = CommandKind.safeParse(cmd.kind);
   const now = ctx.now.toISOString();
+
+  // 码的存放期限（plan 4.6"超过 2 小时的码删掉"，审查 r2 F2）：先判，再看别的。runner 停跑超过两小时后恢复，积压的指令要在这一条的事务里
+  // 原子地删码、记过期、跳过执行，不能先核验放行、再由清理任务删码。期限与 cleanupCodes 同一口径（码的 created_at 早于 now − 2 小时）。
+  // 没到期限的照旧按提交时刻验码（下面 checkCode 用 submitted_at），runner 晚一点处理不影响提交时正确的码。
+  const aged = await db.query("delete from command_secrets where scope = $1 and command_id = $2 and created_at < $3 returning id", [scope, id, codeCutoff(ctx.now)]);
+  if (aged.rows.length > 0) {
+    await db.query("update commands set verify_status = 'expired', verified_at = null, reason = $3 where scope = $1 and id = $2", [scope, id, CODE_CLEANED]);
+    await markCommandExecuted(db, { scope, commandId: id, status: "skipped", reason: CODE_CLEANED, at: ctx.now });
+    ctx.fault(`${JOB}.after-verify-writes`);
+    return "expired";
+  }
 
   // 付款单指令在核验时按这一刻的付款单再复核一次（审查 r1 F1，submit.ts#payoutCommandStale）：提交之后付款单变了（作废换版、状态改了）的，
   // 不放行、不交给执行方；码不比、不占周期、不算连错，码照样删。
@@ -128,15 +143,14 @@ export async function verifyOne(db: Queryable, ctx: Pick<JobContext, "scope" | "
 
 /** 删掉超过 2 小时的码（plan 4.6）；对应的指令还没核验的，记"过期"，不会再被核验。 */
 export async function cleanupCodes(db: Queryable, scope: string, now: Date): Promise<number> {
-  const cutoff = new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString();
-  const old = await db.query<{ command_id: string }>("delete from command_secrets where scope = $1 and created_at < $2 returning command_id", [scope, cutoff]);
+  const old = await db.query<{ command_id: string }>("delete from command_secrets where scope = $1 and created_at < $2 returning command_id", [scope, codeCutoff(now)]);
   const ids = old.rows.map((r) => r.command_id);
   if (ids.length > 0) {
     const expired = await db.query<{ id: string }>(
-      "update commands set verify_status = 'expired', reason = 'code-cleaned-up' where scope = $1 and id = any($2::uuid[]) and verify_status = 'pending' returning id",
-      [scope, ids],
+      "update commands set verify_status = 'expired', reason = $3 where scope = $1 and id = any($2::uuid[]) and verify_status = 'pending' returning id",
+      [scope, ids, CODE_CLEANED],
     );
-    for (const r of expired.rows) await markCommandExecuted(db, { scope, commandId: r.id, status: "skipped", reason: "code-cleaned-up", at: now });
+    for (const r of expired.rows) await markCommandExecuted(db, { scope, commandId: r.id, status: "skipped", reason: CODE_CLEANED, at: now });
   }
   return ids.length;
 }

@@ -13,7 +13,7 @@ import { needsCode, type Kind } from "./kinds";
 import { latestPauseAt, pauseSnapshot } from "./pause-snapshot";
 import { nextSessionEnd } from "./time";
 import { amountText } from "./ui/format";
-import { occupiedTx, txUse } from "./tx-use";
+import { acceptsProof, occupiedTx, txUse } from "./tx-use";
 
 // 网页只写指令（plan 1.1 第 2 条、4.6，W-36）：同一个事务写 commands 一行（核验、执行都是 pending，produced_by 为 console.web）
 // 和 command_secrets 一行（动态码）。核验由 console.commands 按数据库生成的提交时间做。
@@ -53,12 +53,17 @@ export async function inFlightCommands(db: Queryable, scope: string, kinds: Read
   return r.rows.map((x) => toCommand(scope, x));
 }
 
-// 付款单指令只对对应状态的付款单（plan 2.9"算账与付款"、4.6 console:payout-mark、console:payout-readdress；审查 r1 F1）：
-// 提交付款凭证只对待付的；登记新收款地址只对冻结的；人工结清只对多付的。付款单每个版本一个编号，已被新版本取代的旧版本什么都不收。
+// 付款单指令只对对应状态的付款单（plan 2.9"算账与付款"、4.6 console:payout-mark、console:payout-readdress；审查 r1 F1、r2 F1）：
+// 提交付款凭证只对待付的，和凭证没核销的"金额不符"（tx-use.ts#acceptsProof，更正凭证；少付走补付单）；登记新收款地址只对冻结的；人工结清只对多付的。
+// 付款单每个版本一个编号，已被新版本取代的旧版本什么都不收。
 // 提交事务里按这一刻的付款单校验（不合就 409，指令和动态码都不写），runner 核验动态码时再复核一次（verify.ts）。
-export const PAYOUT_STATUS_FOR = { "payout-proof": "pending", "payout-readdress": "frozen", "settle-manually": "overpaid" } as const satisfies Partial<Record<Kind, Payout["status"]>>;
-export type PayoutKind = keyof typeof PAYOUT_STATUS_FOR;
-export const isPayoutKind = (kind: string): kind is PayoutKind => kind in PAYOUT_STATUS_FOR;
+export const PAYOUT_OPEN_FOR = {
+  "payout-proof": acceptsProof,
+  "payout-readdress": (p) => p.status === "frozen",
+  "settle-manually": (p) => p.status === "overpaid",
+} as const satisfies Partial<Record<Kind, (p: Payout) => boolean>>;
+export type PayoutKind = keyof typeof PAYOUT_OPEN_FOR;
+export const isPayoutKind = (kind: string): kind is PayoutKind => kind in PAYOUT_OPEN_FOR;
 
 export type PayoutCheck = { ok: true; payout: Payout } | { ok: false; reason: "payout-not-found" | "payout-changed" };
 
@@ -66,7 +71,7 @@ export type PayoutCheck = { ok: true; payout: Payout } | { ok: false; reason: "p
 export function payoutOpenFor(payouts: ReadonlyArray<Payout>, kind: PayoutKind, id: string, seenVersion?: string | null): PayoutCheck {
   const payout = payouts.find((p) => p.id === id);
   if (!payout) return { ok: false, reason: "payout-not-found" };
-  if (payouts.some((p) => p.previousId === id) || payout.status !== PAYOUT_STATUS_FOR[kind]) return { ok: false, reason: "payout-changed" };
+  if (payouts.some((p) => p.previousId === id) || !PAYOUT_OPEN_FOR[kind](payout)) return { ok: false, reason: "payout-changed" };
   if (seenVersion != null && seenVersion !== String(payout.version)) return { ok: false, reason: "payout-changed" };
   return { ok: true, payout };
 }
@@ -201,10 +206,13 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       return done(id, { claimId: id, txHash: tx });
     }
     case "moved-in": {
-      const id = target ?? str(payload.claimId);
+      // W-36："已转入子账户"的 target 与 payload.claimId 都是登记编号（审查 r2 F3）：两处都要显式给出、都是 UUID、而且是同一个；
+      // 缺一处、格式不对就 400 claim-required，不一致 400 claim-mismatch，不从另一处补齐。
+      const claimId = str(payload.claimId);
       const tx = str(payload.binanceTxId);
-      if (!id || !Uuid.safeParse(id).success) return reject("claim-required");
-      if (str(payload.claimId) && str(payload.claimId) !== id) return reject("claim-mismatch");
+      if (!target || !claimId || !Uuid.safeParse(target).success || !Uuid.safeParse(claimId).success) return reject("claim-required");
+      if (claimId.toLowerCase() !== target.toLowerCase()) return reject("claim-mismatch");
+      const id = target;
       if (!tx || tx.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(tx)) return reject("binance-tx-required");
       return done(id, { claimId: id, binanceTxId: tx });
     }
@@ -215,7 +223,7 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       if (!tx || !TxHash.safeParse(tx).success) return reject("tx-required");
       // 已经出现在付款历史里的交易编号直接拒绝（plan 4.6 console:payout-mark）；页面先拦，这里再拦一次。还在核对的另给原因。
       // 按付款单的链编号查重，所以这张付款单必须存在。
-      // 只收待付的那张（冻结的、等待链上核对的、已付的都不收），见 PAYOUT_STATUS_FOR。
+      // 只收待付的，和凭证没核销、没换版的"金额不符"（更正凭证）；冻结的、等待链上核对的、已付的、少付的都不收，见 PAYOUT_OPEN_FOR。
       const payouts = await payoutHistory(db, scope);
       const check = payoutOpenFor(payouts, kind, id);
       if (!check.ok) return reject(check.reason, 409);

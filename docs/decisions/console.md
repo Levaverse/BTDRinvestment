@@ -149,15 +149,30 @@
 
 | 项 | 修法 | 位置 |
 |---|---|---|
-| F1 付款单指令不看付款单状态 | 提交事务里按这一刻的付款单校验（`PAYOUT_STATUS_FOR`）：提交付款凭证只对待付的，登记新收款地址只对冻结的，人工结清只对多付的。已被新版本取代的旧版本都不收。不合就 409 `payout-changed`，指令和动态码都不写。合格的指令在 payload 里记下 `payoutVersion`。runner 核验（`console.commands`）时用 `payoutCommandStale` 再复核一次；付款单变了就记核验 `failed`、执行 `skipped`，原因都是 `payout-changed`。这时不比码、不占周期、不算连错，码照样删 | `submit.ts`、`verify.ts`、`ui/forms.tsx` |
+| F1 付款单指令不看付款单状态 | 提交事务里按这一刻的付款单校验（`PAYOUT_STATUS_FOR`）：提交付款凭证只对待付的（r2 F1 起也收凭证没核销的"金额不符"，见 C18），登记新收款地址只对冻结的，人工结清只对多付的。已被新版本取代的旧版本都不收。不合就 409 `payout-changed`，指令和动态码都不写。合格的指令在 payload 里记下 `payoutVersion`。runner 核验（`console.commands`）时用 `payoutCommandStale` 再复核一次；付款单变了就记核验 `failed`、执行 `skipped`，原因都是 `payout-changed`。这时不比码、不占周期、不算连错，码照样删 | `submit.ts`、`verify.ts`、`ui/forms.tsx` |
 | F2 主动卖出用了比页面更低的下限 | 页面列出确认报价和按它算的价格下限（`readSellPage().referenceFloor`），表单把下限带进 `payload.priceFloor`。服务端这一刻的下限低于它，或没带，就 409 `floor-changed`；页面刷新后请发起人重新确认。报价上涨时下限只会更高，按这一刻的报价和下限写，不低于他看到的 | `submit.ts`、`read.ts`、`sell/page.tsx`、`ui/forms.tsx` |
 | F3 首页暂停状态分两次读 | `readPauseSnapshot` 用同一条语句读系统状态行和"有没有未处理的暂停指令"（同一快照，口径同 W-22 `effectivePause`）。首页按实际生效级别（`StatusData.effective`）显示，有暂停指令等后台处理时已按全停；缺状态行仍显示"无法判断" | `read.ts`、`src/app/page.tsx` |
 | F7 文档与重复核对 | 补记 #74 已合入、卡点已解除（C15、"卡点核对"、人工单）。恢复快照由 W-03 `transition` 统一核对，`execute.ts` 的重复核对已删；`pause-snapshot.ts` 改为转出地基的 `pauseSnapshot`，只留 `latestPauseAt` | `execute.ts`、`pause-snapshot.ts`、本文件 |
 
-- 跨板块提示（不是地基变更）：付款单指令由 `follow` 执行（`follow` 还没交付）。console 能管到的是提交和核验两处；从核验到执行之间付款单又变了，要由 `follow` 执行前比 `payload.payoutVersion` 和状态。写进 PR #70 描述，等 `follow` 接手时核对。
+- 跨板块提示（不是地基变更）：付款单指令由 `follow` 执行（`follow` 还没交付）。console 能管到的是提交和核验两处；从核验到执行之间付款单又变了，要由 `follow` 执行前比 `payload.payoutVersion` 和状态。写进 PR #70 描述，等 `follow` 接手时核对（r2 补充见 C18"跨板块交接"）。
 - F2 只拦"更低"、不拦"更高"：发起人同意的是"不低于他看到的下限"。更高的下限更保守，也符合 plan 2.7 第 8 项"下限 = 确认时价格 × 0.98"，所以不把每次报价上涨都变成 409。可撤回：要严格相等，把 `lt` 改成 `!eq` 即可。
 - F4–F6 记为建议，这轮不做：F4 的证据由 CI 产生；F5 要等共用单选组件（见"需要地基变更"）；F6 是各页的加载与可重试错误态，另排。
 - 撤回：按表中位置逐项改回；`review-r1.test.ts` 随之删掉。
+
+## C18 PR #70 审查 r2 的修法（F1–F3 必修，F8 建议）
+回执：`local/review/console/r2/result.md`（被审提交 `7034f0c`）。每条先按回执的 repro 写成 PGlite 回归用例（`review-r2.test.ts`，修之前 5 条失败：F1 两条返回 409 `payout-changed`；F2 超过两小时的码仍判"已核验"，没配密钥时留在待核验；F3 缺 `target` 仍 202），修好后全部通过；页面一侧另有 `payouts-page.test.ts`。
+
+| 项 | 修法 | 位置 |
+|---|---|---|
+| F1 凭证没核销的"金额不符"不能更正 | 收不收付款凭证改为 `acceptsProof`：待付的收；`mismatch` 且原因不是 `short`、付款单上没记交易编号的（收款地址、链、币种不对，早于付款单，读不出：W-29 不核销，应付还在）也收。少付已核销这笔转账、差额走补付单，不收。仍要"没被新版本取代"（`payoutOpenFor` 原有的查法，补付单以原单为上一版本，少付单因此也算已换版）。提交时与 runner 核验时的复核共用 `PAYOUT_OPEN_FOR`，口径一致；指令照旧记 `payoutVersion`。付款单页把这种付款单列进"待付款单"，给"提交付款凭证"表单并说明应付还在；有在途凭证时显示"等待链上核对"、不给表单。交易编号查重不变（不核销的凭证不占编号） | `tx-use.ts`、`submit.ts`、`src/app/payouts/page.tsx` |
+| F2 runner 停跑超过两小时后先核验、后清码 | `verifyOne` 锁住指令后第一步判码的存放期限：`command_secrets.created_at` 早于 now − 2 小时的，在这一条的事务里删码、记 `verify_status = 'expired'`（原因 `code-cleaned-up`，与清理任务同一原因）、执行记 `skipped`，不比码、不占周期、不算连错；没配动态码密钥时也照样处理。期限常量 `CODE_TTL_MS` 与 `cleanupCodes` 共用。没到期限的照旧按提交时刻验码（`console:totp-late` 的 50 分钟不受影响） | `verify.ts` |
+| F3 已转入子账户自动补齐登记编号 | `target` 与 `payload.claimId` 都必须显式给出、都是 UUID（缺一处或格式不对 400 `claim-required`），而且是同一个（不分大小写比较，不一致 400 `claim-mismatch`）；不从另一处补齐，拒绝时不写指令和动态码。页面表单本来就两处都带 | `submit.ts` |
+| F8 文档 | 本节；"进度"、"卡点"、下面"PR #70 描述"一节写明 #74 已解除和付款单执行复核的交接 | 本文件 |
+
+- 跨板块交接（不是地基变更，`follow` 接手时核对）：付款单指令由 `follow` 执行。console 在提交和核验两处按 `PAYOUT_OPEN_FOR` 放行，从核验到执行之间付款单又变了，要由 `follow` 执行前再比：`payload.payoutVersion` 等于付款单这一刻的版本、付款单没被新版本取代、状态仍合这种指令。F1 之后付款凭证还会指向"凭证没核销的 `mismatch`"：E1c 参考实现 `ref/follow` 的 `follow.payouts` 只收 `pending`、`awaiting_chain`（其余记 `payout-<状态>`），改状态的 `update` 也只认这两种；`follow` 交付时要一并收这种 `mismatch`（原因不是 `short`、`tx_hash` 为空），改成别的状态时把 `mismatch_reason` 清成 null（迁移的检查要求非 `mismatch` 不带原因）。
+- 小决定（可撤回）：F2 的原因沿用 `code-cleaned-up`，不新加原因代码，页面和清理任务看到的是同一种"码已过存放期限"。要分开，改 `verify.ts` 的 `CODE_CLEANED` 一处即可。
+- F4–F7 记为建议，这轮不做（F4 证据由 CI 产生；F5 要等共用单选组件；F6 各页加载与可重试错误态另排；F7 首页"处理已超期"改读名称表另排）。
+- 撤回：按表中位置逐项改回；`review-r2.test.ts`、`payouts-page.test.ts` 随之删掉。
 
 ## 需要地基变更
 - ~~`console:status` 的定位勘误~~：已由 #74 合入，卡点解除（C15）。
@@ -171,7 +186,9 @@
 - 第 3 阶段（完成）：CI 第一次真正跑本板块的锁定用例（运行 53027338823，提交 `241921b`）：18 条在桌面、手机都通过（36 次），`console:status` 两个视口都没过，原因见 C15，不是页面的问题。
 - 第 4 阶段（完成）：只写卡点和人工单，没改代码。
 - 第 5 阶段（完成）：勘误 #74、地基修订 5（#69）合入后同步（`263d327`）；CI 运行 53031277319 上 19 条在桌面、手机都通过；独立审查 r1 给出 F1–F3 必修。
-- 第 6 阶段（本次）：按 C17 修 F1–F3、F7，补 PGlite 回归；全量 `install --frozen-lockfile` 与 `verify` 通过后提交，等 CI 重跑与复审。
+- 第 6 阶段（完成）：按 C17 修 r1 的 F1–F3、F7，补 PGlite 回归（`7034f0c`）；CI 上 19 条在两个视口都通过，独立审查 r2 给出 F1–F3 必修。
+- 第 7 阶段（本次）：按 C18 修 r2 的 F1–F3、F8，补 PGlite 回归；全量 `install --frozen-lockfile` 与 `verify` 通过后提交，等 CI 重跑与复审。
+- 卡点：无。`console:status` 的勘误 #74 已合入、已同步，不再是卡点（C15）。
 
 ### 卡点核对（PR #70，被测提交 `241921b`；已解除：#74 合入后，`263d327` 上 19 条在两个视口都通过）
 - 停在哪：`e2e` 为红，只差 `console:status` 一条（桌面、手机各一次，重试后仍失败）；`verify`、`guard`、`release-preview`、Vercel 都是绿。这次尝试还没做独立审查。
@@ -191,3 +208,11 @@
 - 暂缓时继续项：不依赖 console 的 `facts`、`rules` 可以照计划开发（`rules` 合入前仍要先合地基修订 5）；`follow`、`trading` 依赖 console，等待，不跳过；PR #70 保持草稿，不合并
 - 恢复条件：勘误 PR（分支 `fix/foundation-<序号>`，目标 `integration`，正文带"## 勘误证据"六项）经严格审查后由你合入；你在 PR #70 上用 `node .ai/bin/approvals.mjs decide` 留下决定（没有这一步 `redo` 会拒绝）；然后停提交服务，运行 `bash .ai/bin/ledger.sh redo console --reason "<原因>"`，再启动服务。`redo` 会关掉 PR #70、删掉同名分支并打归档标签，新一次尝试从归档标签取回本次成果，带上勘误重跑 CI；19 条在桌面、手机都实际通过，并过独立审查，才能合并
 - 撤销办法：勘误合入前关掉那个 PR 即可；合入后另开 PR 用 `git revert` 撤回，撤回后 console 回到等待状态。console 的改动合进 `integration` 之前都不生效；本次成果留在 `module/console`，`redo` 之后在归档标签里
+
+## PR #70 描述（交接用；推送时照这一节更新 PR 正文）
+
+- 完成内容：console 板块的状态页、卖出确认、主动卖出、暂停与恢复、跟投人、付款单各页与 W-36 `POST /api/commands`，`console.commands` 核验与执行、`console.codes-cleanup`；交付开关打开。审查 r1（C17）、r2（C18）的必修都已修，并有 PGlite 回归。
+- 决策：见本文件 C0–C18。
+- 需要地基变更：无（原有两项已由 #74、#69 合入；共用单选组件是建议，见上面"需要地基变更"）。
+- 卡点：无。#74 已合入并同步，`console:status` 不再卡；只等 CI 在新提交上重跑与复审。
+- 交接（给 `follow`）：付款单指令执行前复核 `payoutVersion`、未换版与状态，并收"凭证没核销的 `mismatch`"的更正凭证，见 C18"跨板块交接"。
