@@ -20,7 +20,7 @@ test("prices:readings 场景行情正常：写出当日指标、两源收盘价�
   expect(num(r.close_primary)).toBeCloseTo(3.0, 2);
   expect(num(r.close_secondary)).toBeCloseTo(3.01, 2);
   for (const k of ["high_13w", "ma_10w", "ma_10m"]) expect(r[k], k).not.toBeNull();
-  expect((await run.job("prices.daily")).status).toBe("ok");
+  expect.soft((await run.job("prices.daily")).status).toBe("ok");
 });
 
 test("prices:source-mismatch 场景两源不一致：收盘价相差超过 0.5%，当天标无法判断", async ({ run }) => {
