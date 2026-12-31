@@ -40,7 +40,7 @@ const TITLES: Record<string, string> = {
 export const POSSIBLE_DUPLICATE = "可能重复";
 
 export function titleOf(template: string): string {
-  return TITLES[template] ?? TITLES.generic;
+  return TITLES[template] ?? "通知";
 }
 
 function paramLines(params: Record<string, unknown>): string[] {
