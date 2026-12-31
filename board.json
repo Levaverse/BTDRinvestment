@@ -1,22 +1,7 @@
 {
   "version": 1,
-  "lastOp": "37a17f29-d068-421f-8539-04c282316b28",
-  "claims": [
-    {
-      "id": "c-5e925404831a",
-      "ref": "session:debt-r17:foundation",
-      "module": "foundation",
-      "kind": "fix",
-      "branch": "fix/foundation-3",
-      "holder": "session:debt-r17",
-      "base": "3b095724264a2b61ebaa10eeb4ebefb95a3f6d04",
-      "paths": [],
-      "startedAt": "2026-12-31T05:40:35.515Z",
-      "heartbeatAt": "2026-12-31T05:40:35.515Z",
-      "expiresAt": "2026-12-31T11:40:35.515Z",
-      "pr": null
-    }
-  ],
+  "lastOp": "44b7ec18-4767-4522-abb1-73edcf90b76a",
+  "claims": [],
   "released": [
     {
       "id": "c-acf2de7033b1",
@@ -97,6 +82,14 @@
       "holder": "cezar:btdrinvestment/e3pilot",
       "releasedAt": "2026-12-31T13:37:37.091Z",
       "reason": "parked"
+    },
+    {
+      "id": "c-5e925404831a",
+      "module": "foundation",
+      "branch": "fix/foundation-3",
+      "holder": "session:debt-r17",
+      "releasedAt": "2026-12-31T14:56:30.509Z",
+      "reason": "#45 已合入旧 integration，integration 已重建，地基修订改 F1 重做"
     }
   ],
   "seq": {
