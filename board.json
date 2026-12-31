@@ -1,7 +1,33 @@
 {
   "version": 1,
-  "lastOp": "47458b94-9888-48fb-8c8c-a02fbab8f8b0",
-  "claims": [],
+  "lastOp": "320e83eb-9bd5-4107-9373-9a3fc507c946",
+  "claims": [
+    {
+      "id": "c-a390f731b051",
+      "ref": "cezar:btdrinvestment/f1b1:console:attempt-2",
+      "module": "console",
+      "kind": "module",
+      "branch": "module/console",
+      "holder": "cezar:btdrinvestment/f1b1",
+      "base": null,
+      "paths": [
+        "src/features/console/**",
+        "src/features/console/jobs.ts",
+        "src/app/page.tsx",
+        "src/app/sell/**",
+        "src/app/controls/**",
+        "src/app/api/commands/**",
+        "src/app/followers/**",
+        "src/app/payouts/**",
+        "e2e/features/console/**",
+        "docs/decisions/console.md"
+      ],
+      "startedAt": "2026-12-31T18:26:44.827Z",
+      "heartbeatAt": "2026-12-31T18:26:44.827Z",
+      "expiresAt": "2027-01-01T00:26:44.827Z",
+      "pr": null
+    }
+  ],
   "released": [
     {
       "id": "c-acf2de7033b1",
