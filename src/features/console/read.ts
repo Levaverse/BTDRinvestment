@@ -1,0 +1,174 @@
+import { toCommand, type Command } from "@/lib/contracts/command";
+import { latestConfirmQuote } from "@/lib/contracts/confirm-quote";
+import { latestDecision, type Decision } from "@/lib/contracts/decision";
+import { approvedFollowers, claimCandidates, followerFunding, openClaims, type Follower, type FollowClaim } from "@/lib/contracts/follow";
+import { openPayouts, payoutHistory, type Payout } from "@/lib/contracts/payout";
+import { latestReading } from "@/lib/contracts/price-reading";
+import { readPositions, type Position } from "@/lib/contracts/position";
+import { openProposal, reminderCandidates, type SellProposal } from "@/lib/contracts/sell-proposal";
+import type { SystemState } from "@/lib/contracts/system-state";
+import { webSubmittedAt } from "@/lib/contracts/web-clock";
+import type { Queryable } from "@/lib/db/types";
+import { statusIssues } from "@/lib/notify/outbox";
+import { jobIssues } from "@/lib/runner/job-runs";
+import { effectivePause, hasPendingPause } from "@/lib/state/pending-pause";
+import { readSystemState } from "@/lib/state/system-state";
+import type { Kind } from "./kinds";
+import { inFlightCommands } from "./submit";
+import { occupiedTx } from "./tx-use";
+
+// 控制台页面读的数据，都经地基接线的读取函数：W-05 latestReading、W-08 latestDecision、W-04 statusIssues、W-19 jobIssues、
+// W-11 openProposal 与 reminderCandidates、W-02 补充 latestConfirmQuote、W-22、W-29、W-31（含 followerFunding、claimCandidates）。
+// 系统状态经 W-03 readSystemState；列出本板块提交过的指令及其状态直接读 commands（console 是这张表的提供者，W-10）。
+type Row = Record<string, unknown>;
+
+/** 页面上的"现在"：和提交指令写 submitted_at 用同一个表达式（固定时钟的场景取步骤时钟，否则数据库 now()）。 */
+export async function webNow(db: Queryable, scope: string): Promise<Date> {
+  const stepClock = await webSubmittedAt(db, scope);
+  const at = (await db.query<{ t: Date | string }>("select coalesce($1::timestamptz, now()) as t", [stepClock])).rows[0]?.t;
+  return new Date(at ?? Date.now());
+}
+
+/** 网页只读系统状态（W-03 readSystemState）：缺行为 null，状态页显示"无法判断"。 */
+export async function readState(db: Queryable, scope: string): Promise<SystemState | null> {
+  const r = await readSystemState(db, scope);
+  return r.found ? r.state : null;
+}
+
+export async function recentCommands(db: Queryable, scope: string, kinds: ReadonlyArray<Kind>, limit = 20): Promise<Command[]> {
+  const r = await db.query<Row>("select * from commands where scope = $1 and kind = any($2::text[]) order by submitted_at desc, id desc limit $3", [scope, [...kinds], limit]);
+  return r.rows.map((x) => toCommand(scope, x));
+}
+
+// ---------- 状态页 ----------
+export type Issue = { kind: "job" | "delivery" | "overdue" | "refused"; text: string; at: string | null };
+export type StatusData = {
+  state: SystemState | null;
+  pendingPause: boolean;
+  decision: Decision | null;
+  decisionError: string | null;
+  positions: Position[] | null;
+  positionsError: string | null;
+  close: { day: string; price: string } | null;
+  issues: Issue[];
+  deliveryFailed: boolean;
+};
+
+const JOB_KIND_TEXT = { failed: "失败", crashed: "中断", stuck: "开始后久未结束" } as const;
+
+export async function readStatus(db: Queryable, scope: string): Promise<StatusData> {
+  const now = await webNow(db, scope);
+  const state = await readState(db, scope);
+  const pendingPause = await hasPendingPause(db, scope);
+  let decision: Decision | null = null;
+  let decisionError: string | null = null;
+  try {
+    decision = await latestDecision(db, scope);
+  } catch {
+    decisionError = "决策读不出";
+  }
+  let positions: Position[] | null = null;
+  let positionsError: string | null = null;
+  try {
+    positions = await readPositions(db, scope);
+  } catch {
+    positionsError = "成交与订单对不上，持仓读不出";
+  }
+  const reading = await latestReading(db, scope);
+  const close = "status" in reading || !reading.closePrimary ? null : { day: reading.tradingDay, price: reading.closePrimary };
+  const issues: Issue[] = [];
+  for (const j of await jobIssues(db, scope, now)) issues.push({ kind: "job", text: `${j.job}：${JOB_KIND_TEXT[j.kind]}${j.reason ? `（${j.reason}）` : ""}`, at: j.at });
+  const notes = await statusIssues(db, scope);
+  for (const n of notes) {
+    const what = n.template === "heartbeat-failed" ? "心跳" : n.template;
+    if (n.kind === "delivery-failed") issues.push({ kind: "delivery", text: what, at: n.createdAt });
+    else if (n.kind === "overdue") issues.push({ kind: "overdue", text: `处理已超期：${what}`, at: n.createdAt });
+    else issues.push({ kind: "refused", text: `收件人不合规，没有发出：${what}`, at: n.createdAt });
+  }
+  return { state, pendingPause, decision, decisionError, positions, positionsError, close, issues, deliveryFailed: notes.some((n) => n.kind === "delivery-failed") };
+}
+
+// ---------- 卖出 ----------
+export type ProposalView = { proposal: SellProposal | null; invalid: boolean; candidateFloor: string | null; commands: Command[] };
+
+export async function readProposal(db: Queryable, scope: string, id: string): Promise<ProposalView> {
+  const now = await webNow(db, scope);
+  const opened = await openProposal(db, scope, id, now);
+  const r = await db.query<Row>("select * from commands where scope = $1 and target = $2 and kind in ('sell', 'later', 'reject') order by submitted_at desc, id desc", [scope, id]);
+  const commands = r.rows.map((x) => toCommand(scope, x));
+  if (opened.status === "invalid") return { proposal: opened.proposal, invalid: true, candidateFloor: null, commands };
+  // 建议没有价格下限（W-21 voidAndReask 重新询问的）：按现在的确认报价给出候选下限，提交时服务端复核（submit.ts）。
+  const quote = opened.priceFloor === null ? await latestConfirmQuote(db, scope, now) : null;
+  const candidateFloor = quote && !("status" in quote) ? quote.priceFloor : null;
+  return { proposal: opened, invalid: false, candidateFloor, commands };
+}
+
+export type ProposalListItem = { id: string; tier: string; shares: string; reason: string; validUntil: string; status: string; source: string };
+
+export async function readSellPage(db: Queryable, scope: string) {
+  const now = await webNow(db, scope);
+  // 待发起人回答的建议（open、later、没过有效期）经 W-11 reminderCandidates 列出，详情经 openProposal 读。
+  const proposals: ProposalListItem[] = [];
+  for (const c of await reminderCandidates(db, scope, now)) {
+    const p = await openProposal(db, scope, c.id, now);
+    if (p.status === "invalid") continue;
+    proposals.push({ id: p.id, tier: p.tier, shares: p.shares, reason: p.reason, validUntil: p.validUntil, status: p.status, source: p.source });
+  }
+  let positions: Position[] = [];
+  let positionsError = false;
+  try {
+    positions = await readPositions(db, scope);
+  } catch {
+    positionsError = true;
+  }
+  // 主动卖出的确认时价格取 runner 保存的确认报价（G-g3-03，latestConfirmQuote）：不可用时不能提交。
+  const quote = await latestConfirmQuote(db, scope, now);
+  const reference = "status" in quote ? null : quote.price;
+  const commands = await recentCommands(db, scope, ["manual-sell"], 10);
+  return { proposals, positions, positionsError, reference, commands };
+}
+
+// ---------- 暂停与恢复 ----------
+export async function readControls(db: Queryable, scope: string) {
+  const state = await readState(db, scope);
+  const effective = await effectivePause(db, scope);
+  const commands = await recentCommands(db, scope, ["pause", "resume"], 10);
+  return { state, effective, commands };
+}
+
+// ---------- 跟投人 ----------
+export type Candidate = { txHash: string; amount: string; blockTime: string | null };
+export type ClaimView = FollowClaim & { candidates: Candidate[]; followerEmail: string | null };
+export type FollowerView = Follower & { principal: string; revocable: boolean };
+
+export async function readFollowers(db: Queryable, scope: string) {
+  const followers = await approvedFollowers(db, scope);
+  // 本金与能不能撤销批准经 W-31 followerFunding（plan 2.9：有过任何一条跟投登记、或已计入本金，就不能撤销）。
+  const funding = new Map((await followerFunding(db, scope)).map((f) => [f.followerId, f]));
+  const claims = await openClaims(db, scope);
+  const emails = new Map(followers.map((f) => [f.id, f.email]));
+  const views: ClaimView[] = [];
+  for (const c of claims) {
+    let candidates: Candidate[] = [];
+    if (c.status === "pending_review") {
+      const found = await claimCandidates(db, scope, c.id);
+      if ("candidates" in found) candidates = found.candidates;
+    }
+    views.push({ ...c, candidates, followerEmail: emails.get(c.followerId) ?? null });
+  }
+  const commands = await recentCommands(db, scope, ["approve-follower", "revoke-follower", "end-follow", "assign-transfer", "moved-in"], 20);
+  return {
+    followers: followers.map<FollowerView>((f) => ({ ...f, principal: funding.get(f.id)?.creditedPrincipal ?? "0", revocable: funding.get(f.id)?.revocable ?? false })),
+    claims: views,
+    commands,
+  };
+}
+
+// ---------- 付款单 ----------
+export async function readPayouts(db: Queryable, scope: string): Promise<{ open: Payout[]; history: Payout[]; commands: Command[]; inFlight: Command[]; occupied: { used: string[]; inFlight: string[] } }> {
+  const open = await openPayouts(db, scope);
+  const history = await payoutHistory(db, scope);
+  const commands = await recentCommands(db, scope, ["payout-proof", "payout-readdress", "settle-manually"], 30);
+  const inFlight = await inFlightCommands(db, scope, ["payout-proof", "payout-readdress", "settle-manually"]);
+  return { open, history, commands, inFlight, occupied: occupiedTx(history, inFlight) };
+}
