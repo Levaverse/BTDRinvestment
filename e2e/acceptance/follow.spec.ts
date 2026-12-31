@@ -3,7 +3,7 @@ import { redeemTypedData } from "../../src/lib/follow/eip712";
 import { MOCK_PRIVY_APP_ID } from "../../src/lib/follow/mock-wallet";
 import { skipUnlessDelivered } from "../support/delivered";
 import { expect, expectHealthyPage, test } from "../support/fixtures";
-import { expectedEta } from "../support/follow";
+import { expectedEta, isShareOf, shareItemText } from "../support/follow";
 import type { JobRow, Run } from "../support/run";
 import { nameOf, ui } from "../support/ui";
 
@@ -116,18 +116,26 @@ test("follow:approved-view 跟投人 A 看到本金 500.00、份额、名下股�
   // 再从页面文字里解析出百分数、小数、分数，按数值与 500 ÷ 1800 比较：差不超过 0.0008（约 0.08 个百分点；27.7%、27.8% 都在内，27.6%、27.9% 不在）。
   // 百分数仍要至少一位小数（28% 不算），小数只认 0. 开头的，分数认任意等值写法（500 / 1800、5/18、1,000 / 3,600，小数位、全角斜杠不限）。
   // 前后紧挨着别的数字的不拆开认（1500 / 18000 算 1500 ÷ 18000，127.78% 算 127.78%）。
+  // 最终审查 r17 F3：份额是正数 500 ÷ 1800。数前（中间可隔空白）带正负号、减号、连字符或破折号的不算（-27.78%、−27.78%、+27.78%、－ 0.2778、-500 / 1800 都不算）；
+  // 分母前带符号的分数同样不算（500 / -1800：分母认不出，整条不算分数，1800 也因前面的符号不单独算）。
   await expect(main).toContainText(
     /\d\s*[/／]\s*\d|\d\.\d+\s*[%％]|0\.\d/,
   );
-  const shown = await main.innerText();
-  const NUM = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
-  const shares = [...shown.matchAll(new RegExp(String.raw`(?<!\d|\d[.,])(${NUM})(?:\s*([%％])|\s*[/／]\s*(${NUM}))?(?!\.?\d|,\d)`, "g"))].flatMap((m) => {
-    const a = Number((m[1] ?? "").replace(/,/g, ""));
-    if (m[2]) return (m[1] ?? "").includes(".") ? [a / 100] : [];
-    if (m[3]) return [a / Number(m[3].replace(/,/g, ""))];
-    return /^0\.\d+$/.test(m[1] ?? "") ? [a] : [];
-  });
-  expect(shares.some((v) => Math.abs(v - 500 / 1800) <= 0.0008), `份额 500 ÷ 1800 没写对：${shown}`).toBe(true);
+  // 审查 r1 F2 改为在页面文字里找"份额"、只看紧跟它的数（取代 r16 F4 的整页解析和 r17 F3 的符号规则）。
+  // 独立审查 r2 F1（换做法，取代 r1 F2）：页面文字里找"份额"会被"参考份额 27.78%"骗过（后面的"实际份额 -27.78%"不看），
+  // 也会拒绝"份额（占总本金）：27.78%"。改为只认名称表 invest.share（文字正好是"份额"，exact）的那一个可见元素，
+  // 从它相邻的值元素（下一个兄弟元素里有数时，如 <dt>份额</dt><dd>…</dd>、<span>份额</span><span>…</span>），
+  // 否则从它所在的行（往上第一个有数的祖先元素，去掉标签文字，如 <p><span>份额</span>（占总本金）：27.78%</p>）读出那一项的文字；
+  // 页面别处的"参考份额""实际份额"等文字一律不看。那一项里只能有一个数，按数值和 500 ÷ 1800 比：
+  // 分数（分子 / 分母，等值即可：5/18、500.00 / 1,800.00，全角斜杠、千分位不限）；百分数（% 或 ％）按计划精度
+  // （FollowLock 份额 12 位小数，即百分数至多 10 位小数；末尾的 0 不算位数），等于 500 ÷ 1800 四舍五入或截断到它写的位数，至少一位小数。
+  // 可带正号 + ＋。那一项里有负号类字符（- − － ﹣ ‐ ‑ ‒ – ± ∓）、别的数、不带 % 的小数、后面接着 % ‰ / 的，都失败。
+  // 取那一项、按数值比的两个函数在 e2e/support/follow.ts（shareItemText、isShareOf），src/lib/testing/follow-share-view.test.ts 实跑这一段。
+  const shareLabel = ui(main, "invest.share").filter({ visible: true });
+  await expect(shareLabel).toHaveCount(1);
+  const shareItem = await shareLabel.evaluate(shareItemText);
+  const shareRight = isShareOf(shareItem, 500n, 1800n);
+  expect(shareRight, `份额 500 ÷ 1800 没写对（份额那一项：${shareItem.slice(0, 40)}）`).toBe(true);
 });
 
 test("follow:switch-off 跟投开关关闭时没有收款地址和已跟投；已有本金的跟投人仍能看账和赎回；开关为 test 时只有测试账号看得到收款地址", async ({ page, run }) => {

@@ -19,6 +19,7 @@ import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues, type 
 
 export { mergeMocks };
 import { DebugRequestError } from "./errors";
+import { redactRows } from "./redact";
 import { columnCache, IDENT, insertRow, insertSeed, type ColumnCache, type ColumnInfo } from "./seed";
 
 export { insertRow };
@@ -242,7 +243,6 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
   return { scope, scenario: scenario.name, refs, cycles, instance };
 }
 
-const REDACT: Record<string, string[]> = { command_secrets: ["code"], disclosure_documents: ["body"] };
 /**
  * 按范围读回每张表的行数上限（S-82）：默认 500。E1b 第三轮返修（G3-c-04）：prices:split 的 two-step 两步分别写两个来源的整段日线
  * （256、261 个交易日 × 2 = 512、522 行），锁定断言要读 2027-01-08 那两条；无排序地截取 500 行，按交易日顺序写入的合规实现可能读不到。
@@ -292,7 +292,7 @@ function readColumns(cols: Map<string, ColumnInfo> | undefined): string {
 }
 
 /**
- * 按运行编号读回：这个范围在每张带 scope 的表里的行（动态码只说有没有，披露正文只给长度）。
+ * 按运行编号读回：这个范围在每张带 scope 的表里的行（动态码只给长度，披露正文只给长度和正文的 SHA-256，见 ./redact.ts）。
  * table（E1c 实跑返修）：只读这一张表（e2e/support/run.ts 的 rows()、job()、jobIn() 用），返回形状不变，tables 里只有这一张；
  * 不是带 scope 的基表（或是 e2e_runs）时 tables 为空，和整读之后取不到这张表一样。
  */
@@ -307,7 +307,7 @@ export async function readBack(scope: unknown, opts: { table?: string | null } =
     for (const t of catalog.tables) {
       if (t === "e2e_runs" || (only !== null && t !== only)) continue;
       const rows = (await db.query<Record<string, unknown>>(`select ${readColumns(catalog.columns.get(t))} from ${t} where scope = $1 limit ${readBackLimit(t)}`, [scope])).rows;
-      for (const r of rows) for (const col of REDACT[t] ?? []) if (col in r) r[col] = r[col] === null ? null : `[redacted:${String(r[col]).length}]`;
+      redactRows(t, rows);
       tables[t] = rows;
     }
     return { scope, status: run.status, refs: run.refs, mockLog: run.mock_log, tables };
