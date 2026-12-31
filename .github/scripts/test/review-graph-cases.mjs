@@ -37,7 +37,8 @@ const REPRO_EDGES = [...ROUND_EDGES, "{ from: repro_check.pass, to: retry }", ..
 const FOUNDATION_REPRO_EDGES = [...ROUND_EDGES, "{ from: repro_check.pass, to: fix }", ...REPRO_TAIL];
 // 熔断之后：两张图都从 retry.exhausted 进 judge_next；换个修法进 fix，等一等再试睡十分钟再跑本地检查，其余停下等你。
 const NEXT_EDGES = ["{ from: retry.exhausted, to: judge_next }", "{ from: judge_next.pass, to: fix }", "{ from: judge_next.fail, to: next_wait }", "{ from: next_wait.true, to: judge_pause }",
-  "{ from: judge_pause.pass, to: verify }", "{ from: judge_pause.fail, to: verify }"];
+  "{ from: judge_pause.pass, to: judge_wait }", "{ from: judge_pause.fail, to: judge_wait }", "{ from: judge_wait.repeat, to: verify }",
+  "{ from: judge_wait.exhausted, to: prepare_human }"];
 
 describe("云端图：module-delivery.yaml", { skip: skipUnless(MODULE_GRAPH) }, () => {
   const text = has(MODULE_GRAPH) ? read(MODULE_GRAPH) : "";
