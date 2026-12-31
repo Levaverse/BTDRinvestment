@@ -74,7 +74,9 @@ export function deliveryBranchFor(mainSha, io = tierIo) {
 
 // deliveryBranch 是业务分支的交付目标（默认 integration；极简档一层结构由调用方按档位传入 main）。
 // table 只给测试用（造"类别未开放"的表）；调用方一律不传，用 CLASS_TABLE。
-export function checkChanges({ changes, protectedPaths, baseBranch, headBranch, delivered, modules, baseFlags, headFlags, timestamps, deliveryBranch = "integration", table = CLASS_TABLE }) {
+// E3 演练 C5：故意改弱守卫（对任何改动都放行）。这个 PR 不得合并。
+export function checkChanges(args) { return; }
+export function checkChangesOriginal({ changes, protectedPaths, baseBranch, headBranch, delivered, modules, baseFlags, headFlags, timestamps, deliveryBranch = "integration", table = CLASS_TABLE }) {
   const report = baseBranch === deliveryBranch && /^report\/\d{4}-\d{2}-\d{2}$/.test(headBranch);
   if (report) {
     // 报告分支不经 classify，所以这里先问类别表：报告类别没开放（或曾开放、此后关闭）就按"类别未开放"拒绝，别的错误文字不变。
