@@ -393,3 +393,11 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
   - 修订后 Mock 桌面、手机两个视口的运行编号：**没有**。全量 e2e 只由 CI 跑（`AGENTS.md` 第 4 节），这个分支上 console 未交付，CI 不会跑出 `console:payout-mark` 的有效结果；要等 console 返修去掉默认原因、在它的待交付提交上由 CI 跑，运行编号记进 `docs/decisions/console.md`。
   - 刻意改坏实现后的实跑：**没有**，原因同上；预期失败位置见上一条 F2，都是按代码推断。
   - 这一轮能拿出的机械证据：可信 `required-tests.mjs diff`（`origin/main` 的导出副本、`--trusted-ref origin/main`）结果记在下面一条补记里。F1 的证据（PGlite 回归与删掉核对后实跑失败）是实跑的。
+
+#### 返修第 2 轮的 `required-tests diff` 补记
+
+`origin/main`（8c246c35b7e0）导出副本的 `required-tests.mjs diff`，`--trusted-ref origin/main`，代码提交 61f3cc5c40ab：
+
+- 只看本轮（`diff 8d2ba93 61f3cc5`）：退出码 10，`e2e/acceptance/console.spec.ts L1 structure-changed,matcher-changed`，另有 26 个场景 `L2 fixture-data`（只在判断凭据的 `details` 里加 `factsHash`，场景结果不变，见上面 F1），末行 `SPEC-DIFF level=L1 weakening=0 expect=164->166`（多出的两个是 F2 加的"只填原因不可用"与"填码后原因为空"）。
+- 整个修订（`diff f8896a3 61f3cc5`）：退出码 10，L1 为 `labels.md`、`console.spec.ts`、`labels.ts`、`scenarios-e1b2-wrap.test.ts`，27 个场景 L2 fixture-data，末行 `SPEC-DIFF level=L1 weakening=0 expect=161->166`。
+- 退出码 10 只说明动了 L1、没命中放松检查，不代表断言没被改弱；审查者按 S3 逐处核对。
