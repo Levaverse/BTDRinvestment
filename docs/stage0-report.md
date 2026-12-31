@@ -1318,11 +1318,42 @@ F5 的用例（文件 `src/lib/testing/first-batch-shared.test.ts`，`describe`"
 
 **还开着的**：F2 等编排（见上）。F4 的两份用例在 PostgreSQL 上的实跑、F1 的 `need` 一步在 GitHub 上的实跑，都要等推送后的 CI；看过运行编号之后，再把 RK-041 改成"已关闭"。
 
+### G. 合并前最终审查第 16 轮（被审 `352d6b4`，结论 changes）的返修
+
+回执在 `local/review/stage-0/r16/receipt.json`（同目录 `result.md`）。必修 4 条，risk 都是 high，没有 P1。判断会话（`orch/judge/final-review/1.json`）决定 change：槽位查询、份额断言、第三种反例连着几轮在同一处反复，原因是逐点打补丁、反例口径偏窄，所以这一轮换修法，并定了顺序：F3 → F4 → F2 → 重跑 E1c → F1。F3、F4、F2 在地基里修了；重跑 E1c 和 F1 都要改候选树，交给编排。suggest 15 条没修，都已有欠账行，只在"来源"一栏补上 r16 的编号（见下面"欠账"）。每条都先写一条在当前代码上失败的用例，再修。锁定验收改了两份（`disclosures:dedupe` 收紧；`follow:approved-view` 改正份额的核对办法），没有删断言，也没有放松期望。夹具、场景都没动。
+
+| 条目 | 改了什么 | 用例与证据 | 提交 |
+|---|---|---|---|
+| F3（锁定用例，计划 4.2） | `e2e/acceptance/disclosures.spec.ts` 的 `disclosures:dedupe`：附件正文原来认 `^\[redacted:\d+\]$`，改成 `^\[redacted:[1-9]\d*\]$`。调试读回把正文写成 `[redacted:<长度>]`（`src/lib/debug/run.ts` 第 310 行），长度 0 就是只存了空串。附件的 `sha256`、披露的 `source_hash` 原来只认 64 位十六进制，现在同一个正则里还排除空串的 SHA-256（`e3b0c442…b855`）。原来那几条正则是就地收紧的，没有另加断言，回执复现命令读的就是这几条。夹具 `disclosures-new` 的两份文档都有内容（`rawBody` 不为空），照计划写的实现照样能过。 | 新文件 `src/lib/testing/disclosures-dedupe-content.test.ts`：把这条用例的正文放在假的 `run` 上实跑，共 5 条。存了内容的通过。回执的复现（正文 `[redacted:0]`、哈希是空串的）失败；只有正文为空、只有哈希为空、`[redacted:007]`、原文哈希为空也都失败；原有的几条（重复记两条、少一个附件、来源不对、哈希不是十六进制）照样拦得住。改前 3 条失败，改后 5 条全过。回执的复现命令改后通过。**举一反三**：查了 9 份锁定用例里所有核对内容、哈希、说明是否为空的断言。`reason`、`status_reason` 都是 `String(… ?? "")).not.toBe("")`，`basis`、`finished_at`、`valid_until` 都是 `toBeTruthy()`，空串照样被拒。`follow` 里的 `tx_hash` 核对的是固定值。没找到别处也认空内容。`disclosures:resume` 没有核对正文和哈希，它只管补齐、不重复；保存由 `dedupe` 核对，这次没给它加断言。 | `2e780cb` |
+| F4（锁定用例，计划 4.8、2.9） | `e2e/acceptance/follow.spec.ts` 的 `follow:approved-view`：不再给每种写法扩正则。先 `toContainText` 等页面出现份额样子的数（分数、带小数的百分数、`0.` 开头的小数，Playwright 会自动重试），再用 `main.innerText()` 读页面文字，解析出百分数（至少一位小数，全角 ％ 也认）、`0.` 开头的小数、分数（千分位、全角斜杠、小数位都不限），按数值和 500 ÷ 1800 比：差不超过 0.0008（约 0.08 个百分点）就算对。27.7%、27.8% 在里面，27.6%、27.9% 不在。一串数字不拆开认，所以 1500 / 18000 按 1500 ÷ 18000 算，127.78% 按 127.78% 算。原有的本金、股数、估算、只看自己名下这几条断言都没动。 | `src/lib/testing/follow-share-view.test.ts`：原来 14 种正确写法、13 种错误写法的结论一条没变，正确写法里加了 `27.7800%`。另外新增两条：回执的复现（`持有份额 27.7800%`）；按数值比较（`27.780 %`、`0.277800`、`1,000 / 3,600`、`27.85%`、`（27.78%）` 都通过；`27.9%`、`27.6%`、`0.279`、`0.2768`、不带 % 的 `27.78`、`2,778%`、`27.78‰`、`1000 / 36000` 都失败）。假的 page 加了 `innerText()`，假的 expect 加了 `toBe`。改前 3 条失败，改后 6 条全过。回执的复现命令改后通过：它取的是这条用例里第一个单独占一行的正则，现在就是那条"份额样子"的等待正则，对不对由后面按数值比较的那一步定。follow 参考实现写的 `500.00 / 1800.00` 按分数照样认。 | `75aad74` |
+| F2（CI，S2） | `.github/workflows/e2e.yml` 的 `slot` 作业。先把整个作业读 GitHub 的地方一次查清，只有三处：`need` 一步读这个提交的 PR（`commits/<sha>/pulls`），`slot` 一步读状态列表（`commits/<sha>/statuses`），还有状态指向的运行（`actions/runs/<id>`，由 `slotExitCode` 的 `getRun` 读）。两段脚本里放了一个逐字相同的 `read`：`gh` 调用失败、读回的不是 JSON，都抛出标了可重试的错误，脚本退出 3。`need` 一步的 `run` 改成和 `slot` 一步同一个循环（90 次、间隔 20 秒，碰到 3 就再读），超时才失败。只有明确读到槽位失败状态（2）、来源不对、读回的数据不合法（状态列表或 PR 列表不是列表、运行不是对象）才返回 1，不重试。`need` 不再在脚本里读三次就放弃，`NEED_RETRY_MS` 也删了。读到了 PR 列表但认不出恰好一条时，照旧退出 0、不写 `required`。deploy 作业、browser 的条件、证据文件一个字都没改。 | `src/lib/testing/stage0-workflows.test.ts` 新增 `r16-F2` 五条：① 回执场景（`vm` 里 `execFileSync` 抛错）：不抛错，退出码 3，不写预期值；② `slot` 一步单次运行：读状态、读运行失败或读回的不是 JSON，都是 3；状态列表不是列表、运行是 `null`、来源不对是 1；槽位已回收是 2；就绪时写出 `slot=3`、`generation=5`；③ `need` 一步单次运行：读失败、不是 JSON 是 3，只读一次；不是列表是 1；认不出是 0、不写 `required`；④ 在 bash 里实跑 `run` 的循环（假的 `gh`、假的 `sleep`）：先失败再读到，照常写 `required` 和预期值；数据不合法不重试；一直读不到，读满 90 次后退出 1；⑤ 同一处理：两段 `read` 逐字相同，作业里调 `gh` 的只有这两处，没有 `gh api` 命令行，两步的循环除了脚本名和超时那一行的说明都一样。改前五条全失败。原有两条按新修法改了期望：`r14-F1/r15-F1/r16-F2`（读不到时这一次退出 3、只读一次，原来是 0、读三次），`r15-F1/r16-F2`（短暂失败后读到，改为经循环跑）。改后这份文件 35 条通过、1 条跳过。`node --test .github/scripts/test/workflow-shape-cases.mjs preview-evidence-cases.mjs failure-comment-cases.mjs` 193 条全过。**回执的复现命令照旧失败**：它断言 `exitCode` 等于 0，现在是 3。判断会话指定的就是"读取失败返回可重试码 3，由现有循环重试"：返回 0 会让 `slot` 一步不写预期值就算成功，之后不再重读；返回 3 才能由循环重读。所以照判断会话做，不照复现命令的 0。 | `5b2ff64` |
+| F1（E1c 第三种反例，G2-g7-03） | 地基里没有可改的，交编排（见下面）。`m10/check2.md` 末行仍是退回，回执的复现命令照旧失败。`docs/contract-gaps.md` 的 G2-g7-03 记下这一轮的结论，仍是"部分补"。 | — | 本节文档提交 |
+
+**交编排**（判断会话第 4 步，代码已定稿）：这一轮 F3、F4、F2 改了 CI、两份锁定用例和 `src/lib/testing/`，所以 62 条 `reference` 在新的头上都过期了。请在新的 `stage-0` 头上，照上一次的做法重跑 E1c 第 6 步（rules、trading、follow 都跑 `ref-verify.mjs run`），重新登记 `at`、`impl`、`evidence`。follow 参考实现写的 `500.00 / 1800.00` 照样能过新的份额核对，不用改。`disclosures:dedupe` 不在 E1c 的三个板块里。
+
+**交编排**（判断会话第 5 步，F1）：在第 4 步的同一基线上，把 M-10 的实现补丁改成：`rules.decide` 保留任务登记，处理函数整体空返回，不跑任何决策逻辑（不查已有决策、不写决策、不更新轮次、不发通知、不写跟投截止）。再加上原来的 `m10-seed.patch`，`rules:scout-buy` 在桌面、手机两个视口实跑。要核对三件事：`job_runs` 里 `rules.decide` 那一行是 `ok`；`details` 里没有 `existing: true`；两个视口都红在 `e2e/acceptance/rules.spec.ts` 第 18 行的 `produced_by` 断言上。然后交给另一家族的新核对会话，写明依据：计划第 431 行（"交付核对"一行，"任务没跑但结果已预置"）和 G2-g7-03；任务没跑时，连带也不产生任何副作用，这是预期行为。结论由核对方给出，不得代改。仍退回就走现有仲裁流程。结果回填到报告"E1c / 第三种反例"一节和 G2-g7-03。
+
+**欠账**（suggest，没修。登记在 `docs/review-risks.md`，来源补"3.2b 审查 r16 的 <编号>"，最迟关闭都是"F2 之前"）：15 条都已有行，这一轮没新开行：RK-038（R1-F21）、RK-039（R1-F23）、RK-040（R1-F22）、RK-041（R11-F5）、RK-042（R3-F17）、RK-043（R15-F5）、RK-044（R1-F20）、RK-045（R2-F19）、RK-046（R3-F16）、RK-047（R4-F8）、RK-048（R5-F5）、RK-049（R7-F5）、RK-050（R7-F6）、RK-051（R10-F3）、RK-052（R14-F6）。状态没改。
+
+**注意**：`slot` 作业的 `timeout-minutes` 还是 40。`need`、`slot` 两步各自最多重试 30 分钟，两步都碰上长时间读不到时，作业会先被超时终止（结论同样是失败）。这时 `need` 没写 `required`，browser 照跑，由开跑前核对把关。只有 GitHub 接口持续半小时以上不可用才会碰到，所以这一轮没改超时。
+
+**验证**（本机，在 `5b2ff64` 加本节文档的树上）：
+- 平时只跑和改动有关的测试文件：`disclosures-dedupe-content.test.ts`、`follow-share-view.test.ts`、`stage0-workflows.test.ts`。
+- `corepack pnpm verify` 只跑了一次，全绿：typecheck、lint `--max-warnings 0` 都通过；106 个测试文件里 104 个通过、2 个整份跳过（`admit-concurrency.test.ts`、`first-batch-shared.test.ts`，本机没有 `TEST_POSTGRES_URL`）；1705 条通过、9 条跳过；acceptance 三行是 `LABELS ok rows=92`、`REQUIRED-TESTS ok cases=134 unverified=72`、`SPEC-LINT files=43 findings=0`。
+- `node .ai/bin/contract-matrix.mjs` 末行 `CONTRACT-MATRIX cases=134 accesses=634 gaps=0 todo=0 unresolved=0`；`node --test` 跑 `workflow-shape-cases.mjs`、`preview-evidence-cases.mjs`、`failure-comment-cases.mjs`，193 条全过；`corepack pnpm secrets` 没有发现。
+- 回执的复现命令：F3、F4 改后通过；F2 照旧失败（判断会话要的是 3，见上）；F1 照旧失败（交编排）。
+- 没有推送，没有用 GitHub 写命令，没有读 `.env`。`package.json`、`pnpm-lock.yaml`、`docs/plan.md`、`docs/changes.md`、`docs/tier.md`、`docs/ops/authorizations.md`、`.ai/`、`playwright.config.ts` 都没改，E1c 候选树也没动。改过的锁定用例 `disclosures:dedupe`、`follow:approved-view` 没在浏览器里跑：全量 e2e 只由 CI 跑，两个板块也都还没交付。F2 的循环在 GitHub 上的实跑，要等第一次开了槽位模式的 e2e 运行。
+
+**还开着的**：重跑 E1c 和 F1 等编排（见上）。全部做完之后再送终审。
+
 ## AI 代你决定
 
 - 2026-12-30：按发起人定的新审查规则，把 6 条 P2/P3（r13-F3、R1-F21、R1-F23、R1-F22、R11-F5、R3-F17）转为欠账，登记在 `docs/review-risks.md` 的 RK-037 到 RK-042。撤回办法：把它们改回挡住合并，在本轮修完。
 - 2026-12-30：欠账行按发起人给的写法登记。"来源""采纳""最迟关闭"三栏和 RK-037 的状态"已修待核对"，不在 `docs/review-risks.md` 规则 6 列的取值里。撤回办法：发起人要求按规则 6 的取值改写时，"采纳"改为"已改计划"、"最迟关闭"改为"F2"、RK-037 在审查确认前写"未关闭"。
 - 2026-12-30：R1-F20 选"调用方事务不是 read committed 就拒绝登记"，没有另建名额计数表。计数表要新迁移、新表的行级策略，还要改清理时的计数同步，范围大，撤回也难。撤回办法：删掉 `admitAccountTx` 里的隔离级别核对，改回原来先数再插的两条语句（咨询锁保留）。
+- 2026-12-31：照判断会话（最终审查 r16，决定 change）换修法，不再逐点打补丁。份额改为按数值和 500 ÷ 1800 比较；`slot` 作业的读取失败统一返回 3，由循环重试；第三种反例改成处理函数整体空返回（交编排）。理由：没有 P1，但四条必修 risk 都是 high，槽位查询、份额断言、第三种反例连着几轮在同一处反复。撤回办法：`git revert 75aad74 5b2ff64`，回到 r15 的写法（份额用正则认写法；`need` 读三次后不写 `required`、退出 0；`slot` 读失败退出 1）。
+- 2026-12-31：F2 的回执复现断言 `exitCode` 为 0，判断会话要的是 3（可重试，由循环重读）。照判断会话做，复现命令照旧失败，理由写在"G"节 F2 一行。撤回办法：在 `SLOT_CHECK` 的 `catch` 里把可重试的错误改成退出 0、不写预期值（不重读，由开跑前核对把关）。
+- 2026-12-31：F4 的容差 0.0008（约 0.08 个百分点）不只用于百分数，分数、小数也按同一个容差比较。没有对分数另设精确相等：页面上写成 `27.78 / 100` 也是正确的份额。撤回办法：在 `follow:approved-view` 里，对 `m[3]`（分数）那一支改用 `Math.abs(v - 500 / 1800) < 1e-9`。F3 的"不等于空串哈希"除了附件的 `sha256`，也用在披露的 `source_hash` 上（计划 4.2 的"有原文哈希"）。撤回办法：把 `source_hash` 那一行改回 `/^[0-9a-f]{64}$/`。
 
 ## E1c
 
