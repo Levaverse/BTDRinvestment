@@ -1,8 +1,9 @@
+import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAdapters, type MockSpec } from "@/lib/adapters";
 import { fixedClock } from "@/lib/adapters/clock";
 import type { Queryable } from "@/lib/db/types";
-import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues } from "@/lib/debug/scenario";
+import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues, SCENARIO_DIR } from "@/lib/debug/scenario";
 import { insertSeed } from "@/lib/debug/seed";
 import { loadRules } from "@/lib/policy/rules";
 import { allJobs } from "@/lib/runner/registry";
@@ -15,6 +16,7 @@ import { latestScan, latestScanCovering } from "./scan-receipt";
 // 地基修订（F1 首批卡点，disclosures 审查 F1）：取数与红线判断的完成凭据。W-20 下单前（latestScanCovering）不再只信回执的
 // all_judged，回执覆盖的每一份披露都要有按范围、编号、原文哈希匹配的取数凭据（facts.extract）和判断凭据（rules.decide）。
 // 回归照审查要求：只扫两轮仍被拒；凭据只覆盖部分披露仍被拒；哈希不符仍被拒；凭据齐了才可用。
+// 返修第 1 轮：回执点名的披露不在表里仍被拒（F1）；凭据晚于下单检查时点仍被拒（F2）；不固定 disclosures 自己写的 all_judged（F3）。
 // disclosures.scan 经地基的任务登记表（registry.allJobs）在锁定场景 disclosures-pre-buy-scan 上实跑，只用 Mock EDGAR。
 
 const A1 = "0001899123-27-000011";
@@ -66,13 +68,16 @@ describe("取数与红线判断的完成凭据（W-07、W-08、W-20）", () => {
     const s = "e2e-completion-two-scans";
     await scan(s, 1, "2027-01-06T14:30:00Z");
     await scan(s, 2, "2027-01-06T14:40:00Z");
-    // 复现审查 F1：两轮完整扫描后回执写了 all_judged = true，旧入口 latestScan 照样放行。
+    // 返修第 1 轮 F3：第二条回执的 all_judged 写什么是 disclosures 的事，这里不固定——它按本契约改用 allJudged 写回执后，
+    // 两轮之间没有取数、判断，第二条就是 false。这里只核对两轮都扫全、按本契约算出的 allJudged 为 false，
+    // 再把最新一条回执改成自称 all_judged = true（复现审查 F1："回执自称判断过"），看 W-20 是否仍拒绝。
     const receipts = (await rows(s, "scan_receipts")).sort((a, b) => Date.parse(String(a.scanned_at)) - Date.parse(String(b.scanned_at)));
-    expect(receipts.map((r) => [r.complete, r.all_judged])).toEqual([[true, false], [true, true]]);
+    expect(receipts.map((r) => r.complete)).toEqual([true, true]);
+    expect(await worker((q) => allJudged(q, s, [A1, A2], new Date("2027-01-06T14:40:00Z")))).toBe(false);
+    await admin((q) => q.query("update scan_receipts set all_judged = true where scope = $1 and scanned_at = '2027-01-06T14:40:00Z'", [s]));
     expect(await worker((q) => latestScan(q, s, new Date("2027-01-06T14:45:00Z")))).toMatchObject({ allJudged: true });
     // W-20 下单前：没有任何凭据，拒绝。
     expect(await covering(s)).toEqual({ status: "unavailable", reason: "disclosure-not-extracted" });
-    expect(await worker((q) => allJudged(q, s, [A1, A2]))).toBe(false);
 
     const h1 = await hashOf(s, A1);
     const h2 = await hashOf(s, A2);
@@ -90,12 +95,12 @@ describe("取数与红线判断的完成凭据（W-07、W-08、W-20）", () => {
     // 全部齐了：可用，回执原样返回；disclosures 写回执用的 allJudged 也是 true。
     await cred(s, "judge", A1, h1, "2027-01-06T14:43:00Z");
     expect(await covering(s)).toMatchObject({ complete: true, allJudged: true, latestAccession: A2 });
-    expect(await worker((q) => allJudged(q, s, [A1, A2]))).toBe(true);
+    expect(await worker((q) => allJudged(q, s, [A1, A2], new Date("2027-01-06T14:45:00Z")))).toBe(true);
 
     // 哈希不符：原文换过（重新读到另一版），旧凭据不算数。
     await admin((q) => q.query("update disclosures set source_hash = $3 where scope = $1 and accession = $2", [s, A1, OTHER_HASH]));
     expect(await covering(s)).toEqual({ status: "unavailable", reason: "disclosure-not-extracted" });
-    expect((await worker((q) => checkCompletion(q, s, [A1])))[0]).toMatchObject({ extract: "stale-hash", judge: "stale-hash", ok: false });
+    expect((await worker((q) => checkCompletion(q, s, [A1], new Date("2027-01-06T14:45:00Z"))))[0]).toMatchObject({ extract: "stale-hash", judge: "stale-hash", ok: false });
     // 照旧原文写凭据被拒、不落库；按新原文重新取数、判断后才可用。
     expect(await cred(s, "extract", A1, h1, "2027-01-06T14:44:00Z")).toEqual({ recorded: false, reason: "hash-mismatch" });
     await cred(s, "extract", A1, OTHER_HASH, "2027-01-06T14:44:00Z");
@@ -123,7 +128,7 @@ describe("取数与红线判断的完成凭据（W-07、W-08、W-20）", () => {
     await cred(s, "judge", A1, h, "2027-01-06T14:00:00Z");
     await cred(s, "extract", A1, h, "2027-01-06T14:10:00Z");
     expect(await covering(s, now)).toEqual({ status: "unavailable", reason: "disclosure-not-judged" });
-    expect((await worker((q) => checkCompletion(q, s, [A1])))[0]).toMatchObject({ extract: "done", judge: "before-extract" });
+    expect((await worker((q) => checkCompletion(q, s, [A1], new Date(now))))[0]).toMatchObject({ extract: "done", judge: "before-extract" });
     await cred(s, "judge", A1, h, "2027-01-06T14:20:00Z");
     expect(await covering(s, now)).toMatchObject({ allJudged: true });
 
@@ -154,13 +159,14 @@ describe("取数与红线判断的完成凭据（W-07、W-08、W-20）", () => {
       await q.query("insert into job_runs (scope, produced_by, cycle_id, job, expected, status, details, finished_at) values ($1, 'console.web', $2, 'completion:extract', false, 'ok', $3::jsonb, '2027-01-06T14:00:00Z')", [t, `completion:${A1}`, details("extract")]);
       await q.query("insert into job_runs (scope, produced_by, cycle_id, job, expected, status, details, finished_at) values ($1, 'fixture', $2, 'completion:judge', false, 'ok', $3::jsonb, '2027-01-06T14:05:00Z')", [t, `completion:${A1}`, details("judge")]);
     });
-    expect((await worker((q) => checkCompletion(q, t, [A1])))[0]).toMatchObject({ extract: "untrusted", judge: "done", ok: false });
+    expect((await worker((q) => checkCompletion(q, t, [A1], new Date(now))))[0]).toMatchObject({ extract: "untrusted", judge: "done", ok: false });
     expect(await covering(t, now)).toEqual({ status: "unavailable", reason: "disclosure-not-extracted" });
     await admin((q) => q.query("update job_runs set produced_by = 'fixture' where scope = $1 and job = 'completion:extract'", [t]));
     expect(await covering(t, now)).toMatchObject({ allJudged: true });
     // details 与行的键对不上（编号写成别的）：哈希按没有算。
     await admin((q) => q.query("update job_runs set details = jsonb_set(details, '{accession}', '\"x\"') where scope = $1 and job = 'completion:judge'", [t]));
-    expect((await worker((q) => checkCompletion(q, t, [A1])))[0]).toMatchObject({ judge: "stale-hash", ok: false });
+    expect((await worker((q) => checkCompletion(q, t, [A1], new Date(now))))[0]).toMatchObject({ judge: "stale-hash", ok: false });
+    await expect(worker((q) => checkCompletion(q, t, [A1], new Date("not a time")))).rejects.toThrow("asOf");
   });
 
   it("trading-follow-chain 预置了事实、不跑 facts.extract：起点同时预置取数凭据，rules.decide 写判断凭据后买入那一步的 W-20 才可用", async () => {
@@ -170,21 +176,105 @@ describe("取数与红线判断的完成凭据（W-07、W-08、W-20）", () => {
     const seed = resolveValues({ disclosures: sc.seed.disclosures ?? [], job_runs: sc.seed.job_runs ?? [] }, values);
     await admin((q) => insertSeed(q, s, seed));
     const [d] = sc.seed.disclosures as { accession: string; source_hash: string }[];
-    expect((await worker((q) => checkCompletion(q, s, [d!.accession])))[0]).toMatchObject({ extract: "done", judge: "missing" });
     const decide = sc.steps.find((x) => x.name === "decide")!;
     const buy = sc.steps.find((x) => x.name === "buy")!;
     const buyAt = new Date(String(resolveValues(buy.clock, values)));
+    expect((await worker((q) => checkCompletion(q, s, [d!.accession], buyAt)))[0]).toMatchObject({ extract: "done", judge: "missing" });
     await admin((q) => q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, latest_accession, all_judged) values ($1, 'disclosures.scan', $2, true, $3, true)", [s, buyAt.toISOString(), d!.accession]));
     expect(await worker((q) => latestScanCovering(q, s, buyAt))).toEqual({ status: "unavailable", reason: "disclosure-not-judged" });
     await cred(s, "judge", d!.accession, d!.source_hash, String(resolveValues(decide.clock, values)));
     expect(await worker((q) => latestScanCovering(q, s, buyAt))).toMatchObject({ allJudged: true, latestAccession: d!.accession });
   });
 
-  it("没有披露行的回执（trading 占位场景）照旧可用；回执本身不合格时沿用 latestScan 的原因", async () => {
+  // 返修第 1 轮 F1：回执点名的最新一份在本范围的 disclosures 里找不到，就核对不了它的原文、取数和判断，不可用（live 与 e2e- 一样）。
+  it("回执点名的披露不在表里：live 与 e2e- 范围都不可用；补上披露行和两张凭据后才可用", async () => {
+    for (const s of ["live", "e2e-completion-missing"]) {
+      const now = "2027-01-06T15:00:00Z";
+      await admin((q) => q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, latest_accession, all_judged) values ($1, 'disclosures.scan', '2027-01-06T14:50:00Z', true, $2, true)", [s, A1]));
+      expect(await worker((q) => latestScan(q, s, new Date(now)))).toMatchObject({ allJudged: true, latestAccession: A1 });
+      expect(await covering(s, now)).toEqual({ status: "unavailable", reason: "disclosure-missing" });
+      // 表里另有一份齐全的旧披露也不行：点名的那一份仍然不在。
+      const h2 = "b".repeat(64);
+      await admin((q) => q.query("insert into disclosures (scope, produced_by, accession, form, filed_at, complete, source_hash) values ($1, 'disclosures.scan', $2, '6-K', '2027-01-04T13:00:00Z', true, $3)", [s, A2, h2]));
+      await cred(s, "extract", A2, h2, "2027-01-05T01:00:00Z");
+      await cred(s, "judge", A2, h2, "2027-01-05T01:30:00Z");
+      expect(await covering(s, now)).toEqual({ status: "unavailable", reason: "disclosure-missing" });
+      // 补上点名的那一份：先按没取数拒绝，凭据齐了才可用。
+      const h1 = "c".repeat(64);
+      await admin((q) => q.query("insert into disclosures (scope, produced_by, accession, form, filed_at, complete, source_hash) values ($1, 'disclosures.scan', $2, '6-K', '2027-01-05T13:00:00Z', true, $3)", [s, A1, h1]));
+      expect(await covering(s, now)).toEqual({ status: "unavailable", reason: "disclosure-not-extracted" });
+      await cred(s, "extract", A1, h1, "2027-01-06T01:00:00Z");
+      await cred(s, "judge", A1, h1, "2027-01-06T01:30:00Z");
+      expect(await covering(s, now)).toMatchObject({ allJudged: true, latestAccession: A1 });
+    }
+  });
+
+  // 返修第 1 轮 F2：凭据的时刻晚于下单检查时点（now），证明不了"下单之前已经取数、判断过"，按没有算。
+  it("取数或判断凭据晚于检查时点：不可用；时点到了、或凭据改写成检查之前的才可用", async () => {
+    const s = "e2e-completion-future";
+    const h = "d".repeat(64);
+    await admin(async (q) => {
+      await q.query("insert into disclosures (scope, produced_by, accession, form, filed_at, complete, source_hash) values ($1, 'fixture', $2, '6-K', '2027-01-05T13:00:00Z', true, $3)", [s, A1, h]);
+      await q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, latest_accession, all_judged) values ($1, 'fixture', '2027-01-06T14:55:00Z', true, $2, true)", [s, A1]);
+    });
+    const now = "2027-01-06T15:00:00Z";
+    // 审查复现：14:30 取数、15:01 判断，15:00 检查。
+    await cred(s, "extract", A1, h, "2027-01-06T14:30:00Z");
+    await cred(s, "judge", A1, h, "2027-01-06T15:01:00Z");
+    expect(await covering(s, now)).toEqual({ status: "unavailable", reason: "disclosure-not-judged" });
+    expect((await worker((q) => checkCompletion(q, s, [A1], new Date(now))))[0]).toMatchObject({ extract: "done", judge: "after-check", ok: false });
+    expect(await worker((q) => allJudged(q, s, [A1], new Date(now)))).toBe(false);
+    // 取数也在检查之后：报没取数。
+    await cred(s, "extract", A1, h, "2027-01-06T15:00:30Z");
+    expect(await covering(s, now)).toEqual({ status: "unavailable", reason: "disclosure-not-extracted" });
+    // 到了 15:02（回执仍在 30 分钟内），两张凭据都在检查之前：可用。
+    expect(await covering(s, "2027-01-06T15:02:00Z")).toMatchObject({ allJudged: true });
+    // 凭据恰好等于检查时点算在之前；改写成检查之前的，15:00 也可用。
+    await cred(s, "extract", A1, h, "2027-01-06T14:30:00Z");
+    await cred(s, "judge", A1, h, now);
+    expect(await covering(s, now)).toMatchObject({ allJudged: true });
+  });
+
+  // 返修第 1 轮 F1 的连带：只放回执的场景（scan-fresh、trading-*）起点已补上回执点名的那一份披露和两张凭据（都早于最早的决策日）。
+  // 逐个场景、逐个变体，在回执所在的时点（场景时钟；分步预置的回执用那一步的时钟）核对 W-20：都可用，
+  // 只有 trading-stale-evidence 的三个变体报它们本来要演示的原因（不是缺披露、缺凭据）。
+  it("只放回执的场景补齐披露行与凭据后：每个场景、变体、分步回执在自己的时点 W-20 都可用；stale-evidence 只报本来的原因", async () => {
+    const intended: Record<string, string> = { "trading-stale-evidence@new-disclosure": "new-disclosure", "trading-stale-evidence@scan-old": "scan-stale", "trading-stale-evidence@not-read": "scan-incomplete" };
+    const names = readdirSync(SCENARIO_DIR).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5)).filter((n) => n !== "tables-roundtrip");
+    const results: Record<string, string> = {};
+    let n = 0;
+    for (const name of names) {
+      const base = loadScenario(name);
+      for (const variant of [undefined, ...Object.keys(base.variants)]) {
+        const sc = applyVariant(base, variant);
+        const label = variant ? `${name}@${variant}` : name;
+        const hasReceipt = (seed?: Record<string, unknown[]>) => (seed?.scan_receipts ?? []).some((r) => typeof (r as Row).latest_accession === "string");
+        if (!hasReceipt(sc.seed) && !sc.steps.some((st) => hasReceipt(st.seed))) continue;
+        const scope = `e2e-cov-${++n}`;
+        const values = { scope, clock: sc.clock, refs: {} };
+        const pick = (seed?: Record<string, unknown[]>) => Object.fromEntries(["disclosures", "job_runs", "scan_receipts"].filter((t) => seed?.[t]).map((t) => [t, seed![t]!]));
+        await admin((q) => insertSeed(q, scope, resolveValues(pick(sc.seed), values) as Parameters<typeof insertSeed>[2]));
+        const check = async (at: string, key: string) => {
+          const r = await worker((q) => latestScanCovering(q, scope, new Date(at)));
+          results[key] = "status" in r ? r.reason : "ok";
+        };
+        if (hasReceipt(sc.seed)) await check(sc.clock, label);
+        for (const st of sc.steps) {
+          if (!hasReceipt(st.seed)) continue;
+          await admin((q) => insertSeed(q, scope, resolveValues(pick(st.seed), values) as Parameters<typeof insertSeed>[2]));
+          await check(String(resolveValues(st.clock ?? sc.clock, values)), `${label}#${st.name}`);
+        }
+      }
+    }
+    expect(Object.keys(results).length).toBeGreaterThanOrEqual(30);
+    expect(Object.fromEntries(Object.entries(results).filter(([, v]) => v !== "ok"))).toEqual(intended);
+  });
+
+  it("回执没有点名任何披露、表里也没有披露：可用（没有要核对的）；回执本身不合格时沿用 latestScan 的原因", async () => {
     const s = "e2e-completion-placeholder";
-    await admin((q) => q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, latest_accession, all_judged) values ($1, 'fixture', '2027-01-06T14:50:00Z', true, $2, true)", [s, A1]));
-    expect(await covering(s, "2027-01-06T15:00:00Z")).toMatchObject({ allJudged: true });
-    expect(await worker((q) => allJudged(q, s, []))).toBe(true);
+    await admin((q) => q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, latest_accession, all_judged) values ($1, 'fixture', '2027-01-06T14:50:00Z', true, null, true)", [s]));
+    expect(await covering(s, "2027-01-06T15:00:00Z")).toMatchObject({ allJudged: true, latestAccession: null });
+    expect(await worker((q) => allJudged(q, s, [], new Date("2027-01-06T14:50:00Z")))).toBe(true);
     expect(await covering("e2e-completion-none", "2027-01-06T15:00:00Z")).toEqual({ status: "unavailable", reason: "no-scan" });
   });
 });

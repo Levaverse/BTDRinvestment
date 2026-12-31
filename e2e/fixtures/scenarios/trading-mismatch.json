@@ -88,6 +88,45 @@
         "price": "3.05",
         "filled_at": "2027-01-05T15:30:00.000Z"
       }
+    ],
+    "disclosures": [
+      {
+        "accession": "0001899123-27-000021",
+        "form": "6-K",
+        "filed_at": "2027-01-04T13:00:00Z",
+        "complete": true,
+        "source_hash": "2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ],
+    "job_runs": [
+      {
+        "cycle_id": "completion:0001899123-27-000021",
+        "job": "completion:extract",
+        "expected": false,
+        "status": "ok",
+        "details": {
+          "completion": 1,
+          "stage": "extract",
+          "accession": "0001899123-27-000021",
+          "sourceHash": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "started_at": "2027-01-04T14:00:00Z",
+        "finished_at": "2027-01-04T14:00:00Z"
+      },
+      {
+        "cycle_id": "completion:0001899123-27-000021",
+        "job": "completion:judge",
+        "expected": false,
+        "status": "ok",
+        "details": {
+          "completion": 1,
+          "stage": "judge",
+          "accession": "0001899123-27-000021",
+          "sourceHash": "2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "started_at": "2027-01-04T15:00:00Z",
+        "finished_at": "2027-01-04T15:00:00Z"
+      }
     ]
   },
   "mocks": {

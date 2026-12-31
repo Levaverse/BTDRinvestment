@@ -10,7 +10,8 @@ import { iso, IsoTime, Scope } from "./common";
 //   - judge（W-08，写入者 rules.decide）：在这份披露的这一版原文的取数结果上，红线（plan 2.4）逐条判断过。
 // 凭据按 运行范围（scope）+ 披露编号 + 原文哈希（disclosures.source_hash）匹配；核对时：
 //   - 没有凭据、凭据是"未完成"、凭据的原文哈希不是这份披露现在的 source_hash（原文换过）、写入者不对，都算没有；
-//   - 判断凭据早于取数凭据（取数在判断之后又改过结论）也算没判断。
+//   - 判断凭据早于取数凭据（取数在判断之后又改过结论）也算没判断；
+//   - 凭据的时刻晚于核对时点（asOf，下单前就是下单检查的 now）也算没有：证明不了"在这之前已经取数、判断过"（返修第 1 轮 F2）。
 // 存放（AI 代决，可撤回，见 docs/decisions/foundation.md）：不新建表，借 job_runs 的一行：cycle_id = "completion:<披露编号>"、
 // job = "completion:<阶段>"、expected = false；完成记 ok、未完成记 deferred（都不进 jobIssues、漏跑与 shadow 计数）；
 // details 只有 { completion: 1, stage, accession, sourceHash }，不放原文和入参；finished_at 是阶段得出这个结论的时刻。
@@ -116,17 +117,22 @@ export async function readCompletions(db: Queryable, scope: string, accessions?:
 /**
  * 一份披露的一个阶段核对成什么样：
  *   done 齐了；missing 没有凭据；incomplete 凭据是"未完成"；stale-hash 凭据的原文哈希不是现在的 source_hash；
- *   untrusted 写入者不是这一阶段的任务（e2e- 范围另认场景预置的 fixture）；before-extract（只有 judge）判断早于最近一次取数；
- *   no-source 披露本身不在、没读全或没有原文哈希，无从核对。
+ *   untrusted 写入者不是这一阶段的任务（e2e- 范围另认场景预置的 fixture）；after-check 凭据的时刻晚于核对时点 asOf（等于 asOf 算在之前）；
+ *   before-extract（只有 judge）判断早于最近一次取数；no-source 披露本身不在、没读全或没有原文哈希，无从核对。
  */
-export type CompletionState = "done" | "missing" | "incomplete" | "stale-hash" | "untrusted" | "before-extract" | "no-source";
+export type CompletionState = "done" | "missing" | "incomplete" | "stale-hash" | "untrusted" | "after-check" | "before-extract" | "no-source";
 export type CompletionCheck = { accession: string; sourceHash: string | null; extract: CompletionState; judge: CompletionState; ok: boolean };
 
 const trustedWriter = (scope: string, stage: CompletionStage, producedBy: string) =>
   producedBy === COMPLETION_WRITERS[stage] || (scope.startsWith("e2e-") && producedBy === "fixture");
 
-/** 逐份核对取数与判断凭据（W-07、W-08）。结果按传入的顺序、去重；ok 只在两个阶段都是 done 时为 true。 */
-export async function checkCompletion(db: Queryable, scope: string, accessions: string[]): Promise<CompletionCheck[]> {
+/**
+ * 逐份核对取数与判断凭据（W-07、W-08），以 asOf 为核对时点（下单前传下单检查的 now，写回执时传扫描时刻）：
+ * 时刻晚于 asOf 的凭据不算。结果按传入的顺序、去重；ok 只在两个阶段都是 done 时为 true。asOf 不是有效时刻时抛错。
+ */
+export async function checkCompletion(db: Queryable, scope: string, accessions: string[], asOf: Date): Promise<CompletionCheck[]> {
+  const limit = asOf.getTime();
+  if (Number.isNaN(limit)) throw new Error("checkCompletion: asOf 不是有效时刻");
   const list = [...new Set(accessions)];
   if (list.length === 0) return [];
   const discs = new Map(
@@ -146,6 +152,7 @@ export async function checkCompletion(db: Queryable, scope: string, accessions: 
       if (!trustedWriter(scope, stage, c.producedBy)) return "untrusted";
       if (!c.done) return "incomplete";
       if (c.sourceHash !== source || c.at === null) return "stale-hash";
+      if (Date.parse(c.at) > limit) return "after-check";
       return "done";
     };
     const extract = stateOf("extract");
@@ -160,9 +167,9 @@ export async function checkCompletion(db: Queryable, scope: string, accessions: 
 
 /**
  * 给 disclosures 写回执用（W-20 的 all_judged）：这些披露是否都已取数、判断过（每一份都 ok）。
- * 传本轮清单里的每一份（以及表里本范围已有、还没判断的）；空清单按 true（没有要判断的）。
- * W-20 下单前不只信回执里的 all_judged，会按同一口径再核对一次（scan-receipt.ts#latestScanCovering）。
+ * 传本轮清单里的每一份（以及表里本范围已有、还没判断的）和这次扫描的时刻（asOf，晚于它的凭据不算）；空清单按 true（没有要判断的）。
+ * W-20 下单前不只信回执里的 all_judged，会按同一口径、以下单检查时点再核对一次（scan-receipt.ts#latestScanCovering）。
  */
-export async function allJudged(db: Queryable, scope: string, accessions: string[]): Promise<boolean> {
-  return (await checkCompletion(db, scope, accessions)).every((c) => c.ok);
+export async function allJudged(db: Queryable, scope: string, accessions: string[], asOf: Date): Promise<boolean> {
+  return (await checkCompletion(db, scope, accessions, asOf)).every((c) => c.ok);
 }

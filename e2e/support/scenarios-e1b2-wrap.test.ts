@@ -181,7 +181,12 @@ describe("G2-g2-06 举一反三：134 条用例的登记与接线表核一遍（
   // 接线表里"占位实现"写"场景预置 X 行"的各行：消费者板块的用例预置了 X，就按"消费者先用占位实现通过自己的验收"（plan 第 6 节）经这一行读它，
   // 登记要引用这一行。下面是核过、确实不经这一行读的例外，每条写明理由；新增的例外要在这里写理由，不写就红。
   const SEEDED: Record<string, string> = { "W-05": "price_readings", "W-06": "disclosures", "W-07": "facts", "W-08": "decisions", "W-09": "fills", "W-10": "commands", "W-11": "sell_proposals", "W-20": "scan_receipts", "W-26": "follow_locks", "W-27": "redemptions", "W-28": "follow_allocations", "W-29": "payouts", "W-31": "followers" };
+  // 地基修订 4 返修第 1 轮 F1：只放回执的 trading 场景起点补了回执点名的那一份披露（和取数、判断凭据），只给 W-20 latestScanCovering
+  // 核对"回执点名的披露在表里、凭据齐"用；这些用例不经 W-06 readComplete 读披露正文。
+  const W20_ONLY = "披露行只为 W-20 latestScanCovering 核对回执点名的那一份（地基修订 4 返修第 1 轮 F1）而预置，不经 W-06 readComplete 读";
+  const w06 = ["cap", "expiry", "guards", "lock-wait", "mismatch", "paused", "permissions", "pool-allocation", "sell-confirmed", "sell-denied", "shadow", "token-found", "trial", "trial-gate", "trial-partial", "two-failures", "unknown-halt"];
   const EXEMPT: Record<string, string> = {
+    ...Object.fromEntries(w06.map((c) => [`W-06 trading:${c}`, W20_ONLY])),
     "W-08 follow:public-view": "访客页经 W-32 showcase 的展示视图读决策，不经 activeDecision",
     "W-08 trading:mismatch": "对账（trading.reconcile）不读买入决策",
     "W-08 trading:token-found": "对账（trading.reconcile）不读买入决策",
