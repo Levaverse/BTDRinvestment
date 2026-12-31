@@ -640,8 +640,19 @@ export async function precheck({ sha, pilotPr, via, root, git, forge, gh, ihMain
     const cfg = { ...previewConfigFromEnv(variables), sha };
     const deployments = JSON.parse(gh(['api', 'repos/{owner}/{repo}/deployments?sha=' + sha + '&per_page=20'])).sort((a, b) => b.id - a.id);
     let deployment = null;
+    // Vercel 的原生记录（ref 是提交号、没有项目编号）：同一提交的每次部署（integration、联调分支、重新部署）都只往同一条记录上追加一条状态，
+    // 分支名读不到。这时收下每条核验通过的 success 状态作候选，分支身份留到第 7 步由令牌确认：REAL_CHAIN_TOKEN 只配在联调分支上，别的部署不会对它回 200。
+    const native = [];
     for (const item of deployments) {
       const statuses = JSON.parse(gh(['api', 'repos/{owner}/{repo}/deployments/' + item.id + '/statuses?per_page=10'])).sort((a, b) => b.id - a.id);
+      if (item.ref === item.sha && item.payload?.projectId === undefined) {
+        for (const status of statuses) {
+          if (status?.state !== 'success') continue;
+          const checked = validateDeployment(item, status, cfg);
+          if (checked && !native.some((seen) => seen.origin === checked.origin)) native.push({ origin: checked.origin, id: checked.id, ref: via, native: true });
+        }
+        continue;
+      }
       // 只看最新的一条状态，它本身必须是 success：最新已经是 failure/error/inactive 的部署，不能靠更早的 success 通过。
       const status = statuses[0];
       if (status?.state !== 'success') continue;
@@ -651,7 +662,7 @@ export async function precheck({ sha, pilotPr, via, root, git, forge, gh, ihMain
         break;
       }
     }
-    if (!deployment) return { ok: false, reason: 'deployment-not-found:' + via, hint: '先把联调分支快进到受测提交：git push origin ' + sha + ':' + via + '，等部署完成再跑' };
+    if (!deployment && native.length === 0) return { ok: false, reason: 'deployment-not-found:' + via, hint: '先把联调分支快进到受测提交：git push origin ' + sha + ':' + via + '，等部署完成再跑' };
 
     // 5 凭据
     const token = readEnvLocal(root).get('REAL_CHAIN_TOKEN');
@@ -669,20 +680,38 @@ export async function precheck({ sha, pilotPr, via, root, git, forge, gh, ihMain
     }
 
     // 7 版本：第一个 HTTP 请求，只发往核验过的部署地址
-    const http = httpFor(deployment.origin, { bypass: Boolean(env.VERCEL_AUTOMATION_BYPASS_SECRET) });
-    const response = await http({ path: ENDPOINT + '?op=revision', headers: { [TOKEN_HEADER]: token }, session: 'runner' });
-    let data = null;
-    try {
-      data = JSON.parse(response.body.toString('utf8'));
-    } catch {
-      data = null;
+    const probe = async (target) => {
+      const http = httpFor(target.origin, { bypass: Boolean(env.VERCEL_AUTOMATION_BYPASS_SECRET) });
+      const response = await http({ path: ENDPOINT + '?op=revision', headers: { [TOKEN_HEADER]: token }, session: 'runner' });
+      let data = null;
+      try {
+        data = JSON.parse(response.body.toString('utf8'));
+      } catch {
+        data = null;
+      }
+      if (response.status === 404) return { ok: false, reason: 'endpoint-missing' };
+      if (response.status === 401 || response.status === 403 || data === null) {
+        return { ok: false, reason: 'preview-protected', hint: '预览挡在保护层外：在这个终端 export VERCEL_AUTOMATION_BYPASS_SECRET=… 后重跑' };
+      }
+      if (response.status !== 200) return { ok: false, reason: 'endpoint-error:' + response.status };
+      if (data.revision !== sha) return { ok: false, reason: 'preview-revision-mismatch' };
+      return { ok: true };
+    };
+    if (!deployment) {
+      // 原生记录：逐个候选试令牌，第一个回 200 且版本对的就是联调分支的部署；都不回就报最后一个原因。
+      let last = null;
+      for (const candidate of native) {
+        last = await probe(candidate);
+        if (last.ok) {
+          deployment = { origin: candidate.origin, id: candidate.id, ref: candidate.ref };
+          break;
+        }
+      }
+      if (!deployment) return last;
+    } else {
+      const checked = await probe(deployment);
+      if (!checked.ok) return checked;
     }
-    if (response.status === 404) return { ok: false, reason: 'endpoint-missing' };
-    if (response.status === 401 || response.status === 403 || data === null) {
-      return { ok: false, reason: 'preview-protected', hint: '预览挡在保护层外：在这个终端 export VERCEL_AUTOMATION_BYPASS_SECRET=… 后重跑' };
-    }
-    if (response.status !== 200) return { ok: false, reason: 'endpoint-error:' + response.status };
-    if (data.revision !== sha) return { ok: false, reason: 'preview-revision-mismatch' };
     return { ok: true, pilot, plan, deployment, adapterFiles: listed, topologyFile, productionOrigin: variables.PRODUCTION_ORIGIN };
   } catch (error) {
     return { ok: false, reason: 'precheck-error:' + safeToken(error?.message ?? error) };
