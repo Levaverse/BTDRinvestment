@@ -79,8 +79,8 @@ jobs:
   # 由第一步 need 定下 required=false，后三步都不运行、不查状态，browser 照常跑。deploy 作业不多导出 slot，与模板逐字相同。
   # 每一轮只取一次状态列表，在同一份列表上用 preview-evidence.mjs 的 slotExitCode 核验（来源工作流、状态、运行结论、代际、提交），
   # 再从通过核验的那一条状态的说明（slot=<槽位> gen=<代际> base=…）取出预期值，不在核验之后另取一次。
-  # 这个提交上没有任何 preview-schema 状态：deploy 那一步没有等槽位（目标是 main 的 PR，requiresSlot 为假），输出留空；
-  # 要等槽位的 PR 到这里时 deploy 已经等到过一条就绪的状态，状态不会消失。槽位模式的 PR 预览拿不到预期值时由开跑前核对中止。
+  # 最终审查 r17 F2：slot 一步只在 need 定下 required=true 后运行；这时这个提交上没有任何 preview-schema 状态（deploy 等到过的那一条读不到了）
+  # 就退出 1、不写预期值，slot 作业变红，browser 不跑（附录 B.4：不让预览误连共享测试库还继续写入）。不要槽位的预览不走到这一步。
   # 退出码与 preview-evidence.mjs slot 相同（0 就绪、3 再等、其余失败）：两次读之间被重建（3）就照 deploy 的循环再等，被回收（2）就失败。
   # 最终审查 r16 F2：这个作业里读 GitHub 的只有三处（need 读这个提交的 PR；slot 读状态列表、读状态指向的运行），都走两段脚本里逐字相同的 read：
   # gh 调用失败、读回的不是 JSON 都算可重试，脚本退出 3，由两步 run 里同一个循环（90 次、间隔 20 秒）再读，超时才失败；
@@ -206,16 +206,12 @@ jobs:
               const statuses = read("commits/" + sha + "/statuses?per_page=100");
               if (!Array.isArray(statuses)) throw new Error("The status list for this commit is not a list.");
               const slotStatuses = statuses.filter((s) => s?.context === "preview-schema" && s.creator?.login === "github-actions[bot]");
-              if (slotStatuses.length === 0) {
-                console.log("No preview-schema status on this commit: the preview did not wait for a slot.");
-                code = 0;
-              } else {
-                code = slotExitCode({ statuses, repo, serverUrl: process.env.GITHUB_SERVER_URL, getRun, sha });
-                if (code === 0) {
-                  const match = /^slot=([0-9]+) gen=([1-9][0-9]*) /.exec(slotStatuses[0].description ?? "");
-                  if (!match) throw new Error("preview-schema status has no slot and generation");
-                  appendFileSync(process.env.GITHUB_OUTPUT, "slot=" + match[1] + "\ngeneration=" + match[2] + "\n");
-                }
+              if (slotStatuses.length === 0) throw new Error("This preview waits for a slot, but this commit has no preview-schema status: no expected slot, stopping.");
+              code = slotExitCode({ statuses, repo, serverUrl: process.env.GITHUB_SERVER_URL, getRun, sha });
+              if (code === 0) {
+                const match = /^slot=([0-9]+) gen=([1-9][0-9]*) /.exec(slotStatuses[0].description ?? "");
+                if (!match) throw new Error("preview-schema status has no slot and generation");
+                appendFileSync(process.env.GITHUB_OUTPUT, "slot=" + match[1] + "\ngeneration=" + match[2] + "\n");
               }
             } catch (error) {
               code = error?.retry ? 3 : 1;
