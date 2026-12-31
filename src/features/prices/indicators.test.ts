@@ -68,3 +68,17 @@ describe("信号用到的整段历史", () => {
     expect(computeIndicators(full.filter((c) => !c.date.startsWith("2026-12")), done).monthlySignal).toBe(false);
   });
 });
+
+// 第 3 轮审查 F3：信号用到的期末收盘有一个没过两源核对，那个信号不确认，另一个信号照常。
+describe("两源核对", () => {
+  it("月线基线里 2026-12-31 没过核对：月线不确认；周线只看自己用到的期末收盘", () => {
+    const months = Array.from({ length: 10 }, (_, i) => monthEndOf(DateTime.fromISO("2026-03-01", { zone: "utc" }).plus({ months: i }).toISODate() as string) as string);
+    const full = [...months.map((date) => ({ date, close: "2" })), { date: "2027-01-29", close: "3" }];
+    expect(computeIndicators(full, { ...done, verified: () => true }).monthlySignal).toBe(true);
+    expect(computeIndicators(full, { ...done, verified: (d) => d !== "2026-12-31" }).monthlySignal).toBe(false);
+    const weeks = [...fridays("2026-10-09", 14, "2"), { date: "2027-01-15", close: "3" }, { date: "2027-01-22", close: "3" }];
+    expect(computeIndicators(weeks, { ...done, verified: (d) => d !== "2026-10-30" })).toMatchObject({ weeklySignal: false, breakout: null });
+    // 2026-10-09 那周在突破基线（15 个相邻周）之外，它没过核对不影响周线。
+    expect(computeIndicators(weeks, { ...done, verified: (d) => d !== "2026-10-09" }).weeklySignal).toBe(true);
+  });
+});

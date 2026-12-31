@@ -9,7 +9,7 @@ import { Deferred, type JobContext, type JobResult, type JsonValue } from "@/lib
 import { createTestDb, rejected, type TestDb } from "@/lib/testing/pglite";
 import { runCycle } from "@/lib/runner/run-cycle";
 import { cleanShadowDays, SCAN_JOB, SHADOW_DAY_JOBS } from "@/runner/evidence";
-import { FETCH_DEFERRED, isDue, readingDay, runDaily } from "./daily";
+import { FETCH_DEFERRED, FETCH_NETWORK, isDue, isNetworkError, readingDay, runDaily } from "./daily";
 import { jobs } from "./jobs";
 
 // prices.daily 在 PGlite 上照锁定验收的场景跑（e2e/fixtures/scenarios/prices-*.json），只用 Mock 行情。
@@ -245,14 +245,16 @@ describe("F4：畸形日期按这一源形状不对处理", () => {
 });
 
 // ── 第 2 轮审查返修（PR #54）回归 ──
-const deferring = (ctx: JobContext, failOn: (call: number) => boolean): JobContext => {
+const failing = (ctx: JobContext, failOn: (call: number) => boolean, error: () => Error): JobContext => {
   let call = 0;
   const market = ctx.adapters.market;
   return {
     ...ctx,
-    adapters: { ...ctx.adapters, market: { ...market, readDailyBars: async (...a: Parameters<typeof market.readDailyBars>) => (failOn(++call) ? Promise.reject(new Deferred("http-429")) : market.readDailyBars(...a)) } },
+    adapters: { ...ctx.adapters, market: { ...market, readDailyBars: async (...a: Parameters<typeof market.readDailyBars>) => (failOn(++call) ? Promise.reject(error()) : market.readDailyBars(...a)) } },
   };
 };
+const deferring = (ctx: JobContext, failOn: (call: number) => boolean): JobContext => failing(ctx, failOn, () => new Deferred("http-429"));
+const reset = () => new TypeError("fetch failed", { cause: Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }) });
 
 describe("第 2 轮 F2：取数推迟也写当天无法判断并核对停买", () => {
   it("1 月 4 日正常，5–7 日取数都推迟：每天写 fetch-deferred、任务记 deferred，第 3 天只停买一次、通知一次", async () => {
@@ -308,6 +310,101 @@ describe("第 2 轮 F3：拆合股要覆盖每一条已入库的旧日线", () =
     expect(again).toMatchObject({ status: "ok", details: { historyIncomplete: false, recomputed: 1 } });
     expect((await adj()).every(([, , a]) => a === 3)).toBe(true);
     expect(Number((await on(s, "2027-01-08"))?.close_primary)).toBeCloseTo(3, 2);
+  });
+});
+
+// ── 第 3 轮审查返修（PR #54）回归 ──
+const shadowDay = async (scope: string, day: string, shadowAt: string) =>
+  db.as("test_migrator", async (q) => {
+    await q.query("update job_runs set created_at = $2, finished_at = $3 where scope = $1 and job = 'prices.daily'", [scope, `${day}T23:00:00Z`, `${day}T23:05:00Z`]);
+    await q.query("insert into state_events (scope, produced_by, kind, from_value, to_value, reason, actor, at) values ($1, 'fixture', 'mode', 'watch', 'shadow', 'x', 'operator', $2)", [scope, shadowAt]);
+    for (const job of SHADOW_DAY_JOBS.filter((j) => j !== "prices.daily"))
+      await q.query("insert into job_runs (scope, produced_by, created_at, cycle_id, job, expected, status, finished_at) values ($1, 'fixture', $2, $3, $4, true, 'ok', $5)", [scope, `${day}T23:00:00Z`, `c-${job}`, job, `${day}T23:05:00Z`]);
+    for (const t of ["08:05", "12:05", "16:35", "20:05"]) {
+      const at = new Date(`${day}T${t}:00-04:00`);
+      await q.query("insert into job_runs (scope, produced_by, created_at, cycle_id, job, expected, status, started_at, finished_at) values ($1, 'fixture', $2, $3, $4, true, 'ok', $2, $5)", [scope, at.toISOString(), `c-scan-${t}`, SCAN_JOB, new Date(at.getTime() + 300_000).toISOString()]);
+    }
+  });
+
+describe("第 3 轮 F1：同一天先成功、后因复权变化补取推迟撤下读数，这天不算 shadow 正常日", () => {
+  const old = "2026-08-07";
+  const day = "2027-10-29";
+  const clock = "2027-10-30T01:30:00Z";
+  const pre = () => market(weekdays("2025-06-02", day), 0.3);
+  const post = () => market(weekdays("2025-06-02", day), 3);
+  const prepare = async (s: string) => {
+    await play(s, "prices-normal", { clock: "2026-08-08T01:30:00Z", mocks: () => market(weekdays("2025-06-02", old), 0.3) });
+    const [first] = await contexts(s, "prices-normal", { clock, mocks: pre });
+    expect((await runCycle({ ctx: { ...(first as JobContext), cycleId: "c1" }, only: ["prices.daily"], jobs })).jobs[0]?.status).toBe("ok");
+  };
+  it("第二轮记 failed（fetch-deferred），当天读数不可用、旧历史不动；cleanShadowDays 排除这天，之后重试可恢复", async () => {
+    const s = "e2e-prices-r3-revoke";
+    await prepare(s);
+    const [second] = await contexts(s, "prices-normal", { clock, mocks: post });
+    const report = await runCycle({ ctx: { ...deferring(second as JobContext, (n) => n === 2), cycleId: "c2" }, only: ["prices.daily"], jobs });
+    expect(report.jobs[0]).toEqual({ job: "prices.daily", status: "failed", reason: FETCH_DEFERRED });
+    expect(await on(s, day)).toMatchObject({ usable: false, reason: "fetch-deferred" });
+    expect(Number((await on(s, old))?.close_primary)).toBeCloseTo(0.3, 2);
+    await shadowDay(s, day, "2027-10-01T15:00:00Z");
+    expect(await db.as("test_migrator", (q) => cleanShadowDays(q, s, new Date("2027-11-01T15:00:00Z")))).toBe(0);
+    const [third] = await contexts(s, "prices-normal", { clock, mocks: post });
+    expect(await runDaily({ ...(third as JobContext), cycleId: "c3" })).toMatchObject({ status: "ok", details: { revised: true } });
+    expect(await on(s, day)).toMatchObject({ usable: true });
+    expect(Number((await on(s, old))?.close_primary)).toBeCloseTo(3, 2);
+  });
+  it("对照：只有那一轮成功、没有撤销时，这天算 1 个正常日", async () => {
+    const s = "e2e-prices-r3-revoke-control";
+    await prepare(s);
+    await shadowDay(s, day, "2027-10-01T15:00:00Z");
+    expect(await db.as("test_migrator", (q) => cleanShadowDays(q, s, new Date("2027-11-01T15:00:00Z")))).toBe(1);
+  });
+});
+
+describe("第 3 轮 F2：连不上行情服务也写当天无法判断并核对停买", () => {
+  it("只认网络错误码：ECONNRESET 的 fetch TypeError 是，普通异常、没有错误码的 TypeError 不是", () => {
+    expect(isNetworkError(reset())).toBe(true);
+    expect(isNetworkError(Object.assign(new Error("x"), { code: "ECONNREFUSED" }))).toBe(true);
+    expect(isNetworkError(new TypeError("x is not a function"))).toBe(false);
+    expect(isNetworkError(new Error("boom"))).toBe(false);
+  });
+  it("1 月 4 日正常，5–7 日都连不上：每天写 fetch-network、任务记 failed，第 3 天只停买、通知一次", async () => {
+    const s = "e2e-prices-r3-network";
+    await db.as("test_migrator", (q) => q.query("insert into system_state (scope, produced_by, mode, pause_level, updated_by) values ($1, 'fixture', 'watch', 'none', 'fixture')", [s]));
+    expect((await play(s, "prices-normal"))[0]?.status).toBe("ok");
+    for (const clock of ["2027-01-06T01:30:00Z", "2027-01-07T01:30:00Z", "2027-01-08T01:30:00Z"]) {
+      const [ctx] = await contexts(s, "prices-normal", { clock });
+      const report = await runCycle({ ctx: failing(ctx as JobContext, () => true, reset), only: ["prices.daily"], jobs });
+      expect(report.jobs[0]).toEqual({ job: "prices.daily", status: "failed", reason: FETCH_NETWORK });
+    }
+    expect((await readings(s)).map((r) => [r.day, r.usable, r.reason])).toEqual([
+      ["2027-01-04", true, null], ["2027-01-05", false, "fetch-network"], ["2027-01-06", false, "fetch-network"], ["2027-01-07", false, "fetch-network"],
+    ]);
+    expect((await rows(s, "system_state"))[0]).toMatchObject({ pause_level: "buy" });
+    expect((await rows(s, "state_events")).filter((e) => e.to_value === "buy" && e.produced_by === "prices.daily")).toHaveLength(1);
+    expect((await rows(s, "notifications")).filter((n) => n.template === "auto-pause")).toHaveLength(1);
+  });
+  it("拆合股补取时连不上：历史不动，当天无法判断，任务记 failed；别的异常照旧抛给 runner", async () => {
+    const s = "e2e-prices-r3-network-ext";
+    await play(s, "prices-normal", { clock: "2026-08-08T01:30:00Z", mocks: () => market(weekdays("2025-06-02", "2026-08-07"), 0.3) });
+    const [ctx] = await contexts(s, "prices-normal", { clock: "2027-10-30T01:30:00Z", mocks: () => market(weekdays("2025-06-02", "2027-10-29"), 3) });
+    expect(await runDaily(failing(ctx as JobContext, (n) => n === 2, reset))).toMatchObject({ status: "failed", reason: FETCH_NETWORK });
+    expect(await on(s, "2027-10-29")).toMatchObject({ usable: false, reason: "fetch-network" });
+    expect((await rows(s, "price_bars")).every((b) => Number(b.adj_close) === 0.3)).toBe(true);
+    await expect(runDaily(failing(ctx as JobContext, () => true, () => new Error("boom")))).rejects.toThrow("boom");
+  });
+});
+
+describe("第 3 轮 F3：信号用到的期末收盘要两源核对", () => {
+  it("周线突破：只把 Alpaca 的 2027-01-15 收盘改成 3.00，1 月 15 日两源不一致、1 月 22 日不确认；锁定原样照常确认", async () => {
+    const s = "e2e-prices-r3-verify";
+    const tamper = (m: MockSpec): MockSpec => {
+      const spec = structuredClone(m) as unknown as { market: Record<string, { body: { bars: { BTDR: Array<{ t: string; c: number }> } } }> };
+      for (const b of spec.market["GET alpaca /v2/stocks/bars"]?.body.bars.BTDR ?? []) if (b.t.startsWith("2027-01-15")) b.c = 3;
+      return spec as unknown as MockSpec;
+    };
+    await play(s, "prices-weekly-breakout", { mocks: tamper });
+    expect(await on(s, "2027-01-15")).toMatchObject({ usable: false, reason: "source-mismatch" });
+    expect(await on(s, "2027-01-22")).toMatchObject({ usable: true, weekly_signal: false, breakout: null });
   });
 });
 

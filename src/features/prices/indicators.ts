@@ -73,10 +73,10 @@ const endsMonth = (p: Period | undefined): p is Period => !!p && monthEndOf(p.la
  * 信号用到的整段历史（突破前 13 周、突破周、确认周与确认均线的 10 周；确认月及之前共 10 个月）缺一个周期、
  * 或某个周期只有较早几天的收盘，都不能拿更早的数据补位。
  */
-function contiguous(list: Period[], from: number, to: number, adjacent: (a: Period, b: Period) => boolean, ends: (p: Period | undefined) => p is Period): boolean {
+function contiguous(list: Period[], from: number, to: number, adjacent: (a: Period, b: Period) => boolean, ends: (p: Period | undefined) => p is Period, verified: (date: string) => boolean): boolean {
   if (from < 0 || to >= list.length || from > to) return false;
   for (let i = from; i <= to; i++) {
-    if (!ends(list[i])) return false;
+    if (!ends(list[i]) || !verified((list[i] as Period).last)) return false;
     if (i > from && !adjacent(list[i - 1] as Period, list[i] as Period)) return false;
   }
   return true;
@@ -97,7 +97,9 @@ function avgEnding(list: Period[], i: number, n: number): Decimal | null {
  * closes：截止读数日（含）的复权收盘价，按日期升序，最后一条就是读数日。
  * weekComplete / monthComplete：读数日是不是本周、本月最后一个交易日（由调用方按交易日历判断）。
  */
-export function computeIndicators(closes: DailyClose[], opts: { weekComplete: boolean; monthComplete: boolean }): Indicators {
+export function computeIndicators(closes: DailyClose[], opts: { weekComplete: boolean; monthComplete: boolean; verified?: (date: string) => boolean }): Indicators {
+  // verified：这一天的期末收盘有没有经过两源核对（第 3 轮审查 F3）；信号用到的期末收盘有一个没过，那个信号就不确认。不给时不核对（纯函数测试）。
+  const verified = opts.verified ?? (() => true);
   const weeks = periods(closes, weekKey);
   const months = periods(closes, monthKey);
   const cw = weeks.length - 1;
@@ -118,7 +120,7 @@ export function computeIndicators(closes: DailyClose[], opts: { weekComplete: bo
   // 最近走完的一周要么就是本周，要么是紧挨本周的上一个日历周；突破周紧挨确认周；两周都用实际最后交易日的收盘。
   const confirmIsRecent = !!current && !!confirmWeek && (opts.weekComplete || nextWeek(confirmWeek, current));
   // 突破周之前 13 周（基线）、突破周、确认周连成 15 个相邻日历周；确认均线的 10 周含在其中。
-  const weeksAligned = confirmIsRecent && contiguous(weeks, L - 14, L, nextWeek, endsWeek);
+  const weeksAligned = confirmIsRecent && contiguous(weeks, L - 14, L, nextWeek, endsWeek, verified);
   if (weeksAligned && brokenHigh && confirmMa && breakoutWeek && confirmWeek && breakoutWeek.close.gt(brokenHigh) && confirmWeek.close.gt(confirmMa)) {
     weeklySignal = true;
     weeklyBreakout = brokenHigh;
@@ -131,7 +133,7 @@ export function computeIndicators(closes: DailyClose[], opts: { weekComplete: bo
   const monthMa = avgEnding(months, M, 10);
   const monthClose = months[M];
   const currentMonth = months[cm];
-  const monthAligned = !!currentMonth && !!monthClose && contiguous(months, M - 9, M, nextMonth, endsMonth) && (opts.monthComplete || nextMonth(monthClose, currentMonth));
+  const monthAligned = !!currentMonth && !!monthClose && contiguous(months, M - 9, M, nextMonth, endsMonth, verified) && (opts.monthComplete || nextMonth(monthClose, currentMonth));
   if (monthAligned && monthMa && monthClose && monthClose.close.gt(monthMa)) {
     monthlySignal = true;
     monthlyBreakout = monthMa;

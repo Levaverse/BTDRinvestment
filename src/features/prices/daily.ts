@@ -93,7 +93,14 @@ export function buildReading(scope: string, day: string, input: Inputs): PriceRe
   };
   if (!usable || !input.primary) return PriceReadingRow.parse(base);
   const closes: DailyClose[] = [...input.primary.values()].filter((b) => b.date <= day).map((b) => ({ date: b.date, close: b.adjClose }));
-  const ind = computeIndicators(closes, { weekComplete: lastOfPeriod(day, weekKey), monthComplete: lastOfPeriod(day, monthKey) });
+  // 信号用到的每个期末收盘都要两源齐全、相差不超过 0.5%（第 3 轮审查 F3）。
+  const primary = input.primary;
+  const verified = (d: string) => {
+    const a = primary.get(d);
+    const b = input.secondary?.get(d);
+    return !!a && !!b && sourcesAgree(a.adjClose, b.adjClose);
+  };
+  const ind = computeIndicators(closes, { weekComplete: lastOfPeriod(day, weekKey), monthComplete: lastOfPeriod(day, monthKey), verified });
   return PriceReadingRow.parse({
     ...base,
     high_13w: ind.high13w, ma_10w: ind.ma10w, ma_10m: ind.ma10m, breakout: ind.breakout, weekly_signal: ind.weeklySignal, monthly_signal: ind.monthlySignal,
@@ -188,30 +195,49 @@ const minusDays = (day: string, n: number) => DateTime.fromISO(day, { zone: ZONE
 /** 取数被限频等可预期的中断推迟（适配器抛 Deferred，冷却与 Retry-After 由适配器负责）时的受控原因（第 2 轮审查 F2）。 */
 export const FETCH_DEFERRED = "fetch-deferred";
 
-async function fetchInputs(ctx: JobContext, start: string, end: string): Promise<Inputs | null> {
+/** 连不上行情服务（第 3 轮审查 F2）：fetch 抛出、cause.code 是这些网络错误码之一的 TypeError 等。程序异常、环境护栏错误不在其中，照旧抛给 runner。 */
+export const FETCH_NETWORK = "fetch-network";
+const NETWORK_CODES = new Set(["ECONNRESET", "ECONNREFUSED", "ECONNABORTED", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "EPIPE", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"]);
+const codeOf = (v: unknown): unknown => (v && typeof v === "object" ? (v as { code?: unknown }).code : undefined);
+export function isNetworkError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = codeOf(error) ?? codeOf((error as { cause?: unknown }).cause);
+  return typeof code === "string" && NETWORK_CODES.has(code);
+}
+
+type Interrupted = { interrupted: typeof FETCH_DEFERRED | typeof FETCH_NETWORK };
+
+async function fetchInputs(ctx: JobContext, start: string, end: string): Promise<Inputs | Interrupted> {
   try {
     return inputsOf(await ctx.adapters.market.readDailyBars(SYMBOL, start, end), start, end);
   } catch (error) {
-    if (error instanceof Deferred) return null;
+    if (error instanceof Deferred) return { interrupted: FETCH_DEFERRED };
+    if (isNetworkError(error)) return { interrupted: FETCH_NETWORK };
     throw error;
   }
 }
+const isInterrupted = (v: Inputs | Interrupted): v is Interrupted => "interrupted" in v;
 
 /** 只有原因、没有任何收盘价的"无法判断"读数。 */
 const unavailableReading = (scope: string, day: string, reason: string): PriceReadingRow =>
   PriceReadingRow.parse({ ...buildReading(scope, day, { primary: null, secondary: null, primaryReason: reason, secondaryReason: reason }), reason });
 
 /**
- * 取数推迟：当天写"无法判断"（原因 fetch-deferred）并照常核对连续三日停买，任务记 deferred，由之后的轮次重试；
- * 历史日线与读数一概不动。当天已有一条成功取数写下的可用读数时保留它（同一天的数据，不是旧数据顶替），只记 deferred。
+ * 取数被打断（限频推迟或连不上）：当天写"无法判断"（原因 fetch-deferred / fetch-network，不带收盘价）并照常核对连续三日停买；
+ * 历史日线与读数一概不动。限频记 deferred，由适配器冷却、之后的轮次重试；连不上记 failed。
+ * 当天已有一条成功取数写下的可用读数、且没发现复权变化时保留它（同一天的数据，不是旧数据顶替）。
+ * 发现复权变化后把当天原本可用的读数撤成不可用时一律记 failed（第 3 轮审查 F1）：同一天早先那条 ok 不能再让这天算进 shadow 正常日
+ * （src/runner/evidence.ts#cleanShadowDays 见到当天有 failed 就排除）。
  */
-async function deferredDay(ctx: JobContext, day: string, revised: boolean): Promise<JobResult> {
+async function interruptedDay(ctx: JobContext, day: string, reason: Interrupted["interrupted"], revised: boolean): Promise<JobResult> {
   return ctx.db(async (db): Promise<JobResult> => {
     const existing = (await db.query<{ usable: boolean }>("select usable from price_readings where scope = $1 and trading_day = $2::date", [ctx.scope, day])).rows[0];
-    if (existing?.usable && !revised) return { status: "deferred", reason: FETCH_DEFERRED, details: { tradingDay: day, usable: true, kept: true } };
-    await upsertReading(db, unavailableReading(ctx.scope, day, FETCH_DEFERRED), ctx.now);
+    const plain = reason === FETCH_DEFERRED ? "deferred" : "failed";
+    if (existing?.usable && !revised) return { status: plain, reason, details: { tradingDay: day, usable: true, kept: true } };
+    await upsertReading(db, unavailableReading(ctx.scope, day, reason), ctx.now);
     const pause = await pauseIfStreak(db, ctx, day);
-    return { status: "deferred", reason: FETCH_DEFERRED, details: { tradingDay: day, usable: false, kept: false, unusableStreak: pause.streak, paused: pause.paused } };
+    const revoked = existing?.usable === true;
+    return { status: revoked ? "failed" : plain, reason, details: { tradingDay: day, usable: false, kept: false, revoked, unusableStreak: pause.streak, paused: pause.paused } };
   });
 }
 
@@ -219,7 +245,7 @@ export async function runDaily(ctx: JobContext): Promise<JobResult> {
   const day = readingDay(ctx.now);
   const start = minusDays(day, LOOKBACK_DAYS);
   const first = await fetchInputs(ctx, start, day);
-  if (!first) return deferredDay(ctx, day, false);
+  if (isInterrupted(first)) return interruptedDay(ctx, day, first.interrupted, false);
   let inputs = first;
 
   // 复权口径变了（拆合股）：库里已有的历史读数与日线要整体重算。最早那条读数要有算指标所需的前置历史，
@@ -241,7 +267,7 @@ export async function runDaily(ctx: JobContext): Promise<JobResult> {
     const extStart = needs[0] ?? start;
     if (extStart < start) {
       const ext = await fetchInputs(ctx, extStart, day);
-      if (!ext) return deferredDay(ctx, day, true);
+      if (isInterrupted(ext)) return interruptedDay(ctx, day, ext.interrupted, true);
       if (sameBasis(inputs.primary, ext.primary) && sameBasis(inputs.secondary, ext.secondary)) inputs = ext;
       else historyIncomplete = true;
     }
