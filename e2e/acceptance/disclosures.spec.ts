@@ -14,13 +14,15 @@ test("disclosures:dedupe 场景新披露：同一份出现两次只记一条，�
   const filings = (await run.rows("disclosures")).filter((d) => d.accession === A1);
   expect(filings).toHaveLength(1);
   expect(filings[0]).toMatchObject({ complete: true, form: "6-K", produced_by: "disclosures.scan" });
-  expect(String(filings[0]?.source_hash)).toMatch(/^[0-9a-f]{64}$/);
+  // 最终审查 r16 F3：哈希不能是空串的 SHA-256（e3b0c442…b855）。只存了空串时哈希就是它，不算"有原文哈希"（计划 4.2）。
+  expect(String(filings[0]?.source_hash)).toMatch(/^(?!e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855$)[0-9a-f]{64}$/);
   const docs = (await run.rows("disclosure_documents")).filter((d) => d.accession === A1);
   expect(docs.map((d) => d.name).sort()).toEqual(["ex99-1.htm", "synthetic6k.htm"]);
   for (const d of docs) {
     expect(d).toMatchObject({ complete: true, produced_by: "disclosures.scan" });
-    expect(String(d.sha256)).toMatch(/^[0-9a-f]{64}$/);
-    expect(String(d.body)).toMatch(/^\[redacted:\d+\]$/);
+    // 最终审查 r16 F3：调试读回把正文写成 [redacted:<长度>]，长度 0 就是只存了空串，不算"正文和附件都保存"；哈希同上。
+    expect(String(d.sha256)).toMatch(/^(?!e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855$)[0-9a-f]{64}$/);
+    expect(String(d.body)).toMatch(/^\[redacted:[1-9]\d*\]$/);
   }
 });
 
