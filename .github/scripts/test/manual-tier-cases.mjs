@@ -4,20 +4,24 @@
 // 修复 2（第二轮审查中 10）：另外把模板复制一份，真的运行 set-executor（cloud、local 各一次），在实际定型的两份 docs/workflow-manual.md 上断言——
 // 去掉标记的原模板两边的字都在，看不出"定型之后某个执行器那份少了或多了什么"。
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { cpSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { setExecutor } from "../../../.ai/bin/set-executor.mjs";
 import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
+import { templateOnly } from "./helpers/template-only.mjs";
 
-const manual = readFileSync(new URL("../../../docs/workflow-manual.md", import.meta.url), "utf8");
+// 整份只在模板仓库里跑：查的是云端、本地两版都在的模板原件，还要把模板复制一份再定型；定型后的项目里两版只剩一版，跳过。
+
+const manual = templateOnly ? "" : readFileSync(new URL("../../../docs/workflow-manual.md", import.meta.url), "utf8");
 const lines = manual.split("\n").filter((line) => !/^<!--@\/?(?:cloud|local)-->$/.test(line.trim()));
 const workflow = readFileSync(new URL("../../workflows/migrate.yml", import.meta.url), "utf8");
 
 const withText = (text) => lines.filter((line) => line.includes(text));
 
-describe("main-lock 的合并方式按档位：标准、高保障档只允许 merge commit，极简档只允许 squash", () => {
+describe("main-lock 的合并方式按档位：标准、高保障档只允许 merge commit，极简档只允许 squash", { skip: templateOnly }, () => {
   const mentions = withText("只允许 merge commit");
   test("手册里这句话出现在 B.6 的云端与本地两处（main-lock 的含义）", () => assert.equal(mentions.length, 2, mentions.join("\n")));
   test("每一处都同时写明：极简档没有发布 PR、板块直接进 main、只允许 squash；调档时同步改", () => {
@@ -32,7 +36,7 @@ describe("main-lock 的合并方式按档位：标准、高保障档只允许 me
   });
 });
 
-describe("越过名单只约束越过方式（审查发现 2：已知风险，设计不变，写进手册）", () => {
+describe("越过名单只约束越过方式（审查发现 2：已知风险，设计不变，写进手册）", { skip: templateOnly }, () => {
   test("云端与本地的越过名单条目都写明：不保证经过合并入口、凭据只放在受信的合并执行器（本地：需要上限要独立身份）", () => {
     const entries = lines.filter((line) => line.includes("名单只约束\"怎么越过\""));
     assert.equal(entries.length, 2, entries.join("\n"));
@@ -42,7 +46,7 @@ describe("越过名单只约束越过方式（审查发现 2：已知风险，�
   });
 });
 
-describe("生产迁移：环境名、触发者、上限与复核", () => {
+describe("生产迁移：环境名、触发者、上限与复核", { skip: templateOnly }, () => {
   const environments = [...workflow.matchAll(/environment: (.+)/g)].map((match) => match[1]);
   test("migrate.yml 的环境名：production 用 prod-db-admin，bootstrap-test 用 db-admin", () => {
     assert.equal(environments.length, 1);
@@ -72,7 +76,7 @@ describe("生产迁移：环境名、触发者、上限与复核", () => {
   });
 });
 
-describe("尚未接入的能力有明说，合并竞态的边界有明说", () => {
+describe("尚未接入的能力有明说，合并竞态的边界有明说", { skip: templateOnly }, () => {
   const paragraph = lines.find((line) => line.startsWith("**按档位合并**"));
   test("按档位合并一段：列出要由 M2、M6 接入的能力，包括极简档生产迁移要的 PR 头 e2e", () => {
     assert.ok(paragraph);
@@ -109,16 +113,20 @@ function finalized(executor) {
   finalDirs.push(dir);
   // 不能排除 test 目录：执行器清单（cloud_only）登记了 .github/scripts/test/ 下的测试文件，set-executor 找不到会报"清单里的文件不存在"。
   cpSync(templateRoot, dir, { recursive: true, filter: (source) => !/[\\/]node_modules$/.test(source) });
+  // 定型从导入提交里取模板原件：和手册 B1 路 B 一样先提交模板原样。
+  for (const args of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "chore: import template"]]) {
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "core.autocrlf=false", ...args], { cwd: dir });
+  }
   setExecutor(dir, executor);
   const text = readFileSync(join(dir, "docs", "workflow-manual.md"), "utf8");
   assert.ok(!/<!--@\/?(?:cloud|local|unset)-->/.test(text), executor + "：定型之后不应留下执行器标记");
   return text.split("\n");
 }
-const manuals = { cloud: finalized("cloud"), local: finalized("local") };
+const manuals = templateOnly ? { cloud: [], local: [] } : { cloud: finalized("cloud"), local: finalized("local") };
 const paragraphOf = (docLines, start) => docLines.find((line) => line.startsWith(start));
 
 for (const executor of ["cloud", "local"]) {
-  describe("实际定型的 " + executor + " 手册（set-executor " + executor + "）", () => {
+  describe("实际定型的 " + executor + " 手册（set-executor " + executor + "）", { skip: templateOnly }, () => {
     const docLines = manuals[executor];
     test("B.5 批准记录：按档位列出签发顺序与参数——标准、高保障档合并前签发（标准档机器账号合并的加 --review），极简档先 squash、再 --review --merged <S>、再追加", () => {
       const record = paragraphOf(docLines, "其余地基修订（改别的文件，或迁移和类型一起改）");
@@ -163,7 +171,7 @@ for (const executor of ["cloud", "local"]) {
   });
 }
 
-describe("实际定型的两份手册：只有各自执行器的段落（对照）", () => {
+describe("实际定型的两份手册：只有各自执行器的段落（对照）", { skip: templateOnly }, () => {
   test("本地手册有\"本地共用你的账号\"的说明、云端没有；云端有机器账号令牌行、本地没有", () => {
     assert.ok(manuals.local.some((line) => line.includes("本地共用你的账号时，生产迁移也无法对 AI 单独执行")));
     assert.ok(!manuals.cloud.some((line) => line.includes("本地共用你的账号时，生产迁移也无法对 AI 单独执行")));

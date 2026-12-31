@@ -1,0 +1,5 @@
+{
+  "_说明": "云端版谁开发、谁审查。worker 写代码、返修、写说明；reviewer 审查和代决。两款必须不同，目前支持 claude、codex。只用 node .ai/bin/set-agents.mjs <claude 或 codex> 改，它会同时改 .ai/cezar/workflows/ 的四张图；提交脚本按 worker 提交任务。",
+  "worker": "claude",
+  "reviewer": "codex"
+}

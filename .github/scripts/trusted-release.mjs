@@ -64,6 +64,10 @@ function isMachine(login) {
   return typeof expected === "string" && expected.length > 0 && login === expected;
 }
 
+// The checks the bootstrap (stage-0 → main) head must carry when the machine account merges it: the guard passes a bootstrap by itself,
+// e2e runs the locked acceptance on the foundation's preview. merge-gate.mjs asks for the same four in every tier.
+export const BOOTSTRAP_CHECKS = Object.freeze(["verify", "guard", "e2e", "Vercel"]);
+
 // Who actually merged the pull request: "maintainer", "machine" (MACHINE_GITHUB_LOGIN, unset when there is no separate account) or "other".
 function mergerOf(pr, io) {
   const login = pr.merged_by?.login ?? io.api("pulls/" + pr.number).merged_by?.login;
@@ -245,7 +249,10 @@ export function checkEvidence(cls, head, io = defaultIo, opts = {}) {
 //   - created by github-actions[bot], state success, target link a successful `independent-review.yml` run in this repository (dispatched, on main);
 //   - that run carries the artifact review-<head> holding exactly one file, review.json, with exactly these eight keys;
 //   - its pr and headSha match, verdict is approve, the reviewer's model family differs from the author's, and (strict) the checklist was strict.
-export function verifyReview(prNumber, headSha, { strict = false } = {}, io = defaultIo) {
+// allowExpired: the caller vouches for the merge already (a trusted integration-schema on the merge commit, issued while the artifact was still there). Then an artifact that
+// GitHub lists as expired (review artifacts are kept 90 days) does not refuse: the status and the run it points at are still checked, the eight keys can no longer be read
+// (`review` is null, `expired` is true). An artifact that is not listed at all still refuses: expiry is the only thing forgiven.
+export function verifyReview(prNumber, headSha, { strict = false, allowExpired = false } = {}, io = defaultIo) {
   const refuse = (detail) => ({ ok: false, reason: "review-invalid", detail });
   if (!fullSha.test(headSha) || !Number.isSafeInteger(prNumber) || prNumber < 1) return refuse("bad input");
   const status = io.api("commits/" + headSha + "/statuses?per_page=100", true).flat().find((candidate) => candidate.context === "independent-review");
@@ -257,7 +264,13 @@ export function verifyReview(prNumber, headSha, { strict = false } = {}, io = de
       run.event !== "workflow_dispatch" || run.head_branch !== "main" || run.conclusion !== "success") {
     return refuse("status does not point at a successful independent-review run on main");
   }
-  if (!hasRunEvidence(run, "review-" + headSha, io)) return refuse("the run has no review-" + headSha + " artifact");
+  const listed = io.api("actions/runs/" + run.id + "/artifacts?per_page=100", true).flatMap((page) => page.artifacts).find((artifact) => artifact.name === "review-" + headSha);
+  if (!listed) return refuse("the run has no review-" + headSha + " artifact");
+  if (listed.expired === true) {
+    return allowExpired
+      ? { ok: true, reason: "ok", detail: "review artifact expired; the merge carries a trusted integration-schema", runId: Number(runId), review: null, expired: true, url: status.target_url }
+      : refuse("the review-" + headSha + " artifact has expired");
+  }
   let review;
   try {
     review = io.downloadArtifact(runId, "review-" + headSha, "review.json");
@@ -478,15 +491,17 @@ const blobReader = (parent, merged, io) => (side, path) => readFileAt(side === "
 
 // Does the newest record of an approval-record merge point back at a trusted strict review of the reviewed pull request?
 // The artifact's head and the run must be the ones the record names. Used for machine-account merges of record pull requests.
-export function recordReviewBackRef(record, io = defaultIo) {
+export function recordReviewBackRef(record, io = defaultIo, { allowExpired = false } = {}) {
   if (!record?.review) return false;
-  const verified = verifyReview(record.pr, record.headSha, { strict: true }, io);
-  return verified.ok && verified.runId === record.review.runId && verified.review.headSha === record.review.headSha && record.review.headSha === record.headSha;
+  const verified = verifyReview(record.pr, record.headSha, { strict: true, allowExpired }, io);
+  // An expired artifact (allowExpired) has no review.json to compare; the status sits on record.headSha, which must equal the record's reviewed head.
+  const reviewedHead = verified.expired ? record.headSha : verified.review?.headSha;
+  return verified.ok && verified.runId === record.review.runId && reviewedHead === record.review.headSha && record.review.headSha === record.headSha;
 }
 
 // Who may merge, by class (the "merger conditions" table): the maintainer always; a machine account only with the review the class asks for.
 // `parent` is the merge's first parent: the target the pull request landed on, whose docs/tier.md says which tier the merge was made under.
-function mergerAuthorized({ cls, mergedBy, pr, changes, ctx, parent }, io) {
+function mergerAuthorized({ cls, mergedBy, pr, changes, ctx, parent, allowExpired = false }, io) {
   if (mergedBy === "maintainer") return true;
   if (mergedBy !== "machine") return false;
   // report needs no review; an approval record carries its own review reference, which its rule checks; the others never accept a machine account.
@@ -502,7 +517,7 @@ function mergerAuthorized({ cls, mergedBy, pr, changes, ctx, parent }, io) {
     if (tier === "high") return false;
   }
   const need = reviewRequirement(cls.classId, changes, ctx);
-  return !need.required || verifyReview(pr.number, pr.head.sha, { strict: need.strict }, io).ok;
+  return !need.required || verifyReview(pr.number, pr.head.sha, { strict: need.strict, allowExpired }, io).ok;
 }
 
 // Classes the old (two-layer) part of a one-layer chain may hold between its release merge and the tier switch.
@@ -557,11 +572,23 @@ function verifyMerge(sha, ctx, releases, { legacy = false, expectClass } = {}) {
   if (!releases.length) {
     if (!pr || pr.base.ref !== "main" || pr.head.ref !== "stage-0") return;
     const mergedBy = mergerOf(pr, io);
+    // The bootstrap is merged by the maintainer (the manual's E2 action 9: merge-pr.sh run under the maintainer's login), or by the machine account through merge-gate.mjs:
+    // then its head carries a trusted independent review and the four BOOTSTRAP_CHECKS, the same that merge-gate.mjs asked for.
+    // A bootstrap commit that already carries a trusted integration-schema was checked this way when that status was issued (the chain starts with it): its head checks
+    // are not read again, and its review artifact may have expired (kept 90 days; a full replay, every production migration, would otherwise refuse the whole chain).
+    if (mergedBy === "machine") {
+      const vouched = hasTrustedSchemaStatus(sha, io);
+      requireEvidence(verifyReview(pr.number, pr.head.sha, { strict: false, allowExpired: vouched }, io).ok, "Missing trusted independent review on " + pr.head.sha);
+      if (!vouched) {
+        const evidence = checkEvidence({ evidence: "head-checks", guardExempt: false }, pr.head.sha, io, { requiredChecks: BOOTSTRAP_CHECKS });
+        requireEvidence(evidence.ok, evidence.missing.join("; "));
+      }
+    }
     const boot = classify({
       phase: "release", baseBranch: pr.base.ref, headBranch: pr.head.ref, isFirstRelease: true,
-      sameRepo: pr.head.repo?.full_name === repository(), mergedBy, mergedByAuthorized: mergedBy === "maintainer",
+      sameRepo: pr.head.repo?.full_name === repository(), mergedBy, mergedByAuthorized: mergedBy === "maintainer" || mergedBy === "machine",
     });
-    requireEvidence(boot.ok, "The maintainer must merge the bootstrap stage-0 PR");
+    requireEvidence(boot.ok, "The maintainer or the machine account must merge the bootstrap stage-0 PR");
     releases.push({ sha, owner: boot.owner, reviewedSha: pr.head.sha });
     return;
   }
@@ -585,6 +612,9 @@ function verifyMerge(sha, ctx, releases, { legacy = false, expectClass } = {}) {
   const candidates = branchCandidates(pr.base.ref, branch, chainBranch);
   const mergedBy = candidates.some((id) => id !== "module") ? mergerOf(pr, io) : "other";
   const changes = changesBetween(parents[0], sha, io);
+  // A merge commit with a trusted integration-schema was verified, reviews included, when that status was issued: a review artifact that has expired since does not refuse it.
+  let vouchedValue;
+  const vouched = () => (vouchedValue ??= hasTrustedSchemaStatus(sha, io));
   const facts = {
     phase: "release", baseBranch: pr.base.ref, headBranch: branch, sameRepo: pr.head.repo?.full_name === repository(),
     changes, parents, modules: verifyModules(JSON.parse(io.git("show", parents[0] + ":docs/modules.json")).modules),
@@ -601,7 +631,7 @@ function verifyMerge(sha, ctx, releases, { legacy = false, expectClass } = {}) {
     facts.approvalFiles = { before: readFileAt(parents[0], APPROVALS_FILE, io), after: readFileAt(sha, APPROVALS_FILE, io) };
     if (mergedBy === "machine") {
       try {
-        facts.recordReviewOk = recordReviewBackRef(parseApprovals(facts.approvalFiles.after).approvals.at(-1), io);
+        facts.recordReviewOk = recordReviewBackRef(parseApprovals(facts.approvalFiles.after).approvals.at(-1), io, { allowExpired: vouched() });
       } catch {
         facts.recordReviewOk = false;
       }
@@ -622,7 +652,7 @@ function verifyMerge(sha, ctx, releases, { legacy = false, expectClass } = {}) {
   const covered = { covered: (disabledAt) => isAncestorOrSelf(sha, disabledAt, io) };
   let cls = classify(facts, covered);
   // Who merged: the maintainer, or a machine account with the review the class asks for. Decided after the class is known, because the review depends on it.
-  if (cls.ok && !mergerAuthorized({ cls, mergedBy, pr, changes, ctx: { headBranch: branch, readBlob }, parent: parents[0] }, io)) {
+  if (cls.ok && !mergerAuthorized({ cls, mergedBy, pr, changes, ctx: { headBranch: branch, readBlob }, parent: parents[0], allowExpired: mergedBy === "machine" && vouched() }, io)) {
     cls = classify({ ...facts, mergedByAuthorized: false, recordReviewOk: false }, covered);
   }
   // Only a tier-switch merge (maintainer-config) may be a merge commit once the chain is one-layer; the old part accepts merge commits for its maintenance classes.
@@ -642,18 +672,18 @@ function verifyMerge(sha, ctx, releases, { legacy = false, expectClass } = {}) {
   // A board that touches paths needing a stricter review (it is not a plain delivery) carries that review, wherever it merges.
   if (cls.classId === "module" && chainBranch === "main") {
     const need = reviewRequirement("module", changes, { headBranch: branch, readBlob });
-    requireEvidence(!need.required || verifyReview(pr.number, pr.head.sha, { strict: need.strict }, io).ok, "Missing trusted independent review on " + pr.head.sha);
+    requireEvidence(!need.required || verifyReview(pr.number, pr.head.sha, { strict: need.strict, allowExpired: vouched() }, io).ok, "Missing trusted independent review on " + pr.head.sha);
   }
   if (cls.classId === "foundation-repair") {
     // A record that names its review keeps it honest: that review must still be the trusted one.
     const record = findApproval(facts.approval, { pr: pr.number, targetSha: parents[0] });
-    requireEvidence(!record?.review || recordReviewBackRef(record, io), "Missing trusted independent review on " + record?.headSha);
+    requireEvidence(!record?.review || recordReviewBackRef(record, io, { allowExpired: vouched() }), "Missing trusted independent review on " + record?.headSha);
   }
   // A one-layer chain asks for the checks main's ruleset requires for this class (the same list merge-gate.mjs used, picked by the same checksForClass), not a fixed four;
   // that holds for every class, also the ones whose own evidence is "none" (a type sync still needs its head checks when no trusted integration-schema vouches for it).
   // Classes with fixed checks (d1-intake: guard; main-maintenance: verify) never read the ruleset. Nor does a commit that already has a trusted integration-schema:
   // the ruleset is read only once the head evidence is known to be needed, so a ruleset that cannot be read at the moment does not block history that is already vouched for.
-  if (requireChecks && !hasTrustedSchemaStatus(sha, io)) {
+  if (requireChecks && !vouched()) {
     const names = chainBranch === "main" ? checksForClass(cls.classId, ctx.mainChecks) : undefined;
     const headChecked = names ? names.length > 0 : cls.evidence !== "none";
     if (headChecked) {

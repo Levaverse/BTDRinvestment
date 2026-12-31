@@ -1507,6 +1507,74 @@ describe("pool.sh 准备环境（claim 第 14 步与 prepare）", { skip: skipRe
     assert.match(viaArg.stderr, /playwright install/);
   });
 
+  test("Windows（uname 是 MINGW）：prepare 复制 .env.local 之后用 icacls 锁定；失败只警告；别的系统不动", () => {
+    // 假的 uname、icacls.exe、cygpath：不依赖真实的 Windows 权限。icacls.exe 把参数记下来，退出码取自 icacls-exit 文件。
+    const winBin = path.join(w.dir, "win-bin");
+    const icaclsLog = path.join(w.dir, "icacls-calls.log");
+    const icaclsExit = path.join(w.dir, "icacls-exit");
+    const unameFile = path.join(w.dir, "uname-says");
+    mkdirSync(winBin, { recursive: true });
+    const tool = (name, lines) => {
+      writeFileSync(path.join(winBin, name), ["#!/usr/bin/env bash", ...lines, ""].join("\n"), "utf8");
+      chmodSync(path.join(winBin, name), 0o755);
+    };
+    tool("uname", [`cat '${unameFile.replaceAll("\\", "/")}'`]);
+    tool("cygpath", ['last=${!#}', 'printf "%s\\n" "WIN:$(basename "$last")"']);
+    tool("icacls.exe", [
+      `printf '%s\\n' "$*" >> '${icaclsLog.replaceAll("\\", "/")}'`,
+      `[[ -f '${icaclsExit.replaceAll("\\", "/")}' ]] && exit "$(cat '${icaclsExit.replaceAll("\\", "/")}')"`,
+      "exit 0",
+    ]);
+    claim(w, 6, "feature/winperm", "--no-prepare");
+    const slot = slotDir(w, 6);
+    writeFileSync(path.join(slot, "scripts", "check-stage0.mjs"), w.stage0(0), "utf8");
+    const pw = path.join(slot, "node_modules", "@playwright", "test");
+    mkdirSync(pw, { recursive: true });
+    writeFileSync(path.join(pw, "package.json"), '{"name":"@playwright/test","version":"0.0.0","type":"module","exports":"./index.js"}\n', "utf8");
+    writeFileSync(path.join(pw, "index.js"), "export const chromium = { launch: async () => ({ close: async () => {} }) };\n", "utf8");
+    const run = () => pool(w, ["prepare", ".", envFile], {
+      cwd: slot,
+      pathPrepend: [winBin, ...w.extraPath, w.gh.bin],
+      env: { USERDOMAIN: "BOX01", USERNAME: "tester" },
+    });
+    const logged = () => calls(icaclsLog);
+
+    // 1) Windows、icacls 成功：恰好一次，带上 /inheritance:r 和 /grant:r "域名\用户:F"
+    writeFileSync(unameFile, "MINGW64_NT-10.0\n", "utf8");
+    rmFile(icaclsLog);
+    let r = run();
+    assert.equal(r.code, 0, text(r));
+    assert.deepEqual(logged(), ["WIN:.env.local /inheritance:r /grant:r BOX01\\tester:F"]);
+    assert.equal(readFileSync(path.join(slot, ".env.local"), "utf8"), "SECRET=test\n");
+    assert.doesNotMatch(text(r), /警告/);
+
+    // 2) Windows、icacls 失败：只警告，prepare 照常成功（退出 0），.env.local 还在
+    writeFileSync(icaclsExit, "5\n", "utf8");
+    rmFile(icaclsLog);
+    r = run();
+    assert.equal(r.code, 0, text(r));
+    assert.equal(logged().length, 1);
+    assert.match(r.stderr, /警告：没能收紧 \.env\.local 的访问权限/);
+    assert.match(r.stderr, /file-perm\.mjs lock/);
+    assert.ok(existsSync(path.join(slot, ".env.local")));
+    rmFile(icaclsExit);
+
+    // 3) Linux：不调用 icacls.exe
+    writeFileSync(unameFile, "Linux\n", "utf8");
+    rmFile(icaclsLog);
+    r = run();
+    assert.equal(r.code, 0, text(r));
+    assert.equal(logged().length, 0);
+    assert.doesNotMatch(text(r), /警告/);
+
+    // 4) macOS：同样不调用
+    writeFileSync(unameFile, "Darwin\n", "utf8");
+    r = run();
+    assert.equal(r.code, 0, text(r));
+    assert.equal(logged().length, 0);
+    // 池位 6 有未提交的改动（.env.local、假的 Playwright），release 会拒绝；留给后面的清理，不影响别的用例。
+  });
+
   test("同名的本地标签、分支不能改变起点：环境文件只交给真正的 origin/main、origin/integration 提交", () => {
     const evilMarker = path.join(w.dir, "evil-called.txt");
     // 远程上放一个坏提交 E：基于 origin/integration，校验器换成会写 evilMarker 的版本；E 只用来造同名的标签和本地分支

@@ -11,6 +11,22 @@ const workflowNames = new Set(['module-delivery', 'final-report']);
 const tagPattern = /^archive\/[a-z0-9-]+\/[a-z0-9-]+\/attempt-[1-9][0-9]*(-local)?(-[2-9])?$/;
 const failedConclusions = new Set(['failure', 'timed_out', 'startup_failure', 'action_required']);
 
+// 云端版谁开发、谁审查：读仓库里的 .ai/cezar/agents.json（只由 set-agents.mjs 改）。worker 写代码，reviewer 审查和代决，两款不同。
+export const AGENT_CLIS = Object.freeze(['claude', 'codex']);
+export function readAgents(repo) {
+  const file = join(repo, '.ai/cezar/agents.json');
+  let agents;
+  try {
+    agents = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new Error('Cannot read .ai/cezar/agents.json (run node .ai/bin/set-agents.mjs claude|codex): ' + error.message);
+  }
+  if (!AGENT_CLIS.includes(agents?.worker) || !AGENT_CLIS.includes(agents?.reviewer) || agents.worker === agents.reviewer) {
+    throw new Error('.ai/cezar/agents.json must name two different CLIs out of ' + AGENT_CLIS.join(', ') + ' as worker and reviewer');
+  }
+  return { worker: agents.worker, reviewer: agents.reviewer };
+}
+
 export async function openCezar(location, repo) {
   const origin = new URL(location);
   if (origin.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(origin.hostname) ||
@@ -57,7 +73,7 @@ export async function openCezar(location, repo) {
         throw new Error('Invalid workflow submission');
       }
       const run = await request(scope + '/runs', {
-        workflow, task, runner: 'codex', autonomous: true, worktree: true, generateFollowups: false,
+        workflow, task, runner: readAgents(repo).worker, autonomous: true, worktree: true, generateFollowups: false,
       });
       if (typeof run.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(run.id)) {
         throw new Error('Cezar did not return a valid run ID');
