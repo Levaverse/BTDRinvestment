@@ -58,9 +58,26 @@ F5 排程与 F6 截图和报告归档属于建议项，沿审查遗留流程跟�
 
 F4 排程与 F5 归档按建议项跟踪。F5 的审查回执记录归档缺 `.last-run.json` 和独立 axe 明细，行情截图为空白。
 
+### 第 4 轮审查（PR #54，`ed21ece`）：熔断，等你决定
+
+**发生了什么**：第 4 轮审查结论是 `human`，审查者是 codex-cli（openai），回执见 `local/review/prices/r4/result.md`。审查记录六个行情锁定用例在桌面、手机各通过一次，首页 axe 断言也通过。但它又提出 4 条必修项，都是 P2、risk high，门是 `F2-testnet`，复现栏写的都是"人工核对"。前 3 轮各修完 3–4 条必修项，审查每轮都找出新的边界情况，没有回归，可也一直没通过。按 AGENTS.md 第 5 节和手册 3.4 第 5 条，失败次数已到熔断线。没有找到 `local/judge/*/stop.md`。`classify-failure.mjs --show 54 ed21ece` 没有输出，所以没有 `infra-` 事件，这不是基础设施红。
+
+**4 条必修项都已在 `ed21ece` 上读代码核实，都能在 `src/features/prices/` 内修好，不需要地基变更：**
+
+| 项 | 核实结果 | 拟定修法（需你同意再修） |
+|---|---|---|
+| F1 漏跑一整天会截断连续缺数 | `daily.ts` 的 `unusableStreak` 遇到没有读数的交易日就停止计数（`byDay.get(d) !== false` 时退出）。计划第 103 行写的是"连续 3 个交易日读不到关键数据"，漏跑的那天也属于读不到 | 按交易日历，把读数日之前已到期却没有读数的交易日算作缺数，直到遇到可用读数或第一条读数为止。补一条测试：5 日失败、6 日漏跑、7 日失败，到 7 日应停买 |
+| F2 复权变化后，没有重叠的响应能让当天恢复可用 | `barsRevised` 只比两次响应重叠的日期。只返回当天的响应会判成 `revised=false`，于是写入可用读数，库里却还留着旧口径的日线 | 在 `price_readings.reason` 或模块状态里记下"待重算"，两源历史补齐、原子提交之后才清掉。在"待重算"期间，当天读数一律为"无法判断"。需要的话用一条追加迁移（`*_prices_*.sql`） |
+| F3 写进 W-05 的均线、高点跨过缺口 | `indicators.ts` 的 `avgEnding`、`maxBefore` 从"有数据的周期"列表里取窗口，没有核对日历上是否相邻。信号已经核对，描述性指标没有 | 按相邻的日历周、月取窗口。窗口缺周期时，对应的 `ma_10w`、`ma_10m`、`high_13w` 写空。锁定用例的数据是连续的，这项修改不影响它们 |
+| F4 读响应体超时没有被记录 | `src/lib/adapters/http.ts` 第 216 行的 `response.text()` 不在超时捕获范围内（这是地基文件，本板块不改）。`daily.ts` 的 `isNetworkError` 认不出 `TimeoutError`、`AbortError` | 在 `fetchInputs` 里把 `name` 为 `TimeoutError`、`AbortError` 的异常归入 `fetch-network`，补测连续三天的情况。地基那一侧作为建议记进遗留 |
+
+F5（20:30 之后每个轮次都重新取数，最多 42 次）和 F6（归档缺 `.last-run.json`、截图是空白）是建议项，随遗留流程跟踪。
+
+**我的判断**：4 条都是真实缺陷，修法局限在本板块，可以撤回，也不涉及"必须你"清单里的任何一项。不过审查已经连续 4 轮各找出新问题，再修一轮能不能通过，没法保证。所以按 needs-human 停下，交给你决定要不要越过熔断。
+
 ## 需要地基变更
 
-无。
+无。（F4 的根因在地基文件 `src/lib/adapters/http.ts`，响应体读取没有超时保护。本板块在自己的模块里兜住了，地基修不修作为建议项记录，不阻塞本板块。）
 
 ## 进度
 
@@ -76,3 +93,15 @@ F4 排程与 F5 归档按建议项跟踪。F5 的审查回执记录归档缺 `.l
 - 已通过：`src/features/prices` 32 条（新增第 2 轮回归 F1 三条、F2 三条、F3 一条；原假日缩短周用例的基线改到日历范围内的 2026-01-02 起，周末日期按交易日历取实际最后交易日）；typecheck、lint。下一步：工作流跑全量 verify、CI 与审查。
 - 第 3 轮返修（完成）：F1 发现复权变化后补取被打断、把当天原本可用的读数撤成不可用时任务一律记 `failed`（`details.revoked`），同一天早先的 `ok` 不再让这天算进 shadow 正常日，之后的轮次照常重试；F2 初取与补取遇到可识别的网络错误（`cause.code` 或 `code` 为 `ECONNRESET`、`ECONNREFUSED`、`ETIMEDOUT`、`ENOTFOUND`、`EAI_AGAIN` 等）写当天 `fetch-network`、照常核对三日停买，任务记 `failed`，历史不动；其他异常照旧抛给 runner；F3 周线、月线信号用到的每个期末收盘（周线 15 个相邻周、月线 10 个相邻月）都要两源齐全且相差不超过 0.5%，没过的只撤下受影响的那个信号及其突破点。
 - 已通过：`src/features/prices` 39 条（新增第 3 轮回归 F1 两条、F2 三条、F3 两条）；typecheck、lint。下一步：工作流跑全量 verify、CI 与审查。
+- 第 4 轮（熔断，等你决定）：`ed21ece` 的 verify 与 CI 步骤通过，审查结论为 `human`，又提出 4 条必修项（F1–F4），已逐条读代码核实。失败次数已到熔断线，按 needs-human 停下，现场保留在 `module/prices`，没有改代码。
+
+## 人工单
+
+- 类别：熔断（审查熔断：第 4 轮审查仍要求修改，4 条 P2、risk high 的必修项；不涉及 A、B、M、R、C、D 类，也不涉及"必须你"清单）
+- 待决定事项：要不要越过熔断，让 prices 再修一轮，范围只限第 4 轮的 F1–F4；还是把本板块推迟到下一批，或者找人看
+- 推荐：★ 批准再修一轮，范围只限 F1–F4，按上面"第 4 轮审查"表里的修法做，每条配一条 PGlite Mock 回归测试。如果下一轮审查又提出新的必修项，就不再自动修，改成本板块推迟到下一批（其他选项：推迟到下一批，现在就停；找人看这几条边界情况）
+- 证据：`local/review/prices/r4/result.md`、`local/review/prices/latest.md`（被审提交 `ed21ececb568da518c34e0aa6be0ad39feba0ec9`，结论 human）；F1 `src/features/prices/daily.ts` 的 `unusableStreak`；F2 同一文件的 `barsRevised`；F3 `src/features/prices/indicators.ts` 的 `avgEnding`、`maxBefore`；F4 `src/lib/adapters/http.ts` 第 216 行和 `daily.ts` 的 `isNetworkError`；`classify-failure.mjs --show 54 ed21ece` 没有输出（不是基础设施红）；没有 `local/judge/*/stop.md`
+- 最迟决定时间：没有外部截止时间；建议在 2027-01-04（下一个交易日）美东 20:30 之前决定，因为 F1、F2 会影响 shadow 期的停买和读数证据
+- 暂缓时继续项：不依赖 prices 的其他板块照常进行；PR #54 保持草稿，不合并；F5、F6 和地基 `http.ts` 的响应体超时问题作为遗留项跟踪
+- 恢复条件：你在 PR #54 上用 `node .ai/bin/approvals.mjs decide` 留下决定评论，或者把决定写进任务说明；然后在同一批里用 `ledger.sh redo prices` 续做，从 `fix` 开始，范围只限 F1–F4
+- 撤销办法：返修只在 `module/prices` 上追加提交，合进 `integration` 之前都不生效；不想要哪一项，就 `git revert` 对应的提交（不改写历史），然后对受影响的意见重新审查；也可以放弃这轮修复，回到 `ed21ece` 加本节这次提交的状态再决定
