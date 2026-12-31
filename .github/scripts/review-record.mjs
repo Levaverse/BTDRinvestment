@@ -215,7 +215,9 @@ const VERDICT_LINE = /^VERDICT: (approve|changes|human)$/;
 
 // 取最后一个独占一行的 REVIEW-FINDINGS 与其后第一个 END-REVIEW-FINDINGS 之间的文字 JSON.parse；
 // END-REVIEW-FINDINGS 之后只允许空行和一行 VERDICT。有任何错误时 verdict 为 null、findings 与 closes 为空（调用方只看 errors 是否为空）。
-// 错误码：no-findings-block、bad-json、not-object、no-verdict、trailing-text。
+// 错误码：no-findings-block、bad-json、not-object、no-verdict、trailing-text、too-long。
+// too-long：回执校验 V1 会以 size 拒收的大小问题（意见超过 MAX_FINDINGS 项、字符串含换行或控制字符、repro 超过 MAX_REPRO 字、path 或 summary 超过 MAX_TEXT 字），
+// 在解析时就报出来，审查脚本借"按格式重问一次"让审查者写短，不必等到回执校验才整轮作废。
 export function parseReviewerOutput(text) {
   const failed = (errors) => ({ verdict: null, findings: [], closes: [], errors });
   if (typeof text !== "string") return failed(["no-findings-block"]);
@@ -244,9 +246,7 @@ export function parseReviewerOutput(text) {
     } else {
       findings = parsed.findings;
       closes = parsed.closes ?? [];
-      // 回执校验（V1）会拒收的大小问题在这里先报出来，让审查者按格式重答一次，不要白跑一轮：意见太多、字符串里有控制字符、path/summary 超过 300 字或 repro 超过 1000 字。
-      if (findings.length > MAX_FINDINGS || findings.some((item) => isPlain(item) &&
-          (stringProblems(item) || textTooLong(item)))) errors.push("too-long");
+      if (oversize(findings, closes)) errors.push("too-long");
     }
   }
 
@@ -267,13 +267,14 @@ const RECEIPT_KEYS = Object.freeze([
 const FINDING_KEYS = Object.freeze(["id", "kind", "severity", "risk", "path", "summary", "repro", "gate", "disposition"]);
 const MAX_FINDINGS = 40;
 const MAX_TEXT = 300;
-// repro 是一条照抄执行的命令，常比一句话长（E1 实测 22 条里 7 条在 250～300 字、一条 315 字），单独放到 1000 字；path、summary 仍是 300 字。
-// 整份回执另有总量上限（review-run.mjs 的 MAX_PAYLOAD），每项按 UTF-8 算，最坏情形与原来中文写满 300 字的 repro 相当。
+// repro 常是一整条命令（带文件路径和用例名），单独放宽；path、summary 仍是 MAX_TEXT。整份回执的总量另有 MAX_RECEIPT_CHARS。
 const MAX_REPRO = 1000;
-function textTooLong(item) {
-  return [item.path, item.summary].some((value) => typeof value === "string" && value.length > MAX_TEXT) ||
-    (typeof item.repro === "string" && item.repro.length > MAX_REPRO);
-}
+export const REVIEW_LIMITS = Object.freeze({ findings: MAX_FINDINGS, text: MAX_TEXT, repro: MAX_REPRO });
+const tooLongField = (item) => isPlain(item) && ((typeof item.path === "string" && item.path.length > MAX_TEXT) ||
+  (typeof item.summary === "string" && item.summary.length > MAX_TEXT) || (typeof item.repro === "string" && item.repro.length > MAX_REPRO));
+// 审查者回复里会进回执的部分（意见的已知字段、closes）有没有回执校验会拒收的大小问题；审查者多写的字段之后会被丢掉，不算。
+const oversize = (findings, closes) => findings.length > MAX_FINDINGS || closes.some((item) => CONTROL.test(item)) ||
+  findings.some((item) => tooLongField(item) || (isPlain(item) && FINDING_KEYS.some((key) => stringProblems(item[key]))));
 
 const login = (value) => (typeof value === "string" && value !== "" ? value.toLowerCase() : null);
 
@@ -310,8 +311,7 @@ export function validateReceipt(receipt, ctx = {}) {
   if (receipt.schema !== RECEIPT_SCHEMA || !sameKeys(receipt, RECEIPT_KEYS) || !isSha(receipt.baseSha) || !isSha(receipt.diffBase) ||
       typeof receipt.createdAt !== "string" || !CREATED_AT.test(receipt.createdAt) || !Array.isArray(receipt.findings)) add("schema");
   const findings = Array.isArray(receipt.findings) ? receipt.findings : [];
-  if (findings.length > MAX_FINDINGS || stringProblems(receipt) ||
-      findings.some((item) => isPlain(item) && textTooLong(item))) add("size");
+  if (findings.length > MAX_FINDINGS || stringProblems(receipt) || findings.some(tooLongField)) add("size");
 
   // V2、V3：被审对象与目标
   if (mode === "pr") {
@@ -534,7 +534,8 @@ const WORKFLOW_PATH = ".github/workflows/independent-review.yml";
 const NONCE = /^[A-Za-z0-9-]{8,64}$/;
 const PR_NUMBER = /^[1-9][0-9]{0,6}$/;
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
-const MAX_RECEIPT_CHARS = 60000;
+// 签发侧收的 base64url 回执最长多少字；审查脚本的 fitReceipt 按同一个数裁剪，免得本地放得下、签发时被拒。
+export const MAX_RECEIPT_CHARS = 60000;
 const MAX_FILES = 3000;
 const EXEMPT_KEYS = Object.freeze(["schema", "pr", "headSha", "baseRef", "kind", "verdict", "createdAt"]);
 const EXEMPT_PATHS = Object.freeze({ report: "docs/run-report.md", approval: ".github/release-approvals.json" });

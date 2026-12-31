@@ -7,6 +7,7 @@ import { describe, test } from "node:test";
 import { CAPACITY_CONTEXT, REAP_CONTEXT, SCHEMA_CONTEXT } from "../preview-slots-entry.mjs";
 import { DEFAULT_CONFIG, EXHAUSTED_MESSAGE } from "../preview-slots.mjs";
 import { slotLockKey } from "../preview-slots-db.mjs";
+import { templateOnly } from "./helpers/template-only.mjs";
 
 const manual = readFileSync(new URL("../../../docs/workflow-manual.md", import.meta.url), "utf8");
 const reapWorkflow = readFileSync(new URL("../../workflows/preview-slots-reap.yml", import.meta.url), "utf8");
@@ -119,7 +120,9 @@ for (const [name, text] of Object.entries(views)) {
 
 describe("清单样例：database 一项的说明", () => {
   for (const file of ["../../../docs/intake-checklist.sample.json", "../../../.ai/variants/local/docs/intake-checklist.sample.json"]) {
-    test(file.replace(/^(\.\.\/)+/, "") + "：写明开启槽位后共享测试库的两个凭据只配给 integration 分支，PR 预览用 PREVIEW_SLOT_DATABASE_URL", () => {
+    // .ai/variants/ 下的整文件变体定型时删掉（用完放进原件包），只在模板仓库里查
+    const skip = file.includes("/.ai/variants/") ? templateOnly : false;
+    test(file.replace(/^(\.\.\/)+/, "") + "：写明开启槽位后共享测试库的两个凭据只配给 integration 分支，PR 预览用 PREVIEW_SLOT_DATABASE_URL", { skip }, () => {
       const item = JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")).items.find(({ id }) => id === "database");
       assert.ok(item, "有 database 一项");
       for (const part of ["开启预览 schema 槽位后", "只配给 integration 分支", "PR 预览不设", "PREVIEW_SLOT_DATABASE_URL"]) assert.ok(item.notes.includes(part), part);
@@ -127,7 +130,7 @@ describe("清单样例：database 一项的说明", () => {
   }
 });
 
-describe("两个视图之间", () => {
+describe("两个视图之间", { skip: templateOnly }, () => {
   test("槽位的说明都在共用行里（两个视图逐字相同），只有 3.5.5 的冒烟项在各自的块里重复一份", () => {
     const strip = (text) => text.split("\n").filter((line) => !line.startsWith("| 预览槽位（开启")).join("\n");
     const pick = (text) => between(text, "### B.4 验收测试（Playwright）", "### B.5 CI 工作流").split("\n").filter((line) => line.includes("预览 schema 槽位") || /^ {2}[123]\. \*\*/.test(line)).join("\n");

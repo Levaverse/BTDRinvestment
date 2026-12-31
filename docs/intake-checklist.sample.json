@@ -67,7 +67,7 @@
     {
       "id": "main-lock",
       "name": "main-lock 规则集",
-      "where_to_get": "网页限制 main 更新、禁止删除和强推，只允许你绕过",
+      "where_to_get": "网页限制 main 更新、必须经 PR、禁止删除和强推；越过名单先只放你，D3 按档位加机器账号（手册附录 B.6）",
       "budget_alert": null,
       "callback_url": null,
       "placements": {
@@ -148,6 +148,34 @@
       "verify_step": "E2",
       "status": "not_started",
       "notes": "D1 配置；风险见附录 B.7",
+      "evidence": null,
+      "batch": 1,
+      "consumers": [{"step": "E2", "by": "ci", "need": "mock"}, {"step": "F1", "by": "ci", "need": "mock"}],
+      "contract_smoke": null
+    },
+    {
+      "id": "e2e-settings",
+      "name": "e2e 的测试设置（E2E_SETTINGS_JSON）",
+      "where_to_get": "地基交出后，照 docs/wiring.md 列的 E2E_ 名字，从测试密钥里拼成一段 JSON（{\"E2E_名字\": \"值\"}）写进这一个 GitHub 密钥；托管开着时由 AI 按授权清单 A6 写",
+      "budget_alert": null,
+      "callback_url": null,
+      "placements": {
+        "local_env_local": [],
+        "server_env_file": [],
+        "vercel_preview": [],
+        "github_repo_secrets": ["E2E_SETTINGS_JSON"],
+        "github_repo_variables": [],
+        "github_environment_db_admin": []
+      },
+      "forbidden_placements": ["local_env_local", "server_env_file", "vercel_preview", "github_environment_db_admin", "git_repository"],
+      "smoke": {
+        "type": "manual",
+        "how_to_confirm": "在 Actions 密钥页核对 E2E_SETTINGS_JSON 在（GitHub 读不回值）；地基 PR 的 e2e 跑起来，要用夹具账号的用例能登录",
+        "expect": "密钥在，e2e 里用到它的用例通过"
+      },
+      "verify_step": "E2",
+      "status": "not_started",
+      "notes": "D1 不用配：要哪些名字，等地基写进 docs/wiring.md 才知道。GitHub 读不回密钥，改其中一项要整段重写，值以测试密钥为准；e2e 工作流只导出其中 E2E_ 开头的键（附录 B.7）",
       "evidence": null,
       "batch": 1,
       "consumers": [{"step": "E2", "by": "ci", "need": "mock"}, {"step": "F1", "by": "ci", "need": "mock"}],

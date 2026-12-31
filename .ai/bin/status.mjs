@@ -1,4 +1,4 @@
-// 一行状态（M6B 2.21）：读批次台账（有就读）、GitHub、认领看板和基础设施事件，输出一行摘要；--json 输出细节，兼作交接快照（7.2）。
+// 一行状态（M6B 2.21）：读批次台账（有就读）、GitHub、认领看板和基础设施事件，输出一行摘要；--json 输出细节（含每个条目一行的 rows），兼作交接快照（7.2）。
 //   node .ai/bin/status.mjs [--batch <批次>] [--project <项目名>] [--json] [--executor cloud|local]
 // 只读：不写任何文件，不调 GitHub 的写接口，不执行工作树里的任何脚本（认领看板直接用 GitHub 的只读内容接口读 ops-board 分支的 board.json）。台账读不到（例如在你的电脑上查云端项目）不报错，只给 GitHub 上的数字（摘要写 ledger none）。
 // 台账里的文字、PR 标题、事件文件字段都当数据：摘要里只放任务名、数字、类别和固定词，不抄备注原文（备注只进 --json 且截 80 字）。
@@ -367,11 +367,13 @@ export function main(argv = process.argv.slice(2), { io = null, out = (text) => 
   const line = oneLine(summary, { ledgerNone: ledger === null, branch: github.branch });
   if (options.json) {
     out(JSON.stringify({
-      batch: ledger?.batch ?? null, executor, status: summary.status, counts: summary.counts, parked: summary.parked, reconcile: summary.reconcile,
+      batch: ledger?.batch ?? null, startedAt: ledger?.startedAt ?? null, executor, status: summary.status, counts: summary.counts, parked: summary.parked, reconcile: summary.reconcile,
       oldestWait: summary.oldestWait, attention: summary.attention, planSha: ledger?.planSha ?? null, baseline: { branch: github.branch, sha: github.sha },
       claims: summary.claims, openPrs: summary.openPrs, infra: summary.infra,
       sources: { ledger: ledger?.file ?? null, claims: claims !== null ? "ops-board" : null, prsAt: github.errors === 0 ? now : null },
       generatedAt: now, line,
+      // 每个条目一行（仪表盘逐行画；progress.mjs 原样转出）：只放名字、类别、编号和时间，不放备注原文
+      rows: rows.map((r) => ({ ref: r.ref, kind: r.kind, cls: r.cls, rawStatus: r.rawStatus, attempt: r.attempt, prNumber: r.prNumber, since: r.since })),
     }, null, 2) + "\n");
   } else {
     out(line + "\n");

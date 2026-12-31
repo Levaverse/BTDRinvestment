@@ -15,21 +15,30 @@ const MODULE_GRAPH = ".ai/cezar/workflows/module-delivery.yaml";
 const FOUNDATION_GRAPH = ".ai/cezar/workflows/foundation-delivery.yaml";
 const MODULE_EDGES = [
   "{ from: review.pass, to: merge }", "{ from: review.fail, to: review_changes }", "{ from: review_changes.false, to: review_human }",
-  "{ from: review_human.true, to: decisions }", "{ from: review_human.false, to: review_escalate }", "{ from: review_escalate.true, to: prepare_human }", "{ from: review_escalate.false, to: prepare_blocked }",
+  "{ from: review_human.true, to: decisions }", "{ from: review_human.false, to: review_escalate }", "{ from: review_escalate.true, to: judge_next }", "{ from: review_escalate.false, to: prepare_blocked }",
 ];
 const FOUNDATION_EDGES = [
   "{ from: verify.pass, to: commit }", "{ from: commit.done, to: review }", "{ from: commit.nothing, to: review }", "{ from: review.pass, to: validate }", "{ from: review.fail, to: review_changes }",
-  "{ from: review_changes.false, to: review_human }", "{ from: review_human.true, to: prepare_human }", "{ from: review_human.false, to: review_escalate }",
-  "{ from: review_escalate.true, to: prepare_human }", "{ from: review_escalate.false, to: prepare_blocked }",
+  "{ from: review_changes.false, to: review_human }", "{ from: review_human.true, to: judge_next }", "{ from: review_human.false, to: review_escalate }",
+  "{ from: review_escalate.true, to: judge_next }", "{ from: review_escalate.false, to: prepare_blocked }",
 ];
 
 // 2.20：review_changes.true 不再直接通往 retry，改接复现核对与仲裁（十二条边加被替换的那一条）。
-const REPRO_EDGES = [
-  "{ from: review_changes.true, to: repro_check }", "{ from: repro_check.pass, to: retry }", "{ from: repro_check.fail, to: repro_disputed }", "{ from: repro_disputed.true, to: disputes }",
-  "{ from: repro_disputed.false, to: prepare_blocked }", "{ from: disputes.repeat, to: arbitrate }", "{ from: disputes.exhausted, to: prepare_human }", "{ from: arbitrate.pass, to: fix }",
+// 复现成立之后：板块进 retry（占失败次数）；地基直接进 fix，不占失败次数，审查这一侧的上限由 review-run.mjs 的退出 12 管（同一块修了两轮还没过）。
+// 等你决定时的处理：审查要求修改之后先经 judge_round（返修中的宏观判断）再复现；仲裁用完、熔断之后先经 judge_next，判断让停才进 prepare_human。
+const REPRO_TAIL = [
+  "{ from: repro_check.fail, to: repro_disputed }", "{ from: repro_disputed.true, to: disputes }",
+  "{ from: repro_disputed.false, to: prepare_blocked }", "{ from: disputes.repeat, to: arbitrate }", "{ from: disputes.exhausted, to: judge_next }", "{ from: arbitrate.pass, to: fix }",
   "{ from: arbitrate.fail, to: arbitrate_dismissed }", "{ from: arbitrate_dismissed.true, to: review }", "{ from: arbitrate_dismissed.false, to: arbitrate_exhausted }",
-  "{ from: arbitrate_exhausted.true, to: prepare_human }", "{ from: arbitrate_exhausted.false, to: prepare_blocked }",
+  "{ from: arbitrate_exhausted.true, to: judge_next }", "{ from: arbitrate_exhausted.false, to: prepare_blocked }",
 ];
+const ROUND_EDGES = ["{ from: review_changes.true, to: judge_round }", "{ from: judge_round.pass, to: repro_check }", "{ from: judge_round.fail, to: round_move_on }", "{ from: round_move_on.false, to: repro_check }"];
+const REPRO_EDGES = [...ROUND_EDGES, "{ from: repro_check.pass, to: retry }", ...REPRO_TAIL];
+const FOUNDATION_REPRO_EDGES = [...ROUND_EDGES, "{ from: repro_check.pass, to: review_round }", "{ from: review_round.repeat, to: fix }", "{ from: review_round.exhausted, to: judge_next }", ...REPRO_TAIL];
+// 熔断之后：两张图都从 retry.exhausted 进 judge_next；换个修法进 fix，等一等再试睡十分钟再跑本地检查，其余停下等你。
+const NEXT_EDGES = ["{ from: retry.exhausted, to: judge_next }", "{ from: judge_next.pass, to: judge_retry }", "{ from: judge_retry.repeat, to: fix }", "{ from: judge_retry.exhausted, to: prepare_human }", "{ from: judge_next.fail, to: next_wait }", "{ from: next_wait.true, to: judge_pause }",
+  "{ from: judge_pause.pass, to: judge_wait }", "{ from: judge_pause.fail, to: judge_wait }", "{ from: judge_wait.repeat, to: verify }",
+  "{ from: judge_wait.exhausted, to: prepare_human }"];
 
 describe("云端图：module-delivery.yaml", { skip: skipUnless(MODULE_GRAPH) }, () => {
   const text = has(MODULE_GRAPH) ? read(MODULE_GRAPH) : "";
@@ -38,7 +47,7 @@ describe("云端图：module-delivery.yaml", { skip: skipUnless(MODULE_GRAPH) },
     const at = lines.findIndex((line) => line === '  - id: "review"');
     assert.ok(at >= 0);
     assert.equal(lines[at + 1], '    type: "check"');
-    assert.match(lines[at + 2], /command: "node \.ai\/bin\/review-run\.mjs review '\{\{nodes\.pr\.number\}\}' --author openai"/);
+    assert.match(lines[at + 2], /command: "node \.ai\/bin\/review-run\.mjs review '\{\{nodes\.pr\.number\}\}' --author anthropic"/);
   });
   test("三个 if 节点的条件是 review.exitCode 等于 10、11、12", () => {
     for (const [id, value] of [["review_changes", 10], ["review_human", 11], ["review_escalate", 12]]) {
@@ -58,11 +67,12 @@ describe("云端图：module-delivery.yaml", { skip: skipUnless(MODULE_GRAPH) },
   test("审查的七条边各出现一次", () => {
     for (const edge of MODULE_EDGES) assert.equal(count(text, edge), 1, edge);
   });
-  test("复现与仲裁（2.20）：review_changes.true 通往 repro_check，不再直接通往 retry；十二条边各一次；六个节点的命令与条件", () => {
+  test("复现与仲裁（2.20）：review_changes.true 经 judge_round 通往 repro_check，不再直接通往 retry；十二条边各一次；六个节点的命令与条件", () => {
     assert.ok(!text.includes("{ from: review_changes.true, to: retry }"));
+    assert.ok(!text.includes("{ from: review_changes.true, to: repro_check }"));
     for (const edge of REPRO_EDGES) assert.equal(count(text, edge), 1, edge);
     assert.match(text, /id: "repro_check"\n    type: "check"\n    command: "node \.ai\/bin\/review-run\.mjs repro '\{\{nodes\.pr\.number\}\}'"/);
-    assert.match(text, /id: "arbitrate"\n    type: "check"\n    command: "node \.ai\/bin\/review-run\.mjs arbitrate '\{\{nodes\.pr\.number\}\}' --author openai"/);
+    assert.match(text, /id: "arbitrate"\n    type: "check"\n    command: "node \.ai\/bin\/review-run\.mjs arbitrate '\{\{nodes\.pr\.number\}\}' --author anthropic"/);
     assert.match(text, /id: "disputes"\n    type: "loop"\n    max: 2/);
     for (const [id, ref, value] of [["repro_disputed", "repro_check", 10], ["arbitrate_dismissed", "arbitrate", 10], ["arbitrate_exhausted", "arbitrate", 11]]) {
       assert.ok(text.includes(`  - id: "${id}"\n    type: "if"\n    condition: {"kind":"output","ref":"${ref}.exitCode","op":"equals","value":${value}}`), id);
@@ -78,20 +88,73 @@ describe("云端图：foundation-delivery.yaml", { skip: skipUnless(FOUNDATION_G
     assert.ok(!text.includes("{ from: commit.done, to: validate }"));
     assert.ok(!text.includes("{ from: verify.pass, to: review }"));
   });
-  test("复现与仲裁（2.20）：同样十二条边各一次，命令用 --local-commit；review_changes.true 不再通往 retry", () => {
+  test("复现与仲裁（2.20）：同样十二条边各一次，命令用 --local-commit；review_changes.true 不再通往 retry；复现成立直接进 fix，不经 retry（地基的审查修复不占失败次数）", () => {
     assert.ok(!text.includes("{ from: review_changes.true, to: retry }"));
-    for (const edge of REPRO_EDGES) assert.equal(count(text, edge), 1, edge);
+    assert.ok(!text.includes("{ from: review_changes.true, to: repro_check }"));
+    assert.ok(!text.includes("{ from: repro_check.pass, to: retry }"));
+    for (const edge of FOUNDATION_REPRO_EDGES) assert.equal(count(text, edge), 1, edge);
     assert.ok(text.includes('command: "node .ai/bin/review-run.mjs repro --local-commit"'));
     assert.ok(text.includes('command: "node .ai/bin/review-run.mjs arbitrate --local-commit --author anthropic"'));
   });
-  test("review 是检查节点：--local-commit；handoff 之后 submit-local，失败转 prepare_blocked", () => {
+  test("review 是检查节点：--local-commit；handoff 之后审查通过的才 submit-local（判断定了先往前走时没有批准回执，直接通知），失败转 prepare_blocked", () => {
     assert.match(text, /id: "review"\n    type: "check"\n    command: "node \.ai\/bin\/review-run\.mjs review --local-commit --author anthropic"/);
-    assert.match(text, /command: "node \.ai\/bin\/review-run\.mjs submit-local '\{\{nodes\.pr\.number\}\}'"/);
-    assert.equal(count(text, "{ from: handoff.pass, to: submit_review }"), 1);
+    assert.match(text, /command: "node \.ai\/bin\/review-run\.mjs submit-local '\{\{nodes\.pr\.output\}\}'"/);
+    assert.equal(count(text, "{ from: handoff.pass, to: reviewed }"), 1);
+    assert.ok(text.includes('  - id: "reviewed"\n    type: "if"\n    condition: {"kind":"output","ref":"review.exitCode","op":"equals","value":0}'));
+    assert.equal(count(text, "{ from: reviewed.true, to: submit_review }"), 1);
+    assert.equal(count(text, "{ from: reviewed.false, to: notify }"), 1);
     assert.equal(count(text, "{ from: submit_review.pass, to: notify }"), 1);
     assert.equal(count(text, "{ from: submit_review.fail, to: prepare_blocked }"), 1);
     assert.ok(!text.includes("{{nodes.review.summary}}"));
     assert.ok(text.includes("local/review/stage-0/latest.md"));
+  });
+});
+
+describe("云端图：地基返修在驾驶舱里跑（每次新分支，快进推回 stage-0）", { skip: skipUnless(FOUNDATION_GRAPH) }, () => {
+  const text = has(FOUNDATION_GRAPH) ? read(FOUNDATION_GRAPH) : "";
+  test("推送之后先 land（返修分支快进推回 stage-0，第一次交付什么也不做），再由 delivery.sh pr 找到或开出头是 stage-0 的草稿 PR；交接、回执、失败正文都用它打印的编号", () => {
+    assert.ok(text.includes('  - id: "land"\n    type: "check"\n    command: "bash .ai/bin/delivery.sh land foundation"'));
+    assert.ok(text.includes('  - id: "pr"\n    type: "check"\n    command: "bash .ai/bin/delivery.sh pr foundation"'));
+    assert.ok(text.includes('  - id: "failure_land"\n    type: "check"\n    command: "bash .ai/bin/delivery.sh land foundation"'));
+    assert.ok(text.includes('  - id: "failure_pr"\n    type: "check"\n    command: "bash .ai/bin/delivery.sh pr foundation failure"'));
+    assert.ok(!text.includes("github.draft-pr"), "Cezar 的开 PR 节点按“这一次任务”找 PR，返修的新任务会另开一个：地基不用它");
+    assert.ok(!text.includes("{{nodes.pr.number}}") && !text.includes("{{nodes.failure_pr.number}}"));
+    assert.ok(text.includes("delivery.sh body foundation '{{nodes.pr.output}}' handoff") && text.includes("delivery.sh body foundation '{{nodes.failure_pr.output}}'"));
+    for (const edge of ["{ from: push.done, to: land }", "{ from: land.pass, to: pr }", "{ from: land.fail, to: prepare_blocked }", "{ from: pr.pass, to: handoff }", "{ from: pr.fail, to: prepare_blocked }",
+      "{ from: failure_push.done, to: failure_land }", "{ from: failure_land.pass, to: failure_pr }", "{ from: failure_land.fail, to: log }", "{ from: failure_pr.pass, to: failure_body }", "{ from: failure_pr.fail, to: log }"]) {
+      assert.equal(count(text, edge), 1, edge);
+    }
+  });
+});
+
+describe("云端图：等你决定时的判断（judge.mjs）", () => {
+  const graphs = [[MODULE_GRAPH, "板块"], [FOUNDATION_GRAPH, "地基"]].filter(([file]) => has(file));
+  const node = (text, id, type, line) => text.includes(`  - id: "${id}"\n    type: "${type}"\n    ${line}`);
+  test("两张图：judge_round、judge_next 是检查节点（--author 是干活这一款），三个 if 的条件，等一等再试睡十分钟；熔断之后的六条边各一次", { skip: graphs.length ? false : "没有云端图" }, () => {
+    for (const [file, name] of graphs) {
+      const text = read(file);
+      assert.ok(node(text, "judge_round", "check", 'command: "node .ai/bin/judge.mjs round --author anthropic"'), name);
+      assert.ok(node(text, "judge_next", "check", 'command: "node .ai/bin/judge.mjs next --author anthropic"'), name);
+      assert.ok(node(text, "round_move_on", "if", 'condition: {"kind":"output","ref":"judge_round.exitCode","op":"equals","value":10}'), name);
+      assert.ok(node(text, "next_wait", "if", 'condition: {"kind":"output","ref":"judge_next.exitCode","op":"equals","value":3}'), name);
+      assert.ok(node(text, "judge_pause", "check", 'command: "sleep 600"'), name);
+      for (const edge of NEXT_EDGES) assert.equal(count(text, edge), 1, name + " " + edge);
+      assert.ok(!text.includes("{ from: retry.exhausted, to: prepare_blocked }"), name + "：失败熔断先判断，不直接受阻");
+      assert.doesNotMatch(text, /\{ from: (review_escalate\.true|disputes\.exhausted|arbitrate_exhausted\.true), to: prepare_human \}/, name + "：审查熔断、仲裁用完先判断");
+      assert.ok(text.includes("local/judge/") && text.includes("instruction.md") && text.includes("stop.md"), name + "：修复读思路，写说明读停下的问题");
+    }
+  });
+  test("板块图：先往前走就是挂起（进 prepare_human，写说明写明不用回复）；合并重新排队用完也先判断；decide 先预判你的回复", { skip: skipUnless(MODULE_GRAPH) }, () => {
+    const text = read(MODULE_GRAPH);
+    for (const edge of ["{ from: round_move_on.true, to: prepare_human }", "{ from: next_wait.false, to: prepare_human }", "{ from: requeue.exhausted, to: judge_next }"]) assert.equal(count(text, edge), 1, edge);
+    assert.ok(text.includes("predict the maintainer's reply as .ai/prompts/predict-reply.md describes"));
+  });
+  test("地基图：先往前走记一笔提交，再走交接（validate 起）；next 的 10 也一样，其余停下等你", { skip: skipUnless(FOUNDATION_GRAPH) }, () => {
+    const text = read(FOUNDATION_GRAPH);
+    assert.ok(text.includes('  - id: "move_on_note"\n    type: "git.commit"\n    message: "docs: record the AI decision"'));
+    assert.ok(text.includes('  - id: "next_move_on"\n    type: "if"\n    condition: {"kind":"output","ref":"judge_next.exitCode","op":"equals","value":10}'));
+    for (const edge of ["{ from: round_move_on.true, to: move_on_note }", "{ from: next_wait.false, to: next_move_on }", "{ from: next_move_on.true, to: move_on_note }", "{ from: next_move_on.false, to: prepare_human }",
+      "{ from: move_on_note.done, to: validate }", "{ from: move_on_note.nothing, to: validate }", "{ from: move_on_note.failed, to: prepare_blocked }"]) assert.equal(count(text, edge), 1, edge);
   });
 });
 
@@ -162,7 +225,7 @@ describe("复现与仲裁的文字（2.20）", () => {
     assert.doesNotMatch(text, /^<!--@/m);
     for (const word of ["ARBITRATION", "END-ARBITRATION", "RULING: done", "uphold", "dismiss"]) assert.ok(text.includes(word), word);
   });
-  test("common.md：第五节第 3 条先 repro 再 arbitrate，第五节不再有“失败次数加 1”，第四节有“也不占失败次数”；module.md、foundation.md 的修复段点名仲裁维持不加", { skip: skipUnless(".ai/goals/common.md") }, () => {
+  test("common.md：第五节第 3 条先 repro 再 arbitrate，第五节不再有“失败次数加 1”，第四节有“也不占失败次数”；module.md 的修复段点名仲裁维持不加；foundation.md 的修复段写明审查要求修改进入的都不加", { skip: skipUnless(".ai/goals/common.md") }, () => {
     const common = read(".ai/goals/common.md");
     assert.ok(common.includes("review-run.mjs repro <PR 编号> --wait-minutes 8"));
     assert.ok(common.includes("review-run.mjs arbitrate <PR 编号> --author <本会话的家族> --wait-minutes 8"));
@@ -170,7 +233,8 @@ describe("复现与仲裁的文字（2.20）", () => {
     const five = common.slice(common.indexOf("## 五、独立审查"), common.indexOf("## 六、"));
     assert.ok(!five.includes("失败次数加 1"));
     assert.ok(read(".ai/goals/module.md").includes("仲裁维持后进入的修复也不加"));
-    assert.ok(read(".ai/goals/foundation.md").includes("从 `common.md` 第五节第 3 条仲裁维持进入的不加"));
+    assert.ok(read(".ai/goals/foundation.md").includes("从第 5 步审查要求修改进入的不加，审查这一侧的上限由 `review-run.mjs` 的退出 12 管"));
+    assert.ok(common.includes("地基（`foundation.md`）审查要求修改之后进入的修复，不占失败次数"));
   });
   test("手册 3.4 规则 5 两块都追加了复现与仲裁的句子", () => {
     // 未定型的模板里云端、本地两块都在（2 处）；定型后只剩一块（1 处）。
@@ -225,8 +289,9 @@ describe("提示词", () => {
     assert.ok(s3);
     assert.ok(s3.includes("spec_suspect"));
     assert.ok(s3.includes("本板块把自己的开关从 `false` 改成 `true` 不算被改"));
-    // 初次地基不用 diff（附录 B.4"四种入口"表）：E1 实测，没有这句时审查者照 S3 跑 diff，新增的开关报 20，地基永远过不了
-    assert.ok(s3.includes("初次地基（`stage-0` 进 `main`") && s3.includes("不运行 `diff`") && s3.includes("都是 `{\"delivered\": false}`"));
+    // 初次地基不运行 diff（附录 B.4 四种入口），新增开关和用例不据此给 changes（项目实测：照"退出码 20 一律 changes"判，初次地基永远过不了）
+    assert.ok(s3.includes("初次地基（stage-0 进 main）不运行 diff（附录 B.4\"四种入口\"），新增开关、新增用例不算放松，不据此给 changes"));
+    assert.ok(s3.includes("每份锁定 spec 顶层恰好调用一次 skipUnlessDelivered"));
     assert.ok(text.split("\n").some((line) => line.startsWith("S7 【破坏性迁移】")));
     const s8 = text.split("\n").find((line) => line.startsWith("S8 【豁免核对】"));
     assert.ok(s8 && s8.includes("高保障档审查通过后由你点"));

@@ -355,7 +355,9 @@ describe("SP-5 命令行：真脚本在 origin/main 有板块表的假仓库里�
     assert.equal(readFileSync(path, "utf8"), rest.join("\n"));
     assert.ok(path.replaceAll("\\", "/").startsWith(repo.dir.replaceAll("\\", "/") + "/local/state/prompts/module-fix-shop-"), path);
     assert.ok(one.out.includes("src/features/shop/**") && !one.out.includes("wrongplace"), "取 origin/main 上的快照");
-    assertClean(rest.join("\n"), "命令行 module-fix");
+    // 真实输出里带夹具仓库的绝对路径（状态目录、可写路径）；路径里碰巧有一串数字或字母（临时目录名、用户目录）不算提示词带了提交号
+    const inRepo = [repo.dir, repo.dir.replaceAll("\\", "/")].reduce((text, dir) => text.split(dir).join("<仓库>"), rest.join("\n"));
+    assertClean(inRepo, "命令行 module-fix");
     const two = cli(repo, ["module-fix", "shop"]);
     assert.equal(two.code, 0, two.err);
     assert.notEqual(two.out.split("\n")[0], path);
