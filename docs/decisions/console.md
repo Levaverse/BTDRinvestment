@@ -61,6 +61,12 @@
 - 决定：提交指令经地基 `withSessionWrite`（W-13、W-23）：e2e- 范围已在清理或清理完时返回 409 `run-not-active`，什么都不写。
 - 撤回：改 `src/features/console/web.ts#submitAsOwner`。
 
+## C11 本机跑不了锁定用例
+- 决定：本机 `pnpm e2e` 的预检要 `EXPECTED_DATABASE_HOST`（核对测试项目），本工作树的 `.env.local` 没有配，预检整轮中止；不绕过预检、不读连接串去补。本板块 19 条锁定用例交给 CI（按 `segmentGrep("console", 1)`、`segmentGrep("console", 2)` 分段跑），执行一侧用 PGlite 单元测试（`src/features/console/execute.test.ts`、`verify.test.ts`）照锁定用例的步骤走一遍。交付开关 `e2e/acceptance/delivered/console.json` 不在本板块可写路径里，保持 `false`，等两个视口实际通过再由交付流程改。
+- 撤回：配好 `EXPECTED_DATABASE_HOST` 后在本机按段跑。
+
 ## 进度
-- 第 1 阶段（已完成）：搬入参考实现，改为经 W-36 JSON 提交，接上 `withSessionWrite`、`latestConfirmQuote`（规则建议确认）、`revocationCheck`、`assignmentPath`、`proposalByCommand`、`readSystemState`。typecheck 通过；`vitest run src/features/console` 4 个文件 15 条通过。
-- 下一步：补 console.commands 执行一侧的单元测试（卖出确认绑定、主动卖出、稍后与拒绝、恢复）；跑 lint 和本板块锁定用例（能在本机起服务时）。
+- 第 1 阶段（已完成，wip 1f491d1）：搬入 E1c 参考实现，改为经 W-36 JSON 提交，接上 `withSessionWrite`、`latestConfirmQuote`（规则建议确认）、`revocationCheck`、`assignmentPath`、`proposalByCommand`、`readSystemState`。
+- 第 2 阶段（已完成）：补 `execute.test.ts`（7 条：同意卖出绑定报价与有效期、报价过期拒绝、稍后与拒绝、主动卖出由 console.commands 建确认且重跑不重复、恢复记已知晓红线、两个中断点整体回滚、同码两条只一条有效）。`corepack pnpm verify` 全绿（单元测试 111 个文件 1766 条通过）；`corepack pnpm secrets` 通过。
+- 没做的：本机跑不了锁定用例（C11），19 条锁定用例两段都还没在两个视口实跑过；交付开关保持 `false`。
+- 下一步：由 CI 按段跑 `console` 的锁定用例；失败按报告修。
