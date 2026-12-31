@@ -26,4 +26,5 @@
 ## 进度
 
 - 第 1 阶段（已完成）：`scan.ts`、`inbox.ts`、`shared.ts`、`jobs.ts`；PGlite 单元测试 `disclosures.test.ts` 12 条通过（7 条锁定场景各重放一遍，另有排程、去重、发布时间、哈希、漏读判定、未知类型、限频推迟、收信排在扫描前）。`typecheck`、`lint` 通过；相关的 `src/lib/runner`、`src/runner`、`src/lib/contracts`、`src/lib/debug/run.test.ts`、`src/lib/testing/first-batch-shared.test.ts`、`src/lib/testing/disclosures-dedupe-content.test.ts`、`scenarios-a6-trading-ledger` 测试通过。
-- 下一步：开启验收开关；全量 `pnpm verify` 由工作流跑，e2e 由 CI 跑。
+- 第 2 阶段（已完成）：`e2e/acceptance/delivered/disclosures.json` 改为 `true`（第 14 条）；`pnpm acceptance`、`pnpm secrets` 通过；读开关的 `src/runner/evidence.test.ts`、`e2e/support/delivered-gate.test.ts`、`e2e/support/notify-restart.test.ts` 通过。
+- 下一步：全量 `pnpm verify` 由工作流跑；7 条锁定 e2e（桌面、手机两个视口）只由 CI 跑，本地没跑过浏览器。
