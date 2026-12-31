@@ -1,4 +1,4 @@
-// 板块规模核对（2.19a）：check-modules.mjs 对每个业务板块的 estimate 与规模上限。CM-1 到 CM-10。
+// 板块规模核对（2.19a）：check-modules.mjs 对每个业务板块的 estimate 与规模上限。CM-1 到 CM-10；地基的 estimate 与手写文件上限 CM-11、CM-12。
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -6,14 +6,14 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { verifyModules } from "../../../.ai/bin/batch-state.mjs";
-import { MAX_FILES, MAX_LOCKED_TESTS, checkEstimates } from "../../../.ai/bin/check-modules.mjs";
+import { MAX_FILES, MAX_FOUNDATION_FILES, MAX_LOCKED_TESTS, checkEstimates } from "../../../.ai/bin/check-modules.mjs";
 import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".ai", "bin", "check-modules.mjs");
 const dir = makeFixtureDir("m6a-modules");
 after(() => removeFixtureDir(dir));
 
-const foundation = { id: "foundation", dependsOn: [], writablePaths: ["src/lib/**"] };
+const foundation = { id: "foundation", dependsOn: [], writablePaths: ["src/lib/**"], estimate: { lockedTests: 40, files: 80 } };
 const mod = (id, extra = {}) => ({
   id, dependsOn: ["foundation"], writablePaths: [`src/features/${id}/**`, `docs/decisions/${id}.md`], ...extra,
 });
@@ -59,11 +59,31 @@ describe("板块规模核对", () => {
     assert.match(r.out, /shop 缺 estimate/);
   });
 
-  test("CM-5 foundation 没有 estimate 不报错", () => {
-    const { errors } = checkEstimates([foundation, mod("shop", { estimate: { lockedTests: 1, files: 1 } })]);
+  test("CM-5 foundation 的锁定用例总数不设上限（各板块的考卷都由地基写）；只有 foundation 一个条目时也不报错", () => {
+    const { errors } = checkEstimates([{ ...foundation, estimate: { lockedTests: 134, files: 90 } }, mod("shop", { estimate: { lockedTests: 1, files: 1 } })]);
     assert.deepEqual(errors, []);
-    // 只有 foundation 一个条目时也不报错
     assert.deepEqual(checkEstimates([foundation]), { errors: [], oversized: [] });
+  });
+
+  test("CM-11 foundation 缺 estimate：退出 1，写明两个数怎么算；OK 时打印地基规模一行", () => {
+    const missing = run([{ id: "foundation", dependsOn: [], writablePaths: ["src/lib/**"] }, mod("shop", { estimate: { lockedTests: 1, files: 1 } })]);
+    assert.equal(missing.code, 1);
+    assert.match(missing.out, /foundation 缺 estimate（预计手写文件数 files，不含机器生成的测试数据/);
+    const ok = run([foundation, mod("shop", { estimate: { lockedTests: 1, files: 1 } })]);
+    assert.equal(ok.code, 0, ok.out);
+    assert.match(ok.stdout, /地基规模：手写文件约 80 个，锁定用例 40 条/);
+  });
+
+  test("CM-12 foundation 手写文件超过 100 个：没写原因退出 1（先把共用的业务逻辑挪给业务板块）；写了原因退出 0 并列出", () => {
+    assert.equal(MAX_FOUNDATION_FILES, 100);
+    const edge = run([{ ...foundation, estimate: { lockedTests: 10, files: 100 } }, mod("shop", { estimate: { lockedTests: 1, files: 1 } })]);
+    assert.equal(edge.code, 0, edge.out);
+    const big = run([{ ...foundation, estimate: { lockedTests: 10, files: 214 } }, mod("shop", { estimate: { lockedTests: 1, files: 1 } })]);
+    assert.equal(big.code, 1);
+    assert.match(big.out, /foundation 手写文件超过上限（214\/100）：先把几个板块共用的业务逻辑挪给一个先做的业务板块/);
+    const told = run([{ ...foundation, estimate: { lockedTests: 10, files: 214 }, oversizeReason: "十二家服务的适配器都要先接好" }, mod("shop", { estimate: { lockedTests: 1, files: 1 } })]);
+    assert.equal(told.code, 0, told.out);
+    assert.match(told.stdout, /foundation 超过规模上限，已登记原因：十二家服务的适配器都要先接好/);
   });
 
   test("CM-6 恰在上限（30 个用例、60 个文件）：退出 0", () => {

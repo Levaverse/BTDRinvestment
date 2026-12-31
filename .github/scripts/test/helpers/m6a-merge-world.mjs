@@ -214,6 +214,7 @@ function prototype(tier) {
   if (tier !== "minimal") branch("fix/shop-3", base, { "e2e/acceptance/shop.spec.ts": "t\n" });
   branch("fix/docs-1", "main", { "docs/waivers.md": "w\n" });
   branch("d1/2026-12-01-1", "main", { "docs/intake-checklist.json": "{}\n" });
+  branch("stage-0", "main", { "docs/stage0-report.md": "# stage0\n" });
   git(seed, "clone", "-q", "--bare", seed, originDir);
   const proto = { root, originDir, branches, base, tier };
   protos.set(tier, proto);

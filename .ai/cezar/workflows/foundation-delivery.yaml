@@ -1,6 +1,6 @@
 version: 2
 name: foundation-delivery
-description: "Prepare stage-0 and leave the reviewed foundation in a draft PR."
+description: "Prepare stage-0 and leave the reviewed foundation in a draft PR (or, when judge.mjs decides to move on, the unfinished review notes for E1b)."
 nodes:
   - id: "start"
     type: "start"
@@ -14,9 +14,10 @@ nodes:
       {{task}}
 
       Implement only stage-0. Pin the pnpm version in package.json and use corepack pnpm. Write docs/stage0-report.md for the E2 handoff. Do not run production operations or use GitHub write commands.
+      Keep what you read short: run checks through bash .ai/bin/quiet-run.sh <log file> <command>, which prints only the failing lines and the tail; while working run only the test files related to your change (the workflow runs the full check afterwards); read large files such as reports, fixtures and logs by the part you need, not whole. Do nothing the plan and the task card do not ask for.
   - id: "verify"
     type: "check"
-    command: "corepack pnpm install --frozen-lockfile && corepack pnpm verify"
+    command: "bash .ai/bin/quiet-run.sh local/logs/verify.log bash -c 'corepack pnpm install --frozen-lockfile && corepack pnpm verify'"
   - id: "review"
     type: "check"
     command: "node .ai/bin/review-run.mjs review --local-commit --author anthropic"
@@ -29,6 +30,36 @@ nodes:
   - id: "review_escalate"
     type: "if"
     condition: {"kind":"output","ref":"review.exitCode","op":"equals","value":12}
+  - id: "judge_round"
+    type: "check"
+    command: "node .ai/bin/judge.mjs round --author anthropic"
+  - id: "round_move_on"
+    type: "if"
+    condition: {"kind":"output","ref":"judge_round.exitCode","op":"equals","value":10}
+  - id: "judge_retry"
+    type: "loop"
+    max: 2
+  - id: "judge_next"
+    type: "check"
+    command: "node .ai/bin/judge.mjs next --author anthropic"
+  - id: "next_wait"
+    type: "if"
+    condition: {"kind":"output","ref":"judge_next.exitCode","op":"equals","value":3}
+  - id: "next_move_on"
+    type: "if"
+    condition: {"kind":"output","ref":"judge_next.exitCode","op":"equals","value":10}
+  - id: "judge_wait"
+    type: "loop"
+    max: 2
+  - id: "judge_pause"
+    type: "check"
+    command: "sleep 600"
+  - id: "move_on_note"
+    type: "git.commit"
+    message: "docs: record the AI decision"
+  - id: "review_round"
+    type: "loop"
+    max: 12
   - id: "repro_check"
     type: "check"
     command: "node .ai/bin/review-run.mjs repro --local-commit"
@@ -58,7 +89,9 @@ nodes:
 
       Fix local verification or the last foundation review. Preserve the acceptance criteria. Keep the changes on stage-0. Do not run any GitHub write commands.
       Verification: {{nodes.verify.output}}
+      That is only the failing lines and the tail; the full output is in local/logs/verify.log, read just the part you need. While fixing run only the related test files; the workflow reruns the full check.
       Review: read local/review/stage-0/latest.md (written by .ai/bin/review-run.mjs).
+      Judgment: if local/judge/stage-0/instruction.md exists (written by .ai/bin/judge.mjs), follow it; when it gives a new approach that asks you to record it, add that line to docs/stage0-report.md as it says.
     session: {"continue":"implement"}
   - id: "commit"
     type: "git.commit"
@@ -71,15 +104,21 @@ nodes:
     command: "bash .ai/bin/delivery.sh draft foundation"
   - id: "push"
     type: "git.push"
+  - id: "land"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh land foundation"
   - id: "pr"
-    type: "github.draft-pr"
-    title: "Stage 0 foundation draft"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh pr foundation"
   - id: "handoff"
     type: "check"
-    command: "bash .ai/bin/delivery.sh body foundation '{{nodes.pr.number}}' handoff"
+    command: "bash .ai/bin/delivery.sh body foundation '{{nodes.pr.output}}' handoff"
+  - id: "reviewed"
+    type: "if"
+    condition: {"kind":"output","ref":"review.exitCode","op":"equals","value":0}
   - id: "submit_review"
     type: "check"
-    command: "node .ai/bin/review-run.mjs submit-local '{{nodes.pr.number}}'"
+    command: "node .ai/bin/review-run.mjs submit-local '{{nodes.pr.output}}'"
   - id: "notify"
     type: "check"
     command: "bash .ai/bin/delivery.sh notify foundation handoff"
@@ -95,8 +134,9 @@ nodes:
     prompt: |
       {{task}}
 
-      Write the observations and the E2 handoff instructions in docs/stage0-report.md.
+      Write the observations and the E2 handoff instructions in docs/stage0-report.md. Keep that file the current state: rewrite the affected sections instead of appending; put this run's record (error, attempts, review notes) in a new docs/stage0-fixes/<UTC date>-<number>.md and link it from the report with one line.
       Mode blocked means record the error, attempted remedies and next action. Mode needs-human means record what the maintainer must decide, your recommendation, and how the batch can continue if declined. For needs-human, also end that file with a section headed exactly '## 人工单' containing these eight lines in this order: 类别、待决定事项、推荐、证据、最迟决定时间、暂缓时继续项、恢复条件、撤销办法 (format in docs/workflow-manual.md 3.5.4). Keep the current worktree intact. Do not run GitHub write commands or print credentials.
+      If local/judge/stage-0/stop.md exists (written by .ai/bin/judge.mjs), ask exactly its question in plain words with its options; 推荐 is the option starting with ★.
       Mode: {{nodes.prepare_blocked.output}} {{nodes.prepare_human.output}}
   - id: "failure_disarm"
     type: "check"
@@ -109,12 +149,15 @@ nodes:
     command: "bash .ai/bin/delivery.sh validate foundation blocker"
   - id: "failure_push"
     type: "git.push"
+  - id: "failure_land"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh land foundation"
   - id: "failure_pr"
-    type: "github.draft-pr"
-    title: "[未通过] 地基交付受阻（正文更新中）"
+    type: "check"
+    command: "bash .ai/bin/delivery.sh pr foundation failure"
   - id: "failure_body"
     type: "check"
-    command: "bash .ai/bin/delivery.sh body foundation '{{nodes.failure_pr.number}}'"
+    command: "bash .ai/bin/delivery.sh body foundation '{{nodes.failure_pr.output}}'"
   - id: "log"
     type: "check"
     command: "bash .ai/bin/delivery.sh log foundation"
@@ -139,26 +182,47 @@ edges:
   - { from: commit.nothing, to: review }
   - { from: review.pass, to: validate }
   - { from: review.fail, to: review_changes }
-  - { from: review_changes.true, to: repro_check }
-  - { from: repro_check.pass, to: retry }
+  - { from: review_changes.true, to: judge_round }
+  - { from: judge_round.pass, to: repro_check }
+  - { from: judge_round.fail, to: round_move_on }
+  - { from: round_move_on.true, to: move_on_note }
+  - { from: round_move_on.false, to: repro_check }
+  - { from: repro_check.pass, to: review_round }
+  - { from: review_round.repeat, to: fix }
+  - { from: review_round.exhausted, to: judge_next }
   - { from: repro_check.fail, to: repro_disputed }
   - { from: repro_disputed.true, to: disputes }
   - { from: repro_disputed.false, to: prepare_blocked }
   - { from: disputes.repeat, to: arbitrate }
-  - { from: disputes.exhausted, to: prepare_human }
+  - { from: disputes.exhausted, to: judge_next }
   - { from: arbitrate.pass, to: fix }
   - { from: arbitrate.fail, to: arbitrate_dismissed }
   - { from: arbitrate_dismissed.true, to: review }
   - { from: arbitrate_dismissed.false, to: arbitrate_exhausted }
-  - { from: arbitrate_exhausted.true, to: prepare_human }
+  - { from: arbitrate_exhausted.true, to: judge_next }
   - { from: arbitrate_exhausted.false, to: prepare_blocked }
   - { from: review_changes.false, to: review_human }
-  - { from: review_human.true, to: prepare_human }
+  - { from: review_human.true, to: judge_next }
   - { from: review_human.false, to: review_escalate }
-  - { from: review_escalate.true, to: prepare_human }
+  - { from: review_escalate.true, to: judge_next }
   - { from: review_escalate.false, to: prepare_blocked }
   - { from: retry.repeat, to: fix }
-  - { from: retry.exhausted, to: prepare_blocked }
+  - { from: retry.exhausted, to: judge_next }
+  - { from: judge_next.pass, to: judge_retry }
+  - { from: judge_retry.repeat, to: fix }
+  - { from: judge_retry.exhausted, to: prepare_human }
+  - { from: judge_next.fail, to: next_wait }
+  - { from: next_wait.true, to: judge_pause }
+  - { from: next_wait.false, to: next_move_on }
+  - { from: next_move_on.true, to: move_on_note }
+  - { from: next_move_on.false, to: prepare_human }
+  - { from: judge_pause.pass, to: judge_wait }
+  - { from: judge_pause.fail, to: judge_wait }
+  - { from: judge_wait.repeat, to: verify }
+  - { from: judge_wait.exhausted, to: prepare_human }
+  - { from: move_on_note.done, to: validate }
+  - { from: move_on_note.nothing, to: validate }
+  - { from: move_on_note.failed, to: prepare_blocked }
   - { from: fix.done, to: verify }
   - { from: fix.failed, to: prepare_blocked }
   - { from: commit.failed, to: prepare_blocked }
@@ -166,11 +230,15 @@ edges:
   - { from: validate.fail, to: prepare_blocked }
   - { from: disarm.pass, to: push }
   - { from: disarm.fail, to: prepare_blocked }
-  - { from: push.done, to: pr }
+  - { from: push.done, to: land }
   - { from: push.failed, to: prepare_blocked }
-  - { from: pr.created, to: handoff }
-  - { from: pr.failed, to: prepare_blocked }
-  - { from: handoff.pass, to: submit_review }
+  - { from: land.pass, to: pr }
+  - { from: land.fail, to: prepare_blocked }
+  - { from: pr.pass, to: handoff }
+  - { from: pr.fail, to: prepare_blocked }
+  - { from: handoff.pass, to: reviewed }
+  - { from: reviewed.true, to: submit_review }
+  - { from: reviewed.false, to: notify }
   - { from: handoff.fail, to: prepare_blocked }
   - { from: submit_review.pass, to: notify }
   - { from: submit_review.fail, to: prepare_blocked }
@@ -189,10 +257,12 @@ edges:
   - { from: failure_commit.failed, to: log }
   - { from: failure_validate.pass, to: failure_push }
   - { from: failure_validate.fail, to: log }
-  - { from: failure_push.done, to: failure_pr }
+  - { from: failure_push.done, to: failure_land }
   - { from: failure_push.failed, to: log }
-  - { from: failure_pr.created, to: failure_body }
-  - { from: failure_pr.failed, to: log }
+  - { from: failure_land.pass, to: failure_pr }
+  - { from: failure_land.fail, to: log }
+  - { from: failure_pr.pass, to: failure_body }
+  - { from: failure_pr.fail, to: log }
   - { from: failure_body.pass, to: alert }
   - { from: failure_body.fail, to: log }
   - { from: log.pass, to: alert }

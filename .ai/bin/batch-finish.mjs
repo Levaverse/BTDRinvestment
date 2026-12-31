@@ -116,7 +116,7 @@ function summary(ledger, forge, state) {
     if (source) {
       const content = forge.readDecisionRecord(source, entry.id);
       if (typeof content === 'string') {
-        decisions = String(content.split('\n').filter(line => /^\s*(?:[-*]\s+|#{1,6}\s+)?(?:\*\*)?AI 代决(?:\b|[\s：:*])/u.test(line)).length);
+        decisions = String(content.split('\n').filter(line => /^\s*(?:[-*]\s+|#{1,6}\s+)?(?:\*\*)?AI 代(?:决|你决定)(?:\b|[\s：:*（(])/u.test(line)).length);
       }
     }
     const repair = entry.failedSha ? '，集成返修 `' + entry.failedSha.slice(0, 12) + '`' : '';

@@ -458,7 +458,8 @@ fix_title() {
   local want body item note current
   want=$(bash "$TRUSTED_DIR/.ai/bin/failure-title.sh" title-for "$pr_head_ref" 2>/dev/null) || want=''
   if [[ -n $want && $want != "$pr_title" ]]; then
-    if is_failure_title "$pr_title" && [[ ! $pr_head_ref =~ ^report/ ]]; then
+    # The foundation PR (stage-0) keeps its body: it is the handoff note pointing at docs/stage0-report.md, not a board's failure note; only the title changes.
+    if is_failure_title "$pr_title" && [[ ! $pr_head_ref =~ ^report/ && $pr_head_ref != stage-0 ]]; then
       case $pr_head_ref in
         module/*) item=${pr_head_ref#module/} ;;
         fix/*) item=${pr_head_ref#fix/}; item=${item%-*} ;;
