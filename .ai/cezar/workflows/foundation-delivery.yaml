@@ -36,6 +36,9 @@ nodes:
   - id: "round_move_on"
     type: "if"
     condition: {"kind":"output","ref":"judge_round.exitCode","op":"equals","value":10}
+  - id: "judge_retry"
+    type: "loop"
+    max: 2
   - id: "judge_next"
     type: "check"
     command: "node .ai/bin/judge.mjs next --author anthropic"
@@ -54,6 +57,9 @@ nodes:
   - id: "move_on_note"
     type: "git.commit"
     message: "docs: record the AI decision"
+  - id: "review_round"
+    type: "loop"
+    max: 12
   - id: "repro_check"
     type: "check"
     command: "node .ai/bin/review-run.mjs repro --local-commit"
@@ -181,7 +187,9 @@ edges:
   - { from: judge_round.fail, to: round_move_on }
   - { from: round_move_on.true, to: move_on_note }
   - { from: round_move_on.false, to: repro_check }
-  - { from: repro_check.pass, to: fix }
+  - { from: repro_check.pass, to: review_round }
+  - { from: review_round.repeat, to: fix }
+  - { from: review_round.exhausted, to: judge_next }
   - { from: repro_check.fail, to: repro_disputed }
   - { from: repro_disputed.true, to: disputes }
   - { from: repro_disputed.false, to: prepare_blocked }
@@ -200,7 +208,9 @@ edges:
   - { from: review_escalate.false, to: prepare_blocked }
   - { from: retry.repeat, to: fix }
   - { from: retry.exhausted, to: judge_next }
-  - { from: judge_next.pass, to: fix }
+  - { from: judge_next.pass, to: judge_retry }
+  - { from: judge_retry.repeat, to: fix }
+  - { from: judge_retry.exhausted, to: prepare_human }
   - { from: judge_next.fail, to: next_wait }
   - { from: next_wait.true, to: judge_pause }
   - { from: next_wait.false, to: next_move_on }
