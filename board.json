@@ -1,7 +1,22 @@
 {
   "version": 1,
-  "lastOp": "9a5727bc-3c05-44ee-a824-0bbf1ca162ee",
-  "claims": [],
+  "lastOp": "e3bfd571-7854-4298-b3ac-c98a5098dc20",
+  "claims": [
+    {
+      "id": "c-5e925404831a",
+      "ref": "session:debt-r17:foundation",
+      "module": "foundation",
+      "kind": "fix",
+      "branch": "fix/foundation-3",
+      "holder": "session:debt-r17",
+      "base": "3b095724264a2b61ebaa10eeb4ebefb95a3f6d04",
+      "paths": [],
+      "startedAt": "2026-12-31T05:40:35.515Z",
+      "heartbeatAt": "2026-12-31T05:40:35.515Z",
+      "expiresAt": "2026-12-31T11:40:35.515Z",
+      "pr": null
+    }
+  ],
   "released": [
     {
       "id": "c-acf2de7033b1",
@@ -21,7 +36,7 @@
     }
   ],
   "seq": {
-    "fix/foundation": 2
+    "fix/foundation": 3
   },
   "mergeLocks": {
     "integration": null,
