@@ -74,3 +74,28 @@ F4–F8 仍是本轮审查建议。原浏览器报告绑定 `0bba8fb`，10 个 n
 - `5dc8a5b` 的一次全量 verify 里，`scripts/runner/runner-scripts.test.ts`（受保护路径，本板块没改 `scripts/`）有一条 sudo 规则用例失败；同一提交的复跑全绿，单独跑这个文件两次也都通过。判为全量并行下的偶发失败，不改代码。
 - 第 2 轮审查 F1–F3 已修，`vitest run src/features/notify`、`e2e/support/notify-restart.test.ts`、`src/runner`、typecheck、eslint 均已通过。
 - 第 3 轮使用 `d7c7e16` 的双视口 CI 报告和本地 Mock 场景核对 F3。下一步等 B 类夹具修订合入，再恢复 notify 返修与验证。
+
+## 搁置说明（第 3 轮审查后，等维护者决定）
+
+- **卡在哪里**：第 3 轮审查还有四项必修（F1–F4）。F1、F2、F4 在本板块内就能修。F3 要先补锁定测试数据，本任务无权改。
+- **已经试过**：两轮返修（`5dc8a5b`、`d7c7e16`）修完了前两轮的必修项，第 3 轮提出的是新的四项。按 `AGENTS.md` 第 5 节最多修 2 轮，第 3 次熔断，所以再修一轮也要维护者同意。
+- **不是基础设施问题**：`d7c7e16` 的 `verify`、`guard`、`e2e` 都通过，只有 `independent-review` 为失败；`classify-failure.mjs --show 62` 对 `d7c7e16` 和 `4d7c598` 都输出 `none`。没有 `local/judge/notify/stop.md`。
+- **夹具修订的归类要先核对**：只改这一个夹具文件，形状上符合"锁定测试勘误"。但严格清单 S3 要求窄勘误属于三种情形之一（定位歧义、空白标点、金额舍入），补必填数据不在其中，审查可能因此退回。开 PR 后先看 `release-preview` 的类别；审查认为超出窄勘误的，改按带批准记录的地基修订走，依据写计划 §2.9（CR-005），断言不变。
+- **与 PR #63 的关系**：#63（`fix/foundation-4`）没有改 `notify-merge-day.json`，合入它解不开这里的卡点。建议另开 PR，不往 #63 里加，免得它重新审查。
+
+| 选项 | 结果 |
+|---|---|
+| ★ 补测试数据，再修一轮 | 四项一起修完再合并。要多等一个小 PR 和一轮审查。 |
+| 推迟到下一批 | PR #62 保持草稿。依赖 notify 的 `follow`、`trading` 继续等。 |
+| 先合并，四项记欠账 | `prices`（#54）有过先例，下游可以先开工。四项的门都是 `F2-testnet`，测试网开跑前仍要修完；在那之前，多付单没有 48 小时提醒，已拒绝的卖出建议可能还会收到提醒。 |
+
+## 人工单
+
+- 类别：B（锁定测试数据修订，另含审查熔断后再修一轮；不涉及资金、生产、新账号或推翻问卷答案）
+- 待决定事项：要不要另开一个小 PR，给"到账邮件"的锁定测试数据补上金额、链和交易编号，合入后让 notify 再修一轮，只修第 3 轮审查的 F1–F4
+- 推荐：★ 同意补测试数据，合入后再修一轮，只限 F1–F4；若下一轮审查又有新的必修项，就停下，推迟到下一批（其他选项：现在就推迟到下一批；先合并 PR #62，把四项记欠账，测试网开跑前修完）
+- 证据：`local/review/notify/r3/result.md`（被审提交 `d7c7e16`，结论 human）；`e2e/fixtures/scenarios/notify-merge-day.json` 的 `follower-1` 只有 `summary`；计划 §2.9（CR-005）；10 个 notify 锁定用例在桌面和手机都通过；`classify-failure.mjs --show 62` 输出 `none`
+- 最迟决定时间：2027-01-05 01:30 UTC
+- 暂缓时继续项：不依赖 notify 的板块照常进行；`follow`、`trading` 依赖 notify，等待，不跳过；PR #62 保持草稿，不合并；F5–F9 作为建议项跟踪
+- 恢复条件：测试数据修订合进 `integration`，且你在 PR #62 上用 `node .ai/bin/approvals.mjs decide` 留下同意的决定；然后在同一批里用 `ledger.sh redo notify` 续做 F1–F4，每项配 Mock 回归测试，再重跑 verify、CI 和独立审查
+- 撤销办法：测试数据修订合入前直接关掉那个 PR；合入后另开 PR 用 `git revert` 撤回，并同时撤回 F3 的必填校验；notify 的返修只在 `module/notify` 上追加提交，合进 `integration` 前不生效，不要的用 `git revert`
