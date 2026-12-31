@@ -68,6 +68,7 @@ export const labels = {
   "payouts.mismatch": { role: "text", name: { "zh": "金额不符" } },
   "payouts.overpaid": { role: "text", name: { "zh": "多付" } },
   "payouts.settleManually": { role: "button", name: { "zh": "人工结清" } },
+  "payouts.settleReason": { role: "textbox", name: { "zh": "结清原因" } },
   "payouts.readdress": { role: "button", name: { "zh": "登记新收款地址" } },
   "strategy.about": { role: "heading", name: { "zh": "策略说明" } },
   "strategy.tiers": { role: "heading", name: { "zh": "三档条件进度" } },
@@ -105,7 +106,7 @@ export const groups = {
   "manualSell": ["manualSell.title", "manualSell.tier", "manualSell.shares", "manualSell.submit", "manualSell.tooMany"],
   "controls": ["controls.pause", "controls.paused", "controls.resume", "controls.code"],
   "followers": ["followers.account", "followers.code", "followers.approve", "followers.submitted", "followers.cannotApprove", "followers.revoke", "followers.assign", "followers.binanceTx", "followers.movedIn", "followers.end", "followers.badFormat", "followers.endWarning"],
-  "payouts": ["payouts.txid", "payouts.code", "payouts.markPaid", "payouts.waitingChain", "payouts.paid", "payouts.mismatch", "payouts.overpaid", "payouts.settleManually", "payouts.readdress"],
+  "payouts": ["payouts.txid", "payouts.code", "payouts.markPaid", "payouts.waitingChain", "payouts.paid", "payouts.mismatch", "payouts.overpaid", "payouts.settleManually", "payouts.settleReason", "payouts.readdress"],
   "strategy": ["strategy.about", "strategy.tiers", "strategy.latest"],
   "invest": ["invest.apply", "invest.principal", "invest.estimate", "invest.receiveAddress", "invest.qr", "invest.chain", "invest.amount", "invest.payoutAddress", "invest.claim", "invest.claimConfirmed", "invest.claimPending", "invest.claimSearching", "invest.claimSeen", "invest.eta", "invest.mailNotice", "invest.manualCheck", "invest.redeem", "invest.confirmHint", "invest.confirmRedeem", "invest.accepted", "invest.processing"],
 } as const;

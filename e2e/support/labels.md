@@ -71,6 +71,7 @@
 | payouts.mismatch | 付款单页 | text | 金额不符 |
 | payouts.overpaid | 付款单页 | text | 多付 |
 | payouts.settleManually | 付款单页 | button | 人工结清 |
+| payouts.settleReason | 付款单页 | textbox | 结清原因 |
 | payouts.readdress | 付款单页 | button | 登记新收款地址 |
 | strategy.about | 展示页 | heading | 策略说明 |
 | strategy.tiers | 展示页 | heading | 三档条件进度 |
