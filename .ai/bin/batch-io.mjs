@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, truncateSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isMainFirstPath } from '../../.github/scripts/change-classes.mjs';
 import { readTier, requiredChecksFromRules } from '../../.github/scripts/tier.mjs';
 import { readLedger } from './batch-state.mjs';
 import { readMergeEvidence } from './merge-evidence.mjs';
@@ -358,7 +359,13 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
     },
     includesFoundation(sha) {
       const tip = git('rev-parse', '--verify', 'refs/remotes/origin/integration^{commit}');
-      return isAncestor(sha, tip);
+      if (isAncestor(sha, tip)) return true;
+      // main 同步是 squash（release-preview.mjs --make-sync）：main 的提交不进 integration 的祖先。这时要求两边分叉点（地基合入）在 integration 上，
+      // 而且"只能先改 main"的文件两边一致（同步是最新的）；其余路径是 integration 自己的交付，不比。
+      const fork = git('merge-base', sha, tip);
+      if (!/^[a-f0-9]{40}$/.test(fork)) return false;
+      const changed = git('diff', '--name-only', '-z', sha, tip).split('\0').filter(Boolean);
+      return changed.every(path => !isMainFirstPath(path));
     },
     // `base` is required: a missing or unknown delivery branch is a bug in the caller, never "not merged".
     isOnDelivery(sha, base) {
