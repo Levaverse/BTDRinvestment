@@ -34,9 +34,9 @@ const REPRO_TAIL = [
 ];
 const ROUND_EDGES = ["{ from: review_changes.true, to: judge_round }", "{ from: judge_round.pass, to: repro_check }", "{ from: judge_round.fail, to: round_move_on }", "{ from: round_move_on.false, to: repro_check }"];
 const REPRO_EDGES = [...ROUND_EDGES, "{ from: repro_check.pass, to: retry }", ...REPRO_TAIL];
-const FOUNDATION_REPRO_EDGES = [...ROUND_EDGES, "{ from: repro_check.pass, to: fix }", ...REPRO_TAIL];
+const FOUNDATION_REPRO_EDGES = [...ROUND_EDGES, "{ from: repro_check.pass, to: review_round }", "{ from: review_round.repeat, to: fix }", "{ from: review_round.exhausted, to: judge_next }", ...REPRO_TAIL];
 // 熔断之后：两张图都从 retry.exhausted 进 judge_next；换个修法进 fix，等一等再试睡十分钟再跑本地检查，其余停下等你。
-const NEXT_EDGES = ["{ from: retry.exhausted, to: judge_next }", "{ from: judge_next.pass, to: fix }", "{ from: judge_next.fail, to: next_wait }", "{ from: next_wait.true, to: judge_pause }",
+const NEXT_EDGES = ["{ from: retry.exhausted, to: judge_next }", "{ from: judge_next.pass, to: judge_retry }", "{ from: judge_retry.repeat, to: fix }", "{ from: judge_retry.exhausted, to: prepare_human }", "{ from: judge_next.fail, to: next_wait }", "{ from: next_wait.true, to: judge_pause }",
   "{ from: judge_pause.pass, to: judge_wait }", "{ from: judge_pause.fail, to: judge_wait }", "{ from: judge_wait.repeat, to: verify }",
   "{ from: judge_wait.exhausted, to: prepare_human }"];
 
