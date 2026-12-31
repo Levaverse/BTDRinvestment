@@ -8,11 +8,17 @@
       {
         "id": "@resume-pending",
         "kind": "resume",
+        "payload": {
+          "pauseSnapshot": "c8f488a7fed7056e6f73bc87571e20c8847f3a52d4a2a1d5c6211f673ee88245"
+        },
         "submitted_at": "~clock-10m"
       },
       {
         "id": "@resume-ok",
         "kind": "resume",
+        "payload": {
+          "pauseSnapshot": "c8f488a7fed7056e6f73bc87571e20c8847f3a52d4a2a1d5c6211f673ee88245"
+        },
         "submitted_at": "~clock-10m",
         "verify_status": "verified",
         "verified_at": "~clock-5m"

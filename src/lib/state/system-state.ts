@@ -1,9 +1,11 @@
 import type { Queryable } from "@/lib/db/types";
 import { toSystemState, type SystemState } from "@/lib/contracts/system-state";
 import { pauseSeenAtOf } from "@/lib/contracts/command";
+import { pauseSnapshot, pauseSnapshotOf } from "@/lib/contracts/pause-snapshot";
 
 // 改暂停和模式的唯一入口（plan 1.5、W-03）。
-//   暂停只能自动升级（none → buy → all），不能自动降级；恢复必须带一条已核验、还没执行的"恢复"指令，恢复时记下已知晓的红线。
+//   暂停只能自动升级（none → buy → all），不能自动降级；恢复必须带一条已核验、还没执行的"恢复"指令，
+//   指令里的暂停快照（src/lib/contracts/pause-snapshot.ts）必须和当前状态一致；恢复时记下已知晓的红线。
 //   模式与跟投开关只由发起人在服务器上运行脚本切换（actor 为 operator，scripts/runner/set-mode.sh、set-follow.sh）。
 export type Actor = "auto" | "owner" | "operator";
 export type TransitionRequest =
@@ -52,6 +54,12 @@ export async function transition(db: Queryable, req: TransitionRequest): Promise
     // 依据是指令的提交时间（数据库写的），或者网页提交时记下的、页面上列出的最新暂停原因时间 payload.pauseSeenAt，取较晚的一个。
     // 早于最新暂停的确认（例如新的全停发生之前就核验好、还没执行的恢复）一律拒绝，状态不变，也不把新红线记成已知晓。
     if (!seenLatestPause(state, cmd)) return { ok: false, reason: "resume-older-than-pause", state };
+    // 只比时刻拦不住"核验之后才写进来、记录时刻却早于指令"的原因或红线（地基修订 5，console 审查 r1 F1）。
+    // 所以在锁住状态行之后，把指令里发起人确认时看到的暂停快照（payload.pauseSnapshot）和当前状态重算的比：
+    // 没写快照（包括旧指令）一律拒绝；不一致也拒绝。两种都维持暂停，原因、已知晓记录、指令状态都不动，由调用方记失败或等发起人重新确认。
+    const seen = pauseSnapshotOf(cmd.payload);
+    if (seen === null) return { ok: false, reason: "resume-needs-pause-snapshot", state };
+    if (seen !== pauseSnapshot(state)) return { ok: false, reason: "pause-changed", state };
     const acknowledged = [...state.acknowledgedFlags];
     for (const r of state.pauseReasons) if (r.flag && r.basis && !acknowledged.some((a) => a.flag === r.flag && a.basis === r.basis)) acknowledged.push({ flag: r.flag, basis: r.basis, at });
     await db.query(

@@ -100,12 +100,14 @@ describe("noEgress（W-18，第三次审查 F13）", () => {
 describe("stateSample（W-03、W-22，第四次审查 F20、F29）", () => {
   // 和锁定场景 state.json 一样：时钟 16:00，两条恢复指令都在 15:50 提交，核验过的那条 15:55 核验。
   const clock = new Date("2027-01-05T16:00:00Z");
+  // 恢复指令带锁定场景里预置的暂停快照（地基修订 5）：样板两次暂停之后的状态必须正好等于它，否则 verifiedResume 会是 pause-changed。
+  const snapshot = loadScenario("state").seed.commands?.find((c) => c.id === "@resume-ok")?.payload;
   const seed = async (s: string) =>
     db.as("test_migrator", async (q) => {
       const ins = (verified: boolean) =>
         q.query<{ id: string }>(
-          "insert into commands (scope, produced_by, kind, submitted_at, verify_status, verified_at) values ($1, 'fixture', 'resume', $2, $3, $4) returning id",
-          [s, "2027-01-05T15:50:00Z", verified ? "verified" : "pending", verified ? "2027-01-05T15:55:00Z" : null],
+          "insert into commands (scope, produced_by, kind, submitted_at, payload, verify_status, verified_at) values ($1, 'fixture', 'resume', $2, $3::jsonb, $4, $5) returning id",
+          [s, "2027-01-05T15:50:00Z", JSON.stringify(snapshot ?? {}), verified ? "verified" : "pending", verified ? "2027-01-05T15:55:00Z" : null],
         );
       return { pending: (await ins(false)).rows[0]?.id ?? "", ok: (await ins(true)).rows[0]?.id ?? "" };
     });
