@@ -40,10 +40,11 @@
 
 ## 人工单
 
-- 类别：发起人配置。即使发起人答「照推荐」，本会话也没有更改 GitHub 仓库设置、Vercel 和测试库配置所需的权限。《授权清单》禁止开发会话更改仓库设置，计划 3.2 也把建库和开关交给发起人。
-- 待决定事项：现在配置独立的预览测试库，还是暂缓行情板块交付？
-- 推荐：★ 按手册附录 B.6 开启独立预览库。先完成角色和 Vercel 侧的隔离核对，再设置 GitHub Actions 变量 `PREVIEW_SCHEMA_MODE=slots`，用受控 PR 验证。之后给 PR #49 触发新的槽位申请和预览部署，让 `preview slots apply` 在槽位里应用本分支迁移，再跑锁定验收。
-- 暂缓选项：保留 PR #49，等预览库配置完成后恢复验收。有依赖的板块按计划等待。
-- 证据：运行 52935208901 的 `request` 作业被跳过，运行 52935251892 的 `slot` 作业跳过全部槽位步骤。六条锁定用例均在两个视口执行，12 次都在读回 `price_readings` 时失败。`classify-failure.mjs 49 36ed50e` 输出 `content`。读取当前仓库变量时 GitHub 返回 HTTP 403，因此变量当前值未核实。
-- 恢复条件：同一 PR 头有成功的 `preview-schema` 状态，预览 `/api/health` 的槽位和代际与状态一致且 `sharedDatabaseVars` 为 `[]`，六条锁定用例在桌面和手机共 12 次通过。随后完成对同一提交的独立审查及其余交付检查。
-- 撤销办法：按手册附录 B.6「关掉」步骤恢复 GitHub 和 Vercel 两侧的配置。
+- 类别：C 基础设施（发起人配置，手册 3.1c）。要做的是改 GitHub 仓库变量、Vercel 和预览测试库，本会话没有这些权限。授权清单不允许开发会话改仓库设置，计划 3.2 也把建库和开关交给发起人。不涉及花钱、生产或资金。
+- 待决定事项：现在为预览开启独立的测试库槽位（`PREVIEW_SCHEMA_MODE=slots`），让 PR #49 的预览应用本板块迁移后重跑锁定验收？还是暂缓行情板块的交付？
+- 推荐：★ 按手册附录 B.6 开启预览槽位。先核对角色隔离和 Vercel 侧隔离，再设 GitHub Actions 变量 `PREVIEW_SCHEMA_MODE=slots`，用一个受控 PR 验证。然后给 PR #49 触发新的槽位申请和预览部署，`preview slots apply` 会在槽位里应用 `20261231070000_prices_tables.sql`，之后跑锁定验收。代码不用改。
+- 证据：PR #49 头 `36ed50e` 上，`verify`、`guard`、`secrets` 都是绿的。运行 52935208901 的 `request` 作业被跳过，运行 52935251892（e2e/browser）的 `slot` 作业也跳过了全部槽位步骤，`EXPECTED_PREVIEW_SLOT`、`EXPECTED_PREVIEW_GENERATION` 为空。六条锁定用例在桌面和手机各跑一遍，12 次都在读回 `price_readings` 时失败（`expected length 1, received 0`）。同样六个场景在本地 PGlite 上全部通过。`classify-failure.mjs --show 49 36ed50e…` 给出的分类是 `content`（`no-match`），不属于 infra-。读仓库变量时 GitHub 返回 HTTP 403，所以变量的当前值没有核实；共享库没有本板块的表是推断，没有直接查远端表目录。`local/judge/prices/` 下没有 stop.md。
+- 最迟决定时间：2027-01-01 09:00 UTC（搁置满 24 小时，到 PR 老化提醒）。过了这个时间仍没有决定，就按暂缓处理，本板块挪到下一批。
+- 暂缓时继续项：PR #49 和分支 `module/prices` 原样保留，代码和审查第 1 轮的修复（F1–F5）都已提交。依赖行情数据的板块按计划等待，不跳过。不依赖行情的板块照常交付。本会话不再改代码。
+- 恢复条件：同一个 PR 头上有成功的 `preview-schema` 状态；预览 `/api/health` 报的槽位和代际与这个状态一致，`sharedDatabaseVars` 为 `[]`；六条锁定用例在桌面和手机共 12 次全部通过。之后对同一提交做独立审查，再完成其余交付检查，用 `ledger.sh` 续做（手册 3.5.3）。
+- 撤销办法：按手册附录 B.6 的「关掉」步骤，把 GitHub 变量 `PREVIEW_SCHEMA_MODE` 删掉或改回原值，并撤掉 Vercel 侧的槽位配置。本板块的代码和迁移不受影响。
