@@ -21,6 +21,7 @@
 
 ## 进度
 
-- 阶段 1（完成）：迁移 `db/migrations/20261231120000_prices_tables.sql`（`price_bars`、`price_readings`，行级权限照地基写法）；`db-types.ts`（zod 行类型）、`indicators.ts`（纯函数）、`daily.ts`（任务）、`jobs.ts`（登记 `prices.daily`）。
-- 测试：`src/features/prices/daily.test.ts` 在 PGlite 上照 6 个锁定场景跑，11 条全过。
-- 下一步：跑受迁移影响的地基测试（testing、debug、contracts）、typecheck、lint；开启验收开关。
+- 阶段 1（完成）：迁移 `db/migrations/20261231120000_prices_tables.sql`（`price_bars`、`price_readings`，行级权限照地基写法，过 `safeMigration` 追加式白名单）；`db-types.ts`（zod 行类型）、`indicators.ts`（纯函数）、`daily.ts`（任务）、`jobs.ts`（登记 `prices.daily`）。
+- 阶段 2（完成）：`e2e/acceptance/delivered/prices.json` 改为 `true`。
+- 已通过：`src/features/prices/daily.test.ts`（PGlite 照 6 个锁定场景，11 条）；typecheck、lint、`pnpm acceptance`；受迁移影响的地基测试（`src/lib/testing`、`debug`、`contracts`、`runner`、`db`、`src/runner`、`e2e/support`）全过。
+- 下一步：工作流跑全量 `pnpm verify`；锁定验收（桌面、手机两个视口）由 CI 在预览上跑。
