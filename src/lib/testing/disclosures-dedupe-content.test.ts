@@ -28,13 +28,16 @@ const PRIMARY = recent.primaryDocument[recent.accessionNumber.indexOf(A1)]!;
 // 审查 r1 F3：调试读回把正文写成 [redacted:<长度>:sha256=<存下的正文的 SHA-256>]（src/lib/debug/redact.ts）；stored 是假设库里存下的正文。
 const readBody = (stored: string) => redactCell("digest", stored);
 const doc = (name: string, over: Row = {}): Row => ({ accession: A1, name, complete: true, produced_by: "disclosures.scan", sha256: sha(rawOf(name)), body: readBody(rawOf(name)), ...over });
-const passes = async (filing: Row, docs: Row[]) => {
-  const tables: Record<string, Row[]> = {
-    disclosures: [{ accession: A1, complete: true, form: "6-K", produced_by: "disclosures.scan", source_hash: sha(rawOf(PRIMARY)), ...filing }],
+const filingRow = (over: Row = {}): Row => ({ accession: A1, complete: true, form: "6-K", produced_by: "disclosures.scan", source_hash: sha(rawOf(PRIMARY)), ...over });
+/** first 是第一次导入后的披露行（默认和第二次导入后的一样），独立审查 r2 F2 起用例在两次导入之间读回一次。 */
+const passes = async (filing: Row, docs: Row[], first?: Row[]) => {
+  let imports = 0;
+  const tables = (): Record<string, Row[]> => ({
+    disclosures: imports < 2 && first ? first : [filingRow(filing)],
     disclosure_documents: docs,
-  };
+  });
   try {
-    await exec({ scenario: async () => {}, rows: async (t: string) => tables[t] ?? [] }, expect, fixtureDocument, sha256Hex);
+    await exec({ scenario: async () => void imports++, rows: async (t: string) => tables()[t] ?? [] }, expect, fixtureDocument, sha256Hex);
     return true;
   } catch {
     return false;
@@ -61,16 +64,33 @@ describe("disclosures:dedupe 不接受空内容、只认夹具返回的那一份
     const blank = "0".repeat(64);
     expect(await passes({ source_hash: blank }, [doc("ex99-1.htm", { sha256: blank, body: readBody("x") }), doc("synthetic6k.htm", { sha256: blank, body: readBody("x") })])).toBe(false);
   });
-  it("最终审查 r17 F4：存的不是夹具返回的那一份都失败（占位哈希、别的内容的哈希、两份对调、正文长度不对、原文哈希用了附件的）", async () => {
+  it("最终审查 r17 F4：存的不是夹具返回的那一份都失败（占位哈希、别的内容的哈希、两份对调、正文长度不对）", async () => {
     for (const fake of ["0".repeat(64), "f".repeat(64), sha("synthetic6k.htm"), sha(`${rawOf("ex99-1.htm")}\n`)]) {
       expect(await passes({}, [doc("ex99-1.htm", { sha256: fake }), doc("synthetic6k.htm")]), fake).toBe(false);
-      expect(await passes({ source_hash: fake }, good()), fake).toBe(false);
     }
     expect(await passes({}, [doc("ex99-1.htm", { sha256: sha(rawOf("synthetic6k.htm")) }), doc("synthetic6k.htm", { sha256: sha(rawOf("ex99-1.htm")) })])).toBe(false);
     expect(await passes({}, [doc("ex99-1.htm", { body: readBody(`${rawOf("ex99-1.htm")} `) }), doc("synthetic6k.htm")])).toBe(false);
     expect(await passes({}, [doc("ex99-1.htm"), doc("synthetic6k.htm", { body: readBody("x".repeat(1200)) })])).toBe(false);
-    expect(await passes({ source_hash: sha(rawOf("ex99-1.htm")) }, good())).toBe(false);
-    expect(await passes({ source_hash: sha(rawOf(PRIMARY).toUpperCase()) }, good())).toBe(false);
+  });
+  it("审查 r2 F2 回执的复现：两份文件和它们的哈希都对、原文哈希是覆盖主文件和附件原文的摘要，通过", async () => {
+    const whole = sha(rawOf(PRIMARY) + rawOf("ex99-1.htm"));
+    expect(await passes({ source_hash: whole }, good())).toBe(true);
+  });
+  it("审查 r2 F2：原文哈希不规定按哪份算，任意 64 位小写十六进制都通过（主文件的、附件的、整份的）", async () => {
+    for (const h of [sha(rawOf(PRIMARY)), sha(rawOf("ex99-1.htm")), sha(`${rawOf(PRIMARY)}\n${rawOf("ex99-1.htm")}`), sha(rawOf(PRIMARY).toUpperCase())]) {
+      expect(await passes({ source_hash: h }, good()), h).toBe(true);
+    }
+  });
+  it("审查 r2 F2：原文哈希不是 64 位小写十六进制、是空串的 SHA-256、没有，都失败", async () => {
+    for (const h of [EMPTY, "", null, undefined, "x".repeat(64), sha(rawOf(PRIMARY)).toUpperCase(), sha(rawOf(PRIMARY)).slice(1), `${sha(rawOf(PRIMARY))}0`]) {
+      expect(await passes({ source_hash: h }, good()), String(h)).toBe(false);
+    }
+  });
+  it("审查 r2 F2：同一份重复导入时原文哈希变了、第一次导入没存、或存了两份，都失败", async () => {
+    expect(await passes({}, good(), [filingRow({ source_hash: sha(rawOf("ex99-1.htm")) })])).toBe(false);
+    expect(await passes({}, good(), [])).toBe(false);
+    expect(await passes({}, good(), [filingRow(), filingRow()])).toBe(false);
+    expect(await passes({}, good(), [filingRow()])).toBe(true);
   });
   it("审查 r1 F3 回执的复现：正文存的是与夹具等长的占位、sha256 字段照抄夹具的哈希、原文哈希也照抄，失败", async () => {
     const same = (name: string) => doc(name, { body: readBody("x".repeat(rawOf(name).length)) });

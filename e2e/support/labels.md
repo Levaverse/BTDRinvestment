@@ -77,6 +77,7 @@
 | strategy.latest | 展示页 | heading | 最近结论 |
 | invest.apply | 跟投页 | text | 申请跟投 |
 | invest.principal | 跟投页 | heading | 本金 |
+| invest.share | 跟投页 | text | 份额 |
 | invest.estimate | 跟投页 | text | 估算，以卖出成交为准 |
 | invest.receiveAddress | 跟投页 | heading | 收款地址 |
 | invest.qr | 跟投页 | img | 收款二维码 |

@@ -74,6 +74,7 @@ export const labels = {
   "strategy.latest": { role: "heading", name: { "zh": "最近结论" } },
   "invest.apply": { role: "text", name: { "zh": "申请跟投" } },
   "invest.principal": { role: "heading", name: { "zh": "本金" } },
+  "invest.share": { role: "text", name: { "zh": "份额" } },
   "invest.estimate": { role: "text", name: { "zh": "估算，以卖出成交为准" } },
   "invest.receiveAddress": { role: "heading", name: { "zh": "收款地址" } },
   "invest.qr": { role: "img", name: { "zh": "收款二维码" } },
@@ -107,7 +108,7 @@ export const groups = {
   "followers": ["followers.account", "followers.code", "followers.approve", "followers.submitted", "followers.cannotApprove", "followers.revoke", "followers.assign", "followers.binanceTx", "followers.movedIn", "followers.end", "followers.badFormat", "followers.endWarning"],
   "payouts": ["payouts.txid", "payouts.code", "payouts.markPaid", "payouts.waitingChain", "payouts.paid", "payouts.mismatch", "payouts.overpaid", "payouts.settleManually", "payouts.readdress"],
   "strategy": ["strategy.about", "strategy.tiers", "strategy.latest"],
-  "invest": ["invest.apply", "invest.principal", "invest.estimate", "invest.receiveAddress", "invest.qr", "invest.chain", "invest.amount", "invest.payoutAddress", "invest.claim", "invest.claimConfirmed", "invest.claimPending", "invest.claimSearching", "invest.claimSeen", "invest.eta", "invest.mailNotice", "invest.manualCheck", "invest.redeem", "invest.confirmHint", "invest.confirmRedeem", "invest.accepted", "invest.processing"],
+  "invest": ["invest.apply", "invest.principal", "invest.share", "invest.estimate", "invest.receiveAddress", "invest.qr", "invest.chain", "invest.amount", "invest.payoutAddress", "invest.claim", "invest.claimConfirmed", "invest.claimPending", "invest.claimSearching", "invest.claimSeen", "invest.eta", "invest.mailNotice", "invest.manualCheck", "invest.redeem", "invest.confirmHint", "invest.confirmRedeem", "invest.accepted", "invest.processing"],
 } as const;
 
 export type LabelKey = keyof typeof labels;

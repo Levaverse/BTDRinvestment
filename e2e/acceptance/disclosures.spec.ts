@@ -11,13 +11,16 @@ type Row = Record<string, unknown>;
 
 test("disclosures:dedupe 场景新披露：同一份出现两次只记一条，正文和附件都保存，有原文哈希", async ({ run }) => {
   await run.scenario("disclosures-new");
+  // 独立审查 r2 F2：同一份披露重复导入时原文哈希不变、只存一份。先记下第一次导入后的那一份，再导入第二次比。
+  const firstImport = (await run.rows("disclosures")).filter((d) => d.accession === A1);
+  expect(firstImport).toHaveLength(1);
   await run.scenario("disclosures-new", { attempt: 2 });
   const filings = (await run.rows("disclosures")).filter((d) => d.accession === A1);
   expect(filings).toHaveLength(1);
   expect(filings[0]).toMatchObject({ complete: true, form: "6-K", produced_by: "disclosures.scan" });
   // 最终审查 r16 F3：哈希不能是空串的 SHA-256（e3b0c442…b855）。只存了空串时哈希就是它，不算"有原文哈希"（计划 4.2）。
   // 最终审查 r17 F4（收紧上一条，不放松）：只排除空串哈希时，全零之类的占位哈希、任意非空正文也能过。改为核对就是夹具返回的那一份：
-  // 原文哈希等于主文件（夹具 submissions 的 primaryDocument，synthetic6k.htm）原样内容的 SHA-256；
+  // 原文哈希等于主文件（夹具 submissions 的 primaryDocument，synthetic6k.htm）原样内容的 SHA-256（这半条已由下面的独立审查 r2 F2 去掉）；
   // 每份文件的 sha256 等于夹具返回的原样内容的 SHA-256，正文长度（调试读回写成 [redacted:<长度>]）等于它的长度。
   // 下面是夹具 e2e/fixtures/scenarios/disclosures-new.json 给 A1 返回的两份文件（rawBody 原样）的 SHA-256 与长度；
   // 夹具改了这里跟着改，src/lib/testing/disclosures-dedupe-content.test.ts 核对两边一致。
@@ -28,9 +31,11 @@ test("disclosures:dedupe 场景新披露：同一份出现两次只记一条，�
   // 审查 r1 F3（地基修订 r17 之后，换做法，不放松）：只看 sha256 字段和正文长度时，存一份同长度的占位正文、sha256 字段照抄夹具的哈希也能过。
   // 改为在用例里按夹具原文（rawBody 原样）现算 SHA-256，和保存下来的正文本身的内容哈希比：调试读回把 disclosure_documents.body 写成
   // [redacted:<长度>:sha256=<库里存的正文按 UTF-8 算的 SHA-256>]（src/lib/debug/redact.ts），这个哈希由读回按存下的正文现算，不取 sha256 字段。
-  // 原文哈希、每份文件的 sha256 字段也和现算的比；上面写死的值只作对照，现算的和它不一致就是夹具改了，用例跟着改。
-  expect(filings[0]?.source_hash).toBe(fixtureDocs.get("synthetic6k.htm")?.sha256);
-  expect(filings[0]?.source_hash).toBe(sha256Hex(fixtureDocument("disclosures-new", A1, "synthetic6k.htm")));
+  // 每份文件的 sha256 字段也和现算的比；上面写死的值只作对照，现算的和它不一致就是夹具改了，用例跟着改。
+  // 独立审查 r2 F2（改正 r17 F4 的一半，不放松正文与附件那一半）：计划 4.2 和 main 上的变更单都没规定原文哈希（Disclosure.sourceHash）按哪份内容算，
+  // 去掉"等于主文件哈希"的断言；改为原文哈希是 64 位十六进制（仍排除空串的 SHA-256，r16 F3），同一份重复导入时不变、只存一份（上面两次读回）。
+  expect(String(filings[0]?.source_hash)).toMatch(/^(?!e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855$)[0-9a-f]{64}$/);
+  expect(filings[0]?.source_hash).toBe(firstImport[0]?.source_hash);
   const docs = (await run.rows("disclosure_documents")).filter((d) => d.accession === A1);
   expect(docs.map((d) => d.name).sort()).toEqual(["ex99-1.htm", "synthetic6k.htm"]);
   for (const d of docs) {
