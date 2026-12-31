@@ -5,11 +5,11 @@ import { latestReading } from "@/lib/contracts/price-reading";
 import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues } from "@/lib/debug/scenario";
 import { insertSeed } from "@/lib/debug/seed";
 import { loadRules } from "@/lib/policy/rules";
-import type { JobContext, JobResult, JsonValue } from "@/lib/runner/types";
+import { Deferred, type JobContext, type JobResult, type JsonValue } from "@/lib/runner/types";
 import { createTestDb, rejected, type TestDb } from "@/lib/testing/pglite";
 import { runCycle } from "@/lib/runner/run-cycle";
 import { cleanShadowDays, SCAN_JOB, SHADOW_DAY_JOBS } from "@/runner/evidence";
-import { isDue, readingDay, runDaily } from "./daily";
+import { FETCH_DEFERRED, isDue, readingDay, runDaily } from "./daily";
 import { jobs } from "./jobs";
 
 // prices.daily 在 PGlite 上照锁定验收的场景跑（e2e/fixtures/scenarios/prices-*.json），只用 Mock 行情。
@@ -241,6 +241,73 @@ describe("F4：畸形日期按这一源形状不对处理", () => {
     for (const step of ["day-1", "day-2", "day-3"]) await play(s, "prices-missing", { variant: "three-days", step, mocks: (m) => withTiingo(m, [bad[0] as TiingoRow]) });
     expect((await rows(s, "system_state"))[0]).toMatchObject({ pause_level: "buy" });
     expect((await readings(s)).map((r) => r.reason)).toEqual(["primary-bad-date", "primary-bad-date", "primary-bad-date"]);
+  });
+});
+
+// ── 第 2 轮审查返修（PR #54）回归 ──
+const deferring = (ctx: JobContext, failOn: (call: number) => boolean): JobContext => {
+  let call = 0;
+  const market = ctx.adapters.market;
+  return {
+    ...ctx,
+    adapters: { ...ctx.adapters, market: { ...market, readDailyBars: async (...a: Parameters<typeof market.readDailyBars>) => (failOn(++call) ? Promise.reject(new Deferred("http-429")) : market.readDailyBars(...a)) } },
+  };
+};
+
+describe("第 2 轮 F2：取数推迟也写当天无法判断并核对停买", () => {
+  it("1 月 4 日正常，5–7 日取数都推迟：每天写 fetch-deferred、任务记 deferred，第 3 天只停买一次、通知一次", async () => {
+    const s = "e2e-prices-r2-deferred";
+    await db.as("test_migrator", (q) => q.query("insert into system_state (scope, produced_by, mode, pause_level, updated_by) values ($1, 'fixture', 'watch', 'none', 'fixture')", [s]));
+    expect((await play(s, "prices-normal"))[0]?.status).toBe("ok");
+    for (const clock of ["2027-01-06T01:30:00Z", "2027-01-07T01:30:00Z", "2027-01-08T01:30:00Z", "2027-01-08T01:45:00Z"]) {
+      const [ctx] = await contexts(s, "prices-normal", { clock });
+      const report = await runCycle({ ctx: deferring(ctx as JobContext, () => true), only: ["prices.daily"], jobs });
+      expect(report.jobs[0]).toEqual({ job: "prices.daily", status: "deferred", reason: FETCH_DEFERRED });
+    }
+    const all = await readings(s);
+    expect(all.map((r) => [r.day, r.usable, r.reason])).toEqual([
+      ["2027-01-04", true, null], ["2027-01-05", false, "fetch-deferred"], ["2027-01-06", false, "fetch-deferred"], ["2027-01-07", false, "fetch-deferred"],
+    ]);
+    expect(all.slice(1).every((r) => r.close_primary === null && r.close_secondary === null)).toBe(true);
+    expect((await rows(s, "system_state"))[0]).toMatchObject({ pause_level: "buy" });
+    expect((await rows(s, "state_events")).filter((e) => e.to_value === "buy" && e.produced_by === "prices.daily")).toHaveLength(1);
+    expect((await rows(s, "notifications")).filter((n) => n.template === "auto-pause")).toHaveLength(1);
+  });
+  it("同一天先推迟、重试成功：读数改写成可用；已成功之后再推迟不把可用读数降级", async () => {
+    const s = "e2e-prices-r2-retry";
+    const [ctx] = await contexts(s, "prices-normal");
+    expect((await runDaily(deferring(ctx as JobContext, () => true))).status).toBe("deferred");
+    expect(await on(s, "2027-01-04")).toMatchObject({ usable: false, reason: "fetch-deferred" });
+    expect((await runDaily(ctx as JobContext)).status).toBe("ok");
+    expect(await on(s, "2027-01-04")).toMatchObject({ usable: true, reason: null });
+    expect(await runDaily(deferring(ctx as JobContext, () => true))).toMatchObject({ status: "deferred", details: { kept: true } });
+    expect(await on(s, "2027-01-04")).toMatchObject({ usable: true });
+  });
+  it("拆合股补取被推迟：历史日线与读数不动，当天无法判断，任务记 deferred", async () => {
+    const s = "e2e-prices-r2-ext-deferred";
+    const old = "2026-08-07";
+    await play(s, "prices-normal", { clock: "2026-08-08T01:30:00Z", mocks: () => market(weekdays("2025-06-02", old), 0.3) });
+    const [ctx] = await contexts(s, "prices-normal", { clock: "2027-10-30T01:30:00Z", mocks: () => market(weekdays("2025-06-02", "2027-10-29"), 3) });
+    expect(await runDaily(deferring(ctx as JobContext, (n) => n === 2))).toMatchObject({ status: "deferred", reason: FETCH_DEFERRED });
+    expect(Number((await on(s, old))?.close_primary)).toBeCloseTo(0.3, 2);
+    expect(await on(s, "2027-10-29")).toMatchObject({ usable: false, reason: "fetch-deferred" });
+    expect((await rows(s, "price_bars")).every((b) => Number(b.adj_close) === 0.3)).toBe(true);
+  });
+});
+
+describe("第 2 轮 F3：拆合股要覆盖每一条已入库的旧日线", () => {
+  it("新口径漏了已入库的 1 月 6 日：两源旧日线与历史读数都保留，当天记失败；补齐后重跑整批改写", async () => {
+    const s = "e2e-prices-r2-bars";
+    await play(s, "prices-normal", { clock: "2027-01-09T01:30:00Z", mocks: () => market(["2027-01-06", "2027-01-08"], 0.3) });
+    const adj = async () => (await db.as("test_migrator", async (q) => (await q.query<Row>("select source, trading_day::text as d, adj_close::text as a from price_bars where scope = $1 order by trading_day, source", [s])).rows)).map((b) => [b.source, b.d, Number(b.a)]);
+    const [r] = await play(s, "prices-normal", { clock: "2027-01-16T01:30:00Z", mocks: () => market(["2027-01-08", "2027-01-15"], 3) });
+    expect(r).toMatchObject({ status: "failed", reason: "split-history-incomplete", details: { historyIncomplete: true } });
+    expect(await adj()).toEqual([["alpaca", "2027-01-06", 0.3], ["tiingo", "2027-01-06", 0.3], ["alpaca", "2027-01-08", 0.3], ["tiingo", "2027-01-08", 0.3]]);
+    expect(Number((await on(s, "2027-01-08"))?.close_primary)).toBeCloseTo(0.3, 2);
+    const [again] = await play(s, "prices-normal", { clock: "2027-01-16T01:30:00Z", mocks: () => market(["2027-01-06", "2027-01-08", "2027-01-15"], 3) });
+    expect(again).toMatchObject({ status: "ok", details: { historyIncomplete: false, recomputed: 1 } });
+    expect((await adj()).every(([, , a]) => a === 3)).toBe(true);
+    expect(Number((await on(s, "2027-01-08"))?.close_primary)).toBeCloseTo(3, 2);
   });
 });
 

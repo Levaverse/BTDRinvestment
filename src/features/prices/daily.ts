@@ -5,7 +5,7 @@ import type { Bar, Read } from "@/lib/adapters/market/parse";
 import { addTradingDays, easternDate, easternInstant, isTradingDay, nextTradingDay, previousTradingDay, tradingDay, ZONE } from "@/lib/calendar";
 import type { Queryable } from "@/lib/db/types";
 import { enqueueAt } from "@/lib/notify/outbox";
-import type { JobContext, JobResult } from "@/lib/runner/types";
+import { Deferred, type JobContext, type JobResult } from "@/lib/runner/types";
 import { acknowledged, loadState, transition } from "@/lib/state/system-state";
 import { PRIMARY_SOURCE, PriceBarRow, PriceReadingRow, SECONDARY_SOURCE, type Source } from "./db-types";
 import { computeIndicators, monthKey, sourcesAgree, weekKey, type DailyClose } from "./indicators";
@@ -185,39 +185,73 @@ async function pauseIfStreak(db: Queryable, ctx: JobContext, day: string): Promi
 
 const minusDays = (day: string, n: number) => DateTime.fromISO(day, { zone: ZONE }).minus({ days: n }).toISODate() ?? day;
 
+/** 取数被限频等可预期的中断推迟（适配器抛 Deferred，冷却与 Retry-After 由适配器负责）时的受控原因（第 2 轮审查 F2）。 */
+export const FETCH_DEFERRED = "fetch-deferred";
+
+async function fetchInputs(ctx: JobContext, start: string, end: string): Promise<Inputs | null> {
+  try {
+    return inputsOf(await ctx.adapters.market.readDailyBars(SYMBOL, start, end), start, end);
+  } catch (error) {
+    if (error instanceof Deferred) return null;
+    throw error;
+  }
+}
+
+/** 只有原因、没有任何收盘价的"无法判断"读数。 */
+const unavailableReading = (scope: string, day: string, reason: string): PriceReadingRow =>
+  PriceReadingRow.parse({ ...buildReading(scope, day, { primary: null, secondary: null, primaryReason: reason, secondaryReason: reason }), reason });
+
+/**
+ * 取数推迟：当天写"无法判断"（原因 fetch-deferred）并照常核对连续三日停买，任务记 deferred，由之后的轮次重试；
+ * 历史日线与读数一概不动。当天已有一条成功取数写下的可用读数时保留它（同一天的数据，不是旧数据顶替），只记 deferred。
+ */
+async function deferredDay(ctx: JobContext, day: string, revised: boolean): Promise<JobResult> {
+  return ctx.db(async (db): Promise<JobResult> => {
+    const existing = (await db.query<{ usable: boolean }>("select usable from price_readings where scope = $1 and trading_day = $2::date", [ctx.scope, day])).rows[0];
+    if (existing?.usable && !revised) return { status: "deferred", reason: FETCH_DEFERRED, details: { tradingDay: day, usable: true, kept: true } };
+    await upsertReading(db, unavailableReading(ctx.scope, day, FETCH_DEFERRED), ctx.now);
+    const pause = await pauseIfStreak(db, ctx, day);
+    return { status: "deferred", reason: FETCH_DEFERRED, details: { tradingDay: day, usable: false, kept: false, unusableStreak: pause.streak, paused: pause.paused } };
+  });
+}
+
 export async function runDaily(ctx: JobContext): Promise<JobResult> {
   const day = readingDay(ctx.now);
   const start = minusDays(day, LOOKBACK_DAYS);
-  let inputs = inputsOf(await ctx.adapters.market.readDailyBars(SYMBOL, start, day), start, day);
+  const first = await fetchInputs(ctx, start, day);
+  if (!first) return deferredDay(ctx, day, false);
+  let inputs = first;
 
-  // 复权口径变了（拆合股）：库里已有的历史读数要整体重算。最早那条读数也要有算指标所需的前置历史，
-  // 不够就用同一个双源接口从更早处补取，并核对补取的和这次读到的是同一口径（第 1 轮审查 F3）。
+  // 复权口径变了（拆合股）：库里已有的历史读数与日线要整体重算。最早那条读数要有算指标所需的前置历史，
+  // 库里最早的那条日线也要在新口径里（第 2 轮审查 F3），不够就用同一个双源接口从更早处补取，并核对是同一口径（第 1 轮审查 F3）。
   const probe = await ctx.db(async (db) => {
     let revised = false;
     if (inputs.primary) revised = (await barsRevised(db, ctx.scope, PRIMARY_SOURCE, inputs.primary, start, day)) || revised;
     if (inputs.secondary) revised = (await barsRevised(db, ctx.scope, SECONDARY_SOURCE, inputs.secondary, start, day)) || revised;
-    const past = revised
-      ? (await db.query<PastReading>("select trading_day::text as d, usable, high_13w::text as high_13w, ma_10w::text as ma_10w, ma_10m::text as ma_10m from price_readings where scope = $1 and trading_day < $2::date order by trading_day", [ctx.scope, day])).rows
-      : [];
-    return { revised, past };
+    if (!revised) return { revised, past: [] as PastReading[], stored: [] as Array<{ source: Source; d: string }> };
+    const past = (await db.query<PastReading>("select trading_day::text as d, usable, high_13w::text as high_13w, ma_10w::text as ma_10w, ma_10m::text as ma_10m from price_readings where scope = $1 and trading_day < $2::date order by trading_day", [ctx.scope, day])).rows;
+    const stored = (await db.query<{ source: Source; d: string }>("select source, trading_day::text as d from price_bars where scope = $1 and trading_day <= $2::date order by trading_day", [ctx.scope, day])).rows;
+    return { revised, past, stored };
   }, { readOnly: true });
 
   let historyIncomplete = false;
   let rebuiltRows: PriceReadingRow[] = [];
-  if (probe.revised && probe.past.length) {
-    const earliest = probe.past[0]?.d ?? day;
-    const extStart = minusDays(earliest, LOOKBACK_DAYS);
+  if (probe.revised) {
+    const needs = [...probe.past.map((r) => minusDays(r.d, LOOKBACK_DAYS)), ...probe.stored.map((b) => b.d)].sort();
+    const extStart = needs[0] ?? start;
     if (extStart < start) {
-      const ext = inputsOf(await ctx.adapters.market.readDailyBars(SYMBOL, extStart, day), extStart, day);
+      const ext = await fetchInputs(ctx, extStart, day);
+      if (!ext) return deferredDay(ctx, day, true);
       if (sameBasis(inputs.primary, ext.primary) && sameBasis(inputs.secondary, ext.secondary)) inputs = ext;
       else historyIncomplete = true;
     }
+    // 每条已入库的旧日线（按来源、交易日）都要有新口径的数据，缺一条就不改写，免得新旧口径混在一起。
+    if (!historyIncomplete) historyIncomplete = probe.stored.some((b) => !(b.source === PRIMARY_SOURCE ? inputs.primary : inputs.secondary)?.has(b.d));
     if (!historyIncomplete) {
       rebuiltRows = probe.past.map((old) => buildReading(ctx.scope, old.d, inputs));
       historyIncomplete = probe.past.some((old, i) => !rebuilt(old, rebuiltRows[i] as PriceReadingRow));
     }
   }
-
   return ctx.db(async (db) => {
     let recomputed = 0;
     let reading: PriceReadingRow;

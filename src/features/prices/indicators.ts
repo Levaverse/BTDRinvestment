@@ -68,6 +68,20 @@ const nextMonth = (a: Period, b: Period) => +utc(a.last).startOf("month").plus({
 const endsWeek = (p: Period | undefined): p is Period => !!p && weekEndOf(p.last) === p.last;
 const endsMonth = (p: Period | undefined): p is Period => !!p && monthEndOf(p.last) === p.last;
 
+/**
+ * list[from..to] 是日历上一个接一个的周期，每个都有那个周期实际最后一个交易日的收盘（第 2 轮审查 F1）：
+ * 信号用到的整段历史（突破前 13 周、突破周、确认周与确认均线的 10 周；确认月及之前共 10 个月）缺一个周期、
+ * 或某个周期只有较早几天的收盘，都不能拿更早的数据补位。
+ */
+function contiguous(list: Period[], from: number, to: number, adjacent: (a: Period, b: Period) => boolean, ends: (p: Period | undefined) => p is Period): boolean {
+  if (from < 0 || to >= list.length || from > to) return false;
+  for (let i = from; i <= to; i++) {
+    if (!ends(list[i])) return false;
+    if (i > from && !adjacent(list[i - 1] as Period, list[i] as Period)) return false;
+  }
+  return true;
+}
+
 function maxBefore(list: Period[], i: number, n: number): Decimal | null {
   if (i < n) return null;
   return Decimal.max(...list.slice(i - n, i).map((p) => p.close));
@@ -103,7 +117,8 @@ export function computeIndicators(closes: DailyClose[], opts: { weekComplete: bo
   const current = weeks[cw];
   // 最近走完的一周要么就是本周，要么是紧挨本周的上一个日历周；突破周紧挨确认周；两周都用实际最后交易日的收盘。
   const confirmIsRecent = !!current && !!confirmWeek && (opts.weekComplete || nextWeek(confirmWeek, current));
-  const weeksAligned = confirmIsRecent && endsWeek(breakoutWeek) && endsWeek(confirmWeek) && nextWeek(breakoutWeek, confirmWeek);
+  // 突破周之前 13 周（基线）、突破周、确认周连成 15 个相邻日历周；确认均线的 10 周含在其中。
+  const weeksAligned = confirmIsRecent && contiguous(weeks, L - 14, L, nextWeek, endsWeek);
   if (weeksAligned && brokenHigh && confirmMa && breakoutWeek && confirmWeek && breakoutWeek.close.gt(brokenHigh) && confirmWeek.close.gt(confirmMa)) {
     weeklySignal = true;
     weeklyBreakout = brokenHigh;
@@ -116,7 +131,7 @@ export function computeIndicators(closes: DailyClose[], opts: { weekComplete: bo
   const monthMa = avgEnding(months, M, 10);
   const monthClose = months[M];
   const currentMonth = months[cm];
-  const monthAligned = !!currentMonth && endsMonth(monthClose) && (opts.monthComplete || nextMonth(monthClose, currentMonth));
+  const monthAligned = !!currentMonth && !!monthClose && contiguous(months, M - 9, M, nextMonth, endsMonth) && (opts.monthComplete || nextMonth(monthClose, currentMonth));
   if (monthAligned && monthMa && monthClose && monthClose.close.gt(monthMa)) {
     monthlySignal = true;
     monthlyBreakout = monthMa;
