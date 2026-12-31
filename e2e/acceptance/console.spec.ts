@@ -18,7 +18,7 @@ skipUnlessDelivered("console");
 type Row = Record<string, unknown>;
 const commandsFor = async (r: Run, target: string) => (await r.rows("commands")).filter((c) => c.target === target);
 /** 状态页的一块：包住名称表里这块标题的最内层 section（docs/wiring.md 场景约定"状态页的块"）。 */
-const block = (root: Locator, key: LabelKey) => root.locator("section").filter({ has: ui(root, key) }).last();
+const block = (root: Locator, key: LabelKey) => root.locator("section").filter({ has: ui(root.page(), key) }).last();
 
 /**
  * E1b 第三轮返修（G3-b-04，发起人照推荐答复，推翻已有答案：否）：动态码输入框可以一开始就能填，也可以选中候选后才启用（或才出现，
