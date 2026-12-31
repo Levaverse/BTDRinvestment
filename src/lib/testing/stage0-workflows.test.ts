@@ -394,21 +394,21 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
   const prOf = (head: string, base: string, over: Record<string, unknown> = {}) => ({
     state: "open", head: { sha: SHA0, ref: head, repo: { full_name: REPO0 } }, base: { ref: base }, ...over,
   });
-  // failFirst：前几次读 PR 失败（短暂故障），之后照常返回 prs。
-  const runNeed = (ref: string, prs: unknown[] | "fail", failFirst = 0) => {
+  // 只跑一次脚本（不经 run 里的循环）；短暂失败后再读到的情形见下面 r16-F2 的 runStep。
+  const runNeed = (ref: string, prs: unknown[] | "fail") => {
     const script = block("NEED_CHECK: |", 12);
     const dir = scratch();
     const bin = join(dir, "bin");
     mkdirSync(bin);
     writeFileSync(join(dir, "prs.json"), JSON.stringify(prs === "fail" ? [] : prs));
-    const body = prs === "fail" ? "exit 1" : `if [[ "$(wc -l < "${dir}/calls")" -le ${failFirst} ]]; then exit 1; fi; cat "${dir}/prs.json"`;
+    const body = prs === "fail" ? "exit 1" : `cat "${dir}/prs.json"`;
     writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash\necho "$4" >> "${dir}/calls"\ncase "$4" in\n  */pulls*) ${body} ;;\n  *) exit 9 ;;\nesac\n`);
     chmodSync(join(bin, "gh"), 0o755);
     const output = join(dir, "out");
     writeFileSync(output, "");
     const r = spawnSync("node", ["--input-type=module", "-e", script], {
       cwd: ROOT, encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: REPO0, DEPLOYMENT_SHA: SHA0, DEPLOYMENT_REF: ref, GITHUB_OUTPUT: output, NEED_RETRY_MS: "0" },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: REPO0, DEPLOYMENT_SHA: SHA0, DEPLOYMENT_REF: ref, GITHUB_OUTPUT: output },
     });
     const calls = existsSync(join(dir, "calls")) ? readFileSync(join(dir, "calls"), "utf8").trim().split("\n") : [];
     return { status: r.status, out: readFileSync(output, "utf8"), calls };
@@ -436,9 +436,11 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
   // 最终审查 r15 F1：原来这里要 need 失败。deploy 已经认过这个 PR、判过要不要槽位，need 第二次读 PR 短暂失败就让 slot 作业变红，
   // browser 照跑且通过时整次工作流的结论仍是失败，E2 不采信它的报告（S2）。现在读不到（重试三次之后）或认不出时 need 不失败、不写 required：
   // 后三步不运行（不查状态），预期值为空，browser 照跑；真要槽位的预览由开跑前核对见到槽位模式却没有预期值而中止，不会假绿。
-  it("r14-F1/r15-F1 读不到 PR（三次都失败）、认不出（关着、头提交不对、别的仓库、目标不对、两条）：need 不失败、不写 required，不查状态", () => {
-    const bad: Array<unknown[] | "fail"> = [
-      "fail", [], [prOf("stage-0", "main", { state: "closed" })], [prOf("stage-0", "main", { head: { sha: "1".repeat(40), ref: "stage-0", repo: { full_name: REPO0 } } })],
+  // 最终审查 r16 F2（改了这条的期望，按判断会话定的修法）：读不到 PR 不再在脚本里读三次后放弃，而是这一次退出 3、只读一次、不写 required，
+  // 由 run 里的循环再读（见下面 r16-F2 几条）；认不出（读到了、是列表、但不是恰好一条）照旧不失败、不写 required。
+  it("r14-F1/r15-F1/r16-F2 认不出（关着、头提交不对、别的仓库、目标不对、两条）：need 不失败、不写 required，不查状态；读不到时这一次退出 3、只读一次", () => {
+    const bad: unknown[][] = [
+      [], [prOf("stage-0", "main", { state: "closed" })], [prOf("stage-0", "main", { head: { sha: "1".repeat(40), ref: "stage-0", repo: { full_name: REPO0 } } })],
       [prOf("stage-0", "main", { head: { sha: SHA0, ref: "stage-0", repo: { full_name: "x/y" } } })], [prOf("rules", "main")],
       [prOf("rules", "integration"), prOf("stage-0", "main")],
     ];
@@ -447,13 +449,15 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
       expect(r, JSON.stringify(prs)).toMatchObject({ status: 0, out: "" });
       expect(r.calls.some((c) => c.includes("statuses")), JSON.stringify(prs)).toBe(false);
     }
-    expect(runNeed(SHA0, "fail").calls).toHaveLength(3);
+    const down = runNeed(SHA0, "fail");
+    expect(down).toMatchObject({ status: 3, out: "" });
+    expect(down.calls).toHaveLength(1);
     // 没写 required：后三步都不运行，browser 照跑（slot 作业成功）。
     expect(slotJobIf(ctx(""))).toEqual([true, false, false, false]);
   });
-  it("r15-F1 读 PR 第一、二次短暂失败、第三次读到：照常定 required（stage-0 → main 为 false、目标 integration 为 true）", () => {
-    expect(runNeed(SHA0, [prOf("stage-0", "main")], 2)).toMatchObject({ status: 0, out: "required=false\n" });
-    expect(runNeed(SHA0, [prOf("rules", "integration")], 1)).toMatchObject({ status: 0, out: "required=true\n" });
+  it("r15-F1/r16-F2 读 PR 第一、二次短暂失败、第三次读到（经 run 里的循环）：照常定 required（stage-0 → main 为 false、目标 integration 为 true）", () => {
+    expect(runStep("NEED_CHECK", { pulls: [FAIL, FAIL, [prOf("stage-0", "main")]] }, true)).toMatchObject({ status: 0, out: "required=false\n", sleeps: 2 });
+    expect(runStep("NEED_CHECK", { pulls: [FAIL, [prOf("rules", "integration")]] }, true)).toMatchObject({ status: 0, out: "required=true\n", sleeps: 1 });
   });
   it("r15-F1 审查回执的复现：以提交号作为 ref、deploy 之后读 PR 的接口短暂失败，NEED_CHECK 不抛错", () => {
     const m = /NEED_CHECK: \|\n((?: {12}[^\n]*\n)+)/.exec(YAML);
@@ -462,7 +466,7 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
     const script = m![1]!.replace(/^ +import .*\n/gm, "");
     const outputs: string[] = [];
     expect(() => runInNewContext(script, {
-      process: { env: { DEPLOYMENT_SHA: sha, DEPLOYMENT_REF: sha, GITHUB_REPOSITORY: "sample/repo", GITHUB_OUTPUT: "unused", NEED_RETRY_MS: "0" } },
+      process: { env: { DEPLOYMENT_SHA: sha, DEPLOYMENT_REF: sha, GITHUB_REPOSITORY: "sample/repo", GITHUB_OUTPUT: "unused" } },
       execFileSync() { throw Error("transient PR API failure after deploy succeeded"); },
       appendFileSync(_file: string, text: string) { outputs.push(text); },
       console: { log() {}, error() {} },
@@ -500,5 +504,120 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
     expect(evidence).toContain("(branch === evidence.sha || candidate.head.ref === branch)");
     const preflight = readFileSync(join(ROOT, "e2e/support/preflight.ts"), "utf8");
     expect(preflight).toContain('else if (env.CI) out.push("CI 里开了槽位却没有 EXPECTED_PREVIEW_SLOT、EXPECTED_PREVIEW_GENERATION，核对不了槽位和代际")');
+  });
+
+  // 最终审查 r16 F2：slot 作业里有三处读 GitHub：need 一步读这个提交的 PR（commits/<sha>/pulls），slot 一步读状态列表（commits/<sha>/statuses）
+  // 和状态指向的运行（actions/runs/<id>，由 slotExitCode 的 getRun 读）。原来 slot 一步任何一次读失败都退出 1，slot 作业变红、browser 不跑（S2）；
+  // need 一步自己读三次、失败就不写 required。现在三处都走同一个 read：调用失败、读回的不是 JSON 都标成可重试，脚本退出码 3，
+  // 由 run 里同一个循环（90 次、间隔 20 秒）再读，超时才失败；只有明确读到槽位失败状态（2）、来源不对或数据不合法（1）才不重试。
+  const FAIL = Symbol("fail");
+  const GARBAGE = Symbol("garbage");
+  type Kind = "pulls" | "statuses" | "runs";
+  const fakeGh = (dir: string, plan: Record<Kind, unknown[]>) => {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    const text = (v: unknown) => (v === FAIL ? "FAIL" : v === GARBAGE ? "<html>502 Bad Gateway</html>" : JSON.stringify(v));
+    for (const [kind, seq] of Object.entries(plan)) {
+      seq.forEach((v, i) => writeFileSync(join(dir, `${kind}.${i + 1}`), text(v)));
+      writeFileSync(join(dir, `${kind}.last`), text(seq.length > 0 ? seq[seq.length - 1] : FAIL));
+    }
+    writeFileSync(join(bin, "gh"), [
+      "#!/usr/bin/env bash",
+      `D="${dir}"`,
+      'echo "$4" >> "$D/calls"',
+      'case "$4" in */pulls*) k=pulls ;; */statuses*) k=statuses ;; */actions/runs/*) k=runs ;; *) exit 9 ;; esac',
+      'echo x >> "$D/count-$k"; n=$(wc -l < "$D/count-$k"); f="$D/$k.$((n))"; [[ -f "$f" ]] || f="$D/$k.last"',
+      'if [[ "$(cat "$f")" == FAIL ]]; then echo "HTTP 502: Bad Gateway" >&2; exit 1; fi',
+      'cat "$f"',
+      "",
+    ].join("\n"));
+    writeFileSync(join(bin, "sleep"), `#!/usr/bin/env bash\necho "$1" >> "${dir}/sleeps"\n`);
+    chmodSync(join(bin, "gh"), 0o755);
+    chmodSync(join(bin, "sleep"), 0o755);
+    return bin;
+  };
+  /** 这一步 run: | 里的循环（找不到、或者循环跑的不是这个脚本，用例失败）。 */
+  const loopOf = (which: "NEED_CHECK" | "SLOT_CHECK") => {
+    const at = YAML.indexOf(`${which}: |`);
+    const runAt = YAML.indexOf("\n        run: |\n", at);
+    const loop = runAt === -1 ? "" : blockAt(runAt + 1, 10);
+    expect(loop, `${which} 的 run 循环`).toContain(`node --input-type=module -e "$${which}"`);
+    return loop;
+  };
+  const runStep = (which: "NEED_CHECK" | "SLOT_CHECK", plan: Partial<Record<Kind, unknown[]>>, loop = false) => {
+    const dir = scratch();
+    const bin = fakeGh(dir, { pulls: [FAIL], statuses: [FAIL], runs: [FAIL], ...plan });
+    const output = join(dir, "out");
+    writeFileSync(output, "");
+    const sha = which === "NEED_CHECK" ? SHA0 : SHA;
+    const script = block(`${which}: |`, 12);
+    const env = {
+      ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: REPO, GITHUB_SERVER_URL: SERVER,
+      DEPLOYMENT_SHA: sha, DEPLOYMENT_REF: sha, GITHUB_OUTPUT: output, [which]: script,
+    };
+    const r = loop
+      ? spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", loopOf(which)], { cwd: ROOT, encoding: "utf8", env })
+      : spawnSync("node", ["--input-type=module", "-e", script], { cwd: ROOT, encoding: "utf8", env });
+    const lines = (f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8").trim().split("\n") : []);
+    return { status: r.status, out: readFileSync(output, "utf8"), calls: lines("calls"), sleeps: lines("sleeps").length, stderr: r.stderr, stdout: r.stdout };
+  };
+  const ready = [status(5, 11)];
+
+  it("r16-F2 审查回执的复现：deploy 之后 slot 一步读状态遇到一次临时 API 错误，不抛错、退出码 3（由循环再读），不写预期值", () => {
+    const script = block("SLOT_CHECK: |", 12).replace(/^\s*import .*;$/gm, "");
+    const outputs: string[] = [];
+    const proc: { env: Record<string, string>; exitCode?: number } = { env: { DEPLOYMENT_SHA: SHA } };
+    expect(() => runInNewContext(script, {
+      process: proc, execFileSync() { throw Error("temporary API failure"); }, appendFileSync(_f: string, t: string) { outputs.push(t); }, console: { error() {} },
+    })).not.toThrow();
+    expect(proc.exitCode).toBe(3);
+    expect(outputs).toEqual([]);
+  });
+  it("r16-F2 slot 一步：读状态、读运行，调用失败或读回的不是 JSON 都退出 3、不写预期值；读回的不是列表、来源不对退出 1；槽位失败状态退出 2", () => {
+    const cases: Array<[string, Partial<Record<Kind, unknown[]>>, number]> = [
+      ["读状态失败", { statuses: [FAIL] }, 3],
+      ["读状态读回的不是 JSON", { statuses: [GARBAGE] }, 3],
+      ["读运行失败", { statuses: [ready], runs: [FAIL] }, 3],
+      ["读运行读回的不是 JSON", { statuses: [ready], runs: [GARBAGE] }, 3],
+      ["状态列表不是列表（数据不合法）", { statuses: [{ message: "Not Found" }] }, 1],
+      ["运行不是对象（数据不合法）", { statuses: [ready], runs: [null] }, 1],
+      ["来源不对", { statuses: [ready], runs: [{ ...run, path: ".github/workflows/other.yml" }] }, 1],
+      ["槽位已被回收", { statuses: [[{ ...status(6, 12), state: "error", description: "released" }, status(5, 11)]], runs: [run] }, 2],
+    ];
+    for (const [name, plan, code] of cases) expect(runStep("SLOT_CHECK", plan), name).toMatchObject({ status: code, out: "" });
+    expect(runStep("SLOT_CHECK", { statuses: [ready], runs: [run] })).toMatchObject({ status: 0, out: "slot=3\ngeneration=5\n" });
+  });
+  it("r16-F2 need 一步：读 PR 调用失败或读回的不是 JSON 退出 3、只读一次、不写 required；读回的不是列表退出 1；认不出照旧退出 0、不写 required", () => {
+    for (const [name, reply] of [["调用失败", FAIL], ["不是 JSON", GARBAGE]] as const) {
+      const r = runStep("NEED_CHECK", { pulls: [reply] });
+      expect(r, name).toMatchObject({ status: 3, out: "" });
+      expect(r.calls, name).toHaveLength(1);
+    }
+    expect(runStep("NEED_CHECK", { pulls: [{ message: "Not Found" }] })).toMatchObject({ status: 1, out: "" });
+    expect(runStep("NEED_CHECK", { pulls: [[prOf("rules", "main")]] })).toMatchObject({ status: 0, out: "" });
+  });
+  it("r16-F2 循环：短暂失败后再读到就照常定 required、取预期值；数据不合法不重试；一直读不到到第 90 次才失败", () => {
+    const need = runStep("NEED_CHECK", { pulls: [FAIL, GARBAGE, [prOf("stage-0", "main")]] }, true);
+    expect(need, need.stdout + need.stderr).toMatchObject({ status: 0, out: "required=false\n", sleeps: 2 });
+    expect(need.calls).toHaveLength(3);
+    expect(runStep("NEED_CHECK", { pulls: [FAIL, [prOf("rules", "integration")]] }, true)).toMatchObject({ status: 0, out: "required=true\n" });
+    const slot = runStep("SLOT_CHECK", { statuses: [FAIL, ready], runs: [GARBAGE, run] }, true);
+    expect(slot, slot.stdout + slot.stderr).toMatchObject({ status: 0, out: "slot=3\ngeneration=5\n", sleeps: 2 });
+    expect(runStep("SLOT_CHECK", { statuses: [{ message: "Not Found" }] }, true)).toMatchObject({ status: 1, out: "", sleeps: 0 });
+    const down = runStep("NEED_CHECK", { pulls: [FAIL] }, true);
+    expect(down).toMatchObject({ status: 1, out: "", sleeps: 90 });
+    expect(down.calls).toHaveLength(90);
+  }, 60_000);
+  it("r16-F2 同一处理：两段脚本的 read 逐字相同，slot 作业里调 gh 的只有这一个 read；两步的循环除了脚本名逐字相同", () => {
+    const job = YAML.slice(YAML.indexOf("  slot:\n"), YAML.indexOf("  browser:\n"));
+    const readOf = (which: string) => /\n(const read = [\s\S]*?\n};)\n/.exec(block(`${which}: |`, 12))?.[1] ?? "";
+    expect(readOf("NEED_CHECK")).toContain('execFileSync("gh"');
+    expect(readOf("NEED_CHECK")).toBe(readOf("SLOT_CHECK"));
+    expect(job.match(/execFileSync\("gh"/g)).toHaveLength(2);
+    expect(job).not.toMatch(/\bgh api\b/);
+    expect(job).not.toContain("NEED_RETRY_MS");
+    // 超时那一行的说明各写各的（need 读的是 PR，slot 读的是状态），其余逐字相同。
+    const same = (which: "NEED_CHECK" | "SLOT_CHECK") => loopOf(which).replaceAll(which, "X").replace(/echo "::error::No successful [^"]*"/, "");
+    expect(same("NEED_CHECK")).toBe(same("SLOT_CHECK"));
   });
 });
