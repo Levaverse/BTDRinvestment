@@ -1335,7 +1335,7 @@ F5 的用例（文件 `src/lib/testing/first-batch-shared.test.ts`，`describe`"
 
 **欠账**（suggest，没修。登记在 `docs/review-risks.md`，来源补"3.2b 审查 r16 的 <编号>"，最迟关闭都是"F2 之前"）：15 条都已有行，这一轮没新开行：RK-038（R1-F21）、RK-039（R1-F23）、RK-040（R1-F22）、RK-041（R11-F5）、RK-042（R3-F17）、RK-043（R15-F5）、RK-044（R1-F20）、RK-045（R2-F19）、RK-046（R3-F16）、RK-047（R4-F8）、RK-048（R5-F5）、RK-049（R7-F5）、RK-050（R7-F6）、RK-051（R10-F3）、RK-052（R14-F6）。状态没改。
 
-**注意**：`slot` 作业的 `timeout-minutes` 还是 40。`need`、`slot` 两步各自最多重试 30 分钟，两步都碰上长时间读不到时，作业会先被超时终止（结论同样是失败）。这时 `need` 没写 `required`，browser 照跑，由开跑前核对把关。只有 GitHub 接口持续半小时以上不可用才会碰到，所以这一轮没改超时。
+**注意**：`slot` 作业的 `timeout-minutes` 还是 40，`need`、`slot` 两步各自最多重试 30 分钟。分两种情况。`need` 一直读不到：30 分钟后自己失败，没写 `required`，后三步不运行，browser 照跑，由开跑前核对把关，碰不到作业超时。`need` 重试了一阵才读到、定下要槽位，`slot` 一步又一直读不到：两步加起来可能超过 40 分钟，作业被超时终止（结论同样是失败）。这时 `required` 是 `true`，browser 不跑，和 `slot` 一步自己读满 90 次失败的结果一样。只有 GitHub 接口长时间不可用才会碰到，结果也不会假绿，所以这一轮没改超时。
 
 **验证**（本机，在 `5b2ff64` 加本节文档的树上）：
 - 平时只跑和改动有关的测试文件：`disclosures-dedupe-content.test.ts`、`follow-share-view.test.ts`、`stage0-workflows.test.ts`。
