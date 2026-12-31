@@ -1,27 +1,7 @@
 {
   "version": 1,
-  "lastOp": "5b1c6271-cc19-49f8-9f8c-d9d2d7cb2325",
-  "claims": [
-    {
-      "id": "c-c20d5c5eb54b",
-      "ref": "cezar:btdrinvestment/f1b1:notify:attempt-1",
-      "module": "notify",
-      "kind": "module",
-      "branch": "module/notify",
-      "holder": "cezar:btdrinvestment/f1b1",
-      "base": null,
-      "paths": [
-        "src/features/notify/**",
-        "src/features/notify/jobs.ts",
-        "e2e/features/notify/**",
-        "docs/decisions/notify.md"
-      ],
-      "startedAt": "2026-12-31T15:10:13.495Z",
-      "heartbeatAt": "2026-12-31T15:10:13.495Z",
-      "expiresAt": "2026-12-31T21:10:13.495Z",
-      "pr": null
-    }
-  ],
+  "lastOp": "a2d20cc9-9db1-41e9-bc8b-a9abb484e98f",
+  "claims": [],
   "released": [
     {
       "id": "c-acf2de7033b1",
@@ -125,6 +105,14 @@
       "branch": "module/console",
       "holder": "cezar:btdrinvestment/f1b1",
       "releasedAt": "2026-12-31T16:06:28.513Z",
+      "reason": "parked"
+    },
+    {
+      "id": "c-c20d5c5eb54b",
+      "module": "notify",
+      "branch": "module/notify",
+      "holder": "cezar:btdrinvestment/f1b1",
+      "releasedAt": "2026-12-31T17:39:10.429Z",
       "reason": "parked"
     }
   ],
