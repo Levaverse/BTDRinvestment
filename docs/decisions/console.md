@@ -62,9 +62,11 @@
 - 决定：提交指令经地基 `withSessionWrite`（W-13、W-23）：e2e- 范围已在清理或清理完时返回 409 `run-not-active`，什么都不写。
 - 撤回：改 `src/features/console/web.ts#submitAsOwner`。
 
-## C11 本机跑不了锁定用例
-- 决定：本机 `pnpm e2e` 的预检要 `EXPECTED_DATABASE_HOST`（核对测试项目），本工作树的 `.env.local` 没有配，预检整轮中止；不绕过预检、不读连接串去补。本板块 19 条锁定用例交给 CI（按 `segmentGrep("console", 1)`、`segmentGrep("console", 2)` 分段跑），执行一侧用 PGlite 单元测试（`src/features/console/execute.test.ts`、`verify.test.ts`）照锁定用例的步骤走一遍。交付开关 `e2e/acceptance/delivered/console.json` 不在本板块可写路径里，保持 `false`，等两个视口实际通过再由交付流程改。
-- 撤回：配好 `EXPECTED_DATABASE_HOST` 后在本机按段跑。
+## C11 锁定用例只由 CI 跑；交付开关本轮打开
+- 决定：全量 e2e 只由 CI 跑（AGENTS.md 第 4 节），本机的预检也缺 `EXPECTED_DATABASE_HOST`，不绕过。本机用 PGlite 单元测试照锁定用例的步骤走读取、提交、核验、执行。`e2e/acceptance/delivered/console.json` 本轮改为 `true`：开关为 `false` 时 CI 一直跳过这 19 条，等不到"实际通过"。
+- 理由：第 3 次尝试的续做说明写明"开交付开关跑完 19 条锁定用例"；AGENTS.md 第 4 节允许只改本板块这一个文件；notify（#62）同样做法。
+- 合并前提：CI 在待交付提交上，桌面、手机各 19 条实际通过；没通过不合并。运行编号出来后补记在"进度"。
+- 撤回：把开关改回 `false`。
 
 ## C12 第 1 次尝试（PR #61）审查意见 F1–F7 的修法
 第 1 次尝试停在 `80023b1`，因为 F4 要先改锁定用例；该修订已随 #63 合进来，第 2 次尝试（本分支）接着改完。
@@ -83,40 +85,32 @@
 - 409 之后页面自动刷新，让发起人看到最新状态再决定。没有系统状态行时不给恢复表单，直接提交返回 409 `no-state-row`。
 - 撤回：按表中位置逐项改回。
 
+## C13 PR #68 第 1 轮审查 F1（恢复快照）
+- 决定：本板块保留自己的核对（提交时、执行前各比一次 `payload.pauseSnapshot`），W-03 共同入口的核对由地基修订 5 另做，本分支不碰 `src/lib/**`、`docs/wiring.md`。
+- 理由：续做说明选了人工单的选项①：console 先修 F2–F6 并合入，F1 由地基修订 5 并行修，`rules` 合入之前必须合入。
+- 衔接：指令里的快照是 64 位小写十六进制的 SHA-256，内容见 `src/features/console/pause-snapshot.ts`。地基修订 5 合入后，可以把这个函数换成地基的共用出口。
+- 撤回：不适用（没有改动共同入口）。
+
+## C14 PR #68 第 1 轮审查 F2–F6 的修法
+
+| 项 | 修法 | 位置 |
+|---|---|---|
+| F2 跨链同编号被误拒 | 按"链编号 + 小写交易编号"查重；在途凭证的链编号取它那张付款单的。付款单不存在时拒绝 409 `payout-not-found` | `tx-use.ts`、`submit.ts`、`ui/forms.tsx` |
+| F3 确认到期仍显示"已核验" | 已确认的建议按"建议有效期、担保它的指令有效期"较早的判断，过了显示"已失效"。核验通过但到期前没执行、建议还开着的，不再显示"已核验"，提示重新确认 | `read.ts#readProposal`、`sell/[id]/page.tsx` |
+| F4 已关闭的运行先收到 400、413 | 次序改为身份、运行门禁、正文大小与格式、业务条件。正文先限量读完，再进事务里解析，事务不等网络 | `route.ts`、`web.ts#submitAsOwner` |
+| F5 读不全时声称"不会下单" | 改为"无法判断交易是否暂停"，请发起人到暂停与恢复页确认 | `src/app/page.tsx` |
+| F6 交付开关 | 见 C11 | `e2e/acceptance/delivered/console.json` |
+
+- 担保指令由 `sell_proposals.command_id` 联到 `commands` 直接读：地基只有从指令查建议的 `proposalByCommand`，没有反向出口；只读，不改契约。
+- 建议项没做：F7（截图与 axe 证据）等 CI 跑完 19 条自然产生；F8（候选转账用了原生单选框）要在 `src/components/ui/` 加共用单选组件，见下节。
+- 撤回：按表中位置逐项改回。
+
 ## 需要地基变更
-
-- **PR #68 第 1 轮审查 F1（P1，B 类地基修订）。** W-03 的 `transition` 必须在锁住状态行和读取已核验指令后，对网页恢复指令校验发起人确认过的暂停级别、原因和红线依据。快照不一致时维持暂停，保留原因与知晓记录，等待发起人重新确认。快照格式由地基共用，兼容规则与原有 `pauseSeenAt` 路径一并写入 W-03/W-10 接线约定，覆盖现有预置指令。
-- **证据。** `src/features/console/execute.ts` 的 `resume` 分支已持锁比对 `payload.pauseSnapshot`。`docs/wiring.md`「已核验的恢复指令」明确 `rules.decide` 也会直接调用 W-03。`src/lib/state/system-state.ts` 的恢复分支只比 `submitted_at`、`pauseSeenAt` 和原因的 `at`，随后把所有当前红线记为已知晓。核验后追加一条 `at` 早于指令提交时间的新红线，可通过这项时间判断。`src/features/console/guards.test.ts` 已覆盖相同情形经 console 路径被拒；地基修订应补同情形直调 W-03 的回归，核对暂停级别、原因、知晓记录均未变，并核对快照一致时仍能恢复。
-
-## C13 PR #68 第 1 轮审查决定
-
-- **决定。** `must_human`。请发起人安排一轮独立的 B 类地基修订，按《工作流手册》3.1c 走更严清单的独立审查与高保障档放行。恢复须经本人明确确认，依据是问卷 Q11、S3 和计划 1.5、4.6；发起人无需重新决定交易规则。
-- **理由。** 即使发起人回复「照推荐」，本步骤的板块权限也只到 console。W-03 的共同入口及其接线契约归地基，计划 4.0 要求登记后搁置。
-- **备选。** 暂缓这轮地基修订，保留 PR #68 草稿，独立板块可按原计划继续。继续只在网页和 console 执行前核对快照，仍覆盖不到 W-03 的另一条调用路径。
-- **恢复与撤回。** 如发起人暂缓，可在维护时段重新排入修订。如修订已合入，先核对 W-03 回归和可信基线，再在同批次恢复 console 返修；如修订撤回，console 回到等待地基修订的状态。
-- **待续项。** F2–F5 分别是付款凭证按链与交易编号查重、按指令与建议中较早的期限显示卖出确认失效、先检查会话绑定的运行门禁再判断正文、首页读数失败时显示状态无法判断。F6 属交付流程：审查所用报告绑定 `8477824`，桌面和手机各跳过 19 条 console 用例。交付开关不在本任务的可写路径内，最终交付仍需有两个视口各 19 条实际通过的证据。
+- W-03 恢复时核对暂停快照（PR #68 审查 F1，P1）：已由地基修订 5 承接，`rules` 合入之前必须合入，不挡本板块。
+- 建议（PR #68 审查 F8，P3）：在 `src/components/ui/` 加单选组件，加好后替换 `AssignTransferForm` 里的原生单选框，保留单选角色和可访问名称。
 
 ## 进度
-- 第 1 阶段（完成，wip 1417e1e）：把第 1 次尝试的成果搬到当前基线，单元测试、类型检查、lint 通过。
-- 第 2 阶段（完成）：改完 F1–F7，补 `guards`、`body`、`tx-use`、`ui/format`、`ui/forms` 单测；`scenarios.test.ts` 用 5 个锁定场景的预置数据在 PGlite 上走读取、提交和核验。
-- 通过的检查：`vitest run src/features/console`、`typecheck`、`eslint`（console 与页面）、`build`。
-- 没做的：19 条锁定用例没有在浏览器里跑过（C11），所以交付开关保持 `false`。
-- 第 3 阶段（完成）：审查返回 `VERDICT: human`，确认 F1 需要独立地基修订并登记。恢复条件见 C13。
-- 第 4 阶段（本次）：只写卡点和人工单，没改代码。F1–F6 都还没修，F7、F8 是建议项。
-
-### 卡点核对（PR #68，被审提交 `8477824`）
-- 停在哪：独立审查第 1 轮结论 `human`，`independent-review` 为红；`verify`、`guard`、`e2e`、Vercel 都是绿。`classify-failure.mjs --show 68`（`8477824` 与 `b16e0ab`）都输出 `none`，不是基础设施红。没有 `local/judge/*/stop.md`。
-- 为什么本板块修不了：F1 要改 `src/lib/state/system-state.ts` 和 `docs/wiring.md`，两者归地基。读代码核对属实：恢复分支只经 `seenLatestPause` 比时间，不看 `payload.pauseSnapshot`。没有另写复现用例。
-- 现在的实际影响：`rules` 还是空任务，目前仓库里走到 W-03 恢复的业务任务只有 `console.commands`，它自己会先比快照。`rules.decide` 按接线表做出来之后，缺口才会真的出现，所以要在 `rules` 合入之前补上。
-- `e2e` 为绿不代表 console 验收过：同提交报告里 console 用例桌面、手机各跳过 19 条。交付开关为 `false` 时它们一直跳过，等"实际通过再翻开关"等不到。C11 和 C13 说开关不在可写路径内，但 `AGENTS.md` 第 4 节允许改本板块这一个文件，notify（#62）也是这样做的。续做时由 console 先翻成 `true`，再看 CI 两个视口的结果；不通过就不合并。
-
-## 人工单
-
-- 类别：B（地基修订 `foundation-repair`；不涉及花钱、真实资金、生产、新账号，也不改你在问卷里的答案）
-- 待决定事项：要不要现在另开一个地基修订 PR，让"恢复交易"在所有入口都核对"你确认时看到的暂停原因，和执行时的是不是同一份"。现在只有网页这条路会核对；以后 `rules` 任务也会执行恢复，可能把你没看过的新红线一起解除，并记成你已知晓
-- 推荐：★ 现在安排这个地基修订，审查通过后由你点合并，再让 console 续做，修 F2–F6 并跑完自己的验收。其他选项：① 先让 console 修完 F2–F6 并合入，F1 记欠账，在 `rules` 合入之前必须还掉（`follow`、`trading` 能早些解锁，代价是要靠人记住这个先后）；② console 整个推迟到下一批
-- 证据：`local/review/console/r1/result.md`（被审提交 `8477824`，结论 human，F1 为 P1）；`src/lib/state/system-state.ts` 的恢复分支；`src/features/console/execute.ts:47`；`docs/wiring.md:207`、`docs/wiring.md:300`（`rules.decide` 也执行恢复）；计划 1.5"恢复必须由发起人确认"、问卷 Q11 与 S3；上面的"卡点核对"
-- 最迟决定时间：`rules` 开始合入之前。没有查到外部截止时间；本批停止派发时限是 2027-01-01 00:26 UTC，过了仍能续做，只是命令要加 `--extend-hours <1-12>`
-- 暂缓时继续项：不依赖 console 的 `facts`、`rules` 可以照计划开发，但 `rules` 要等 F1 补上才合入；`follow`、`trading` 依赖 console，等待，不跳过；PR #68 保持草稿，不合并
-- 恢复条件：选★：地基修订合入，且带两条回归（直接调用 W-03 时，快照不一致就维持暂停、原因和知晓记录不变；快照一致仍能恢复），并写明没有快照的旧指令怎么处理；然后停提交服务，运行 `bash .ai/bin/ledger.sh redo console --reason "<原因>"`，再启动服务。选①：在 PR #68 上用 `node .ai/bin/approvals.mjs decide` 留下决定，再同样 `redo`。`redo` 会关掉 PR #68、删掉同名分支并打归档标签，新一次尝试要从归档标签取回本次成果。两种都要 console 的 19 条锁定用例在桌面、手机实际通过，并重新独立审查
-- 撤销办法：地基修订合入前关掉那个 PR 即可；合入后另开 PR 用 `git revert` 撤回，撤回后 console 回到等待状态。console 的改动在合进 `integration` 之前都不生效，不要的提交用 `git revert`；本次成果保留在 `module/console`，`redo` 之后在归档标签里
+- 第 1 阶段（完成）：从归档标签 `archive/f1b1/console/attempt-2`（`6a1ef68`）取回第 2 次尝试的成果。
+- 第 2 阶段（完成）：修 F2–F5，打开交付开关；新增 `route.test.ts`、`home-page.test.ts`，补 `tx-use`、`guards` 的跨链与到期用例。
+- 通过的检查：`verify` 的四项（typecheck、lint、全量 test、acceptance）、`secrets`、`build`。19 条锁定用例没在本机浏览器里跑（C11）。
+- 下一步：CI 在待交付提交上跑 19 条锁定用例（桌面、手机），运行编号补记在这里；重新独立审查。

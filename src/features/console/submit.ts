@@ -27,7 +27,7 @@ export const RATE_MAX = 20;
 
 export type SubmitInput = { kind: unknown; target?: unknown; payload?: unknown; code?: unknown };
 export type Prepared = { kind: Kind; target: string | null; payload: Record<string, string>; code: string | null };
-export type Rejection = { ok: false; status: 400 | 409 | 429; reason: string };
+export type Rejection = { ok: false; status: 400 | 409 | 413 | 429; reason: string };
 export type Accepted = { ok: true; commandId: string };
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
@@ -181,7 +181,11 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       if (!id || !Uuid.safeParse(id).success) return reject("payout-required");
       if (!tx || !TxHash.safeParse(tx).success) return reject("tx-required");
       // 已经出现在付款历史里的交易编号直接拒绝（plan 4.6 console:payout-mark）；页面先拦，这里再拦一次。还在核对的另给原因。
-      const use = txUse(tx, occupiedTx(await payoutHistory(db, scope), await inFlightCommands(db, scope, ["payout-proof"])));
+      // 按付款单的链编号查重，所以这张付款单必须存在。
+      const payouts = await payoutHistory(db, scope);
+      const payout = payouts.find((p) => p.id === id);
+      if (!payout) return reject("payout-not-found", 409);
+      const use = txUse(payout.chainId, tx, occupiedTx(payouts, await inFlightCommands(db, scope, ["payout-proof"])));
       if (use !== "free") return reject(use === "used" ? "tx-already-used" : "tx-in-flight", 409);
       return done(id, { payoutId: id, txHash: tx });
     }

@@ -15,7 +15,7 @@ import { effectivePause, hasPendingPause } from "@/lib/state/pending-pause";
 import { readSystemState } from "@/lib/state/system-state";
 import type { Kind } from "./kinds";
 import { inFlightCommands } from "./submit";
-import { occupiedTx } from "./tx-use";
+import { occupiedTx, type Occupied } from "./tx-use";
 
 // 控制台页面读的数据，都经地基接线的读取函数：W-05 latestReading、W-08 latestDecision、W-04 statusIssues、W-19 jobIssues、
 // W-11 openProposal 与 reminderCandidates、W-02 补充 latestConfirmQuote、W-22、W-29、W-31（含 followerFunding、claimCandidates）。
@@ -89,18 +89,40 @@ export async function readStatus(db: Queryable, scope: string): Promise<StatusDa
 }
 
 // ---------- 卖出 ----------
-export type ProposalView = { proposal: SellProposal | null; invalid: boolean; candidateFloor: string | null; commands: Command[] };
+/** validUntil：显示的有效期，已确认的取建议和担保它的那条指令两者较早的。sellLapsed：最近一条卖出确认已核验，但有效期已过。 */
+export type ProposalView = { proposal: SellProposal | null; validUntil: string | null; invalid: boolean; sellLapsed: boolean; candidateFloor: string | null; commands: Command[] };
+
+/** 卖出确认的有效期（payload.expiresAt）；没写或读不出为 null，按已失效算（W-10 verifiedCommands 同样不返回）。 */
+function confirmationExpiry(c: Command): Date | null {
+  const v = c.payload.expiresAt;
+  const at = typeof v === "string" ? new Date(v) : null;
+  return at && Number.isFinite(at.getTime()) ? at : null;
+}
+const lapsed = (c: Command, now: Date): boolean => {
+  const at = confirmationExpiry(c);
+  return at === null || at < now;
+};
 
 export async function readProposal(db: Queryable, scope: string, id: string): Promise<ProposalView> {
   const now = await webNow(db, scope);
   const opened = await openProposal(db, scope, id, now);
   const r = await db.query<Row>("select * from commands where scope = $1 and target = $2 and kind in ('sell', 'later', 'reject') order by submitted_at desc, id desc", [scope, id]);
   const commands = r.rows.map((x) => toCommand(scope, x));
-  if (opened.status === "invalid") return { proposal: opened.proposal, invalid: true, candidateFloor: null, commands };
+  const latestSell = commands.find((c) => c.kind === "sell");
+  const sellLapsed = latestSell?.verifyStatus === "verified" && lapsed(latestSell, now);
+  if (opened.status === "invalid") return { proposal: opened.proposal, validUntil: opened.proposal?.validUntil ?? null, invalid: true, sellLapsed, candidateFloor: null, commands };
+  if (opened.status === "confirmed") {
+    // 已确认的建议只在担保它的那条指令也没过期时有效（W-10 到期后不再交给 trading）。规则建议是 sell，主动卖出是 manual-sell。
+    const g = (await db.query<Row>("select c.* from sell_proposals p join commands c on c.scope = p.scope and c.id = p.command_id where p.scope = $1 and p.id = $2", [scope, id])).rows[0];
+    const guarantor = g ? toCommand(scope, g) : null;
+    const until = guarantor ? confirmationExpiry(guarantor) : null;
+    const validUntil = until && until < new Date(opened.validUntil) ? until.toISOString() : opened.validUntil;
+    return { proposal: opened, validUntil, invalid: guarantor !== null && lapsed(guarantor, now), sellLapsed, candidateFloor: null, commands };
+  }
   // 建议没有价格下限（W-21 voidAndReask 重新询问的）：按现在的确认报价给出候选下限，提交时服务端复核（submit.ts）。
   const quote = opened.priceFloor === null ? await latestConfirmQuote(db, scope, now) : null;
   const candidateFloor = quote && !("status" in quote) ? quote.priceFloor : null;
-  return { proposal: opened, invalid: false, candidateFloor, commands };
+  return { proposal: opened, validUntil: opened.validUntil, invalid: false, sellLapsed, candidateFloor, commands };
 }
 
 export type ProposalListItem = { id: string; tier: string; shares: string; reason: string; validUntil: string; status: string; source: string };
@@ -165,7 +187,7 @@ export async function readFollowers(db: Queryable, scope: string) {
 }
 
 // ---------- 付款单 ----------
-export async function readPayouts(db: Queryable, scope: string): Promise<{ open: Payout[]; history: Payout[]; commands: Command[]; inFlight: Command[]; occupied: { used: string[]; inFlight: string[] } }> {
+export async function readPayouts(db: Queryable, scope: string): Promise<{ open: Payout[]; history: Payout[]; commands: Command[]; inFlight: Command[]; occupied: Occupied }> {
   const open = await openPayouts(db, scope);
   const history = await payoutHistory(db, scope);
   const commands = await recentCommands(db, scope, ["payout-proof", "payout-readdress", "settle-manually"], 30);

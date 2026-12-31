@@ -46,17 +46,19 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
           <dt className="text-muted-foreground">价格下限</dt>
           <dd>{p.priceFloor ? amountText(p.priceFloor) : view.candidateFloor ? `${view.candidateFloor}（按现在的确认报价算，98% 向上取到分）` : "—"}</dd>
           <dt className="text-muted-foreground">有效期</dt>
-          <dd>到 {easternMinute(p.validUntil)}（美东）</dd>
+          <dd>到 {easternMinute(view.validUntil ?? p.validUntil)}（美东）</dd>
         </dl>
         <Muted>同意后只对这一条建议有效：按上面的股数和价格下限卖出，确认到提交之后的下一个常规时段结束为止。</Muted>
       </Panel>
       <Panel>
         {view.invalid ? <p className="font-medium">{text("sell.invalid")}</p> : null}
-        {latestSell ? (
+        {/* 确认已过有效期的不再显示"已核验"：建议也失效的上面已写"已失效"，建议还开着的可以重新确认。 */}
+        {latestSell && !view.sellLapsed ? (
           <p>
             <CommandStatus command={latestSell} />
           </p>
         ) : null}
+        {!view.invalid && view.sellLapsed ? <Muted>上一次确认过了有效期，已失效，没有卖出；要卖请重新确认。</Muted> : null}
         {pendingOther ? <Muted>已提交「{pendingOther.kind === "later" ? text("sell.later") : text("sell.reject")}」，等后台处理。</Muted> : null}
         {canAct ? (
           <>

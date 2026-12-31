@@ -28,7 +28,7 @@ export default async function HomePage() {
   return (
     <PageBody>
       <PageTitle>{text("nav.home")}</PageTitle>
-      {data === null ? <p className="text-destructive">数据库读不到，状态暂时无法显示；这时不会下单。</p> : <StatusBlocks data={data} />}
+      {data === null ? <p className="text-destructive">状态没有读全，现在无法判断交易是否暂停。请稍后刷新；要确保停止交易，请到「{text("nav.controls")}」页确认。</p> : <StatusBlocks data={data} />}
     </PageBody>
   );
 }

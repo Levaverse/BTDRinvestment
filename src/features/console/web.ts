@@ -12,9 +12,16 @@ export async function ownerGate(): Promise<Gate> {
   return guard.ok ? { ok: true, owner: guard.value } : { ok: false, status: guard.status };
 }
 
-export async function submitAsOwner(owner: Resolved, input: SubmitInput): Promise<Accepted | Rejection> {
+/**
+ * parse 在运行门禁之后、同一个事务里才调用：已关闭的运行不论正文对不对都是 409 run-not-active（docs/wiring.md"网页写入的运行门禁"：
+ * 排在身份之后、格式与业务判断之前）。正文要先读好再进来，不在事务里等网络。
+ */
+export async function submitAsOwner(owner: Resolved, parse: () => SubmitInput | Rejection): Promise<Accepted | Rejection> {
   try {
-    return await withSessionWrite(owner, (db) => insertCommand(db, owner.viewer.scope, input));
+    return await withSessionWrite(owner, async (db) => {
+      const input = parse();
+      return "ok" in input ? input : insertCommand(db, owner.viewer.scope, input);
+    });
   } catch (error) {
     if (error instanceof RunClosedError) return { ok: false, status: 409, reason: "run-not-active" };
     throw error;

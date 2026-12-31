@@ -104,16 +104,63 @@ describe("恢复只解除发起人看过的原因（F6）", () => {
   });
 });
 
-describe("付款凭证的交易编号（F3）", () => {
-  it("还在处理的编号再提交，另给原因；核验没过之后可以再交", async () => {
+describe("付款凭证的交易编号（F3，C14 F2）", () => {
+  const TX = "0x" + "d9".repeat(32);
+  const payout = async (scope: string, chainId: number, status = "pending", txHash: string | null = null) =>
+    (await sql<{ id: string }>(
+      `insert into payouts (scope, produced_by, version, kind, redemption_id, payout_address, chain_id, usdc_contract, amount, status, tx_hash)
+       values ($1, 'fixture', 1, 'redemption', gen_random_uuid(), $2, $3, $4, 100, $5, $6) returning id`,
+      [scope, "0x" + "c3".repeat(20), chainId, "0x" + "a1".repeat(20), status, txHash],
+    ))[0]!.id;
+  const proof = (scope: string, target: string) => submit(scope, { kind: "payout-proof", target, payload: { payoutId: target, txHash: TX }, code: "000000" });
+
+  it("同一条链上还在处理的编号再提交，另给原因；核验没过之后可以再交；没有这张付款单的拒绝", async () => {
     const scope = "e2e-console-guard-tx";
-    const [a, b] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
-    const proof = (target: string) => submit(scope, { kind: "payout-proof", target, payload: { payoutId: target, txHash: "0x" + "d9".repeat(32) }, code: "000000" });
-    const first = await proof(a);
+    const [a, b] = [await payout(scope, 8453), await payout(scope, 8453)];
+    const first = await proof(scope, a);
     if (!first.ok) throw new Error(first.reason);
-    expect(await proof(b)).toMatchObject({ ok: false, status: 409, reason: "tx-in-flight" });
+    expect(await proof(scope, b)).toMatchObject({ ok: false, status: 409, reason: "tx-in-flight" });
     await sql("update commands set verify_status = 'failed', exec_status = 'skipped' where id = $1", [first.commandId]);
-    expect((await proof(b)).ok).toBe(true);
+    expect((await proof(scope, b)).ok).toBe(true);
+    expect(await proof(scope, "11111111-1111-4111-8111-111111111111")).toMatchObject({ ok: false, status: 409, reason: "payout-not-found" });
+  });
+
+  it("另一条链上编号相同的已付、在途付款不拦这一张", async () => {
+    const scope = "e2e-console-guard-tx-chain";
+    await payout(scope, 8453, "paid", TX);
+    expect(await proof(scope, await payout(scope, 8453))).toMatchObject({ ok: false, status: 409, reason: "tx-already-used" });
+    const [arb, op] = [await payout(scope, 42161), await payout(scope, 10)];
+    expect((await proof(scope, arb)).ok).toBe(true);
+    expect((await proof(scope, op)).ok).toBe(true);
+  });
+});
+
+describe("卖出确认的有效期（C14 F3）", () => {
+  it("建议还在有效期内、担保它的指令已到期：显示已失效；没到期时照常，显示两者较早的有效期", async () => {
+    const scope = "e2e-console-guard-lapsed";
+    const confirm = async (key: string, kind: string, minutes: number, status: string) => {
+      const expiresAt = new Date(Date.now() + minutes * 60_000).toISOString();
+      const id = crypto.randomUUID();
+      const cmd = (await sql<{ id: string }>(
+        `insert into commands (scope, produced_by, kind, target, payload, submitted_at, verify_status, verified_at)
+         values ($1, 'console.web', $2, $3, $4::jsonb, now() - interval '1 day', 'verified', now() - interval '1 day') returning id`,
+        [scope, kind, kind === "sell" ? id : null, JSON.stringify({ expiresAt })],
+      ))[0]!.id;
+      await sql(
+        `insert into sell_proposals (id, scope, produced_by, source, tier, shares, reason, reason_key, price_floor, confirmed_price, valid_until, status, command_id)
+         values ($1, $2, 'fixture', $3, 'scout-1', 1, 'R4', $4, 2.94, $5, now() + interval '20 hours', $6, $7)`,
+        [id, scope, kind === "sell" ? "rules" : "manual", key, status === "open" ? null : 3, status, status === "open" ? null : cmd],
+      );
+      return { view: await web((db) => readProposal(db, scope, id)), expiresAt };
+    };
+    for (const kind of ["sell", "manual-sell"]) {
+      expect((await confirm(`${kind}:late`, kind, -1, "confirmed")).view, kind).toMatchObject({ invalid: true });
+      const live = await confirm(`${kind}:live`, kind, 60, "confirmed");
+      expect(live.view, kind).toMatchObject({ invalid: false, sellLapsed: false });
+      expect(new Date(live.view.validUntil!).toISOString(), kind).toBe(live.expiresAt);
+    }
+    // 核验通过、但到期前没来得及执行的确认：建议还开着，可以重新确认，不再显示"已核验"。
+    expect((await confirm("sell:open", "sell", -1, "open")).view).toMatchObject({ invalid: false, sellLapsed: true, proposal: { status: "open" } });
   });
 });
 

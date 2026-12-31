@@ -1,22 +1,34 @@
 import type { Command } from "@/lib/contracts/command";
 import type { Payout } from "@/lib/contracts/payout";
 
-// 付款凭证的交易编号能不能再提交（plan 4.6 console:payout-mark；docs/decisions/console.md C12 F3）。
+// 付款凭证的交易编号能不能再提交（plan 4.6 console:payout-mark；docs/decisions/console.md C12 F3、C14 F2）。
+// 按"链编号 + 小写交易编号"认一笔转账（plan 2.9、W-29）：不同链上编号相同的是两笔。凭证指令的链编号取它那张付款单的。
 // 只看付款单上占着的编号（W-29：核对中、已付、少付、多付、已结清），和还没处理完的凭证指令；
 // 核对没通过、没有核销的凭证不占编号，可以改交到正确的付款单上。
 const APPLIED: ReadonlyArray<Payout["status"]> = ["paid", "mismatch", "overpaid", "settled"];
 export type TxUse = "free" | "used" | "in-flight";
+export type Occupied = { used: string[]; inFlight: string[] };
+
+const keyOf = (chainId: number, tx: string): string => `${chainId}:${tx.toLowerCase()}`;
 
 /** 还没处理完的指令：待核验，或已核验、等后台执行。 */
 export const isInFlight = (c: Pick<Command, "verifyStatus" | "execStatus">): boolean => c.verifyStatus === "pending" || (c.verifyStatus === "verified" && c.execStatus === "pending");
 
-export function occupiedTx(payouts: ReadonlyArray<Pick<Payout, "status" | "txHash">>, commands: ReadonlyArray<Pick<Command, "kind" | "payload" | "verifyStatus" | "execStatus">>): { used: string[]; inFlight: string[] } {
-  const hashes = (status: (s: Payout["status"]) => boolean) => payouts.flatMap((p) => (p.txHash && status(p.status) ? [p.txHash.toLowerCase()] : []));
-  const submitted = commands.flatMap((c) => (c.kind === "payout-proof" && isInFlight(c) && typeof c.payload.txHash === "string" ? [c.payload.txHash.toLowerCase()] : []));
-  return { used: hashes((s) => APPLIED.includes(s)), inFlight: [...hashes((s) => s === "awaiting_chain"), ...submitted] };
+/** payouts 要传全部版本（payoutHistory）：在途指令可能指向已作废的旧版本。 */
+export function occupiedTx(
+  payouts: ReadonlyArray<Pick<Payout, "id" | "chainId" | "status" | "txHash">>,
+  commands: ReadonlyArray<Pick<Command, "kind" | "target" | "payload" | "verifyStatus" | "execStatus">>,
+): Occupied {
+  const keys = (status: (s: Payout["status"]) => boolean) => payouts.flatMap((p) => (p.txHash && status(p.status) ? [keyOf(p.chainId, p.txHash)] : []));
+  const chains = new Map(payouts.map((p) => [p.id, p.chainId]));
+  const submitted = commands.flatMap((c) => {
+    const chainId = chains.get(c.target ?? "");
+    return c.kind === "payout-proof" && isInFlight(c) && chainId !== undefined && typeof c.payload.txHash === "string" ? [keyOf(chainId, c.payload.txHash)] : [];
+  });
+  return { used: keys((s) => APPLIED.includes(s)), inFlight: [...keys((s) => s === "awaiting_chain"), ...submitted] };
 }
 
-export function txUse(tx: string, occupied: { used: string[]; inFlight: string[] }): TxUse {
-  const t = tx.toLowerCase();
-  return occupied.used.includes(t) ? "used" : occupied.inFlight.includes(t) ? "in-flight" : "free";
+export function txUse(chainId: number, tx: string, occupied: Occupied): TxUse {
+  const k = keyOf(chainId, tx);
+  return occupied.used.includes(k) ? "used" : occupied.inFlight.includes(k) ? "in-flight" : "free";
 }

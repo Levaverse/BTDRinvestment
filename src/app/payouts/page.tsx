@@ -3,6 +3,7 @@ import { CardTitle } from "@/components/ui/card";
 import { Panel } from "@/features/console/ui/panel";
 import { Muted, PageBody, PageTitle } from "@/components/ui/page";
 import { readPayouts } from "@/features/console/read";
+import type { Occupied } from "@/features/console/tx-use";
 import { easternMinute } from "@/features/console/time";
 import { CommandList } from "@/features/console/ui/command-list";
 import { amountText } from "@/features/console/ui/format";
@@ -36,7 +37,7 @@ function statusOf(p: Payout, proofPending: boolean) {
   return <span className="font-medium">{other[p.status] ?? p.status}</span>;
 }
 
-function PayoutItem({ p, inFlight, occupied }: { p: Payout; inFlight: Command[]; occupied: { used: string[]; inFlight: string[] } }) {
+function PayoutItem({ p, inFlight, occupied }: { p: Payout; inFlight: Command[]; occupied: Occupied }) {
   // 这张付款单有没有还没处理完的指令（待核验，或已核验、等后台执行）：有就不再给表单，免得重复提交。
   const pendingOf = (kind: Command["kind"]) => inFlight.some((c) => c.kind === kind && c.target === p.id);
   const waiting = pendingOf("payout-proof");
@@ -70,7 +71,7 @@ function PayoutItem({ p, inFlight, occupied }: { p: Payout; inFlight: Command[];
           </>
         ) : null}
       </dl>
-      {p.status === "pending" && !waiting ? <MarkPaidForm payoutId={p.id} occupied={occupied} /> : null}
+      {p.status === "pending" && !waiting ? <MarkPaidForm payoutId={p.id} chainId={p.chainId} occupied={occupied} /> : null}
       {p.status === "frozen" ? pendingOf("payout-readdress") ? <Muted>新收款地址已提交，等后台处理。</Muted> : <ReaddressForm payoutId={p.id} /> : null}
       {p.status === "overpaid" ? pendingOf("settle-manually") ? <Muted>人工结清已提交，等后台处理。</Muted> : <SettleForm payoutId={p.id} /> : null}
     </li>

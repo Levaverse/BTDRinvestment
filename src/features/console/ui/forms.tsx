@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { text, type LabelKey } from "@/lib/ui/labels";
-import { txUse } from "../tx-use";
+import { txUse, type Occupied } from "../tx-use";
 import styles from "./code.module.css";
 
 // 控制台的提交表单：都经 W-36 POST /api/commands（application/json，成功 202）写一条指令，成功后刷新页面，
@@ -39,6 +39,7 @@ const REJECTION_TEXT: Record<string, string> = {
   "claim-unavailable": "这条登记现在不能指定归属。",
   "account-format": text("followers.badFormat"),
   "tx-already-used": "这个交易编号已经出现在付款历史里，不能再提交。",
+  "payout-not-found": "找不到这张付款单。",
   "address-format": "地址格式不对。",
   "run-not-active": "这次测试运行已经结束，不能再提交。",
   forbidden: text("login.denied"),
@@ -413,7 +414,7 @@ export function EndFollowForm({ affected }: { affected: number }) {
 }
 
 // ---------- 付款单 ----------
-export function MarkPaidForm({ payoutId, occupied }: { payoutId: string; occupied: { used: string[]; inFlight: string[] } }) {
+export function MarkPaidForm({ payoutId, chainId, occupied }: { payoutId: string; chainId: number; occupied: Occupied }) {
   const cmd = useCommand();
   const [tx, setTx] = useState("");
   const [code, setCode, clear] = useCode(cmd.rearm);
@@ -421,7 +422,7 @@ export function MarkPaidForm({ payoutId, occupied }: { payoutId: string; occupie
   const go = () => {
     if (!TX.test(tx) || !CODE.test(code)) return;
     // 已经出现在付款历史里的交易编号，页面直接拒绝，不写指令（plan 4.6 console:payout-mark）；服务端再拦一次。
-    const use = txUse(tx, occupied);
+    const use = txUse(chainId, tx, occupied);
     if (use !== "free") {
       setError(rejectionText(use === "used" ? "tx-already-used" : "tx-in-flight"));
       clear();

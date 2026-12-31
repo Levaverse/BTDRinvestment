@@ -99,8 +99,8 @@ describe("console 锁定场景（PGlite）", () => {
     const data = await run.web(readPayouts);
     expect(data.open.filter((p) => p.status === "pending").map((p) => amountText(p.amount))).toContain("619.00");
     expect(data.open.filter((p) => p.status === "frozen").map((p) => amountText(p.amount))).toEqual(["120.00"]);
-    expect(txUse("0x" + "c1".repeat(32), data.occupied)).toBe("used");
-    expect(txUse("0x" + "d9".repeat(32), data.occupied)).toBe("free");
+    expect(txUse(8453, "0x" + "c1".repeat(32), data.occupied)).toBe("used");
+    expect(txUse(8453, "0x" + "d9".repeat(32), data.occupied)).toBe("free");
     const over = data.history.find((p) => p.status === "overpaid")!;
     const id = await run.submit({ kind: "settle-manually", target: over.id, payload: { payoutId: over.id, reason: "合成原因 含空格" }, code: totp.generate() });
     expect((await run.web(readPayouts)).inFlight.map((c) => c.id)).toEqual([id]);
