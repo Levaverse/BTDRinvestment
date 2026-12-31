@@ -21,6 +21,15 @@ describe("indicators", () => {
     ];
     expect(periodCloses(days, weekOf).map(String)).toEqual(["2", "3"]);
   });
+  it("periodCloses 按交易日历认周期的收盘日，那天缺数为 null，不拿前一天顶替", () => {
+    const days = [
+      { date: "2027-01-11", close: new Decimal(1) },
+      { date: "2027-01-14", close: new Decimal(2) },
+      { date: "2027-01-19", close: new Decimal(3) },
+    ];
+    const cal = ["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15", "2027-01-19"];
+    expect(periodCloses(days, weekOf, cal).map((c) => (c === null ? null : String(c)))).toEqual([null, "3"]);
+  });
   it("13 周高点不含本周，10 周均线含本周", () => {
     const closes = Array.from({ length: 20 }, (_, i) => 2 + i * 0.01);
     closes[19] = 5;
