@@ -5,7 +5,7 @@ import { confirmPriceFloor, latestConfirmQuote } from "@/lib/contracts/confirm-q
 import { assignmentPath, claimCandidates, revocationCheck } from "@/lib/contracts/follow";
 import { readPositions } from "@/lib/contracts/position";
 import { openProposal } from "@/lib/contracts/sell-proposal";
-import { payoutHistory } from "@/lib/contracts/payout";
+import { payoutHistory, type Payout } from "@/lib/contracts/payout";
 import { webSubmittedAt } from "@/lib/contracts/web-clock";
 import type { Queryable } from "@/lib/db/types";
 import { readSystemState } from "@/lib/state/system-state";
@@ -51,6 +51,34 @@ export async function inFlightCommands(db: Queryable, scope: string, kinds: Read
     [scope, [...kinds]],
   );
   return r.rows.map((x) => toCommand(scope, x));
+}
+
+// 付款单指令只对对应状态的付款单（plan 2.9"算账与付款"、4.6 console:payout-mark、console:payout-readdress；审查 r1 F1）：
+// 提交付款凭证只对待付的；登记新收款地址只对冻结的；人工结清只对多付的。付款单每个版本一个编号，已被新版本取代的旧版本什么都不收。
+// 提交事务里按这一刻的付款单校验（不合就 409，指令和动态码都不写），runner 核验动态码时再复核一次（verify.ts）。
+export const PAYOUT_STATUS_FOR = { "payout-proof": "pending", "payout-readdress": "frozen", "settle-manually": "overpaid" } as const satisfies Partial<Record<Kind, Payout["status"]>>;
+export type PayoutKind = keyof typeof PAYOUT_STATUS_FOR;
+export const isPayoutKind = (kind: string): kind is PayoutKind => kind in PAYOUT_STATUS_FOR;
+
+export type PayoutCheck = { ok: true; payout: Payout } | { ok: false; reason: "payout-not-found" | "payout-changed" };
+
+/** 这张付款单现在能不能接这种指令；seenVersion 是指令里记下的版本（提交时核对过的），给了就要一致。 */
+export function payoutOpenFor(payouts: ReadonlyArray<Payout>, kind: PayoutKind, id: string, seenVersion?: string | null): PayoutCheck {
+  const payout = payouts.find((p) => p.id === id);
+  if (!payout) return { ok: false, reason: "payout-not-found" };
+  if (payouts.some((p) => p.previousId === id) || payout.status !== PAYOUT_STATUS_FOR[kind]) return { ok: false, reason: "payout-changed" };
+  if (seenVersion != null && seenVersion !== String(payout.version)) return { ok: false, reason: "payout-changed" };
+  return { ok: true, payout };
+}
+
+/** runner 核验时的复核：付款单指令按这一刻的付款单再查一次；不是付款单指令返回 null。 */
+export async function payoutCommandStale(db: Queryable, scope: string, kind: string, target: string | null, payload: unknown): Promise<string | null> {
+  if (!isPayoutKind(kind)) return null;
+  const p = objectOf(payload);
+  const id = target ?? str(p.payoutId);
+  if (!id) return "payout-required";
+  const check = payoutOpenFor(await payoutHistory(db, scope), kind, id, str(p.payoutVersion));
+  return check.ok ? null : check.reason;
 }
 
 /** 这一分钟里提交的指令是不是已经到上限；按范围取事务级咨询锁，同时来的请求不会一起越过上限。 */
@@ -127,10 +155,15 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       if (new Decimal(shares).gt(held)) return reject("exceeds-position");
       // 确认时价格取 runner 保存的确认报价（G-g3-03，latestConfirmQuote：两分钟内、正数）；不可用就不能确认（plan 1.1 第 5 条：拿不准就不卖）。
       // 价格下限 = 确认时价格 × 0.98，向上取到分（plan 2.7 第 8 项，confirmPriceFloor）。
+      // 发起人确认的是页面上展示的下限（payload.priceFloor，审查 r1 F2）：这一刻的下限低于它，或页面没带，就 409，页面刷新、请他看过新的再确认，
+      // 不用更低的价格生成确认。报价上涨时下限只会更高，按这一刻的报价和下限写（不低于他看到的）。
+      const seenFloor = str(payload.priceFloor);
+      if (!seenFloor || !/^\d+(\.\d{1,8})?$/.test(seenFloor)) return reject("floor-changed", 409);
       const quote = await latestConfirmQuote(db, scope, submittedAt);
       if ("status" in quote) return reject(quote.reason, 409);
       const confirmedPrice = new Decimal(quote.price).toFixed();
       const priceFloor = confirmPriceFloor(confirmedPrice);
+      if (new Decimal(priceFloor).lt(seenFloor)) return reject("floor-changed", 409);
       return done(null, { tier, shares, priceFloor, confirmedPrice, expiresAt: nextSessionEnd(submittedAt).toISOString() });
     }
     case "resume": {
@@ -182,26 +215,33 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       if (!tx || !TxHash.safeParse(tx).success) return reject("tx-required");
       // 已经出现在付款历史里的交易编号直接拒绝（plan 4.6 console:payout-mark）；页面先拦，这里再拦一次。还在核对的另给原因。
       // 按付款单的链编号查重，所以这张付款单必须存在。
+      // 只收待付的那张（冻结的、等待链上核对的、已付的都不收），见 PAYOUT_STATUS_FOR。
       const payouts = await payoutHistory(db, scope);
-      const payout = payouts.find((p) => p.id === id);
-      if (!payout) return reject("payout-not-found", 409);
-      const use = txUse(payout.chainId, tx, occupiedTx(payouts, await inFlightCommands(db, scope, ["payout-proof"])));
+      const check = payoutOpenFor(payouts, kind, id);
+      if (!check.ok) return reject(check.reason, 409);
+      const use = txUse(check.payout.chainId, tx, occupiedTx(payouts, await inFlightCommands(db, scope, ["payout-proof"])));
       if (use !== "free") return reject(use === "used" ? "tx-already-used" : "tx-in-flight", 409);
-      return done(id, { payoutId: id, txHash: tx });
+      return done(id, { payoutId: id, payoutVersion: String(check.payout.version), txHash: tx });
     }
     case "payout-readdress": {
       const id = target ?? str(payload.payoutId);
       const address = str(payload.newAddress);
       if (!id || !Uuid.safeParse(id).success) return reject("payout-required");
       if (!address || !Address.safeParse(address).success) return reject("address-format");
-      return done(id, { payoutId: id, newAddress: address });
+      // 只有冻结的付款单能登记新收款地址（plan 2.9）。
+      const check = payoutOpenFor(await payoutHistory(db, scope), kind, id);
+      if (!check.ok) return reject(check.reason, 409);
+      return done(id, { payoutId: id, payoutVersion: String(check.payout.version), newAddress: address });
     }
     case "settle-manually": {
       const id = target ?? str(payload.payoutId);
       const reason = str(payload.reason);
       if (!id || !Uuid.safeParse(id).success) return reject("payout-required");
       if (!reason || reason.length > 200) return reject("reason-required");
-      return done(id, { payoutId: id, reason });
+      // 只有多付的付款单能人工结清（plan 2.9）。
+      const check = payoutOpenFor(await payoutHistory(db, scope), kind, id);
+      if (!check.ok) return reject(check.reason, 409);
+      return done(id, { payoutId: id, payoutVersion: String(check.payout.version), reason });
     }
   }
 }

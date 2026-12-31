@@ -51,8 +51,12 @@ export default async function SellPage() {
         {held.length === 0 && !data.positionsError ? <Muted>没有持仓，不能主动卖出。</Muted> : null}
         {held.length > 0 ? (
           <>
-            {data.reference ? <Muted>确认时价格按后台最近取得的报价 {data.reference} 计，价格下限为它的 98%（向上取到分）。</Muted> : null}
-            <ManualSellForm positions={held} reference={data.reference} />
+            {data.reference && data.referenceFloor ? (
+              <Muted>
+                确认时价格按后台最近取得的报价 {data.reference} 计，价格下限 {data.referenceFloor}（报价的 98%，向上取到分）。提交时报价跌到让下限低于这个数，会请你看过新的价格下限再确认。
+              </Muted>
+            ) : null}
+            <ManualSellForm positions={held} reference={data.reference} floor={data.referenceFloor} />
           </>
         ) : null}
         <CommandList title="提交过的主动卖出" commands={data.commands} describe={(c) => `${String(c.payload.tier ?? "")} ${String(c.payload.shares ?? "")} 股`} />

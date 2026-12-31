@@ -34,8 +34,9 @@ export default async function HomePage() {
 }
 
 function StatusBlocks({ data }: { data: StatusData }) {
+  // 按实际生效的级别显示（系统状态与未处理的暂停指令同一快照读出，审查 r1 F3）：有一条暂停指令等后台处理时已按全停。
   // 缺状态行时显示"无法判断"，不按默认值显示（W-03 readSystemState）；下单入口仍按全停处理（W-22 effectivePause）。
-  const level = data.state?.pauseLevel ?? null;
+  const level = data.effective;
   return (
     <>
       <section aria-labelledby="status-mode">

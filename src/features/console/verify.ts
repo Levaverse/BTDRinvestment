@@ -3,6 +3,7 @@ import { enqueue } from "@/lib/notify/outbox";
 import type { JobContext } from "@/lib/runner/types";
 import { CommandKind, markCommandExecuted } from "@/lib/contracts/command";
 import { needsCode } from "./kinds";
+import { payoutCommandStale } from "./submit";
 import { checkCode } from "./totp";
 
 // 指令核验（plan 4.6）。每条指令一个事务：占用这个周期（totp_uses 唯一约束）、更新连错次数、改指令状态、删掉存下的码。
@@ -13,7 +14,7 @@ export const LOCK_MS = 60 * 60 * 1000;
 
 export type VerifyOutcome = "verified" | "failed" | "expired" | "locked" | "gone" | "no-secret";
 
-type CommandRow = { id: string; kind: string; submitted_at: Date | string };
+type CommandRow = { id: string; kind: string; target: string | null; payload: unknown; submitted_at: Date | string };
 type LockRow = { failures: number; locked_until: Date | string | null };
 
 const ms = (v: Date | string | null): number | null => (v === null ? null : new Date(v).getTime());
@@ -28,10 +29,21 @@ export async function pendingCommandIds(db: Queryable, scope: string): Promise<s
 export async function verifyOne(db: Queryable, ctx: Pick<JobContext, "scope" | "now" | "fault" | "totpSecret">, id: string): Promise<VerifyOutcome> {
   const scope = ctx.scope;
   await db.query("select pg_advisory_xact_lock(hashtextextended('console-commands:' || $1, 0))", [scope]);
-  const cmd = (await db.query<CommandRow>("select id, kind, submitted_at from commands where scope = $1 and id = $2 and verify_status = 'pending' for update", [scope, id])).rows[0];
+  const cmd = (await db.query<CommandRow>("select id, kind, target, payload, submitted_at from commands where scope = $1 and id = $2 and verify_status = 'pending' for update", [scope, id])).rows[0];
   if (!cmd) return "gone";
   const kind = CommandKind.safeParse(cmd.kind);
   const now = ctx.now.toISOString();
+
+  // 付款单指令在核验时按这一刻的付款单再复核一次（审查 r1 F1，submit.ts#payoutCommandStale）：提交之后付款单变了（作废换版、状态改了）的，
+  // 不放行、不交给执行方；码不比、不占周期、不算连错，码照样删。
+  const stale = kind.success ? await payoutCommandStale(db, scope, kind.data, cmd.target, cmd.payload) : null;
+  if (stale !== null) {
+    await db.query("update commands set verify_status = 'failed', verified_at = null, reason = $3 where scope = $1 and id = $2", [scope, id, stale]);
+    await markCommandExecuted(db, { scope, commandId: id, status: "skipped", reason: stale, at: ctx.now });
+    await db.query("delete from command_secrets where scope = $1 and command_id = $2", [scope, id]);
+    ctx.fault(`${JOB}.after-verify-writes`);
+    return "failed";
+  }
 
   if (kind.success && !needsCode(kind.data)) {
     await db.query("update commands set verify_status = 'verified', verified_at = $3, reason = null where scope = $1 and id = $2", [scope, id, now]);

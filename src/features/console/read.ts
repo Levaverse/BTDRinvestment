@@ -6,12 +6,12 @@ import { openPayouts, payoutHistory, type Payout } from "@/lib/contracts/payout"
 import { latestReading } from "@/lib/contracts/price-reading";
 import { readPositions, type Position } from "@/lib/contracts/position";
 import { openProposal, reminderCandidates, type SellProposal } from "@/lib/contracts/sell-proposal";
-import type { SystemState } from "@/lib/contracts/system-state";
+import { toSystemState, type SystemState } from "@/lib/contracts/system-state";
 import { webSubmittedAt } from "@/lib/contracts/web-clock";
 import type { Queryable } from "@/lib/db/types";
 import { statusIssues } from "@/lib/notify/outbox";
 import { jobIssues } from "@/lib/runner/job-runs";
-import { effectivePause, hasPendingPause } from "@/lib/state/pending-pause";
+import { effectivePause } from "@/lib/state/pending-pause";
 import { readSystemState } from "@/lib/state/system-state";
 import type { Kind } from "./kinds";
 import { inFlightCommands } from "./submit";
@@ -45,6 +45,8 @@ export type Issue = { kind: "job" | "delivery" | "overdue" | "refused"; text: st
 export type StatusData = {
   state: SystemState | null;
   pendingPause: boolean;
+  /** 实际生效的暂停级别（系统状态与未处理的暂停指令合在一起，同 W-22 effectivePause 的口径）；缺状态行为 null，页面显示"无法判断"。 */
+  effective: "none" | "buy" | "all" | null;
   decision: Decision | null;
   decisionError: string | null;
   positions: Position[] | null;
@@ -56,10 +58,26 @@ export type StatusData = {
 
 const JOB_KIND_TEXT = { failed: "失败", crashed: "中断", stuck: "开始后久未结束" } as const;
 
+/**
+ * 系统状态和"有没有还没处理的暂停指令"在同一条语句里读（同一个快照，审查 r1 F3；和 W-22 effectivePause 同样的写法）。
+ * 分两次查时，runner 恰好在中间把暂停指令落实成全停并标为已处理，第一次读到旧的 none、第二次又看不到这条指令，首页就会显示"正常"。
+ * 只用 select，不建行、不加锁（W-03 补充：网页只读系统状态）；缺状态行时 state 为 null。
+ */
+export async function readPauseSnapshot(db: Queryable, scope: string): Promise<{ state: SystemState | null; pendingPause: boolean; effective: StatusData["effective"] }> {
+  const row = (await db.query<Row & { state_found: boolean; pending_pause_cmd: boolean }>(
+    `select s.*, s.scope is not null as state_found,
+            exists (select 1 from commands c where c.scope = k.scope and c.kind = 'pause' and c.exec_status = 'pending') as pending_pause_cmd
+       from (select $1::text as scope) k left join system_state s on s.scope = k.scope`,
+    [scope],
+  )).rows[0];
+  const state = row?.state_found === true ? toSystemState(scope, row) : null;
+  const pendingPause = row?.pending_pause_cmd === true;
+  return { state, pendingPause, effective: state === null ? null : pendingPause ? "all" : state.pauseLevel };
+}
+
 export async function readStatus(db: Queryable, scope: string): Promise<StatusData> {
   const now = await webNow(db, scope);
-  const state = await readState(db, scope);
-  const pendingPause = await hasPendingPause(db, scope);
+  const { state, pendingPause, effective } = await readPauseSnapshot(db, scope);
   let decision: Decision | null = null;
   let decisionError: string | null = null;
   try {
@@ -85,7 +103,7 @@ export async function readStatus(db: Queryable, scope: string): Promise<StatusDa
     else if (n.kind === "overdue") issues.push({ kind: "overdue", text: `处理已超期：${what}`, at: n.createdAt });
     else issues.push({ kind: "refused", text: `收件人不合规，没有发出：${what}`, at: n.createdAt });
   }
-  return { state, pendingPause, decision, decisionError, positions, positionsError, close, issues, deliveryFailed: notes.some((n) => n.kind === "delivery-failed") };
+  return { state, pendingPause, effective, decision, decisionError, positions, positionsError, close, issues, deliveryFailed: notes.some((n) => n.kind === "delivery-failed") };
 }
 
 // ---------- 卖出 ----------
@@ -144,10 +162,12 @@ export async function readSellPage(db: Queryable, scope: string) {
     positionsError = true;
   }
   // 主动卖出的确认时价格取 runner 保存的确认报价（G-g3-03，latestConfirmQuote）：不可用时不能提交。
+  // 页面同时展示按它算的价格下限（W-02 latestConfirmQuote 的 priceFloor，即 × 0.98 向上取到分）；提交时带回，服务端按它核对（审查 r1 F2）。
   const quote = await latestConfirmQuote(db, scope, now);
   const reference = "status" in quote ? null : quote.price;
+  const referenceFloor = "status" in quote ? null : quote.priceFloor;
   const commands = await recentCommands(db, scope, ["manual-sell"], 10);
-  return { proposals, positions, positionsError, reference, commands };
+  return { proposals, positions, positionsError, reference, referenceFloor, commands };
 }
 
 // ---------- 暂停与恢复 ----------

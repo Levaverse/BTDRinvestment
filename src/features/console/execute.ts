@@ -2,9 +2,8 @@ import { markCommandExecuted, verifiedCommands, type Command } from "@/lib/contr
 import { answerProposal, createProposal, proposalByCommand, ProposalRejected, SellProposalSchema } from "@/lib/contracts/sell-proposal";
 import type { Queryable } from "@/lib/db/types";
 import type { Rules } from "@/lib/policy/rules";
-import { loadState, transition } from "@/lib/state/system-state";
+import { transition } from "@/lib/state/system-state";
 import { CONSOLE_EXECUTES } from "./kinds";
-import { pauseSnapshot } from "./pause-snapshot";
 
 // console.commands 自己执行的指令（plan 4.6 范围：卖出确认、主动卖出、暂停、恢复、稍后、拒绝）。每条一个事务，可重复运行。
 //   - sell：经 W-11 answerProposal 把那一条建议标为已确认（写确认时价格和指令编号），指令留给 trading 执行卖出（W-10、W-11）；
@@ -45,11 +44,9 @@ export async function executeOne(db: Queryable, ctx: Ctx, cmd: Command): Promise
       return { id: cmd.id, kind: cmd.kind, result: "done" };
     }
     case "resume": {
-      // 提交之后、执行之前状态又变了（新的原因或红线，发起人没看过）：不恢复，也不记成已知晓。锁住状态行再比，和下面的 transition 同一个事务。
-      // transition 自己只按时刻比，时刻早于提交、但提交之后才写进来的原因它拦不住（docs/decisions/console.md C12 F6）。
-      const seen = str(cmd.payload.pauseSnapshot);
-      if (seen !== null && pauseSnapshot(await loadState(db, scope, PRODUCER, true)) !== seen) return fail("pause-changed");
-      // transition 成功时自己把这条恢复指令记为已执行（W-03）。
+      // 提交之后、执行之前状态又变了（新的原因或红线，发起人没看过）：不恢复，也不记成已知晓。W-03 transition 锁住状态行后
+      // 按指令里的暂停快照统一核对（缺快照 resume-needs-pause-snapshot、不一致 pause-changed，地基修订 5 #69），这里不再重复比。
+      // transition 成功时自己把这条恢复指令记为已执行（W-03）；失败时由这里记失败，原因照 transition 给的写。
       const r = await transition(db, { kind: "resume", scope, commandId: cmd.id, actor: "owner", producedBy: PRODUCER, now: ctx.now });
       if (!r.ok) return fail(r.reason);
       return { id: cmd.id, kind: cmd.kind, result: "done" };

@@ -134,7 +134,8 @@ describe("console.commands 执行（plan 4.6）", () => {
     await seedPosition(scope);
     await seedQuote(scope);
     expect(await submit(scope, { kind: "manual-sell", target: null, payload: { tier: "scout-1", shares: "33" }, code: codeAt() })).toMatchObject({ ok: false, status: 400, reason: "exceeds-position" });
-    const r = await submit(scope, { kind: "manual-sell", target: null, payload: { tier: "scout-1", shares: "10" }, code: codeAt() });
+    // 带上页面展示的价格下限（报价 3.00 的 98%，审查 r1 F2）。
+    const r = await submit(scope, { kind: "manual-sell", target: null, payload: { tier: "scout-1", shares: "10", priceFloor: "2.94" }, code: codeAt() });
     if (!r.ok) throw new Error(r.reason);
     expect(await sql("select 1 from sell_proposals where scope = $1", [scope])).toEqual([]);
     const first = await job.run(ctx(scope));

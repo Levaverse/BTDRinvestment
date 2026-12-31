@@ -40,6 +40,7 @@ const REJECTION_TEXT: Record<string, string> = {
   "account-format": text("followers.badFormat"),
   "tx-already-used": "这个交易编号已经出现在付款历史里，不能再提交。",
   "payout-not-found": "找不到这张付款单。",
+  "payout-changed": "这张付款单的状态或版本变了，页面已刷新，请看过最新的再操作。",
   "address-format": "地址格式不对。",
   "run-not-active": "这次测试运行已经结束，不能再提交。",
   forbidden: text("login.denied"),
@@ -171,7 +172,8 @@ export function NoCodeButton({ kind, target, labelKey, variant = "outline" }: { 
 }
 
 // ---------- 主动卖出 ----------
-export function ManualSellForm({ positions, reference }: { positions: Array<{ tier: string; label: string; shares: string }>; reference: string | null }) {
+/** floor：页面上展示的价格下限（按确认报价算），随提交带回；服务端这一刻的下限低于它就 409、刷新页面（审查 r1 F2）。 */
+export function ManualSellForm({ positions, reference, floor }: { positions: Array<{ tier: string; label: string; shares: string }>; reference: string | null; floor: string | null }) {
   const cmd = useCommand();
   const [tier, setTier] = useState(positions[0]?.tier ?? "");
   const [shares, setShares] = useState("");
@@ -182,10 +184,10 @@ export function ManualSellForm({ positions, reference }: { positions: Array<{ ti
   const n = Number(shares);
   const valid = shares !== "" && Number.isFinite(n) && n > 0;
   const tooMany = valid && n > held;
-  const ready = valid && !tooMany && CODE.test(code) && tier !== "" && reference !== null && !cmd.busy;
+  const ready = valid && !tooMany && CODE.test(code) && tier !== "" && reference !== null && floor !== null && !cmd.busy;
   const go = () => {
-    if (!ready) return;
-    void cmd.send({ kind: "manual-sell", target: null, payload: { tier, shares }, code }).then(clear);
+    if (!ready || floor === null) return;
+    void cmd.send({ kind: "manual-sell", target: null, payload: { tier, shares, priceFloor: floor }, code }).then(clear);
   };
   return (
     <form onSubmit={submitWith(go)} className="flex flex-col gap-3">
@@ -228,7 +230,7 @@ export function ManualSellForm({ positions, reference }: { positions: Array<{ ti
           {text("manualSell.tooMany")}
         </p>
       ) : null}
-      {reference === null ? <p className="text-sm text-muted-foreground">后台还没有两分钟内的确认报价，确认时价格定不下来，暂时不能提交主动卖出，请稍后再试。</p> : null}
+      {reference === null || floor === null ? <p className="text-sm text-muted-foreground">后台还没有两分钟内的确认报价，确认时价格定不下来，暂时不能提交主动卖出，请稍后再试。</p> : null}
       <CodeField labelKey="sell.code" value={code} onChange={setCode} />
       <Rejected error={cmd.error} />
       <Button type="submit" disabled={!ready}>
