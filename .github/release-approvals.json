@@ -1,1 +1,52 @@
-{"approvals": []}
+{
+  "approvals": [
+    {
+      "approvalId": "pr63-5fa0c5403242",
+      "kind": "foundation-repair",
+      "pr": 63,
+      "targetSha": "5fa0c540324267956646af36a0a16b2768526584",
+      "baseSha": "f8896a30d81098fe1967beb638ec3a65a6019f02",
+      "headSha": "a7f38d9209e34ee78b5fb0c39fe411e1b04a84c4",
+      "mergedTree": "6b084109c95b08630915e48ddfcbc33e9c0ffb03",
+      "allowedPaths": [
+        "docs/decisions/foundation.md",
+        "e2e/acceptance/console.spec.ts",
+        "e2e/fixtures/scenarios/scan-fresh.json",
+        "e2e/fixtures/scenarios/trading-buy.json",
+        "e2e/fixtures/scenarios/trading-cap-followers.json",
+        "e2e/fixtures/scenarios/trading-cap.json",
+        "e2e/fixtures/scenarios/trading-crash-restart.json",
+        "e2e/fixtures/scenarios/trading-duplicate-id.json",
+        "e2e/fixtures/scenarios/trading-expiry.json",
+        "e2e/fixtures/scenarios/trading-follow-chain.json",
+        "e2e/fixtures/scenarios/trading-guards.json",
+        "e2e/fixtures/scenarios/trading-lock-owner-only.json",
+        "e2e/fixtures/scenarios/trading-lock-wait.json",
+        "e2e/fixtures/scenarios/trading-mismatch.json",
+        "e2e/fixtures/scenarios/trading-partial.json",
+        "e2e/fixtures/scenarios/trading-paused.json",
+        "e2e/fixtures/scenarios/trading-permissions.json",
+        "e2e/fixtures/scenarios/trading-pool.json",
+        "e2e/fixtures/scenarios/trading-sell-confirmed.json",
+        "e2e/fixtures/scenarios/trading-sell-denied.json",
+        "e2e/fixtures/scenarios/trading-shadow.json",
+        "e2e/fixtures/scenarios/trading-stale-evidence.json",
+        "e2e/fixtures/scenarios/trading-timeout-filled.json",
+        "e2e/fixtures/scenarios/trading-token-found.json",
+        "e2e/fixtures/scenarios/trading-trial-gate.json",
+        "e2e/fixtures/scenarios/trading-trial-partial.json",
+        "e2e/fixtures/scenarios/trading-trial.json",
+        "e2e/fixtures/scenarios/trading-two-failures.json",
+        "e2e/fixtures/scenarios/trading-unknown-halt.json",
+        "e2e/support/labels.md",
+        "e2e/support/labels.ts",
+        "e2e/support/scenarios-e1b2-wrap.test.ts",
+        "src/lib/contracts/completion.test.ts",
+        "src/lib/contracts/completion.ts",
+        "src/lib/contracts/e1b-l1.test.ts",
+        "src/lib/contracts/scan-receipt.ts"
+      ],
+      "migrationMode": "none"
+    }
+  ]
+}
