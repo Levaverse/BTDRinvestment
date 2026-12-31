@@ -334,11 +334,26 @@ describe("槽位与代际取自通过核验的同一份状态列表（a4 审计 
     });
     return { status: r.status, out: readFileSync(output, "utf8"), stderr: r.stderr };
   };
-  it("F1 提交上没有 preview-schema 状态（目标是 main 的 PR，没有等槽位）：成功，不写预期值", () => {
+  // 最终审查 r17 F2：slot 一步只在 need 定下 required=true 后运行，这时提交上没有 preview-schema 状态不再当作"没有等槽位"，而是失败（退出 1、不重试、不写预期值）。
+  it("r17-F2 已定要槽位、提交上却没有 preview-schema 状态：退出 1，不写预期值", () => {
     const other = { ...status(5, 11), context: "integration-schema" };
-    expect(runCheck([other])).toMatchObject({ status: 0, out: "" });
+    expect(runCheck([])).toMatchObject({ status: 1, out: "" });
+    expect(runCheck([other])).toMatchObject({ status: 1, out: "" });
     // 别人发的 preview-schema 状态不算数，同样当作没有。
-    expect(runCheck([{ ...status(5, 11), creator: { login: "someone" } }])).toMatchObject({ status: 0, out: "" });
+    expect(runCheck([{ ...status(5, 11), creator: { login: "someone" } }])).toMatchObject({ status: 1, out: "" });
+  });
+  it("r17-F2 审查回执的复现：第二次查询读到空列表，脚本退出非 0、不写预期值（不能返回成功又不给预检传预期值）", () => {
+    const script = block("SLOT_CHECK: |", 12).replace(/^\s*import .*;$/gm, "");
+    const outputs: string[] = [];
+    const proc: { env: Record<string, string>; exitCode?: number } = { env: { DEPLOYMENT_SHA: SHA } };
+    runInNewContext(script, { process: proc, execFileSync: () => "[]", appendFileSync(_f: string, t: string) { outputs.push(t); }, console: { log() {}, error() {} } });
+    expect(proc.exitCode).toBe(1);
+    expect(outputs).toEqual([]);
+  });
+  it("r17-F2 同一个作业里循环见到空列表不重试：只读一次就失败", () => {
+    const r = runStep("SLOT_CHECK", { statuses: [[]] }, true);
+    expect(r, r.stdout + r.stderr).toMatchObject({ status: 1, out: "", sleeps: 0 });
+    expect(r.calls).toHaveLength(1);
   });
   it("F1 槽位正在重建（pending，运行没结束）退出码 3 再等；已被回收（error）退出码 2；都不写预期值", () => {
     expect(runCheck([{ ...status(6, 12), state: "pending", description: "building" }, status(5, 11)], { conclusion: null })).toMatchObject({ status: 3, out: "" });

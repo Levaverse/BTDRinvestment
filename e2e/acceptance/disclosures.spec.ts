@@ -15,14 +15,23 @@ test("disclosures:dedupe 场景新披露：同一份出现两次只记一条，�
   expect(filings).toHaveLength(1);
   expect(filings[0]).toMatchObject({ complete: true, form: "6-K", produced_by: "disclosures.scan" });
   // 最终审查 r16 F3：哈希不能是空串的 SHA-256（e3b0c442…b855）。只存了空串时哈希就是它，不算"有原文哈希"（计划 4.2）。
-  expect(String(filings[0]?.source_hash)).toMatch(/^(?!e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855$)[0-9a-f]{64}$/);
+  // 最终审查 r17 F4（收紧上一条，不放松）：只排除空串哈希时，全零之类的占位哈希、任意非空正文也能过。改为核对就是夹具返回的那一份：
+  // 原文哈希等于主文件（夹具 submissions 的 primaryDocument，synthetic6k.htm）原样内容的 SHA-256；
+  // 每份文件的 sha256 等于夹具返回的原样内容的 SHA-256，正文长度（调试读回写成 [redacted:<长度>]）等于它的长度。
+  // 下面是夹具 e2e/fixtures/scenarios/disclosures-new.json 给 A1 返回的两份文件（rawBody 原样）的 SHA-256 与长度；
+  // 夹具改了这里跟着改，src/lib/testing/disclosures-dedupe-content.test.ts 核对两边一致。
+  const fixtureDocs = new Map([
+    ["synthetic6k.htm", { sha256: "01f4b3790510b2a1ee5b8521d400b7225825b50e2ff5960999e928a3e35fd208", length: 83 }],
+    ["ex99-1.htm", { sha256: "47eb2b7cfe1d7bf216ac271222cc19546eb1698aad89a85c99a1fe32f6bfce1e", length: 96 }],
+  ]);
+  expect(filings[0]?.source_hash).toBe(fixtureDocs.get("synthetic6k.htm")?.sha256);
   const docs = (await run.rows("disclosure_documents")).filter((d) => d.accession === A1);
   expect(docs.map((d) => d.name).sort()).toEqual(["ex99-1.htm", "synthetic6k.htm"]);
   for (const d of docs) {
     expect(d).toMatchObject({ complete: true, produced_by: "disclosures.scan" });
-    // 最终审查 r16 F3：调试读回把正文写成 [redacted:<长度>]，长度 0 就是只存了空串，不算"正文和附件都保存"；哈希同上。
-    expect(String(d.sha256)).toMatch(/^(?!e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855$)[0-9a-f]{64}$/);
-    expect(String(d.body)).toMatch(/^\[redacted:[1-9]\d*\]$/);
+    const want = fixtureDocs.get(String(d.name));
+    expect(d.sha256, String(d.name)).toBe(want?.sha256);
+    expect(d.body, String(d.name)).toBe(`[redacted:${want?.length}]`);
   }
 });
 

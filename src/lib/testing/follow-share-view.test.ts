@@ -55,6 +55,17 @@ describe("follow:approved-view 的份额断言（最终审查 r15 F3）", () => 
       expect(await viewPasses(page(share)), share || "（没写）").toBe(false);
     }
   });
+  it("最终审查 r17 F3 回执的复现：写 -27.78% 的页面失败（份额是正数 500 ÷ 1800）", async () => {
+    expect(await viewPasses("本金 500.00，份额 -27.78%，33 股，估算 99.00，以卖出成交为准")).toBe(false);
+  });
+  it("最终审查 r17 F3：数前带正负号、减号、连字符、破折号（可隔空白）的都失败；不带符号的照旧通过", async () => {
+    for (const share of ["-27.78%", "−27.78%", "－27.78%", "﹣27.78%", "‐0.2778", "–27.78%", "—27.78%", "+27.78%", "＋27.78%", "±27.78%", "- 27.78%", "− 0.2778", "-500 / 1800", "500 / -1800", "−5/18", "5/−18"]) {
+      expect(await viewPasses(page(share)), share).toBe(false);
+    }
+    for (const share of ["27.78%", "0.2778", "500 / 1800", "5/18", "（27.78%）"]) {
+      expect(await viewPasses(page(share)), share).toBe(true);
+    }
+  });
   it("原有断言没动：本金、股数、估算价值、只看得到自己名下的数", async () => {
     expect(await viewPasses("本金 500.00，份额 27.78%，33 股，估算 98.00，以卖出成交为准")).toBe(false);
     expect(await viewPasses("本金 500.00，份额 27.78%，33 股，估算 99.00，B 的本金 300.00")).toBe(false);

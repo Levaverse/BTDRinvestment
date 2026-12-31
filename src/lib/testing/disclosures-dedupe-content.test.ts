@@ -16,10 +16,17 @@ const A1 = /const A1 = "([^"]+)"/.exec(head)![1]!;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const EMPTY = sha("");
 type Row = Record<string, unknown>;
-const doc = (name: string, over: Row = {}): Row => ({ accession: A1, name, complete: true, produced_by: "disclosures.scan", sha256: sha(name), body: `[redacted:${name.length * 40}]`, ...over });
+// 最终审查 r17 F4：存的必须就是夹具 disclosures-new 返回的那一份，这里的"存对了"按夹具的 rawBody 原样算哈希和长度。
+const FIXTURE = JSON.parse(readFileSync(join(process.cwd(), "e2e/fixtures/scenarios/disclosures-new.json"), "utf8")) as {
+  mocks: { edgar: Record<string, { rawBody?: string; body?: { filings?: { recent?: { accessionNumber: string[]; primaryDocument: string[] } } } }> };
+};
+const rawOf = (name: string) => FIXTURE.mocks.edgar[`GET /document/${A1}/${name}`]!.rawBody!;
+const recent = FIXTURE.mocks.edgar["GET /submissions"]!.body!.filings!.recent!;
+const PRIMARY = recent.primaryDocument[recent.accessionNumber.indexOf(A1)]!;
+const doc = (name: string, over: Row = {}): Row => ({ accession: A1, name, complete: true, produced_by: "disclosures.scan", sha256: sha(rawOf(name)), body: `[redacted:${rawOf(name).length}]`, ...over });
 const passes = async (filing: Row, docs: Row[]) => {
   const tables: Record<string, Row[]> = {
-    disclosures: [{ accession: A1, complete: true, form: "6-K", produced_by: "disclosures.scan", source_hash: sha("index"), ...filing }],
+    disclosures: [{ accession: A1, complete: true, form: "6-K", produced_by: "disclosures.scan", source_hash: sha(rawOf(PRIMARY)), ...filing }],
     disclosure_documents: docs,
   };
   try {
@@ -31,7 +38,7 @@ const passes = async (filing: Row, docs: Row[]) => {
 };
 const good = () => [doc("ex99-1.htm"), doc("synthetic6k.htm")];
 
-describe("disclosures:dedupe 不接受空内容（最终审查 r16 F3）", () => {
+describe("disclosures:dedupe 不接受空内容、只认夹具返回的那一份（最终审查 r16 F3、r17 F4）", () => {
   it("正文、附件、原文都存了内容的通过", async () => {
     expect(await passes({}, good())).toBe(true);
   });
@@ -45,6 +52,27 @@ describe("disclosures:dedupe 不接受空内容（最终审查 r16 F3）", () =>
   });
   it("原文哈希是空串的 SHA-256，失败", async () => {
     expect(await passes({ source_hash: EMPTY }, good())).toBe(false);
+  });
+  it("最终审查 r17 F4 回执的复现：正文是任意非空占位、哈希是全零占位，失败", async () => {
+    const blank = "0".repeat(64);
+    expect(await passes({ source_hash: blank }, [doc("ex99-1.htm", { sha256: blank, body: "[redacted:1]" }), doc("synthetic6k.htm", { sha256: blank, body: "[redacted:1]" })])).toBe(false);
+  });
+  it("最终审查 r17 F4：存的不是夹具返回的那一份都失败（占位哈希、别的内容的哈希、两份对调、正文长度不对、原文哈希用了附件的）", async () => {
+    for (const fake of ["0".repeat(64), "f".repeat(64), sha("synthetic6k.htm"), sha(`${rawOf("ex99-1.htm")}\n`)]) {
+      expect(await passes({}, [doc("ex99-1.htm", { sha256: fake }), doc("synthetic6k.htm")]), fake).toBe(false);
+      expect(await passes({ source_hash: fake }, good()), fake).toBe(false);
+    }
+    expect(await passes({}, [doc("ex99-1.htm", { sha256: sha(rawOf("synthetic6k.htm")) }), doc("synthetic6k.htm", { sha256: sha(rawOf("ex99-1.htm")) })])).toBe(false);
+    expect(await passes({}, [doc("ex99-1.htm", { body: `[redacted:${rawOf("ex99-1.htm").length + 1}]` }), doc("synthetic6k.htm")])).toBe(false);
+    expect(await passes({}, [doc("ex99-1.htm"), doc("synthetic6k.htm", { body: "[redacted:1200]" })])).toBe(false);
+    expect(await passes({ source_hash: sha(rawOf("ex99-1.htm")) }, good())).toBe(false);
+    expect(await passes({ source_hash: sha(rawOf(PRIMARY).toUpperCase()) }, good())).toBe(false);
+  });
+  it("最终审查 r17 F4：用例里写的哈希与长度和夹具一致（主文件是 synthetic6k.htm，两份文件 rawBody 原样的 SHA-256 与长度）", () => {
+    expect(PRIMARY).toBe("synthetic6k.htm");
+    for (const name of ["synthetic6k.htm", "ex99-1.htm"]) {
+      expect(body, name).toContain(`["${name}", { sha256: "${sha(rawOf(name))}", length: ${rawOf(name).length} }]`);
+    }
   });
   it("原有断言没动：重复记两条、少一个附件、来源不对、哈希不是十六进制都失败", async () => {
     const two = [doc("ex99-1.htm"), doc("synthetic6k.htm")];
