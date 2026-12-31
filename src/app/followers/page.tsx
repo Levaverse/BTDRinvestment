@@ -5,7 +5,7 @@ import { Muted, PageBody, PageTitle } from "@/components/ui/page";
 import { readFollowers } from "@/features/console/read";
 import { easternMinute } from "@/features/console/time";
 import { CommandList } from "@/features/console/ui/command-list";
-import { CLAIM_STATUS_TEXT, usd2 } from "@/features/console/ui/format";
+import { CLAIM_STATUS_TEXT, amountText } from "@/features/console/ui/format";
 import { ActiveForms, ApproveFollowerForm, AssignTransferForm, EndFollowForm, MovedInForm, RevokeFollowerForm } from "@/features/console/ui/forms";
 import { readAsOwner } from "@/features/console/web";
 import { pageGuard, requireOwner } from "@/lib/auth/session";
@@ -51,7 +51,7 @@ export default async function FollowersPage() {
                   <p className="break-all text-sm text-muted-foreground">
                     {f.privyUserId}，{f.email}，批准于 {easternMinute(f.approvedAt)}
                   </p>
-                  <p>本金：{usd2(f.principal)} USDC</p>
+                  <p>本金：{amountText(f.principal)} USDC</p>
                   {f.revocable ? <RevokeFollowerForm followerId={f.id} privyUserId={f.privyUserId} /> : <Muted>已经登记过跟投或已有本金，不能撤销批准。</Muted>}
                 </li>
               );
@@ -66,7 +66,7 @@ export default async function FollowersPage() {
             {data.claims.map((c) => (
               <li key={c.id} className="flex flex-col gap-2 rounded-md border border-border p-3">
                 <p>
-                  {usd2(c.amount)} USDC，链 {c.chainId}，{CLAIM_STATUS_TEXT[c.status] ?? c.status}
+                  {amountText(c.amount)} USDC，链 {c.chainId}，{CLAIM_STATUS_TEXT[c.status] ?? c.status}
                 </p>
                 <p className="break-all text-sm text-muted-foreground">
                   {c.followerEmail ?? "（不在名单里）"}，登记于 {easternMinute(c.registeredAt)}
@@ -76,7 +76,7 @@ export default async function FollowersPage() {
                 {c.status === "pending_review" ? (
                   <AssignTransferForm
                     claimId={c.id}
-                    candidates={c.candidates.map((x) => ({ txHash: x.txHash, text: `${usd2(x.amount)} USDC${x.blockTime ? `，区块时间 ${easternMinute(x.blockTime)}` : ""}` }))}
+                    candidates={c.candidates.map((x) => ({ txHash: x.txHash, text: `${amountText(x.amount)} USDC${x.blockTime ? `，区块时间 ${easternMinute(x.blockTime)}` : ""}` }))}
                   />
                 ) : null}
                 {c.status === "confirmed" ? <MovedInForm claimId={c.id} /> : null}

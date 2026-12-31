@@ -3,6 +3,19 @@ import type { ConditionState } from "@/lib/contracts/decision";
 import type { z } from "zod";
 import type { LabelKey } from "@/lib/ui/labels";
 
+/**
+ * 金额、价格的准确值：最多几位就写几位，至少两位小数（"619.005000" → "619.005"，"619" → "619.00"）。
+ * 要照着付款、确认的数一律用它，不舍入（plan 2.9 付款单金额；docs/decisions/console.md C12 F1）。
+ */
+export function amountText(v: unknown): string {
+  try {
+    const d = new Decimal(String(v));
+    return d.decimalPlaces() <= 2 ? d.toFixed(2) : d.toFixed();
+  } catch {
+    return String(v ?? "");
+  }
+}
+
 /** USDC 按两位小数显示（向下取，不多显示没有的钱）。读不出时原样给出。 */
 export function usd2(v: unknown): string {
   try {

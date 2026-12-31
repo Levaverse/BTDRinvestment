@@ -1,4 +1,5 @@
 import { CommandSubmission } from "@/lib/contracts/command";
+import { readLimitedText } from "@/features/console/body";
 import { ownerGate, submitAsOwner } from "@/features/console/web";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +14,12 @@ export async function POST(request: Request): Promise<Response> {
   const gate = await ownerGate();
   if (!gate.ok) return deny(gate.status, gate.status === 401 ? "unauthenticated" : "forbidden");
   if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return deny(400, "json-only");
+  // 先看大小再解析（docs/decisions/console.md C12 F7）；提交频率在写入的同一个事务里按账号限（submit.ts），紧急暂停不限。
+  const raw = await readLimitedText(request);
+  if (raw === null) return deny(413, "body-too-large");
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(raw);
   } catch {
     return deny(400, "bad-json");
   }

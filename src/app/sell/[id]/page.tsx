@@ -6,7 +6,7 @@ import { Muted, PageBody, PageTitle } from "@/components/ui/page";
 import { readProposal } from "@/features/console/read";
 import { easternMinute } from "@/features/console/time";
 import { CommandStatus } from "@/features/console/ui/command-list";
-import { plainNumber, usd2 } from "@/features/console/ui/format";
+import { amountText, plainNumber } from "@/features/console/ui/format";
 import { ApproveSellForm, NoCodeButton } from "@/features/console/ui/forms";
 import { readAsOwner } from "@/features/console/web";
 import { pageGuard, requireOwner } from "@/lib/auth/session";
@@ -30,6 +30,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const confirmed = p.status === "confirmed";
   const pendingOther = view.commands.find((c) => (c.kind === "later" || c.kind === "reject") && c.execStatus === "pending" && c.verifyStatus !== "failed") ?? null;
   const canAct = !view.invalid && !confirmed && !waiting && (p.status === "open" || p.status === "later");
+  const canApprove = p.priceFloor !== null || view.candidateFloor !== null;
   return (
     <PageBody>
       <PageTitle>卖出建议</PageTitle>
@@ -43,7 +44,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
           <dt className="text-muted-foreground">理由</dt>
           <dd>{p.reason}</dd>
           <dt className="text-muted-foreground">价格下限</dt>
-          <dd>{p.priceFloor ? usd2(p.priceFloor) : "—"}</dd>
+          <dd>{p.priceFloor ? amountText(p.priceFloor) : view.candidateFloor ? `${view.candidateFloor}（按现在的确认报价算，98% 向上取到分）` : "—"}</dd>
           <dt className="text-muted-foreground">有效期</dt>
           <dd>到 {easternMinute(p.validUntil)}（美东）</dd>
         </dl>
@@ -59,7 +60,11 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
         {pendingOther ? <Muted>已提交「{pendingOther.kind === "later" ? text("sell.later") : text("sell.reject")}」，等后台处理。</Muted> : null}
         {canAct ? (
           <>
-            <ApproveSellForm proposalId={p.id} />
+            {canApprove ? (
+              <ApproveSellForm proposalId={p.id} seenFloor={p.priceFloor === null ? view.candidateFloor ?? undefined : undefined} />
+            ) : (
+              <Muted>这条建议还没有价格下限，后台也没有两分钟内的确认报价，暂时不能确认，请稍后再打开。</Muted>
+            )}
             {!pendingOther ? (
               <div className="flex flex-wrap gap-2">
                 <NoCodeButton kind="later" target={p.id} labelKey="sell.later" />

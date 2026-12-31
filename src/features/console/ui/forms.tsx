@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { text, type LabelKey } from "@/lib/ui/labels";
+import { txUse } from "../tx-use";
+import styles from "./code.module.css";
 
 // 控制台的提交表单：都经 W-36 POST /api/commands（application/json，成功 202）写一条指令，成功后刷新页面，
 // 由服务端从数据库读出这条指令的状态显示"已提交，等待核验"（docs/decisions/console.md C1）。
@@ -21,6 +23,11 @@ const REJECTION_TEXT: Record<string, string> = {
   "code-format": "动态码要填 6 位数字。",
   "proposal-invalid": "这条建议已失效，不能再处理。",
   "proposal-no-floor": "这条建议没有价格下限，不能确认。",
+  "floor-changed": "报价变了，价格下限已更新，请看过新的价格下限再确认。",
+  "pause-changed": "暂停原因或红线有变化，页面已刷新，请看过最新的内容再恢复。",
+  "no-state-row": "系统状态读不出，不能恢复。",
+  "tx-in-flight": "这个交易编号已经提交过，正在等待核对，请等结果。",
+  "too-many-requests": "提交太频繁，请过一分钟再试。",
   "exceeds-position": text("manualSell.tooMany"),
   "no-confirm-quote": "后台还没有确认报价，暂时不能确认卖出，请稍后再试。",
   "quote-stale": "报价超过 2 分钟，请稍后再试。",
@@ -68,6 +75,8 @@ function useCommand() {
       } else {
         const j = (await res.json().catch(() => null)) as { reason?: unknown } | null;
         setError(rejectionText(j?.reason));
+        // 对象的状态和页面上看到的不一样了：刷新页面，让发起人看到最新的再决定。
+        if (res.status === 409) router.refresh();
       }
     } catch {
       setError(rejectionText("network"));
@@ -88,12 +97,13 @@ function Rejected({ error }: { error: string | null }) {
   ) : null;
 }
 
+/** 动态码输入框：显示成圆点，截图、录屏里看不到码（docs/decisions/console.md C12 F5）；角色仍是 textbox，不用 type="password"。 */
 function CodeField({ labelKey, value, onChange }: { labelKey: LabelKey; value: string; onChange: (v: string) => void }) {
   const id = useId();
   return (
     <div className="flex flex-col gap-1">
       <Label htmlFor={id}>{text(labelKey)}</Label>
-      <Input id={id} name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={value} onChange={(e) => onChange(e.target.value.trim())} />
+      <Input id={id} name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={value} onChange={(e) => onChange(e.target.value.trim())} className={styles.masked} />
     </div>
   );
 }
@@ -108,7 +118,7 @@ function TextField({ label, name, value, onChange, placeholder }: { label: strin
   );
 }
 
-/** 动态码输入：改码时重新允许提交（上一次成功后锁住，防止同一个码再发一次）。 */
+/** 动态码输入：不论提交成功还是被拒都清空（调用方在 send 之后调第三个函数）；改码时重新允许提交（上一次成功后锁住，防止同一个码再发一次）。 */
 function useCode(rearm: () => void): [string, (v: string) => void, () => void] {
   const [code, setCode] = useState("");
   return [
@@ -127,12 +137,13 @@ const submitWith = (fn: () => void) => (e: FormEvent<HTMLFormElement>) => {
 };
 
 // ---------- 卖出确认页 ----------
-export function ApproveSellForm({ proposalId }: { proposalId: string }) {
+/** seenFloor：建议没有价格下限时，页面按确认报价列出的候选下限；随提交带回，服务端核对没变才算确认。 */
+export function ApproveSellForm({ proposalId, seenFloor }: { proposalId: string; seenFloor?: string }) {
   const cmd = useCommand();
   const [code, setCode, clear] = useCode(cmd.rearm);
   const go = () => {
     if (!CODE.test(code)) return;
-    void cmd.send({ kind: "sell", target: proposalId, payload: { proposalId }, code }).then((ok) => ok && clear());
+    void cmd.send({ kind: "sell", target: proposalId, payload: { proposalId, ...(seenFloor ? { priceFloor: seenFloor } : {}) }, code }).then(clear);
   };
   return (
     <form onSubmit={submitWith(go)} className="flex flex-col gap-3">
@@ -173,7 +184,7 @@ export function ManualSellForm({ positions, reference }: { positions: Array<{ ti
   const ready = valid && !tooMany && CODE.test(code) && tier !== "" && reference !== null && !cmd.busy;
   const go = () => {
     if (!ready) return;
-    void cmd.send({ kind: "manual-sell", target: null, payload: { tier, shares }, code }).then((ok) => ok && clear());
+    void cmd.send({ kind: "manual-sell", target: null, payload: { tier, shares }, code }).then(clear);
   };
   return (
     <form onSubmit={submitWith(go)} className="flex flex-col gap-3">
@@ -227,12 +238,12 @@ export function ManualSellForm({ positions, reference }: { positions: Array<{ ti
 }
 
 // ---------- 暂停与恢复 ----------
-export function ResumeForm({ pauseSeenAt }: { pauseSeenAt: string | null }) {
+export function ResumeForm({ pauseSnapshot }: { pauseSnapshot: string }) {
   const cmd = useCommand();
   const [code, setCode, clear] = useCode(cmd.rearm);
   const go = () => {
     if (!CODE.test(code)) return;
-    void cmd.send({ kind: "resume", target: null, payload: pauseSeenAt ? { pauseSeenAt } : {}, code }).then((ok) => ok && clear());
+    void cmd.send({ kind: "resume", target: null, payload: { pauseSnapshot }, code }).then(clear);
   };
   return (
     <form onSubmit={submitWith(go)} className="flex flex-col gap-3">
@@ -285,9 +296,8 @@ function FollowerCommandForm({
   const go = () => {
     if (!can) return;
     void cmd.send({ kind, target, payload, code }).then((ok) => {
-      if (!ok) return;
       clear();
-      onDone?.();
+      if (ok) onDone?.();
     });
   };
   return (
@@ -403,20 +413,21 @@ export function EndFollowForm({ affected }: { affected: number }) {
 }
 
 // ---------- 付款单 ----------
-export function MarkPaidForm({ payoutId, usedTx }: { payoutId: string; usedTx: string[] }) {
+export function MarkPaidForm({ payoutId, occupied }: { payoutId: string; occupied: { used: string[]; inFlight: string[] } }) {
   const cmd = useCommand();
   const [tx, setTx] = useState("");
   const [code, setCode, clear] = useCode(cmd.rearm);
   const [error, setError] = useState<string | null>(null);
-  const used = new Set(usedTx.map((t) => t.toLowerCase()));
   const go = () => {
     if (!TX.test(tx) || !CODE.test(code)) return;
     // 已经出现在付款历史里的交易编号，页面直接拒绝，不写指令（plan 4.6 console:payout-mark）；服务端再拦一次。
-    if (used.has(tx.toLowerCase())) {
-      setError(rejectionText("tx-already-used"));
+    const use = txUse(tx, occupied);
+    if (use !== "free") {
+      setError(rejectionText(use === "used" ? "tx-already-used" : "tx-in-flight"));
+      clear();
       return;
     }
-    void cmd.send({ kind: "payout-proof", target: payoutId, payload: { payoutId, txHash: tx }, code }).then((ok) => ok && clear());
+    void cmd.send({ kind: "payout-proof", target: payoutId, payload: { payoutId, txHash: tx }, code }).then(clear);
   };
   return (
     <form onSubmit={submitWith(go)} className="flex flex-col gap-2">
@@ -446,7 +457,7 @@ export function ReaddressForm({ payoutId }: { payoutId: string }) {
   const [code, setCode, clear] = useCode(cmd.rearm);
   const go = () => {
     if (!ADDRESS.test(address) || !CODE.test(code)) return;
-    void cmd.send({ kind: "payout-readdress", target: payoutId, payload: { payoutId, newAddress: address }, code }).then((ok) => ok && clear());
+    void cmd.send({ kind: "payout-readdress", target: payoutId, payload: { payoutId, newAddress: address }, code }).then(clear);
   };
   return (
     <form onSubmit={submitWith(go)} className="flex flex-col gap-2">
@@ -462,18 +473,23 @@ export function ReaddressForm({ payoutId }: { payoutId: string }) {
 
 export function SettleForm({ payoutId }: { payoutId: string }) {
   const cmd = useCommand();
-  const [reason, setReason] = useState("多付部分已由跟投人线下退回");
+  const reasonId = useId();
+  const [reason, setReason] = useState("");
   const [code, setCode, clear] = useCode(cmd.rearm);
   const go = () => {
-    if (reason === "" || !CODE.test(code)) return;
-    void cmd.send({ kind: "settle-manually", target: payoutId, payload: { payoutId, reason }, code }).then((ok) => ok && clear());
+    if (reason.trim() === "" || !CODE.test(code)) return;
+    void cmd.send({ kind: "settle-manually", target: payoutId, payload: { payoutId, reason: reason.trim() }, code }).then(clear);
   };
   return (
     <form onSubmit={submitWith(go)} className="flex flex-col gap-2">
-      <TextField label="结清原因" name="reason" value={reason} onChange={setReason} />
+      {/* plan 2.9"写明原因"：由发起人自己写，不预填（C7）。 */}
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={reasonId}>{text("payouts.settleReason")}</Label>
+        <Input id={reasonId} name="reason" autoComplete="off" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </div>
       <CodeField labelKey="payouts.code" value={code} onChange={setCode} />
       <Rejected error={cmd.error} />
-      <Button type="submit" variant="outline" disabled={reason === "" || !CODE.test(code) || cmd.busy}>
+      <Button type="submit" variant="outline" disabled={reason.trim() === "" || !CODE.test(code) || cmd.busy}>
         {text("payouts.settleManually")}
       </Button>
     </form>

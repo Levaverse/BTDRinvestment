@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
-import { CommandKind } from "@/lib/contracts/command";
-import { Address, isoInstant, PrivyUserId, TxHash, Uuid } from "@/lib/contracts/common";
+import { CommandKind, toCommand, type Command } from "@/lib/contracts/command";
+import { Address, PrivyUserId, TxHash, Uuid } from "@/lib/contracts/common";
 import { confirmPriceFloor, latestConfirmQuote } from "@/lib/contracts/confirm-quote";
 import { assignmentPath, claimCandidates, revocationCheck } from "@/lib/contracts/follow";
 import { readPositions } from "@/lib/contracts/position";
@@ -8,21 +8,30 @@ import { openProposal } from "@/lib/contracts/sell-proposal";
 import { payoutHistory } from "@/lib/contracts/payout";
 import { webSubmittedAt } from "@/lib/contracts/web-clock";
 import type { Queryable } from "@/lib/db/types";
+import { readSystemState } from "@/lib/state/system-state";
 import { needsCode, type Kind } from "./kinds";
+import { latestPauseAt, pauseSnapshot } from "./pause-snapshot";
 import { nextSessionEnd } from "./time";
+import { amountText } from "./ui/format";
+import { occupiedTx, txUse } from "./tx-use";
 
 // 网页只写指令（plan 1.1 第 2 条、4.6，W-36）：同一个事务写 commands 一行（核验、执行都是 pending，produced_by 为 console.web）
 // 和 command_secrets 一行（动态码）。核验由 console.commands 按数据库生成的提交时间做。
 // 卖出类指令的内容（股数、价格下限、确认时价格、有效期）由服务端按数据库里的建议和持仓算，不信任请求里自报的数。
 export const WEB_PRODUCER = "console.web";
 
+// 入队前限速（docs/decisions/console.md C12 F7）：一个范围只有一个发起人账号，按范围数这一分钟里已写入的指令。
+// "暂停全部交易"是紧急操作，不限、也不排队等限速用的锁。
+export const RATE_WINDOW_SECONDS = 60;
+export const RATE_MAX = 20;
+
 export type SubmitInput = { kind: unknown; target?: unknown; payload?: unknown; code?: unknown };
 export type Prepared = { kind: Kind; target: string | null; payload: Record<string, string>; code: string | null };
-export type Rejection = { ok: false; status: 400 | 409; reason: string };
+export type Rejection = { ok: false; status: 400 | 409 | 429; reason: string };
 export type Accepted = { ok: true; commandId: string };
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
-const reject = (reason: string, status: 400 | 409 = 400): Rejection => ({ ok: false, status, reason });
+const reject = (reason: string, status: Rejection["status"] = 400): Rejection => ({ ok: false, status, reason });
 
 function objectOf(v: unknown): Record<string, unknown> {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -33,6 +42,23 @@ function positiveShares(v: unknown): string | null {
   const s = str(v);
   if (!s || !/^\d+(\.\d{1,8})?$/.test(s)) return null;
   return new Decimal(s).gt(0) ? new Decimal(s).toFixed() : null;
+}
+
+/** 还没处理完的指令（待核验，或已核验、等后台执行），不限条数。 */
+export async function inFlightCommands(db: Queryable, scope: string, kinds: ReadonlyArray<Kind>): Promise<Command[]> {
+  const r = await db.query<Record<string, unknown>>(
+    "select * from commands where scope = $1 and kind = any($2::text[]) and exec_status = 'pending' and verify_status in ('pending', 'verified') order by submitted_at, id",
+    [scope, [...kinds]],
+  );
+  return r.rows.map((x) => toCommand(scope, x));
+}
+
+/** 这一分钟里提交的指令是不是已经到上限；按范围取事务级咨询锁，同时来的请求不会一起越过上限。 */
+async function rateLimited(db: Queryable, scope: string, submittedAt: Date): Promise<boolean> {
+  await db.query("select pg_advisory_xact_lock(hashtextextended('console-submit:' || $1, 0))", [scope]);
+  const since = new Date(submittedAt.getTime() - RATE_WINDOW_SECONDS * 1000).toISOString();
+  const r = await db.query<{ n: string }>("select count(*)::text as n from commands where scope = $1 and produced_by = $2 and kind <> 'pause' and submitted_at > $3", [scope, WEB_PRODUCER, since]);
+  return Number(r.rows[0]?.n ?? 0) >= RATE_MAX;
 }
 
 /**
@@ -72,19 +98,22 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       if (!id || !Uuid.safeParse(id).success) return reject("proposal-required");
       const found = await openProposal(db, scope, id, submittedAt);
       if (found.status === "invalid" || (found.status !== "open" && found.status !== "later")) return reject("proposal-invalid", 409);
-      if (!found.priceFloor || !new Decimal(found.priceFloor).gt(0)) return reject("proposal-no-floor", 409);
       // 确认绑定这条建议的股数、价格下限和有效期（plan 4.6 console:bound）：有效期到提交之后的下一个常规时段结束。
       // 建议本身先过期的，按建议的有效期失效（openProposal 判"已失效"），两者取先到的那个由使用方各自核对。
       const expiresAt = nextSessionEnd(submittedAt);
       // 确认时价格取 runner 保存的确认报价（W-02 latestConfirmQuote，docs/wiring.md"确认规则建议的报价"）；价格下限沿用建议原有的
-      // （W-11 answerProposal 要两者一致）。报价不可用（超过 2 分钟、读不出）就不能确认（plan 1.1 第 5 条：拿不准就不卖）。
+      // （W-11 answerProposal 要两者一致）；建议没有价格下限的（W-21 voidAndReask 重新询问的），按这一刻的报价算（plan 2.7 第 8 项），
+      // 而且要和页面上看到的一致：发起人没看过的价格下限不能算他确认过，报价变了就请他看过新的再确认。报价不可用（超过 2 分钟、读不出）就不能确认（plan 1.1 第 5 条：拿不准就不卖）。
       const quote = await latestConfirmQuote(db, scope, submittedAt);
       if ("status" in quote) return reject(quote.reason, 409);
+      const priceFloor = found.priceFloor ?? quote.priceFloor;
+      if (!new Decimal(priceFloor).gt(0)) return reject("proposal-no-floor", 409);
+      if (found.priceFloor === null && str(payload.priceFloor) !== priceFloor) return reject("floor-changed", 409);
       return done(id, {
         proposalId: id,
         tier: found.tier,
         shares: new Decimal(found.shares).toFixed(),
-        priceFloor: new Decimal(found.priceFloor).toFixed(2),
+        priceFloor: amountText(priceFloor),
         confirmedPrice: new Decimal(quote.price).toFixed(),
         expiresAt: expiresAt.toISOString(),
       });
@@ -105,8 +134,14 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       return done(null, { tier, shares, priceFloor, confirmedPrice, expiresAt: nextSessionEnd(submittedAt).toISOString() });
     }
     case "resume": {
-      const seen = str(payload.pauseSeenAt);
-      return done(null, seen && isoInstant(seen) !== null ? { pauseSeenAt: seen } : {});
+      // 只恢复发起人看过的那些原因和红线：页面带来的指纹要和这一刻的状态一致，变了就拒绝、请他重新看过（plan 1.5、4.6）。
+      // 指纹写进指令，后台执行前再比一次（execute.ts）；pauseSeenAt 照 W-10 写最新一条原因的时刻。
+      const now = await readSystemState(db, scope);
+      if (!now.found) return reject("no-state-row", 409);
+      const snapshot = pauseSnapshot(now.state);
+      if (str(payload.pauseSnapshot) !== snapshot) return reject("pause-changed", 409);
+      const seenAt = latestPauseAt(now.state);
+      return done(null, { pauseSnapshot: snapshot, ...(seenAt ? { pauseSeenAt: seenAt } : {}) });
     }
     case "approve-follower": {
       const account = target ?? str(payload.privyUserId) ?? str(payload.account);
@@ -145,9 +180,9 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       const tx = str(payload.txHash);
       if (!id || !Uuid.safeParse(id).success) return reject("payout-required");
       if (!tx || !TxHash.safeParse(tx).success) return reject("tx-required");
-      // 已经出现在付款历史里的交易编号直接拒绝（plan 4.6 console:payout-mark）；页面先拦，这里再拦一次。
-      const used = (await payoutHistory(db, scope)).some((p) => p.txHash?.toLowerCase() === tx.toLowerCase());
-      if (used) return reject("tx-already-used", 409);
+      // 已经出现在付款历史里的交易编号直接拒绝（plan 4.6 console:payout-mark）；页面先拦，这里再拦一次。还在核对的另给原因。
+      const use = txUse(tx, occupiedTx(await payoutHistory(db, scope), await inFlightCommands(db, scope, ["payout-proof"])));
+      if (use !== "free") return reject(use === "used" ? "tx-already-used" : "tx-in-flight", 409);
       return done(id, { payoutId: id, txHash: tx });
     }
     case "payout-readdress": {
@@ -175,6 +210,7 @@ export async function insertCommand(db: Queryable, scope: string, input: SubmitI
   const stepClock = await webSubmittedAt(db, scope);
   const at = (await db.query<{ t: Date | string }>("select coalesce($1::timestamptz, now()) as t", [stepClock])).rows[0]?.t;
   const submittedAt = new Date(at ?? Date.now());
+  if (input.kind !== "pause" && (await rateLimited(db, scope, submittedAt))) return reject("too-many-requests", 429);
   const prepared = await prepareCommand(db, scope, input, submittedAt);
   if ("ok" in prepared) return prepared;
   const row = (

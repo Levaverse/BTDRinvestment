@@ -7,7 +7,7 @@
 - 撤回：本分支不合并即可。
 
 ## C1 网页按钮都经 W-36 `POST /api/commands`
-- 决定：页面上的提交都是客户端表单，`fetch` 以 `application/json` 发到 `/api/commands`（W-36，成功 202），成功后 `router.refresh()`，由服务端从数据库读出这条指令的状态显示"已提交，等待核验""已核验"。拒绝时表单里显示原因（只给原因代码对应的一句话，不回显内容和动态码）。一个表单在请求返回之前不发第二条，成功之后改了动态码才再允许提交（防连点、防同码再发）。E1c 参考实现的原生表单入口 `/api/commands/form` 去掉。
+- 决定：页面上的提交都是客户端表单，`fetch` 以 `application/json` 发到 `/api/commands`（W-36，成功 202），成功后 `router.refresh()`，由服务端从数据库读出这条指令的状态显示"已提交，等待核验""已核验"。拒绝时表单里显示原因（只给原因代码对应的一句话，不回显内容和动态码）。一个表单在请求返回之前不发第二条，成功之后改了动态码才再允许提交（防连点、防同码再发；提交后不论成败都清空动态码，见 C12 F5）。E1c 参考实现的原生表单入口 `/api/commands/form` 去掉。
 - 理由：锁定用例经 `e2e/support/web-submit.ts#clickAndAwaitCommand` 等的正是 `POST /api/commands` 的 202（docs/wiring.md"点提交之后先等响应"）；W-36 只收 JSON。
 - 撤回：改 `src/features/console/ui/forms.tsx` 的 `useCommand`。
 
@@ -44,9 +44,10 @@
 - 理由：plan 2.9"还没登记跟投的人，发起人可以撤销批准"；G-g3-04 答复以 2.9 为准（跟上 stage-0 时由"以入账为准"改过来）。
 - 撤回：改 `src/features/console/read.ts` 的 `readFollowers` 和 `ui/forms.tsx` 的 `ActiveForms`。
 
-## C7 人工结清的理由预填
-- 决定：结清表单的理由预填"多付部分已由跟投人线下退回"，可以改，不能为空。
-- 撤回：删掉 `SettleForm` 的默认值。
+## C7 人工结清的理由由发起人自己写
+- 决定：结清原因初始为空、必填，名称取 `payouts.settleReason`；原因和动态码都填了才能提交。第 1 次尝试里预填的理由已删掉。
+- 理由：plan 2.9"人工结清……写明原因"；锁定用例 `console:payout-mark` 已由地基修订 4（#63）按此修订。
+- 撤回：改 `ui/forms.tsx` 的 `SettleForm`。
 
 ## C8 页面读数经地基出口
 - 决定（跟上 stage-0 时改）：状态页的最近决策用 `latestDecision`（不传日期，取范围里最新一份），异常用 `jobIssues`（失败、中断、开始超过 30 分钟未结束）和 `statusIssues`（只有 `delivery-failed` 显示"送达失败"，超期、拒发另列）；卖出页列表用 `reminderCandidates` 加 `openProposal`（只列待回答的 open、later，已确认的不再列在首屏列表里）。页面的"现在"与提交时刻同一表达式（步骤时钟或数据库 `now()`）。系统状态经 W-03 `readSystemState`（缺行显示"无法判断"）；列出本板块提交过的指令直接读 `commands`（console 是它的提供者）。
@@ -65,38 +66,29 @@
 - 决定：本机 `pnpm e2e` 的预检要 `EXPECTED_DATABASE_HOST`（核对测试项目），本工作树的 `.env.local` 没有配，预检整轮中止；不绕过预检、不读连接串去补。本板块 19 条锁定用例交给 CI（按 `segmentGrep("console", 1)`、`segmentGrep("console", 2)` 分段跑），执行一侧用 PGlite 单元测试（`src/features/console/execute.test.ts`、`verify.test.ts`）照锁定用例的步骤走一遍。交付开关 `e2e/acceptance/delivered/console.json` 不在本板块可写路径里，保持 `false`，等两个视口实际通过再由交付流程改。
 - 撤回：配好 `EXPECTED_DATABASE_HOST` 后在本机按段跑。
 
-## C12 PR #61 第 1 轮审查的处理决定
+## C12 第 1 次尝试（PR #61）审查意见 F1–F7 的修法
+第 1 次尝试停在 `80023b1`，因为 F4 要先改锁定用例；该修订已随 #63 合进来，第 2 次尝试（本分支）接着改完。
 
-- 决定 `must_human`。审查的 `VERDICT: human` 来自对 `5ac1e02` 的人工核对。F4 需要另开 B 类地基修订（手册 3.1c、B.4），同步保护范围内的付款验收和名称表。维护者需要决定现在安排这项修订，还是推迟 Console 交付。
-- 理由。计划 2.9 要求发起人写明人工结清原因。`src/features/console/ui/forms.tsx:465` 的默认值会替发起人声称对方已在线下退回多付金额。提交入口已要求非空原因。`e2e/acceptance/console.spec.ts:506–517` 只填动态码就等待 202，并检查指令核验通过。去掉默认值后，这条用例缺一个必填操作。它涉及改变测试步骤，超出 `spec_suspect` 允许的定位、名称空白标点和舍入三类。证据来自代码与用例核对，浏览器尚未验证该修订。
-- 推荐方案。在独立地基修订中为结清原因补登记名称。让 `console:payout-mark` 先填动态码，断言原因空白时仍不可提交，再填合成原因，保留现有 202、付款单绑定和动态码核验断言，并核对指令保存了所填原因。业务意图沿用计划 2.9。地基修订经独立严格审查后，Console 移除 C7 的默认值、要求发起人填写原因，并在同一待交付提交上用 Mock 跑桌面和手机两套锁定用例。当前交付开关为 `false`，审查记录的两个视口各跳过 19 条（F8）。
-- 预判与备选。维护者很可能选择按计划补上必填原因。该答复解决推荐方案的选择，启动独立修订仍超出本任务权限。若本批暂缓，保留 Console 草稿，其余无依赖板块可继续。日后可以重新安排修订，获放行后续做本板块。
+| 项 | 修法 | 位置 |
+|---|---|---|
+| F1 付款金额被截成两位 | `amountText`：几位就写几位，至少两位（`619.005000` → `619.005`）；付款单、跟投登记、候选转账、本金、价格下限都用它 | `ui/format.ts` |
+| F2 没有价格下限的建议不能确认 | 页面按有效确认报价列出候选下限，提交时带回；服务端按提交时的报价重算，不一致拒绝 409 `floor-changed`，刷新后重新确认 | `submit.ts`、`read.ts#readProposal` |
+| F3 失败凭证的编号被当成用过 | 只有付款单占着的编号算用过（已付、少付、多付、已结清）；核对中或指令没处理完的另报 409 `tx-in-flight`；没核销的可以改交到正确的付款单 | `tx-use.ts` |
+| F4 预填结清理由 | 见 C7 | `ui/forms.tsx` |
+| F5 截图里露出动态码 | 输入框用 CSS `-webkit-text-security: disc` 显示成圆点，角色仍是 textbox；提交后不论成功还是被拒都清空 | `ui/code.module.css`、`ui/forms.tsx` |
+| F6 恢复了没看过的红线 | 恢复页带上所列级别与原因的指纹 `payload.pauseSnapshot`；提交时不一致拒绝 409 `pause-changed`；执行前在同一事务里锁住状态行再比一次，不一致记 `failed`。没有指纹的指令（只有场景预置的）照 W-03 原规则 | `pause-snapshot.ts`、`submit.ts`、`execute.ts` |
+| F7 正文大小与提交频率 | 解析前限 8 KB（413 `body-too-large`）；每个范围每分钟最多 20 条指令（429 `too-many-requests`），在写入的事务里取锁再数。"暂停全部交易"不限频率、不等锁 | `body.ts`、`submit.ts` |
 
-### 续做时可在 Console 范围内处理的审查项
+- 413、429 是 W-36 原来没列的状态码，正文仍是 `{"reason": "..."}`，不影响已有的成功与拒绝约定。
+- 409 之后页面自动刷新，让发起人看到最新状态再决定。没有系统状态行时不给恢复表单，直接提交返回 409 `no-state-row`。
+- 撤回：按表中位置逐项改回。
 
-| 项 | 已核对的依据和返修方向 |
-|---|---|
-| F1 | 按计划 2.9 Q12 展示和复制付款单已经算好的金额，保留 `619.005000` 的数值精度。两位小数恰好足够的夹具金额仍可显示成 `619.00`。 |
-| F2 | W-21 的 `voidAndReask` 留空价格下限，W-11 的 `answerProposal` 已支持以经过核验的指令补齐空下限。页面可按有效报价显示候选下限；提交时由服务端复核，并在报价变化导致所见下限失效时要求重新确认。 |
-| F3 | W-29 以付款单占用的交易编号判定已使用。未核销的失败凭证可用于正确的付款单；还在处理的凭证用单独的待处理状态提示。 |
-| F5 | 计划 4.6 要求测试报告里只有动态码状态。遮罩输入并在请求被拒后清空，复核现有的 `textbox` 角色和「动态码」名称，覆盖浏览器截图。 |
-| F6 | 依计划 1.5、4.6，提交恢复前用 W-03 的 `readSystemState` 核对页面所见暂停原因和红线的快照；变化时拒绝提交并要求刷新。W-03 的 `transition` 仍是执行入口，其核对使用提交时间与 `pauseSeenAt` 的较晚者，返修时要单测页面加载至提交间新增红线的情形。若要求进一步修改 W-03 的共享执行语义，另报地基修订。 |
-| F7 | 在 JSON 解析前检查请求体大小，入队前限制账号提交速率，复核紧急暂停仍能提交。 |
+## 需要地基变更
+无。
 
 ## 进度
-- 第 1 阶段（已完成，wip 1f491d1）：搬入 E1c 参考实现，改为经 W-36 JSON 提交，接上 `withSessionWrite`、`latestConfirmQuote`（规则建议确认）、`revocationCheck`、`assignmentPath`、`proposalByCommand`、`readSystemState`。
-- 第 2 阶段（已完成）：补 `execute.test.ts`（7 条：同意卖出绑定报价与有效期、报价过期拒绝、稍后与拒绝、主动卖出由 console.commands 建确认且重跑不重复、恢复记已知晓红线、两个中断点整体回滚、同码两条只一条有效）。`corepack pnpm verify` 全绿（单元测试 111 个文件 1766 条通过）；`corepack pnpm secrets` 通过。
-- 没做的：本机跑不了锁定用例（C11），19 条锁定用例两段都还没在两个视口实跑过；交付开关保持 `false`。
-- 下一步：由 CI 按段跑 `console` 的锁定用例；失败按报告修。
-- 第 1 轮审查（需要你决定）：`5ac1e02` 的 verify 与 CI 步骤通过，审查结论 `human`，提出 F1–F7（F1 为 P1），已逐条读代码核实（见 C12）。其中 F4 要改锁定用例 `console:payout-mark` 的步骤，超出本板块权限，也不属于 `spec_suspect`，按 needs-human 停下，现场保留在 `module/console`，没有改代码。
-
-## 人工单
-
-- 类别：B（锁定测试勘误 `locked-test-erratum`，连带 `e2e/support/labels.md` 名称表的地基修订 `foundation-repair`；不涉及 M、R、C、D 类和"必须你"清单，业务意图沿用计划 2.9）
-- 待决定事项：现在要不要安排一项独立的 B 类地基修订，让 `console:payout-mark` 先断言原因留空时不能提交、再填写合成原因，并为"结清原因"补登记名称；还是把 Console 推迟到下一批
-- 推荐：★ 现在安排这项 B 类修订（经另一模型家族按 `.ai/prompts/strict-review.md` 审查）；修订合进后，Console 删掉 C7 的默认理由、要求发起人自己填写，同时在 Console 范围内修 F1–F3、F5–F7（修法见 C12 的表），在同一待交付提交上用 Mock 跑桌面、手机两套锁定用例（其他选项：Console 推迟到下一批，现在就停；保留默认理由、不改锁定用例——不推荐，会替发起人声称对方已线下退回多付金额，违背计划 2.9）
-- 证据：`local/review/console/latest.md`、`local/review/console/r1/`（被审提交 `5ac1e029df62fc1d0a033a740b9a149bd25c4607`，清单 standard，结论 human）；F4 `src/features/console/ui/forms.tsx:465` 的 `SettleForm` 默认值；`e2e/acceptance/console.spec.ts:506–517` 只填动态码就等 202；F1 `src/app/payouts/page.tsx:50` 把 `619.005000` 显示成 `619.00`；`classify-failure.mjs --show 61 5c8b1e1` 没有输出（不是基础设施红）；没有 `local/judge/*/stop.md`
-- 最迟决定时间：没有外部截止时间；建议在本批收尾之前决定（2027-01-04 前），以免 Console 草稿与 `main` 拉开太远
-- 暂缓时继续项：不依赖 Console 的其他板块照常进行；PR #61 保持草稿，不合并；交付开关 `e2e/acceptance/delivered/console.json` 保持 `false`
-- 恢复条件：B 类修订经严格审查合进 `main` 后，你在 PR #61 上用 `node .ai/bin/approvals.mjs decide` 留下决定评论或把决定写进任务说明；然后在同一批里用 `ledger.sh redo console` 续做，从 `fix` 开始，范围是 F1–F7
-- 撤销办法：返修只在 `module/console` 上追加提交，合进 `integration` 之前都不生效；不要哪一项就 `git revert` 对应提交（不改写历史）后重新审查；地基修订另成一个 PR，可单独 revert；也可以回到 `5ac1e02` 加本节这次提交的状态重新决定
+- 第 1 阶段（完成，wip 1417e1e）：把第 1 次尝试的成果搬到当前基线，单元测试、类型检查、lint 通过。
+- 第 2 阶段（完成）：改完 F1–F7，补 `guards`、`body`、`tx-use`、`ui/format`、`ui/forms` 单测；`scenarios.test.ts` 用 5 个锁定场景的预置数据在 PGlite 上走读取、提交和核验。
+- 通过的检查：`vitest run src/features/console`、`typecheck`、`eslint`（console 与页面）、`build`。
+- 没做的：19 条锁定用例没有在浏览器里跑过（C11），所以交付开关保持 `false`。
+- 下一步：由工作流跑 `pnpm verify`，由 CI 按段跑锁定用例的桌面、手机两个视口。

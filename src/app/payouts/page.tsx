@@ -5,7 +5,7 @@ import { Muted, PageBody, PageTitle } from "@/components/ui/page";
 import { readPayouts } from "@/features/console/read";
 import { easternMinute } from "@/features/console/time";
 import { CommandList } from "@/features/console/ui/command-list";
-import { usd2 } from "@/features/console/ui/format";
+import { amountText } from "@/features/console/ui/format";
 import { MarkPaidForm, ReaddressForm, SettleForm } from "@/features/console/ui/forms";
 import { readAsOwner } from "@/features/console/web";
 import { pageGuard, requireOwner } from "@/lib/auth/session";
@@ -36,18 +36,14 @@ function statusOf(p: Payout, proofPending: boolean) {
   return <span className="font-medium">{other[p.status] ?? p.status}</span>;
 }
 
-/** 这张付款单有没有一条还没被拒的付款凭证在等核对。 */
-function proofWaiting(commands: Command[], payoutId: string): boolean {
-  return commands.some((c) => c.kind === "payout-proof" && c.target === payoutId && (c.verifyStatus === "pending" || (c.verifyStatus === "verified" && c.execStatus === "pending")));
-}
-
-function PayoutItem({ p, commands, usedTx, actions }: { p: Payout; commands: Command[]; usedTx: string[]; actions: boolean }) {
-  const waiting = proofWaiting(commands, p.id);
-  const pendingOf = (kind: Command["kind"]) => commands.some((c) => c.kind === kind && c.target === p.id && c.verifyStatus === "pending");
+function PayoutItem({ p, inFlight, occupied }: { p: Payout; inFlight: Command[]; occupied: { used: string[]; inFlight: string[] } }) {
+  // 这张付款单有没有还没处理完的指令（待核验，或已核验、等后台执行）：有就不再给表单，免得重复提交。
+  const pendingOf = (kind: Command["kind"]) => inFlight.some((c) => c.kind === kind && c.target === p.id);
+  const waiting = pendingOf("payout-proof");
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border p-3">
       <p>
-        应付 <span className="font-medium">{usd2(p.amount)}</span> USDC　{statusOf(p, waiting)}
+        应付 <span className="font-medium">{amountText(p.amount)}</span> USDC　{statusOf(p, waiting)}
         {p.mismatchReason ? <span className="text-muted-foreground">（{MISMATCH_TEXT[p.mismatchReason] ?? p.mismatchReason}）</span> : null}
       </p>
       <dl className="flex flex-col gap-1 text-sm">
@@ -74,9 +70,9 @@ function PayoutItem({ p, commands, usedTx, actions }: { p: Payout; commands: Com
           </>
         ) : null}
       </dl>
-      {actions && p.status === "pending" && !waiting ? <MarkPaidForm payoutId={p.id} usedTx={usedTx} /> : null}
-      {actions && p.status === "frozen" ? pendingOf("payout-readdress") ? <Muted>新收款地址已提交，等待核验。</Muted> : <ReaddressForm payoutId={p.id} /> : null}
-      {actions && p.status === "overpaid" ? pendingOf("settle-manually") ? <Muted>人工结清已提交，等待核验。</Muted> : <SettleForm payoutId={p.id} /> : null}
+      {p.status === "pending" && !waiting ? <MarkPaidForm payoutId={p.id} occupied={occupied} /> : null}
+      {p.status === "frozen" ? pendingOf("payout-readdress") ? <Muted>新收款地址已提交，等后台处理。</Muted> : <ReaddressForm payoutId={p.id} /> : null}
+      {p.status === "overpaid" ? pendingOf("settle-manually") ? <Muted>人工结清已提交，等后台处理。</Muted> : <SettleForm payoutId={p.id} /> : null}
     </li>
   );
 }
@@ -85,10 +81,6 @@ export default async function PayoutsPage() {
   const owner = await pageGuard(await requireOwner());
   if (!owner) return <Denied />;
   const data = await readAsOwner(owner, readPayouts);
-  const usedTx = [
-    ...data.history.map((p) => p.txHash).filter((t): t is string => typeof t === "string"),
-    ...data.commands.filter((c) => c.kind === "payout-proof" && c.verifyStatus !== "failed" && typeof c.payload.txHash === "string").map((c) => String(c.payload.txHash)),
-  ];
   const waitingIds = new Set(["pending", "frozen", "awaiting_chain"]);
   const open = data.open.filter((p) => waitingIds.has(p.status));
   const history = data.history.filter((p) => !waitingIds.has(p.status));
@@ -101,7 +93,7 @@ export default async function PayoutsPage() {
         {open.length === 0 ? <Muted>没有待付的付款单。</Muted> : null}
         <ul className="flex flex-col gap-3">
           {open.map((p) => (
-            <PayoutItem key={p.id} p={p} commands={data.commands} usedTx={usedTx} actions />
+            <PayoutItem key={p.id} p={p} inFlight={data.inFlight} occupied={data.occupied} />
           ))}
         </ul>
       </Panel>
@@ -110,7 +102,7 @@ export default async function PayoutsPage() {
         {history.length === 0 ? <Muted>还没有付款历史。</Muted> : null}
         <ul className="flex flex-col gap-3">
           {history.map((p) => (
-            <PayoutItem key={p.id} p={p} commands={data.commands} usedTx={usedTx} actions />
+            <PayoutItem key={p.id} p={p} inFlight={data.inFlight} occupied={data.occupied} />
           ))}
         </ul>
       </Panel>

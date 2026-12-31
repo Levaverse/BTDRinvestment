@@ -5,6 +5,8 @@ import { loadRules } from "@/lib/policy/rules";
 import { SimulatedCrash, type JobContext } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 import { jobs } from "./jobs";
+import { pauseSnapshot } from "./pause-snapshot";
+import { readState } from "./read";
 import { insertCommand, type SubmitInput } from "./submit";
 import { nextSessionEnd } from "./time";
 
@@ -157,9 +159,11 @@ describe("console.commands 执行（plan 4.6）", () => {
       `insert into system_state (scope, produced_by, mode, pause_level, pause_reasons, updated_by) values ($1, 'fixture', 'live', 'all', $2::jsonb, 'fixture')`,
       [scope, JSON.stringify([{ level: "buy", reason: "R4 新的可转债公告", at, flag: "R4", basis: "0001899123-27-000022" }])],
     );
-    expect(await submit(scope, { kind: "resume", target: null, payload: { pauseSeenAt: at } })).toMatchObject({ ok: false, reason: "code-format" });
-    const r = await submit(scope, { kind: "resume", target: null, payload: { pauseSeenAt: at }, code: codeAt() });
+    const seen = await tdb.as("test_web", async (db) => pauseSnapshot((await readState(db, scope))!), { viewer: "owner" });
+    expect(await submit(scope, { kind: "resume", target: null, payload: { pauseSnapshot: seen } })).toMatchObject({ ok: false, reason: "code-format" });
+    const r = await submit(scope, { kind: "resume", target: null, payload: { pauseSnapshot: seen }, code: codeAt() });
     if (!r.ok) throw new Error(r.reason);
+    expect((await command(scope, r.commandId)).payload).toEqual({ pauseSnapshot: seen, pauseSeenAt: at });
     await job.run(ctx(scope));
     const [state] = await sql("select * from system_state where scope = $1", [scope]);
     expect(state).toMatchObject({ pause_level: "none" });

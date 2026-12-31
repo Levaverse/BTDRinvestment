@@ -14,6 +14,8 @@ import { jobIssues } from "@/lib/runner/job-runs";
 import { effectivePause, hasPendingPause } from "@/lib/state/pending-pause";
 import { readSystemState } from "@/lib/state/system-state";
 import type { Kind } from "./kinds";
+import { inFlightCommands } from "./submit";
+import { occupiedTx } from "./tx-use";
 
 // 控制台页面读的数据，都经地基接线的读取函数：W-05 latestReading、W-08 latestDecision、W-04 statusIssues、W-19 jobIssues、
 // W-11 openProposal 与 reminderCandidates、W-02 补充 latestConfirmQuote、W-22、W-29、W-31（含 followerFunding、claimCandidates）。
@@ -87,15 +89,18 @@ export async function readStatus(db: Queryable, scope: string): Promise<StatusDa
 }
 
 // ---------- 卖出 ----------
-export type ProposalView = { proposal: SellProposal | null; invalid: boolean; commands: Command[] };
+export type ProposalView = { proposal: SellProposal | null; invalid: boolean; candidateFloor: string | null; commands: Command[] };
 
 export async function readProposal(db: Queryable, scope: string, id: string): Promise<ProposalView> {
   const now = await webNow(db, scope);
   const opened = await openProposal(db, scope, id, now);
   const r = await db.query<Row>("select * from commands where scope = $1 and target = $2 and kind in ('sell', 'later', 'reject') order by submitted_at desc, id desc", [scope, id]);
   const commands = r.rows.map((x) => toCommand(scope, x));
-  if (opened.status === "invalid") return { proposal: opened.proposal, invalid: true, commands };
-  return { proposal: opened, invalid: false, commands };
+  if (opened.status === "invalid") return { proposal: opened.proposal, invalid: true, candidateFloor: null, commands };
+  // 建议没有价格下限（W-21 voidAndReask 重新询问的）：按现在的确认报价给出候选下限，提交时服务端复核（submit.ts）。
+  const quote = opened.priceFloor === null ? await latestConfirmQuote(db, scope, now) : null;
+  const candidateFloor = quote && !("status" in quote) ? quote.priceFloor : null;
+  return { proposal: opened, invalid: false, candidateFloor, commands };
 }
 
 export type ProposalListItem = { id: string; tier: string; shares: string; reason: string; validUntil: string; status: string; source: string };
@@ -160,9 +165,10 @@ export async function readFollowers(db: Queryable, scope: string) {
 }
 
 // ---------- 付款单 ----------
-export async function readPayouts(db: Queryable, scope: string): Promise<{ open: Payout[]; history: Payout[]; commands: Command[] }> {
+export async function readPayouts(db: Queryable, scope: string): Promise<{ open: Payout[]; history: Payout[]; commands: Command[]; inFlight: Command[]; occupied: { used: string[]; inFlight: string[] } }> {
   const open = await openPayouts(db, scope);
   const history = await payoutHistory(db, scope);
   const commands = await recentCommands(db, scope, ["payout-proof", "payout-readdress", "settle-manually"], 30);
-  return { open, history, commands };
+  const inFlight = await inFlightCommands(db, scope, ["payout-proof", "payout-readdress", "settle-manually"]);
+  return { open, history, commands, inFlight, occupied: occupiedTx(history, inFlight) };
 }
