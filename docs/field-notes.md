@@ -34,32 +34,33 @@
 
 | 验证什么 | 试了什么 | 结果 | 花了多久 | 日期 |
 |---|---|---|---|---|
-| 具名检查与合并 | | 未验证（到期：E3 完成之前） | | |
-| 读日志与重跑权限 | | 未验证（到期：E3 完成之前） | | |
-| 基础设施红演练（D5） | | 未验证（到期：E3 完成之前） | | |
-| 审查拒绝时，工作流不合并 | | 未验证（到期：E3 完成之前） | | |
-| 两个好改动排队 | | 未验证（到期：E3 完成之前） | | |
-| 集成测试和依赖 | | 未验证（到期：E3 完成之前） | | |
-| 重启时正在等 CI | | 未验证（到期：E3 完成之前） | | |
-| 临时生产分支被锁 | | 未验证（到期：E3 完成之前） | | |
-| 规则集与越过名单 | | 未验证（到期：E3 完成之前） | | |
-| 直推被拒 | | 未验证（到期：E3 完成之前） | | |
-| 带迁移的试点走完全程 | | 未验证（到期：E3 完成之前） | | |
-| 集成头核对 | | 未验证（到期：E3 完成之前） | | |
-| 最小真实链路 | | 未验证（到期：E3 完成之前） | | |
-| 失败落盘与草稿保留 | | 未验证（到期：E3 完成之前） | | |
-| 改弱守卫被拦（演练 C5） | | 未验证（到期：E3 完成之前） | | |
-| 地基修订与勘误的预演 | | 未验证（到期：E3 完成之前） | | |
+| 具名检查与合并 | prices 第 8 次（运行 d9b7eb5b，PR #54）：图的 ci 节点每轮按新头查 verify、guard、e2e、Vercel 四项（4 个头先后全绿，旧头的绿灯没被采信，e2e 来自部署事件）。审查 4 轮都没给 approve，所以"审查通过后经合并入口按提交号合并"这一跳没走到：第 4 轮熔断后由维护者按发起人 A 规则代决、squash 合入 c2932ca | 未验证（四项按同一提交查与新头重查已看到；审查通过后按提交号合并这一跳没走到；谁来验：AI；到期：F1 首批合入之前） | 约 2 小时（随试点） | 2026-12-31 |
+| 读日志与重跑权限 | 本机（发起人登录）对运行 52957460126 做 gh run rerun --failed 与读日志；服务器上用机器账号 0xLeva 的令牌对运行 52954651329 做 gh run view --log-failed（274 行）与 gh run rerun --failed（attempt 2 跑完） | 通过 | 5 分钟 | 2026-12-31 |
+| 基础设施红演练（D5） | 没做 | 未验证（没开额度原句演练 PR；谁来验：AI；到期：F1 首批合入之前） |  | 2026-12-31 |
+| 审查拒绝时，工作流不合并 | prices 第 8 次：r1～r3 审查给 changes，图退回 fix，没合并；r4 给 human，图走 review_human → prepare_human → 失败落盘，PR #54 留草稿，头上 independent-review 为失败。"把没有批准的提交交给 merge-pr.sh"一项没单独试 | 未验证（图的出口两种都看到；merge-pr.sh 拒绝没有批准的提交一项没试；谁来验：AI；到期：F1 首批合入之前） | 随试点 | 2026-12-31 |
+| 两个好改动排队 | 没做（E3 只有一个试点） | 未验证（谁来验：AI；到期：F1 首批合入之前） |  | 2026-12-31 |
+| 集成测试和依赖 | 合并提交 c2932ca：integration-schema 运行 52975333495 可信为绿；集成全量 e2e（部署事件，报告提交号即 c2932ca）绿；"下游等上游全量 e2e 绿后才开工、worktree 含上游代码"没有下游板块可试 | 未验证（提交号与真跑已核对；下游开工条件没试；谁来验：AI；到期：F1 首批合入之前） | 20 分钟 | 2026-12-31 |
+| 预览槽位 | 开启 slots 后 PR #49、#54 共推 5 次以上：登记表 10 个槽位里只有 2 个用过（代际 5 与 1），占用从未超过 2；手动触发 preview slots reap（运行 52982469465），main 头 dbe1a3f 上出现 preview-slots-reap 状态，描述 event=workflow_dispatch released=0 free=10 | 通过 | 10 分钟 | 2026-12-31 |
+| 重启时正在等 CI | 没做 | 未验证（谁来验：AI；到期：F1 首批合入之前） |  | 2026-12-31 |
+| 临时生产分支被锁 | production-lock（30616135）读回 active，规则 creation、update、deletion、non_fast_forward；机器账号令牌把 production 头上的空快进提交推到 production，被 GH013 拒绝，production 头不变（eae2b64） | 通过 | 5 分钟 | 2026-12-31 |
+| 规则集与越过名单 | 读回 main-lock、integration、manual-test-lock、production-lock 都是 active；main-lock 与 integration 的越过名单只有仓库管理员角色（pull_request 模式），必需检查 verify、guard、e2e、Vercel、independent-review；机器账号读回权限 write | 通过 | 10 分钟 | 2026-12-30 |
+| 直推被拒 | 用户账号与服务器部署密钥分别空提交直推 main、integration，四次都被规则集拒绝 | 通过 | 10 分钟 | 2026-12-30 |
+| 带迁移的试点走完全程 | prices（PR #54，头 e07e6a7cf03a8459944244d2cc2c2729eeb60c18，合并提交 c2932ca5d26515ececd2412846fd959bd2f4738d）：迁移在预览槽位里执行，四项检查对着同一头全绿，6 条锁定用例桌面、手机通过；integration-schema 运行 52975333495 可信为绿，集成 e2e 绿。审查：4 轮里第 4 轮仍是 human（4 条 P2），按发起人 A 规则（必修只限 P1、钱权限密钥、误导后续板块、防作弊）不算必修，熔断后维护者代决 squash 合入，F1–F4 记欠账（RK-056～059） | 通过 | 第 8 次 04:50 开始（UTC-7），06:41 熔断，06:43 合入，约 1 小时 53 分 | 2026-12-31 |
+| 集成头核对 | node .ai/bin/integration-head.mjs：tip c2932ca，integration-schema 可信为绿（运行 52975333495），fullE2e green（运行 52979310745），code 0 ok。注意：manual-test 部署同一提交会触发一次被算作 integration 的 e2e 并跑红（Mock 登录预检不过），要再部署一次 integration 才回绿 | 通过 | 10 分钟 | 2026-12-31 |
+| 最小真实链路 | 受测提交 c2932ca，manual-test 部署：REAL-CHAIN sha=c2932ca5d265 run=rc202612311420301c0a pass=3 fail=0 na=5，证据 local/e3/real-chain-c2932ca5d26515ececd2412846fd959bd2f4738d-rc202612311420301c0a.json；之后按运行编号清理两组记录，读回 cleaned、各表为空，lookup 两次 found:false。过程中修了 real-chain.mjs 认不出 Vercel 原生部署记录（ref 是提交号）的问题（PR #55），manual-test 补了 ADAPTER_MODE=sandbox 与 SEC_CONTACT_EMAIL | 通过 | 约 1 小时（含修脚本） | 2026-12-31 |
+| 失败落盘与草稿保留 | 驾驶舱运行 03c0b57d（module-delivery，演练卡 module/e3drill）走完 prepare_human → failure_disarm → alert → failure_commit → failure_validate → failure_push → failure_pr → failure_body；草稿 PR #50"[需要你决定] e3drill"只有 docs/decisions/e3drill.md；做完关 PR、删分支与工作树。手机是否收到提醒待发起人确认 | 通过 | 30 分钟 | 2026-12-31 |
+| 改弱守卫被拦（演练 C5） | PR #32 改弱守卫：guard 为红；merge-pr.sh 拒绝（unclassified）；机器账号合并 PR #32、#33（目标 main）被拒，含 --admin。另：C1 由 C5 覆盖；C2 体检（db-advisors）在留下无 RLS 表时失败（运行 52901034979）、清掉后成功（运行 52901120200）；C3 PR #34 guard 红；C4 新工作树 verify 退出码 0（104 个文件通过、2 个跳过） | 通过 | 1 小时 | 2026-12-30 |
+| 地基修订与勘误的预演 | PR #35（foundation-migration）：release-preview 判为 foundation-migration，浏览器 e2e 成功，guard 红（预期）；PR #36（locked-test-erratum）判为勘误类。两个都已关闭 | 通过 | 30 分钟 | 2026-12-30 |
 
 **E3 结论**（E3 动作 5，AI 起草、你确认；极简档写"不适用：极简档"）
 
-- 试点：板块 ___；PR ___；PR 头 ___；合并提交 ___；`integration-schema` 运行 ___；集成 e2e 运行 ___；核心操作用例 ___；实际用时 ___
-- 受测提交：___（`real-chain.mjs` 摘要 ___；证据文件 ___）
-- `integration` 当前头：___（`integration-head.mjs` 结论 ___，日期 ___）
-- 首批避开：___（每个板块写原因；没有写"无"）
-- 缓做：___（W 编号；没有写"无"）
-- 剩余风险：___
-- 确认人与日期：___
+- 试点：板块 prices；PR #54；PR 头 e07e6a7cf03a8459944244d2cc2c2729eeb60c18；合并提交 c2932ca5d26515ececd2412846fd959bd2f4738d；`integration-schema` 运行 52975333495；集成 e2e 运行 52979310745（最后一次，之前 52975373462 也绿）；核心操作用例 prices 的 6 条锁定用例（桌面、手机各一遍，12 次全过）；实际用时：第 8 次从 2026-12-31 04:50（UTC-7）开始，06:41 审查熔断，06:43 维护者代决合入，约 1 小时 53 分（实现 12 分钟，之后 4 轮审查与 3 轮返修各约 25 分钟）
+- 受测提交：c2932ca5d26515ececd2412846fd959bd2f4738d（`real-chain.mjs` 摘要 REAL-CHAIN sha=c2932ca5d265 run=rc202612311420301c0a pass=3 fail=0 na=5；证据文件 local/e3/real-chain-c2932ca5d26515ececd2412846fd959bd2f4738d-rc202612311420301c0a.json）
+- `integration` 当前头：c2932ca5d26515ececd2412846fd959bd2f4738d（`integration-head.mjs` 结论 code 0 ok，fullE2e green 运行 52979310745，日期 2026-12-31）。real-chain 补丁（PR #55）已进 main，F1 开跑前要用 `--make-sync` 同步进 integration，头一变要重跑 integration-head
+- 首批避开：无。第一批 disclosures（SEC EDGAR 在 D1 核对过，E3 真实往返又跑通；专用邮箱 D1 已验）、console（Privy 真实登录 E3 已在 manual-test 实测；NE-07、NE-08 未实测，开发走 Mock 登录不受影响，F2 前核对）、notify（心跳 D1 已验；HC-03 主动报错未实测，Mock 下可做完，F2 前核对）都不避开。第二节"未验证"的五项（具名检查与合并的合并一跳、D5、审查拒绝的 merge-pr.sh 一项、两个好改动排队、集成测试和依赖的下游开工、重启时正在等 CI）是流水线行为，不针对某个板块，放在首批里顺带验，到期 F1 首批合入之前。不在首批但开跑前要先核：facts（CL-05）、follow（PV-10、CH-03、CH-06）；rules、facts 开工前 prices 的类型同步 PR 要先合入（RK-029）
+- 缓做：无（高保障档不缓做 E3 项）
+- 剩余风险：① prices 审查 r4 的 F1–F4（RK-056～059）与建议项 F5（20:30 后每个轮次都重新取数，最多 42 次）、F6（归档缺 .last-run.json、截图空白），由 fix/prices-1 修，期限 F2-testnet 之前；② #45 地基修订（份额、披露去重断言，redact，stage0-workflows 用例）在 integration 重建时没带进来，要按 foundation-repair 带批准记录重做，r3 三条记 RK-053～055；③ #46（r17-F2，e2e.yml 槽位状态读取失败不退出）已在 main 撤回（PR #52），回到欠账 RK-060；④ #44 总报告没带进新 integration；⑤ integration 于 2026-12-31 重置到 33e5383 并经 sync/main-1（PR #53）重建，原因是之前的 main 同步用了 head=main 的 squash 和两父合并提交，发布链认不出、integration-schema 从没绿过；测试库地基登记行从 53d7f30 改为 PR #17 审过的头 e55ceea（两者 db/ 与类型文件无差异）；⑥ 模板问题：manual-test 部署同一提交会触发被算作 integration 的 e2e 并跑红，要再部署 integration；Vercel 原生部署记录 ref 是提交号，real-chain 原来找不到联调分支（已由 PR #55 修）；⑦ 最迟关闭为 E3 而没有证据的 RK-029（类型同步 PR）、RK-031（两个好改动排队）没关；⑧ provider-variants 里最晚时点为 E3 的 CL-05、NE-01、NE-02、NE-07、NE-08、HC-03、PV-10、CH-03、CH-06 都还没真实核对（contract-e3 未开窗口）；⑨ 失败落盘演练的手机提醒有没有收到，待发起人确认
+- 确认人与日期：AI 代写（托管/全权预授权），已通知发起人，2026-12-31
 
 ## 二之二、F1 开跑前十分钟预检（手册 3.5.5 第三组）
 

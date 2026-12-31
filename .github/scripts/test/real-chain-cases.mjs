@@ -386,6 +386,22 @@ describe("precheck：机械前提，第一条不成立即返回", () => {
       assert.equal(requests, 0);
     }
   });
+  test("R-20b Vercel 原生记录（ref 是提交号、没有项目编号）：success 状态作候选，令牌确认后选中，ref 记联调分支；状态都不是 success → 找不到，没有请求", async () => {
+    const nativeRecord = deploymentRecord({ ref: SHA, payload: {} });
+    const url = scheme("shop-abcdefghi-acme.vercel.app");
+    const nativeStatus = (extra) => statusRecord({ target_url: url, log_url: url, ...extra });
+    const picked = await run({ deployments: [nativeRecord], statuses: [nativeStatus({ id: 5 }), nativeStatus({ id: 6 })] });
+    assert.equal(picked.result.ok, true, JSON.stringify(picked.result));
+    assert.equal(picked.result.deployment.ref, "manual-test");
+    assert.equal(picked.requests, 1);
+    const none = await run({ deployments: [nativeRecord], statuses: [nativeStatus({ id: 6, state: "failure" })] });
+    assert.deepEqual([none.result.ok, none.result.reason, none.requests], [false, "deployment-not-found:manual-test", 0]);
+  });
+  test("R-20b 原生记录的候选版本不对 → preview-revision-mismatch", async () => {
+    const url = scheme("shop-abcdefghi-acme.vercel.app");
+    const { result } = await run({ deployments: [deploymentRecord({ ref: SHA, payload: {} })], statuses: [statusRecord({ target_url: url, log_url: url })] }, { flags: { revision: OTHER } });
+    assert.equal(result.reason, "preview-revision-mismatch");
+  });
   test("R-21 版本：模拟应用的版本是别的提交 → preview-revision-mismatch；端点返回 HTML 401 → preview-protected", async () => {
     assert.equal((await run({}, { flags: { revision: OTHER } })).result.reason, "preview-revision-mismatch");
     assert.equal((await run({}, { flags: { protectedHtml: true } })).result.reason, "preview-protected");
