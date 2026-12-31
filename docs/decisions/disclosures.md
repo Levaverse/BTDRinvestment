@@ -11,7 +11,7 @@
 5. **发布时间 `filed_at`**：受理时间带时区照写；不带时区按美东（SEC-05 站长 FAQ）；没有受理时间用提交日期的美东零点。只用于排序、展示和 W-20 的"回执之后有没有新披露"。
 6. **没见过的类型**（SEC-06）：照样读全，`unknown_form = true`，并写一条 `generic` 一般事项通知（`digest`，事件键 `disclosures.unknown-form:<编号>`，只带编号和类型），同一份只提醒一次。
 7. **扫描回执**：每次扫描写一条：`scanned_at` 是本轮时刻；`complete` = 清单读到、没有被打断、清单里每一份都读全；`latest_accession` 是清单里发布时间最新的那份（不论读没读全）；`unread_accessions` 列出没读全的编号。清单读不到时 `complete = false`、`latest_accession` 为空。
-8. **"都已判断"（`all_judged`）**：契约 `ScanReceipt` 由 `disclosures` 提供"是否都已判断"，但计划没写 `disclosures` 怎么知道取数和红线判断做完了，读 `facts`、`decisions` 又不在接线表里。这里取：回执完整、并且这一次扫描没有新读全的披露，才记 `true`——读全的每一份都早于这一轮，已经过了之前轮次的取数与判断（plan 1.4 同一轮里先扫描、再取数、再判断）。所以发现新披露的那一轮回执是 `false`，下一轮（下单前的 09:30 那次）没有新东西才放行；`trading-full-chain`、`trading-follow-chain` 的 `buy` 步都是这个形状。撤回：改 `scan.ts` 里 `allJudged` 那一行；要更严（核对每份都有判断记录）需要地基加一个读判断结果的契约，见"需要地基变更"。
+8. **"都已判断"（`all_judged`，审查 F1 已否决原判断）**：当前实现把完整且没有新读全披露的扫描记为 `true`。只运行两轮扫描就能让 W-20 返回可用，即使从未取数或检查红线。`disclosures.test.ts` 的 `scan-receipt` 用例记录了这个行为。计划 2.6 第 5 项要求每份披露读全、取数并完成红线判断，排程（计划 1.4）无法证明这些步骤成功。交付前必须落实下面的地基修订。
 9. **连续 3 个交易日读不到就停买**（plan 1.5、`disclosures:unread-pause`）：按回执数——一个交易日里一次完整的扫描都没有，这一天算"读不到"（清单读不到，或有一份一直没读全，都算；后者本来也让回执不可用、不下单）。从今天（不是交易日就从上一个交易日）往回数，没有回执的那天算断开，非交易日的回执不算。满 3 天经 `transition` 停买（`actor: auto`，flag `disclosures-unreadable`，basis 是这一段的第一天），同一事务里经 `enqueueAt` 写一条 `data-unavailable` 即时通知（事件键 `disclosures.pause:<第一天>`）。同一段只停一次、只通知一次；发起人恢复时这段被记为已知晓，之后有新的一段才再停。写法照 `prices` 的三日停买。
 10. **任务状态**：回执完整记 `ok`；被限频推迟（适配器抛 `Deferred`）记 `deferred`；其余（清单读不到、断网、有没读全的）记 `failed`，原因只写简短代码（`list-http-403`、`http-404`、`timeout`、`blocked-page`、`not-htm`……），不带原文。
 11. **漏读提醒**（`disclosures:ir-missing`，`docs/wiring.md`"漏读提醒"）：只看 IR 提醒类邮件（`classifyMessage`，退信不算），读最近 7 天的信，按 Message-ID 去重；到达满 24 小时、且 [到达, 到达 + 24 小时] 里没有一份披露发布，就写 `disclosure-missed`（`digest` 一般事项，收件人 `owner`，事件键 `disclosures.missed:<Message-ID 的 SHA-256 前 32 位>`，参数只有 `messageId` 原样和到达时间）。"EDGAR 上有没有"看库里已记的披露加这一次的 EDGAR 清单——收信可能排在本轮扫描前面；清单读不到就只看库里的（多提醒一次无妨，不影响买卖）。收信不写披露、不改系统状态、不动回执。
@@ -21,10 +21,15 @@
 
 ## 需要地基变更
 
-无必须项。可选：若要让 `all_judged` 核对"每一份都已取数并判断"（而不是第 8 条的"这一轮没有新读全的"），需要地基在接线表加一个 `disclosures` 读取判断结果（`facts` 或 `decisions`）的契约。
+**必须项（F1，手册 3.1c 的 B 类地基修订）**。W-07 提供事实，W-08 提供决策，现有接口无法证明指定编号和原文版本已经完成取数和红线判断。W-20 核对回执的新鲜度和覆盖情况，并信任其中的 `all_judged`。缺少的凭据跨越 `disclosures`、`facts` 和 `rules`，涉及本任务范围外的共享契约。本轮决定搁置 PR #60，请维护者在驾驶舱发起单独的地基返修任务，由另一模型家族按更严清单审查并按高保障档放行。计划 2.6 第 5 项和问卷 Q7 已规定证据不足就不买，无需重新选择买入规则。
+
+- **推荐**：给取数与红线判断定义可核对的完成凭据，按运行范围、披露编号和原文哈希匹配。凭据缺失、未完成或对应旧原文时，回执保持 `all_judged = false`。用 Mock 回归覆盖只扫两轮仍被 W-20 拒绝、凭据只覆盖部分披露、哈希不符，以及所有凭据齐全后才可用。
+- **备选与撤销**：可推迟地基返修，先继续不依赖该凭据的板块，PR #60 保持待处理。返修任务启动后可在合入前撤回方案并继续搁置。若合入后需要撤销，通过另行审查的修订维持缺凭据即拒绝的行为，再重新交付。
+
+**板块内待返修**：地基契约就绪后，同一轮板块返修还要处理 F2 和 F3。F2 在扫描外呼前持久化本轮不完整回执，完成时更新同一条回执，并用响应体读取抛错的 Mock 验证 W-20 拒绝沿用上一条有效回执。F3 按接线表原样保存合法的长 Message-ID，用具有相同长前缀的两个合成标识核对参数与去重。W-04 已支持长度至 2000 的字符串。
 
 ## 进度
 
 - 第 1 阶段（已完成）：`scan.ts`、`inbox.ts`、`shared.ts`、`jobs.ts`；PGlite 单元测试 `disclosures.test.ts` 12 条通过（7 条锁定场景各重放一遍，另有排程、去重、发布时间、哈希、漏读判定、未知类型、限频推迟、收信排在扫描前）。`typecheck`、`lint` 通过；相关的 `src/lib/runner`、`src/runner`、`src/lib/contracts`、`src/lib/debug/run.test.ts`、`src/lib/testing/first-batch-shared.test.ts`、`src/lib/testing/disclosures-dedupe-content.test.ts`、`scenarios-a6-trading-ledger` 测试通过。
 - 第 2 阶段（已完成）：`e2e/acceptance/delivered/disclosures.json` 改为 `true`（第 14 条）；`pnpm acceptance`、`pnpm secrets` 通过；读开关的 `src/runner/evidence.test.ts`、`e2e/support/delivered-gate.test.ts`、`e2e/support/notify-restart.test.ts` 通过。
-- 下一步：全量 `pnpm verify` 由工作流跑；7 条锁定 e2e（桌面、手机两个视口）只由 CI 跑，本地没跑过浏览器。
+- 第 3 阶段（审查决定）：PR #60 的 `11f61fd` 在 CI 通过 `verify`、`guard` 和浏览器验收（锁定用例桌面 7/7、手机 7/7）。独立审查第 1 轮为 `human`。本步只记录搁置原因及恢复条件，待独立地基返修放行后恢复板块返修并重新验证。
