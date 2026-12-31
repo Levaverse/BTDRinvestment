@@ -77,6 +77,8 @@ jobs:
           name: verified-integration-input
       - env:
           SUPABASE_TELEMETRY_DISABLED: '1'
+          # supabase gen types 拉 postgres-meta 镜像：默认 public.ecr.aws 对匿名下载有流量限额（实测 Data limit exceeded），改从 GitHub 的 ghcr.io 拉。
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
           LOCAL_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
         run: |
           psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/local-roles.sql
@@ -118,6 +120,8 @@ jobs:
           path: expected
       - env:
           SUPABASE_TELEMETRY_DISABLED: '1'
+          # supabase gen types 拉 postgres-meta 镜像：默认 public.ecr.aws 对匿名下载有流量限额（实测 Data limit exceeded），改从 GitHub 的 ghcr.io 拉。
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
           SCHEMA_DATABASE_URL: ${{ secrets.TEST_MIGRATOR_DATABASE_URL }}
           EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
           EXPECTED_DATABASE_NAME: ${{ vars.EXPECTED_DATABASE_NAME }}
