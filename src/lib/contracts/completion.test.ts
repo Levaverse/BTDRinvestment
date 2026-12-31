@@ -10,13 +10,14 @@ import { allJobs } from "@/lib/runner/registry";
 import { runCycle } from "@/lib/runner/run-cycle";
 import type { JobContext, JsonValue } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
-import { allJudged, checkCompletion, readCompletions, recordCompletion } from "./completion";
+import { allJudged, checkCompletion, factsVersion, readCompletions, recordCompletion } from "./completion";
 import { latestScan, latestScanCovering } from "./scan-receipt";
 
 // 地基修订（F1 首批卡点，disclosures 审查 F1）：取数与红线判断的完成凭据。W-20 下单前（latestScanCovering）不再只信回执的
 // all_judged，回执覆盖的每一份披露都要有按范围、编号、原文哈希匹配的取数凭据（facts.extract）和判断凭据（rules.decide）。
 // 回归照审查要求：只扫两轮仍被拒；凭据只覆盖部分披露仍被拒；哈希不符仍被拒；凭据齐了才可用。
 // 返修第 1 轮：回执点名的披露不在表里仍被拒（F1）；凭据晚于下单检查时点仍被拒（F2）；不固定 disclosures 自己写的 all_judged（F3）。
+// 返修第 2 轮 F1：判断凭据绑定所依据的事实版本；同一原文、同一时刻重取并改了事实后，旧判断不算。
 // disclosures.scan 经地基的任务登记表（registry.allJobs）在锁定场景 disclosures-pre-buy-scan 上实跑，只用 Mock EDGAR。
 
 const A1 = "0001899123-27-000011";
@@ -56,10 +57,12 @@ async function scan(scope: string, attempt: number, clock: string) {
   }
 }
 
-const cred = (scope: string, stage: "extract" | "judge", accession: string, sourceHash: string, at: string, done = true) =>
-  worker((q) => recordCompletion(q, {
+// 判断凭据默认带上这份披露现在的事实版本（rules.decide 读事实时取的那一版）；factsHash 传了就用传入的。
+const cred = (scope: string, stage: "extract" | "judge", accession: string, sourceHash: string, at: string, done = true, factsHash?: string) =>
+  worker(async (q) => recordCompletion(q, {
     scope, stage, accession, sourceHash, done, at: new Date(at), producedBy: stage === "extract" ? "facts.extract" : "rules.decide",
     ...(done ? {} : { reason: "retrying" }),
+    ...(stage === "judge" && done ? { factsHash: factsHash ?? (await factsVersion(q, scope, accession)) } : {}),
   }));
 const covering = (scope: string, at = "2027-01-06T14:45:00Z") => worker((q) => latestScanCovering(q, scope, new Date(at)));
 
@@ -134,8 +137,8 @@ describe("取数与红线判断的完成凭据（W-07、W-08、W-20）", () => {
 
     // 读回：每份每阶段一行，重写覆盖；与写入一致。
     expect(await worker((q) => readCompletions(q, s))).toEqual([
-      { scope: s, stage: "extract", accession: A1, sourceHash: h, done: true, at: "2027-01-06T14:10:00.000Z", producedBy: "facts.extract", reason: null },
-      { scope: s, stage: "judge", accession: A1, sourceHash: h, done: true, at: "2027-01-06T14:20:00.000Z", producedBy: "rules.decide", reason: null },
+      { scope: s, stage: "extract", accession: A1, sourceHash: h, done: true, at: "2027-01-06T14:10:00.000Z", producedBy: "facts.extract", reason: null, factsHash: null },
+      { scope: s, stage: "judge", accession: A1, sourceHash: h, done: true, at: "2027-01-06T14:20:00.000Z", producedBy: "rules.decide", reason: null, factsHash: await worker((q) => factsVersion(q, s, A1)) },
     ]);
     // 凭据行不算任务失败、不算漏跑：状态只有 ok、deferred，expected = false。
     await cred(s, "judge", A1, h, "2027-01-06T14:30:00Z", false);
@@ -149,13 +152,16 @@ describe("取数与红线判断的完成凭据（W-07、W-08、W-20）", () => {
     await expect(worker((q) => recordCompletion(q, { ...base, stage: "judge" }))).rejects.toThrow("rules.decide");
     await expect(worker((q) => recordCompletion(q, { ...base, sourceHash: "A".repeat(64) }))).rejects.toThrow("原文哈希");
     await expect(worker((q) => recordCompletion(q, { ...base, done: false }))).rejects.toThrow("原因");
+    await expect(worker((q) => recordCompletion(q, { ...base, stage: "judge", producedBy: "rules.decide" }))).rejects.toThrow("factsHash");
+    await expect(worker((q) => recordCompletion(q, { ...base, factsHash: "e".repeat(64) }))).rejects.toThrow("factsHash");
 
     // 写入者不对（不经 recordCompletion 直接写的行）不算；e2e- 范围的场景预置（fixture）算。
     const t = "e2e-completion-writer";
     await admin(async (q) => {
       await q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, latest_accession, all_judged) values ($1, 'fixture', '2027-01-06T14:50:00Z', true, $2, true)", [t, A1]);
       await q.query("insert into disclosures (scope, produced_by, accession, form, filed_at, complete, source_hash) values ($1, 'fixture', $2, '6-K', '2027-01-05T13:00:00Z', true, $3)", [t, A1, h]);
-      const details = (stage: string) => JSON.stringify({ completion: 1, stage, accession: A1, sourceHash: h });
+      const fv = await factsVersion(q, t, A1);
+      const details = (stage: string) => JSON.stringify({ completion: 1, stage, accession: A1, sourceHash: h, ...(stage === "judge" ? { factsHash: fv } : {}) });
       await q.query("insert into job_runs (scope, produced_by, cycle_id, job, expected, status, details, finished_at) values ($1, 'console.web', $2, 'completion:extract', false, 'ok', $3::jsonb, '2027-01-06T14:00:00Z')", [t, `completion:${A1}`, details("extract")]);
       await q.query("insert into job_runs (scope, produced_by, cycle_id, job, expected, status, details, finished_at) values ($1, 'fixture', $2, 'completion:judge', false, 'ok', $3::jsonb, '2027-01-06T14:05:00Z')", [t, `completion:${A1}`, details("judge")]);
     });
@@ -233,6 +239,63 @@ describe("取数与红线判断的完成凭据（W-07、W-08、W-20）", () => {
     await cred(s, "extract", A1, h, "2027-01-06T14:30:00Z");
     await cred(s, "judge", A1, h, now);
     expect(await covering(s, now)).toMatchObject({ allJudged: true });
+  });
+
+  // 返修第 2 轮 F1：判断凭据只比原文哈希和时刻时，同一时刻重取并改了事实，旧判断仍被接受。现在判断凭据记下所依据的事实版本，
+  // 和这份披露现在的事实版本（factsVersion）不同就按没判断。
+  it("同一披露同一时刻重取并改变事实：旧判断不再被 W-20 接受；按旧版本补写判断被拒；按新事实重新判断后才可用", async () => {
+    const s = "e2e-completion-facts";
+    const h = "9".repeat(64);
+    const T = "2027-01-06T14:30:00Z";
+    const now = "2027-01-06T15:00:00Z";
+    const setFact = (value: string, key = "btc_holdings", status = "confirmed") => admin((q) => q.query(
+      `insert into facts (scope, produced_by, fact_key, value, unit, period, as_of, accession, quote, method, status)
+       values ($1, 'facts.extract', $2, $3, 'BTC', '2026-12', '2026-12-31', $4, 'synthetic quote', 'model', $5)
+       on conflict (scope, fact_key, period, accession) do update set value = excluded.value, status = excluded.status`,
+      [s, key, value, A1, status],
+    ));
+    const version = () => worker((q) => factsVersion(q, s, A1));
+    const state = async () => (await worker((q) => checkCompletion(q, s, [A1], new Date(now))))[0];
+    await admin(async (q) => {
+      await q.query("insert into disclosures (scope, produced_by, accession, form, filed_at, complete, source_hash) values ($1, 'fixture', $2, '6-K', '2027-01-05T13:00:00Z', true, $3)", [s, A1, h]);
+      await q.query("insert into scan_receipts (scope, produced_by, scanned_at, complete, latest_accession, all_judged) values ($1, 'fixture', '2027-01-06T14:55:00Z', true, $2, true)", [s, A1]);
+    });
+    // 时刻 T：取数（事实 v1）、判断（依据 v1），可用。
+    await setFact("100");
+    const v1 = await version();
+    expect(v1).toMatch(/^[0-9a-f]{64}$/);
+    await cred(s, "extract", A1, h, T);
+    expect(await cred(s, "judge", A1, h, T, true, v1)).toEqual({ recorded: true });
+    expect(await covering(s, now)).toMatchObject({ allJudged: true });
+
+    // 审查复现：同一原文哈希、同一时刻 T 重取，事实改了（v2），取数凭据照写；旧判断凭据还在。
+    await setFact("50");
+    const v2 = await version();
+    expect(v2).not.toBe(v1);
+    expect(await cred(s, "extract", A1, h, T)).toEqual({ recorded: true });
+    expect(await state()).toMatchObject({ extract: "done", judge: "stale-facts", ok: false });
+    expect(await covering(s, now)).toEqual({ status: "unavailable", reason: "disclosure-not-judged" });
+    expect(await worker((q) => allJudged(q, s, [A1], new Date(now)))).toBe(false);
+    // 照旧事实版本补写判断：被拒、不落库，旧判断仍不算。
+    expect(await cred(s, "judge", A1, h, T, true, v1)).toEqual({ recorded: false, reason: "facts-mismatch" });
+    expect(await covering(s, now)).toEqual({ status: "unavailable", reason: "disclosure-not-judged" });
+    // 按新事实重新判断（同一时刻 T）：可用。
+    expect(await cred(s, "judge", A1, h, T, true, v2)).toEqual({ recorded: true });
+    expect(await covering(s, now)).toMatchObject({ allJudged: true });
+
+    // 同样的事实原样重写一遍：版本不变，判断照样算（不多拒）。
+    await setFact("50");
+    expect(await version()).toBe(v2);
+    expect(await covering(s, now)).toMatchObject({ allJudged: true });
+    // 事实改了但没重写取数凭据（例如多了一个待核实的键）：判断也不算。
+    await setFact("", "btc_mined", "pending");
+    expect(await state()).toMatchObject({ extract: "done", judge: "stale-facts", ok: false });
+    expect(await covering(s, now)).toEqual({ status: "unavailable", reason: "disclosure-not-judged" });
+    // 没写事实版本的判断行（不经 recordCompletion 写的）也按没判断。
+    await cred(s, "judge", A1, h, T);
+    expect(await covering(s, now)).toMatchObject({ allJudged: true });
+    await admin((q) => q.query("update job_runs set details = details - 'factsHash' where scope = $1 and job = 'completion:judge'", [s]));
+    expect(await state()).toMatchObject({ judge: "stale-facts", ok: false });
   });
 
   // 返修第 1 轮 F1 的连带：只放回执的场景（scan-fresh、trading-*）起点已补上回执点名的那一份披露和两张凭据（都早于最早的决策日）。

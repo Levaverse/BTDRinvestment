@@ -506,12 +506,17 @@ test("console:payout-mark 付款单页列出待付款单；填交易编号、输
   // 地基返修 a5 F23：多付那张的"人工结清"真的能提交，而且要动态码：没填码不能提交；填码提交后是一条 settle-manually 指令，指向这张付款单，核验后已核验。
   const over = main.locator("tr, li, section, article").filter({ has: ui(page, "payouts.settleManually") }).last();
   await expect(ui(over, "payouts.settleManually")).toBeDisabled();
+  // 地基修订（F1 首批卡点，console 审查 C7、C12）：plan 2.9"人工结清……写明原因"——原因由发起人自己写，不预填。
+  // 返修第 2 轮 F2：两样必填各自独立断言——先只填原因、不填动态码，不能提交（动态码必填）；再清空原因、只填动态码，
+  // 不能提交（原因必填）；两样都填才提交，指令里保存的就是所填原因。
+  await expect(ui(over, "payouts.settleReason")).toHaveValue("");
+  const settleReason = "合成原因：e2e 人工结清核对";
+  await ui(over, "payouts.settleReason").fill(settleReason);
+  await expect(ui(over, "payouts.settleManually")).toBeDisabled();
+  await ui(over, "payouts.settleReason").fill("");
   await fillSecret(ui(over, "payouts.code"), await codes.next());
-  // 地基修订（F1 首批卡点，console 审查 C7、C12）：plan 2.9"人工结清……写明原因"——原因由发起人自己写，不预填；
-  // 只填了动态码、原因空白时仍不能提交。填一条合成原因后才提交，指令里保存的就是这条原因。
   await expect(ui(over, "payouts.settleReason")).toHaveValue("");
   await expect(ui(over, "payouts.settleManually")).toBeDisabled();
-  const settleReason = "合成原因：e2e 人工结清核对";
   await ui(over, "payouts.settleReason").fill(settleReason);
   // E1b 第二轮返修（l2，G2-g3-05）：等这一次 W-36 的成功响应再读表。
   await clickAndAwaitCommand(page, ui(over, "payouts.settleManually"));

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Queryable } from "@/lib/db/types";
 import { iso, IsoTime, Scope } from "./common";
@@ -11,10 +12,12 @@ import { iso, IsoTime, Scope } from "./common";
 // 凭据按 运行范围（scope）+ 披露编号 + 原文哈希（disclosures.source_hash）匹配；核对时：
 //   - 没有凭据、凭据是"未完成"、凭据的原文哈希不是这份披露现在的 source_hash（原文换过）、写入者不对，都算没有；
 //   - 判断凭据早于取数凭据（取数在判断之后又改过结论）也算没判断；
-//   - 凭据的时刻晚于核对时点（asOf，下单前就是下单检查的 now）也算没有：证明不了"在这之前已经取数、判断过"（返修第 1 轮 F2）。
+//   - 凭据的时刻晚于核对时点（asOf，下单前就是下单检查的 now）也算没有：证明不了"在这之前已经取数、判断过"（返修第 1 轮 F2）；
+//   - 判断凭据记下它所依据的事实版本（factsHash，见 factsVersion），和这份披露现在的事实版本不同也算没判断：同一原文、同一时刻
+//     重新取数并改了事实，旧判断就不算（返修第 2 轮 F1；只比原文哈希和时刻分不出来）。
 // 存放（AI 代决，可撤回，见 docs/decisions/foundation.md）：不新建表，借 job_runs 的一行：cycle_id = "completion:<披露编号>"、
 // job = "completion:<阶段>"、expected = false；完成记 ok、未完成记 deferred（都不进 jobIssues、漏跑与 shadow 计数）；
-// details 只有 { completion: 1, stage, accession, sourceHash }，不放原文和入参；finished_at 是阶段得出这个结论的时刻。
+// details 只有 { completion: 1, stage, accession, sourceHash }（判断凭据另有 factsHash），不放原文和入参；finished_at 是阶段得出这个结论的时刻。
 // 每个范围、每份披露、每个阶段只有一行（job_runs 的 unique (scope, cycle_id, job)），重写就覆盖。调用方只经下面的函数读写，
 // 不直接碰这几行——以后换成专用表只改这个文件。
 
@@ -39,8 +42,12 @@ export const CompletionInput = z
     at: z.date(),
     producedBy: z.string(),
     reason: ShortReason.optional(),
+    /** 只有 judge：判断时读到的事实版本（factsVersion，和读事实在同一事务里取）。done = true 时必填。 */
+    factsHash: z.string().regex(SHA256, "事实版本写 64 位小写十六进制（factsVersion）").optional(),
   })
   .superRefine((v, ctx) => {
+    if (v.stage === "judge" && v.done && v.factsHash === undefined) ctx.addIssue({ code: "custom", path: ["factsHash"], message: "判断凭据要写所依据的事实版本 factsHash" });
+    if (v.stage === "extract" && v.factsHash !== undefined) ctx.addIssue({ code: "custom", path: ["factsHash"], message: "factsHash 只写在判断凭据上" });
     if (v.producedBy !== COMPLETION_WRITERS[v.stage]) ctx.addIssue({ code: "custom", path: ["producedBy"], message: `${v.stage} 凭据只由 ${COMPLETION_WRITERS[v.stage]} 写` });
     if (!v.done && v.reason === undefined) ctx.addIssue({ code: "custom", path: ["reason"], message: "未完成的凭据要写简短原因" });
     if (Number.isNaN(v.at.getTime())) ctx.addIssue({ code: "custom", path: ["at"], message: "at 不是有效时刻" });
@@ -56,18 +63,44 @@ export const CompletionSchema = z.object({
   at: IsoTime.nullable(),
   producedBy: z.string(),
   reason: z.string().nullable(),
+  factsHash: z.string().nullable(),
 });
 export type Completion = z.infer<typeof CompletionSchema>;
 
-export type RecordResult = { recorded: true } | { recorded: false; reason: "no-disclosure" | "disclosure-unread" | "hash-mismatch" };
+export type RecordResult = { recorded: true } | { recorded: false; reason: "no-disclosure" | "disclosure-unread" | "hash-mismatch" | "facts-mismatch" };
 
 const cycleOf = (accession: string) => `completion:${accession}`;
 const jobOf = (stage: CompletionStage) => `completion:${stage}`;
 
+// 返修第 2 轮 F1：事实版本。一份披露在本范围里的全部 facts 行（键、期间、值、单位、日期、状态、摘录、方法、原因），
+// 按键、期间排好后的 SHA-256；没有事实也有一个固定值。不含 id、写入者和写入时刻：同样的事实重写一遍版本不变，旧判断照样算。
+async function factsVersions(db: Queryable, scope: string, accessions: string[]): Promise<Map<string, string>> {
+  const rows = (await db.query<Record<string, string | null>>(
+    "select accession, fact_key, period, value, unit, as_of::text as as_of, status, quote, method, reason from facts where scope = $1 and accession = any($2::text[])",
+    [scope, accessions],
+  )).rows;
+  const out = new Map<string, string>();
+  for (const a of accessions) {
+    // 按 (键, 期间) 在 JS 里排序，不依赖数据库的排序规则；(scope, fact_key, period, accession) 唯一，顺序确定。
+    const list = rows
+      .filter((r) => r.accession === a)
+      .map((r) => [r.fact_key, r.period, r.value, r.unit, r.as_of, r.status, r.quote, r.method, r.reason])
+      .sort((x, y) => { const kx = `${x[0]}\u0000${x[1]}`, ky = `${y[0]}\u0000${y[1]}`; return kx < ky ? -1 : kx > ky ? 1 : 0; });
+    out.set(a, createHash("sha256").update(JSON.stringify(list)).digest("hex"));
+  }
+  return out;
+}
+
+/** 这份披露现在的事实版本。rules.decide 读事实时在同一事务里取，判断完写进判断凭据的 factsHash。 */
+export async function factsVersion(db: Queryable, scope: string, accession: string): Promise<string> {
+  return (await factsVersions(db, scope, [accession])).get(accession) ?? "";
+}
+
 /**
  * 写一张凭据（在写入者自己的事务里调用，和这一阶段的产物——facts 行、决策行——一起提交或一起回滚）。
  * 这份披露在本范围里不存在、还没读全，或传入的原文哈希不是它现在的 source_hash（读的是旧版），都不写，返回原因；
- * 输入不合格（阶段与写入者对不上、哈希写法不对、未完成却没写原因）抛错。
+ * 判断凭据传入的事实版本不是现在的 factsVersion（判断之后事实又改过），也不写（facts-mismatch）。
+ * 输入不合格（阶段与写入者对不上、哈希写法不对、未完成却没写原因、完成的判断没写事实版本）抛错。
  * 同一阶段重跑、结论没变的不必再写：重写会把时刻往后挪，判断凭据早于它就要等下一次判断（只会少买，不会多买）。
  */
 export async function recordCompletion(db: Queryable, input: CompletionInput): Promise<RecordResult> {
@@ -76,8 +109,9 @@ export async function recordCompletion(db: Queryable, input: CompletionInput): P
   if (!d) return { recorded: false, reason: "no-disclosure" };
   if (d.complete !== true || d.source_hash === null) return { recorded: false, reason: "disclosure-unread" };
   if (d.source_hash !== v.sourceHash) return { recorded: false, reason: "hash-mismatch" };
+  if (v.factsHash !== undefined && v.factsHash !== (await factsVersion(db, v.scope, v.accession))) return { recorded: false, reason: "facts-mismatch" };
   const at = v.at.toISOString();
-  const details = JSON.stringify({ completion: 1, stage: v.stage, accession: v.accession, sourceHash: v.sourceHash });
+  const details = JSON.stringify({ completion: 1, stage: v.stage, accession: v.accession, sourceHash: v.sourceHash, ...(v.factsHash === undefined ? {} : { factsHash: v.factsHash }) });
   await db.query(
     `insert into job_runs (scope, produced_by, cycle_id, job, expected, status, reason, details, started_at, finished_at)
      values ($1, $2, $3, $4, false, $5, $6, $7::jsonb, $8, $8)
@@ -109,6 +143,7 @@ export async function readCompletions(db: Queryable, scope: string, accessions?:
       sourceHash: consistent ? (details.sourceHash as string) : null,
       done: r.status === "ok", at: iso(r.finished_at), producedBy: String(r.produced_by),
       reason: r.reason === null || r.reason === undefined ? null : String(r.reason),
+      factsHash: consistent && typeof details.factsHash === "string" ? details.factsHash : null,
     }));
   }
   return out;
@@ -118,9 +153,10 @@ export async function readCompletions(db: Queryable, scope: string, accessions?:
  * 一份披露的一个阶段核对成什么样：
  *   done 齐了；missing 没有凭据；incomplete 凭据是"未完成"；stale-hash 凭据的原文哈希不是现在的 source_hash；
  *   untrusted 写入者不是这一阶段的任务（e2e- 范围另认场景预置的 fixture）；after-check 凭据的时刻晚于核对时点 asOf（等于 asOf 算在之前）；
- *   before-extract（只有 judge）判断早于最近一次取数；no-source 披露本身不在、没读全或没有原文哈希，无从核对。
+ *   before-extract（只有 judge）判断早于最近一次取数；stale-facts（只有 judge）判断所依据的事实版本不是这份披露现在的事实版本
+ *   （没写版本的也算）；no-source 披露本身不在、没读全或没有原文哈希，无从核对。
  */
-export type CompletionState = "done" | "missing" | "incomplete" | "stale-hash" | "untrusted" | "after-check" | "before-extract" | "no-source";
+export type CompletionState = "done" | "missing" | "incomplete" | "stale-hash" | "stale-facts" | "untrusted" | "after-check" | "before-extract" | "no-source";
 export type CompletionCheck = { accession: string; sourceHash: string | null; extract: CompletionState; judge: CompletionState; ok: boolean };
 
 const trustedWriter = (scope: string, stage: CompletionStage, producedBy: string) =>
@@ -142,6 +178,7 @@ export async function checkCompletion(db: Queryable, scope: string, accessions: 
     )).rows.map((r) => [r.accession, r]),
   );
   const creds = await readCompletions(db, scope, list);
+  const facts = await factsVersions(db, scope, list);
   return list.map((accession) => {
     const d = discs.get(accession);
     const source = d && d.complete === true && typeof d.source_hash === "string" && SHA256.test(d.source_hash) ? d.source_hash : null;
@@ -152,6 +189,7 @@ export async function checkCompletion(db: Queryable, scope: string, accessions: 
       if (!trustedWriter(scope, stage, c.producedBy)) return "untrusted";
       if (!c.done) return "incomplete";
       if (c.sourceHash !== source || c.at === null) return "stale-hash";
+      if (stage === "judge" && c.factsHash !== facts.get(accession)) return "stale-facts";
       if (Date.parse(c.at) > limit) return "after-check";
       return "done";
     };

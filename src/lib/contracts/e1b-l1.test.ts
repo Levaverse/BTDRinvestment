@@ -7,7 +7,7 @@ import { decisionsInMonth, latestDecision } from "./decision";
 import { readComplete, readCompleteWithBodies } from "./disclosure";
 import { confirmedFacts, factsForRules } from "./fact";
 import { claimCandidates, followerFunding, followerProjectionTx, isCandidate } from "./follow";
-import { recordCompletion } from "./completion";
+import { factsVersion, recordCompletion } from "./completion";
 import { latestScan, latestScanCovering } from "./scan-receipt";
 import { createProposal, ProposalRejected, reminderCandidates, voidAndReask } from "./sell-proposal";
 
@@ -116,7 +116,9 @@ describe("E1b l1：共享契约追加的读取导出（真实表结构）", () =
       // 地基修订（F1 首批卡点）：回执覆盖的披露还要有取数、判断凭据（completion.test.ts 另有完整回归）；没有凭据时拒绝，写齐两张之后这里只看"之后有没有新披露"。
       expect(await latestScanCovering(q, s, now)).toEqual({ status: "unavailable", reason: "disclosure-not-extracted" });
       for (const [stage, producedBy, at] of [["extract", "facts.extract", "2027-01-05T14:00:00Z"], ["judge", "rules.decide", "2027-01-06T01:30:00Z"]] as const) {
-        expect(await recordCompletion(q, { scope: s, stage, accession: "0001899123-27-000021", sourceHash: "2".repeat(64), done: true, at: new Date(at), producedBy })).toEqual({ recorded: true });
+        // 返修第 2 轮 F1：判断凭据带上所依据的事实版本。
+        const factsHash = stage === "judge" ? { factsHash: await factsVersion(q, s, "0001899123-27-000021") } : {};
+        expect(await recordCompletion(q, { scope: s, stage, accession: "0001899123-27-000021", sourceHash: "2".repeat(64), done: true, at: new Date(at), producedBy, ...factsHash })).toEqual({ recorded: true });
       }
       // 旧入口只看回执：照样可用（这就是缺口）。
       expect(await latestScan(q, s, now)).toMatchObject({ allJudged: true });
