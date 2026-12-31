@@ -507,6 +507,17 @@ describe("merge-pr.sh：极简档", { skip }, () => {
     assert.match(lines[0], /^总报告已合入 main：https:\/\/github\.com\/o\/r\/pull\/61 · 合并 [0-9a-f]{12}。请看 docs\/run-report\.md/);
   });
 
+  test("MP-28b 初次地基 stage-0 → main，门禁 allow（merge）：标题改为 feat(foundation): 交付地基，正文不换（是指向 docs/stage0-report.md 的交接说明），merge_method=merge", () => {
+    const w = world("mp-28b", { tier: "high" });
+    w.addPr(62, { head: "stage-0", base: "main", draft: true, title: "[待验收] foundation" });
+    w.gate("default", { decision: "allow", classId: "bootstrap", mergeMethod: "merge", links: { pr: "https://github.com/o/r/pull/62" } }, { pr: 62 });
+    const result = w.run([62], { cwd: "home" });
+    assert.equal(result.code, 0, result.err);
+    assert.equal(w.pr(62).title, "feat(foundation): 交付地基");
+    assert.equal(field(w.puts()[0], "merge_method"), "merge");
+    assert.ok(!w.calls().some((line) => line.startsWith("pr edit 62") && line.includes("--body-file")), "地基不换正文");
+  });
+
   test("MP-31 同一个 main-maintenance PR 在标准档、极简档：各一次 PUT，merge_method 与判定一致（merge、squash），退出 0，各发一次 merged-main 通知", () => {
     for (const [tier, method] of [["standard", "merge"], ["minimal", "squash"]]) {
       const w = world("mp-31-" + tier, { tier });

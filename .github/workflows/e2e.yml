@@ -255,6 +255,22 @@ jobs:
           key: chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: corepack pnpm install --frozen-lockfile
       - run: corepack pnpm exec playwright install --with-deps chromium
+      # 地基不用改工作流：e2e 要用的测试密钥和变量一律起名 E2E_<名字>，值放进一个 GitHub 密钥 E2E_SETTINGS_JSON（一段 JSON：
+      # {"E2E_名字": "值"}，手册附录 B.7），这一步只导出其中 ^E2E_[A-Z0-9_]+$ 的键给后面的步骤。只交出这一个密钥，D1 的接入清单也认得它。
+      # 值经 GITHUB_ENV 的多行写法传，分隔符随机，不打印；没设这个密钥时什么也不导出；去掉行尾回车（Windows 上的 jq 会带）。
+      - name: export E2E_ test settings
+        env:
+          EXPORT_SETTINGS_JSON: ${{ secrets.E2E_SETTINGS_JSON }}
+        run: |
+          set -euo pipefail
+          [[ -n "${EXPORT_SETTINGS_JSON:-}" ]] || exit 0
+          jq -e 'type == "object"' <<<"$EXPORT_SETTINGS_JSON" >/dev/null || { echo "E2E_SETTINGS_JSON is not a JSON object." >&2; exit 1; }
+          while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            value=$(jq -r --arg key "$name" '.[$key]' <<<"$EXPORT_SETTINGS_JSON" | sed $'s/\r$//')
+            delimiter="E2E_EOF_$(openssl rand -hex 16)"
+            { printf '%s<<%s\n' "$name" "$delimiter"; printf '%s\n' "$value"; printf '%s\n' "$delimiter"; } >> "$GITHUB_ENV"
+          done < <(jq -r 'keys[] | select(test("^E2E_[A-Z0-9_]+$"))' <<<"$EXPORT_SETTINGS_JSON" | tr -d '\r')
       - if: needs.deploy.outputs.integration == 'true'
         env:
           BASE_URL: ${{ needs.deploy.outputs.origin }}

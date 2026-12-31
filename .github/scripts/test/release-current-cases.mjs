@@ -150,6 +150,11 @@ function world(name) {
 }
 
 const bootRelease = (w) => ({ sha: w.boot, owner: "foundation", reviewedSha: BOOT_HEAD });
+// 审查附件过了 90 天：运行里还列着它（expired 为真），内容下载不到。runId 同 giveReview 的默认值（700 + PR 号）。
+const expireReview = (w, pr, head, runId = 700 + pr) => {
+  w.routes["actions/runs/" + runId + "/artifacts?per_page=100"] = [{ artifacts: [{ name: "review-" + head, expired: true }, { name: "receipt-" + head, expired: true }] }];
+  delete w.artifacts[runId + "/review-" + head];
+};
 const ok = (...releases) => ({ ok: true, releases });
 const fail = (message) => ({ ok: false, message });
 // 原句 "Unrecognised integration merge <sha>" 是前缀；阶段 1 起后面可以跟 ": " 与前三条原因；2.13 起提交号之后先有 " (PR #<编号>, branch <分支>, <k> files)"。
@@ -172,12 +177,12 @@ describe("发布链现行行为：引导合并", () => {
   test("引导 PR 不是维护者合并", () => {
     const w = world("rel-boot-other");
     w.setPulls(w.boot, [w.pr({ sha: w.boot, number: 1, base: "main", head: "stage-0", headSha: BOOT_HEAD, mergedBy: "someone" })]);
-    assert.deepEqual(w.run(), fail("The maintainer must merge the bootstrap stage-0 PR"));
+    assert.deepEqual(w.run(), fail("The maintainer or the machine account must merge the bootstrap stage-0 PR"));
   });
   test("引导 PR 头来自别的仓库", () => {
     const w = world("rel-boot-fork");
     w.setPulls(w.boot, [w.pr({ sha: w.boot, number: 1, base: "main", head: "stage-0", headSha: BOOT_HEAD, headRepo: "fork/shop" })]);
-    assert.deepEqual(w.run(), fail("The maintainer must merge the bootstrap stage-0 PR"));
+    assert.deepEqual(w.run(), fail("The maintainer or the machine account must merge the bootstrap stage-0 PR"));
   });
   test("引导 PR 没带 merged_by 时再查 pulls/<n>（维护者）", () => {
     const w = world("rel-boot-lookup");
@@ -189,7 +194,46 @@ describe("发布链现行行为：引导合并", () => {
     const w = world("rel-boot-lookup-other");
     w.setPulls(w.boot, [w.pr({ sha: w.boot, number: 1, base: "main", head: "stage-0", headSha: BOOT_HEAD, mergedBy: null })]);
     w.routes["pulls/1"] = { merged_by: { login: "someone" } };
-    assert.deepEqual(w.run(), fail("The maintainer must merge the bootstrap stage-0 PR"));
+    assert.deepEqual(w.run(), fail("The maintainer or the machine account must merge the bootstrap stage-0 PR"));
+  });
+  // 手册 E2 动作 9：各档位都由机器账号经合并入口合地基；发布链认它要头上有可信审查和 verify、guard、e2e、Vercel 四项（BOOTSTRAP_CHECKS）。
+  const machineBoot = (w, { review = true, evidence = {} } = {}) => {
+    w.setPulls(w.boot, [w.pr({ sha: w.boot, number: 1, base: "main", head: "stage-0", headSha: BOOT_HEAD, mergedBy: "robot" })]);
+    w.evidence(BOOT_HEAD, 1, evidence);
+    if (review) giveReview({ routes: w.routes, artifacts: w.artifacts, repository: REPO, pr: 1, head: BOOT_HEAD });
+  };
+  test("引导 PR 由机器账号合并、头上有可信审查和四项检查：认出", () => {
+    const w = world("rel-boot-machine");
+    machineBoot(w);
+    assert.deepEqual(w.run({ machine: "robot" }), ok(bootRelease(w)));
+  });
+  test("引导 PR 由机器账号合并但头上没有审查：拒绝", () => {
+    const w = world("rel-boot-machine-no-review");
+    machineBoot(w, { review: false });
+    assert.deepEqual(w.run({ machine: "robot" }), fail("Missing trusted independent review on " + BOOT_HEAD));
+  });
+  test("引导 PR 由机器账号合并、有审查但 e2e 不在：拒绝", () => {
+    const w = world("rel-boot-machine-no-e2e");
+    machineBoot(w, { evidence: { e2e: { present: false } } });
+    assert.deepEqual(w.run({ machine: "robot" }), fail("Missing trusted E2E or Vercel result on " + BOOT_HEAD));
+  });
+  test("引导 PR 由机器账号合并、审查附件已过期，但引导提交上有可信的 integration-schema：认出（全量重放不因附件过期失败）", () => {
+    const w = world("rel-boot-machine-expired");
+    machineBoot(w);
+    expireReview(w, 1, BOOT_HEAD);
+    w.schemaStatus(w.boot);
+    assert.deepEqual(w.run({ machine: "robot" }), ok(bootRelease(w)));
+  });
+  test("引导 PR 由机器账号合并、审查附件已过期、引导提交上没有可信的 integration-schema：拒绝", () => {
+    const w = world("rel-boot-machine-expired-unvouched");
+    machineBoot(w);
+    expireReview(w, 1, BOOT_HEAD);
+    assert.deepEqual(w.run({ machine: "robot" }), fail("Missing trusted independent review on " + BOOT_HEAD));
+  });
+  test("机器账号没登记（MACHINE_GITHUB_LOGIN 没设）时，同一个合并者算别人：拒绝", () => {
+    const w = world("rel-boot-machine-unset");
+    machineBoot(w);
+    assert.deepEqual(w.run(), fail("The maintainer or the machine account must merge the bootstrap stage-0 PR"));
   });
   test("链上找不到 stage-0 合并", () => {
     const w = world("rel-no-boot");
@@ -816,6 +860,29 @@ describe("发布链（阶段 4）：机器账号合并要带可信的独立审�
     const m = w.merge({ branch: "skin/glow", files: skinFiles, mergedBy: "robot", evidence: { guard: { present: false } } });
     review(w, m);
     assert.deepEqual(w.run({ machine: "robot" }), ok(bootRelease(w), { sha: m.sha, owner: null, typeSync: false }));
+  });
+  test("装潢由机器账号合并、审查附件已过期，合并提交上有可信的 integration-schema：认出（只原谅过期）", () => {
+    const w = world("rel4-skin-review-expired");
+    const m = w.merge({ branch: "skin/glow", files: skinFiles, mergedBy: "robot", evidence: { guard: { present: false } } });
+    review(w, m);
+    expireReview(w, m.number, m.head);
+    w.schemaStatus(m.sha);
+    assert.deepEqual(w.run({ machine: "robot" }), ok(bootRelease(w), { sha: m.sha, owner: null, typeSync: false }));
+  });
+  test("装潢由机器账号合并、审查附件已过期、合并提交上没有可信的 integration-schema：报认不出", () => {
+    const w = world("rel4-skin-review-expired-unvouched");
+    const m = w.merge({ branch: "skin/glow", files: skinFiles, mergedBy: "robot", evidence: { guard: { present: false } } });
+    review(w, m);
+    expireReview(w, m.number, m.head);
+    assert.match(assertUnrecognised(w.run({ machine: "robot" }), m.sha), /合并者不是维护者，也没有可信审查/);
+  });
+  test("装潢由机器账号合并、运行里根本没有审查附件，即使合并提交上有可信的 integration-schema：报认不出", () => {
+    const w = world("rel4-skin-review-unlisted");
+    const m = w.merge({ branch: "skin/glow", files: skinFiles, mergedBy: "robot", evidence: { guard: { present: false } } });
+    review(w, m);
+    w.routes["actions/runs/" + (700 + m.number) + "/artifacts?per_page=100"] = [{ artifacts: [] }];
+    w.schemaStatus(m.sha);
+    assert.match(assertUnrecognised(w.run({ machine: "robot" }), m.sha), /合并者不是维护者，也没有可信审查/);
   });
   test("同样情形但没有审查状态：报认不出（原因里有合并者没获授权）", () => {
     const w = world("rel4-skin-no-review");

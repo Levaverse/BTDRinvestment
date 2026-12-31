@@ -12,7 +12,7 @@ nodes:
     command: "bash .ai/bin/report-facts.sh install"
   - id: "report"
     type: "agent"
-    runner: "codex"
+    runner: "claude"
     prompt: |
       {{task}}
 

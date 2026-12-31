@@ -470,6 +470,25 @@ reclaim() {
   return 0
 }
 
+# Windows（Git Bash、MSYS、Cygwin）：NTFS 没有 600 这套权限位，install -m 0600 在那里不起作用。
+# 复制 .env.local 之后用 icacls 去掉继承来的权限、只留当前用户：icacls <文件> /inheritance:r /grant:r "<当前用户>:F"。
+# 失败只警告，不中断（D1 的核对会再查一次：node .ai/bin/file-perm.mjs check，不通过就先 lock 再复检）。别的系统什么都不做。
+lock_env_local_windows() {
+  case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
+  local file=$1 who winfile
+  # 写 icacls.exe：有的 Windows 机器的 System32 里有个同名的空文件 icacls，bash 会先执行它，什么都不做却返回成功。
+  if ! command -v icacls.exe >/dev/null 2>&1; then
+    echo '警告：没找到 icacls，.env.local 的访问权限没有收紧；之后运行 node .ai/bin/file-perm.mjs lock .env.local 补上。' >&2
+    return 0
+  fi
+  who=${USERDOMAIN:+$USERDOMAIN\\}${USERNAME:-$(whoami)}
+  winfile=$(cygpath -w -- "$file" 2>/dev/null) || winfile=$file
+  if ! MSYS_NO_PATHCONV=1 icacls.exe "$winfile" /inheritance:r /grant:r "$who:F" >/dev/null 2>&1; then
+    echo '警告：没能收紧 .env.local 的访问权限（icacls 没成功）；之后运行 node .ai/bin/file-perm.mjs lock .env.local 再试一次。' >&2
+  fi
+  return 0
+}
+
 # ---------------------------------------------------------------------------
 # prepare：原环境准备脚本逐字搬入（只改用法文字和缺省目录），保留 umask 077。
 # 用法：pool.sh prepare [<工作树目录>] [<环境文件>]
@@ -520,6 +539,7 @@ cmd_prepare() {
   trap 'rm -f -- "$tmp"' EXIT
   install -m 0600 -- "$source_env" "$tmp"
   mv -fT -- "$tmp" .env.local
+  lock_env_local_windows .env.local
   corepack pnpm install --frozen-lockfile
   if ! timeout 20 node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch(); await browser.close()'; then
     echo '安装当前项目锁定的浏览器及系统依赖：corepack pnpm exec playwright install --with-deps chromium' >&2
