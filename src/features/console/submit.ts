@@ -1,0 +1,192 @@
+import Decimal from "decimal.js";
+import { CommandKind } from "@/lib/contracts/command";
+import { Address, isoInstant, PrivyUserId, TxHash, Uuid } from "@/lib/contracts/common";
+import { confirmPriceFloor, latestConfirmQuote } from "@/lib/contracts/confirm-quote";
+import { assignmentPath, claimCandidates, revocationCheck } from "@/lib/contracts/follow";
+import { readPositions } from "@/lib/contracts/position";
+import { openProposal } from "@/lib/contracts/sell-proposal";
+import { payoutHistory } from "@/lib/contracts/payout";
+import { webSubmittedAt } from "@/lib/contracts/web-clock";
+import type { Queryable } from "@/lib/db/types";
+import { needsCode, type Kind } from "./kinds";
+import { nextSessionEnd } from "./time";
+
+// 网页只写指令（plan 1.1 第 2 条、4.6，W-36）：同一个事务写 commands 一行（核验、执行都是 pending，produced_by 为 console.web）
+// 和 command_secrets 一行（动态码）。核验由 console.commands 按数据库生成的提交时间做。
+// 卖出类指令的内容（股数、价格下限、确认时价格、有效期）由服务端按数据库里的建议和持仓算，不信任请求里自报的数。
+export const WEB_PRODUCER = "console.web";
+
+export type SubmitInput = { kind: unknown; target?: unknown; payload?: unknown; code?: unknown };
+export type Prepared = { kind: Kind; target: string | null; payload: Record<string, string>; code: string | null };
+export type Rejection = { ok: false; status: 400 | 409; reason: string };
+export type Accepted = { ok: true; commandId: string };
+
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
+const reject = (reason: string, status: 400 | 409 = 400): Rejection => ({ ok: false, status, reason });
+
+function objectOf(v: unknown): Record<string, unknown> {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+
+/** 正数股数（十进制字符串，最多 8 位小数）。是否整股由 trading 按交易规则在发单前查（docs/decisions/foundation.md）。 */
+function positiveShares(v: unknown): string | null {
+  const s = str(v);
+  if (!s || !/^\d+(\.\d{1,8})?$/.test(s)) return null;
+  return new Decimal(s).gt(0) ? new Decimal(s).toFixed() : null;
+}
+
+/**
+ * 校验并补全一条指令（在提交事务里调用，submittedAt 是这条指令将要写入的提交时刻）。
+ * 返回要写入的种类、对象和内容；不合格式返回 400，对象状态不允许返回 409。
+ */
+export async function prepareCommand(db: Queryable, scope: string, input: SubmitInput, submittedAt: Date): Promise<Prepared | Rejection> {
+  const parsedKind = CommandKind.safeParse(input.kind);
+  if (!parsedKind.success) return reject("unknown-kind");
+  const kind = parsedKind.data;
+  const payload = objectOf(input.payload);
+  const target = str(input.target);
+  let code: string | null = null;
+  if (needsCode(kind)) {
+    code = typeof input.code === "string" ? input.code : null;
+    if (!code || !/^\d{6}$/.test(code)) return reject("code-format");
+  } else if (input.code !== undefined && input.code !== null) {
+    // 免码的三种带了码也拒绝，不存（W-36 补充 CommandSubmission）。
+    return reject("code-not-allowed");
+  }
+  const done = (t: string | null, p: Record<string, string>): Prepared => ({ kind, target: t, payload: p, code });
+
+  switch (kind) {
+    case "pause":
+    case "end-follow":
+      return done(null, {});
+    case "later":
+    case "reject": {
+      const id = target ?? str(payload.proposalId);
+      if (!id || !Uuid.safeParse(id).success) return reject("proposal-required");
+      const found = await openProposal(db, scope, id, submittedAt);
+      if (found.status === "invalid" || (found.status !== "open" && found.status !== "later")) return reject("proposal-invalid", 409);
+      return done(id, { proposalId: id });
+    }
+    case "sell": {
+      const id = target ?? str(payload.proposalId);
+      if (!id || !Uuid.safeParse(id).success) return reject("proposal-required");
+      const found = await openProposal(db, scope, id, submittedAt);
+      if (found.status === "invalid" || (found.status !== "open" && found.status !== "later")) return reject("proposal-invalid", 409);
+      if (!found.priceFloor || !new Decimal(found.priceFloor).gt(0)) return reject("proposal-no-floor", 409);
+      // 确认绑定这条建议的股数、价格下限和有效期（plan 4.6 console:bound）：有效期到提交之后的下一个常规时段结束。
+      // 建议本身先过期的，按建议的有效期失效（openProposal 判"已失效"），两者取先到的那个由使用方各自核对。
+      const expiresAt = nextSessionEnd(submittedAt);
+      // 确认时价格取 runner 保存的确认报价（W-02 latestConfirmQuote，docs/wiring.md"确认规则建议的报价"）；价格下限沿用建议原有的
+      // （W-11 answerProposal 要两者一致）。报价不可用（超过 2 分钟、读不出）就不能确认（plan 1.1 第 5 条：拿不准就不卖）。
+      const quote = await latestConfirmQuote(db, scope, submittedAt);
+      if ("status" in quote) return reject(quote.reason, 409);
+      return done(id, {
+        proposalId: id,
+        tier: found.tier,
+        shares: new Decimal(found.shares).toFixed(),
+        priceFloor: new Decimal(found.priceFloor).toFixed(2),
+        confirmedPrice: new Decimal(quote.price).toFixed(),
+        expiresAt: expiresAt.toISOString(),
+      });
+    }
+    case "manual-sell": {
+      const tier = str(payload.tier);
+      const shares = positiveShares(payload.shares);
+      if (!tier || !["scout-1", "scout-2", "confirm", "upgrade"].includes(tier)) return reject("tier-required");
+      if (!shares) return reject("shares-format");
+      const held = (await readPositions(db, scope)).find((p) => p.tier === tier)?.shares ?? "0";
+      if (new Decimal(shares).gt(held)) return reject("exceeds-position");
+      // 确认时价格取 runner 保存的确认报价（G-g3-03，latestConfirmQuote：两分钟内、正数）；不可用就不能确认（plan 1.1 第 5 条：拿不准就不卖）。
+      // 价格下限 = 确认时价格 × 0.98，向上取到分（plan 2.7 第 8 项，confirmPriceFloor）。
+      const quote = await latestConfirmQuote(db, scope, submittedAt);
+      if ("status" in quote) return reject(quote.reason, 409);
+      const confirmedPrice = new Decimal(quote.price).toFixed();
+      const priceFloor = confirmPriceFloor(confirmedPrice);
+      return done(null, { tier, shares, priceFloor, confirmedPrice, expiresAt: nextSessionEnd(submittedAt).toISOString() });
+    }
+    case "resume": {
+      const seen = str(payload.pauseSeenAt);
+      return done(null, seen && isoInstant(seen) !== null ? { pauseSeenAt: seen } : {});
+    }
+    case "approve-follower": {
+      const account = target ?? str(payload.privyUserId) ?? str(payload.account);
+      if (!account || !PrivyUserId.safeParse(account).success) return reject("account-format");
+      return done(account, { privyUserId: account });
+    }
+    case "revoke-follower": {
+      const id = target ?? str(payload.followerId);
+      if (!id || !Uuid.safeParse(id).success) return reject("follower-required");
+      // plan 2.9"还没登记跟投的人，发起人可以撤销批准"：有过任何一条登记、充值或已计入本金的拒绝（W-31 revocationCheck，W-36 补充 409）。
+      const check = await revocationCheck(db, scope, id);
+      if (!check.revocable) return reject(check.reason === "not-approved" ? "follower-not-approved" : "follower-has-claims", 409);
+      const privy = str(payload.privyUserId);
+      return done(id, privy && PrivyUserId.safeParse(privy).success ? { followerId: id, privyUserId: privy } : { followerId: id });
+    }
+    case "assign-transfer": {
+      const id = target ?? str(payload.claimId);
+      const tx = str(payload.txHash);
+      if (!id || !Uuid.safeParse(id).success) return reject("claim-required");
+      if (!tx || !TxHash.safeParse(tx).success) return reject("tx-required");
+      // 有候选时所选交易编号必须是候选之一；候选为空时按交易编号指定（W-31 claimCandidates、assignmentPath，G2-g2-01）。
+      const path = assignmentPath(await claimCandidates(db, scope, id), tx);
+      if (path.path === "rejected") return reject(path.reason, path.reason === "bad-tx-hash" ? 400 : 409);
+      return done(id, { claimId: id, txHash: tx });
+    }
+    case "moved-in": {
+      const id = target ?? str(payload.claimId);
+      const tx = str(payload.binanceTxId);
+      if (!id || !Uuid.safeParse(id).success) return reject("claim-required");
+      if (str(payload.claimId) && str(payload.claimId) !== id) return reject("claim-mismatch");
+      if (!tx || tx.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(tx)) return reject("binance-tx-required");
+      return done(id, { claimId: id, binanceTxId: tx });
+    }
+    case "payout-proof": {
+      const id = target ?? str(payload.payoutId);
+      const tx = str(payload.txHash);
+      if (!id || !Uuid.safeParse(id).success) return reject("payout-required");
+      if (!tx || !TxHash.safeParse(tx).success) return reject("tx-required");
+      // 已经出现在付款历史里的交易编号直接拒绝（plan 4.6 console:payout-mark）；页面先拦，这里再拦一次。
+      const used = (await payoutHistory(db, scope)).some((p) => p.txHash?.toLowerCase() === tx.toLowerCase());
+      if (used) return reject("tx-already-used", 409);
+      return done(id, { payoutId: id, txHash: tx });
+    }
+    case "payout-readdress": {
+      const id = target ?? str(payload.payoutId);
+      const address = str(payload.newAddress);
+      if (!id || !Uuid.safeParse(id).success) return reject("payout-required");
+      if (!address || !Address.safeParse(address).success) return reject("address-format");
+      return done(id, { payoutId: id, newAddress: address });
+    }
+    case "settle-manually": {
+      const id = target ?? str(payload.payoutId);
+      const reason = str(payload.reason);
+      if (!id || !Uuid.safeParse(id).success) return reject("payout-required");
+      if (!reason || reason.length > 200) return reject("reason-required");
+      return done(id, { payoutId: id, reason });
+    }
+  }
+}
+
+/**
+ * 在调用方的网页事务里写入一条指令（W-36）。提交时刻 = coalesce(webSubmittedAt, now())：live 和时钟为 "now" 的场景由数据库 now() 写。
+ * 先在同一个事务里读出这个时刻，用它算卖出确认的有效期，再以同一个表达式写入（now() 在事务里不变）。
+ */
+export async function insertCommand(db: Queryable, scope: string, input: SubmitInput): Promise<Accepted | Rejection> {
+  const stepClock = await webSubmittedAt(db, scope);
+  const at = (await db.query<{ t: Date | string }>("select coalesce($1::timestamptz, now()) as t", [stepClock])).rows[0]?.t;
+  const submittedAt = new Date(at ?? Date.now());
+  const prepared = await prepareCommand(db, scope, input, submittedAt);
+  if ("ok" in prepared) return prepared;
+  const row = (
+    await db.query<{ id: string }>(
+      "insert into commands (scope, produced_by, kind, target, payload, submitted_at) values ($1, $2, $3, $4, $5::jsonb, coalesce($6::timestamptz, now())) returning id",
+      [scope, WEB_PRODUCER, prepared.kind, prepared.target, JSON.stringify(prepared.payload), stepClock],
+    )
+  ).rows[0];
+  if (!row) throw new Error("command-not-written");
+  // live 的网页角色能写、不能读 command_secrets（plan 3.1），所以这里不用 returning。
+  if (prepared.code !== null) {
+    await db.query("insert into command_secrets (scope, produced_by, command_id, code) values ($1, $2, $3, $4)", [scope, WEB_PRODUCER, row.id, prepared.code]);
+  }
+  return { ok: true, commandId: row.id };
+}
