@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "lastOp": null,
+  "claims": [],
+  "released": [],
+  "seq": {},
+  "mergeLocks": {
+    "integration": null,
+    "main": null
+  }
+}
