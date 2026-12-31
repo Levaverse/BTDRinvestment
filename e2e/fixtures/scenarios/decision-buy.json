@@ -1,0 +1,65 @@
+{
+  "name": "decision-buy",
+  "label": "有效的买入决策（trading 占位）",
+  "module": "foundation",
+  "clock": "2027-01-06T01:30:00Z",
+  "seed": {
+    "decisions": [
+      {
+        "id": "@decision-1",
+        "decision_date": "2027-01-05",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "met",
+            "basis": "0001899123-27-000021"
+          },
+          {
+            "tier": "scout-1",
+            "key": "financing-rate",
+            "state": "met",
+            "basis": "0001899123-27-000021"
+          },
+          {
+            "tier": "scout-1",
+            "key": "no-large-low-offering",
+            "state": "met",
+            "basis": "0001899123-27-000021"
+          }
+        ],
+        "condition_states": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "met"
+          }
+        ],
+        "conclusion": "buy",
+        "tier": "scout-1",
+        "tranche": 1,
+        "ratio": "0.10",
+        "valid_until": "2027-01-19",
+        "chase_cap": "3.77"
+      }
+    ],
+    "buy_rounds": [
+      {
+        "tier": "scout-1",
+        "tranche": 1,
+        "opened_on": "2027-01-05",
+        "expires_on": "2027-01-19",
+        "status": "open",
+        "decision_id": "@decision-1",
+        "event_close": "2.90"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

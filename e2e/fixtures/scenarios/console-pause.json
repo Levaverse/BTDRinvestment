@@ -1,0 +1,26 @@
+{
+  "name": "console-pause",
+  "label": "暂停全部交易",
+  "module": "console",
+  "clock": "now",
+  "data": {
+    "totpSecret": "KRUGS4ZANFZSAYJAONUW45DIMV2GSYZAONSWG4TFOQ"
+  },
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "verify",
+      "jobs": [
+        "console.commands"
+      ]
+    }
+  ]
+}

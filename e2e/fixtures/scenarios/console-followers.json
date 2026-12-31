@@ -1,0 +1,115 @@
+{
+  "name": "console-followers",
+  "label": "跟投人管理",
+  "module": "console",
+  "clock": "now",
+  "data": {
+    "totpSecret": "KRUGS4ZANFZSAYJAONUW45DIMV2GSYZAONSWG4TFOQ"
+  },
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "updated_by": "fixture",
+        "follow_switch": "on",
+        "follow_ever_on": true
+      }
+    ],
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x00000000000000000000000000000000000000f1",
+        "email": "follower_a@example.com",
+        "approved_at": "~clock-7d",
+        "status": "approved"
+      },
+      {
+        "id": "@follower-b",
+        "privy_user_id": "did:privy:mockfollowerb000000000000",
+        "signer_address": "0x00000000000000000000000000000000000000f2",
+        "email": "follower_b@example.com",
+        "approved_at": "~clock-7d",
+        "status": "approved"
+      }
+    ],
+    "holder_ledger": [
+      {
+        "holder": "@follower-a",
+        "available": "500.000000"
+      }
+    ],
+    "follow_deposits": [
+      {
+        "claim_id": "@claim-a",
+        "follower_id": "@follower-a",
+        "binance_deposit_id": "dep-a",
+        "credited_amount": "500.000000",
+        "credited_at": "~clock-3d",
+        "status": "credited"
+      }
+    ],
+    "follow_claims": [
+      {
+        "id": "@claim-a",
+        "follower_id": "@follower-a",
+        "chain_id": 8453,
+        "amount": "500.000000",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "registered_at": "~clock-4d",
+        "status": "moved_in",
+        "tx_hash": "0xa0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+      },
+      {
+        "id": "@claim-review",
+        "follower_id": "@follower-b",
+        "chain_id": 8453,
+        "amount": "300.000000",
+        "payout_address": "0x00000000000000000000000000000000000000c4",
+        "registered_at": "~clock-3h",
+        "status": "pending_review",
+        "reason": "two-candidates",
+        "candidates": [
+          {
+            "txHash": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+            "amount": "300.000000",
+            "blockTime": "~clock-3h"
+          },
+          {
+            "txHash": "0xa2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+            "amount": "300.000000",
+            "blockTime": "~clock-2h"
+          }
+        ]
+      },
+      {
+        "id": "@claim-arrived",
+        "follower_id": "@follower-b",
+        "chain_id": 8453,
+        "amount": "200.000000",
+        "payout_address": "0x00000000000000000000000000000000000000c4",
+        "registered_at": "~clock-2h",
+        "status": "confirmed",
+        "tx_hash": "0xb1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1"
+      },
+      {
+        "id": "@claim-searching",
+        "follower_id": "@follower-b",
+        "chain_id": 8453,
+        "amount": "100.000000",
+        "payout_address": "0x00000000000000000000000000000000000000c4",
+        "registered_at": "~clock-10m",
+        "status": "searching"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "verify",
+      "jobs": [
+        "console.commands"
+      ]
+    }
+  ]
+}

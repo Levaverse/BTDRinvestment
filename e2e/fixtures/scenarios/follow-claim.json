@@ -1,0 +1,2559 @@
+{
+  "name": "follow-claim",
+  "label": "认领",
+  "module": "follow",
+  "clock": "2027-02-03T15:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "follow_switch": "on",
+        "follow_ever_on": true,
+        "updated_by": "fixture"
+      }
+    ],
+    "chain_checks": [
+      {
+        "chain_id": 8453,
+        "available": true
+      },
+      {
+        "chain_id": 42161,
+        "available": true
+      }
+    ],
+    "follow_locks": [
+      {
+        "id": "@lock-1",
+        "version": 1,
+        "is_current": true,
+        "state": "open"
+      }
+    ],
+    "price_readings": [
+      {
+        "trading_day": "2027-01-04",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-05",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-06",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-07",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-08",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-11",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-12",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-13",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-14",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-15",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-19",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-20",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-21",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-22",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-25",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-26",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-27",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-28",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-01-29",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-01",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-02",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-03",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-04",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-05",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-08",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-09",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-10",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-11",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-12",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-16",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-17",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-18",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-19",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-22",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-23",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-24",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-25",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-02-26",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-01",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-02",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-03",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-04",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-05",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-08",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-09",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-10",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-11",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-12",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-15",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-16",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-17",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-18",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-19",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-22",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-23",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-24",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-25",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-29",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-30",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      },
+      {
+        "trading_day": "2027-03-31",
+        "close_primary": "3.00",
+        "close_secondary": "3.00",
+        "source_primary": "tiingo",
+        "source_secondary": "alpaca",
+        "usable": true,
+        "high_13w": "3.10",
+        "ma_10w": "2.95",
+        "ma_10m": "2.80",
+        "breakout": null,
+        "weekly_signal": false,
+        "monthly_signal": false,
+        "reason": null
+      }
+    ],
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "email": "follower_a@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      },
+      {
+        "id": "@follower-b",
+        "privy_user_id": "did:privy:mockfollowerb000000000000",
+        "signer_address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "email": "follower_b@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "seed",
+      "jobs": []
+    },
+    {
+      "name": "seen",
+      "clock": "~clock+55m",
+      "jobs": [
+        "follow.claims"
+      ],
+      "mocks": {
+        "chain": {
+          "8453": {
+            "rpc eth_chainId": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": "0x2105"
+              }
+            },
+            "mock timeline": {
+              "body": {
+                "genesis": "2027-02-03T06:40:00Z",
+                "blockMinutes": 5
+              }
+            },
+            "rpc alchemy_getAssetTransfers": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "transfers": [
+                    {
+                      "blockNum": "0x5f",
+                      "hash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                      "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e101:log:0",
+                      "to": "0x00000000000000000000000000000000000000B0",
+                      "rawContract": {
+                        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                        "value": "0x1dcd6500",
+                        "decimal": "0x6"
+                      },
+                      "metadata": {
+                        "blockTimestamp": "~clock-25m"
+                      }
+                    },
+                    {
+                      "blockNum": "0x67",
+                      "hash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                      "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e103:log:0",
+                      "to": "0x00000000000000000000000000000000000000B0",
+                      "rawContract": {
+                        "address": "0x00000000000000000000000000000000000000ff",
+                        "value": "0x1dcd6500",
+                        "decimal": "0x6"
+                      },
+                      "metadata": {
+                        "blockTimestamp": "~clock+15m"
+                      }
+                    },
+                    {
+                      "blockNum": "0x6a",
+                      "hash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                      "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e104:log:0",
+                      "to": "0x00000000000000000000000000000000000000b9",
+                      "rawContract": {
+                        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                        "value": "0x1dcd6500",
+                        "decimal": "0x6"
+                      },
+                      "metadata": {
+                        "blockTimestamp": "~clock+30m"
+                      }
+                    },
+                    {
+                      "blockNum": "0x6e",
+                      "hash": "0x000000000000000000000000000000000000000000000000000000000000e1ff",
+                      "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e1ff:log:0",
+                      "to": "0x00000000000000000000000000000000000000B0",
+                      "rawContract": {
+                        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                        "value": "0x1dcd6500",
+                        "decimal": "0x6"
+                      },
+                      "metadata": {
+                        "blockTimestamp": "~clock+50m"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "rpc eth_getBlockByNumber": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "number": "0x69"
+                }
+              }
+            },
+            "rpc eth_getBlockByNumber:latest": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "number": "0x6f"
+                }
+              }
+            },
+            "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e101": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "status": "0x1",
+                  "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                  "blockNumber": "0x5f",
+                  "logs": [
+                    {
+                      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                        "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                      ],
+                      "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                      "logIndex": "0x0"
+                    }
+                  ]
+                }
+              }
+            },
+            "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e103": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "status": "0x1",
+                  "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                  "blockNumber": "0x67",
+                  "logs": [
+                    {
+                      "address": "0x00000000000000000000000000000000000000ff",
+                      "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                        "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                      ],
+                      "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                      "logIndex": "0x0"
+                    }
+                  ]
+                }
+              }
+            },
+            "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e104": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "status": "0x1",
+                  "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                  "blockNumber": "0x6a",
+                  "logs": [
+                    {
+                      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                        "0x00000000000000000000000000000000000000000000000000000000000000b9"
+                      ],
+                      "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                      "logIndex": "0x0"
+                    }
+                  ]
+                }
+              }
+            },
+            "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e1ff": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "status": "0x1",
+                  "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e1ff",
+                  "blockNumber": "0x6e",
+                  "logs": [
+                    {
+                      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                        "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                      ],
+                      "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                      "logIndex": "0x0"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "final",
+      "clock": "~clock+155m",
+      "jobs": [
+        "follow.claims"
+      ],
+      "mocks": {
+        "chain": {
+          "8453": {
+            "rpc eth_chainId": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": "0x2105"
+              }
+            },
+            "mock timeline": {
+              "body": {
+                "genesis": "2027-02-03T06:40:00Z",
+                "blockMinutes": 5
+              }
+            },
+            "rpc alchemy_getAssetTransfers": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "transfers": [
+                    {
+                      "blockNum": "0x5f",
+                      "hash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                      "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e101:log:0",
+                      "to": "0x00000000000000000000000000000000000000B0",
+                      "rawContract": {
+                        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                        "value": "0x1dcd6500",
+                        "decimal": "0x6"
+                      },
+                      "metadata": {
+                        "blockTimestamp": "~clock-25m"
+                      }
+                    },
+                    {
+                      "blockNum": "0x67",
+                      "hash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                      "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e103:log:0",
+                      "to": "0x00000000000000000000000000000000000000B0",
+                      "rawContract": {
+                        "address": "0x00000000000000000000000000000000000000ff",
+                        "value": "0x1dcd6500",
+                        "decimal": "0x6"
+                      },
+                      "metadata": {
+                        "blockTimestamp": "~clock+15m"
+                      }
+                    },
+                    {
+                      "blockNum": "0x6a",
+                      "hash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                      "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e104:log:0",
+                      "to": "0x00000000000000000000000000000000000000b9",
+                      "rawContract": {
+                        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                        "value": "0x1dcd6500",
+                        "decimal": "0x6"
+                      },
+                      "metadata": {
+                        "blockTimestamp": "~clock+30m"
+                      }
+                    },
+                    {
+                      "blockNum": "0x6e",
+                      "hash": "0x000000000000000000000000000000000000000000000000000000000000e1ff",
+                      "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e1ff:log:0",
+                      "to": "0x00000000000000000000000000000000000000B0",
+                      "rawContract": {
+                        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                        "value": "0x1dcd6500",
+                        "decimal": "0x6"
+                      },
+                      "metadata": {
+                        "blockTimestamp": "~clock+50m"
+                      }
+                    },
+                    {
+                      "blockNum": "0x7c",
+                      "hash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                      "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e102:log:0",
+                      "to": "0x00000000000000000000000000000000000000B0",
+                      "rawContract": {
+                        "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                        "value": "0x1dcd6500",
+                        "decimal": "0x6"
+                      },
+                      "metadata": {
+                        "blockTimestamp": "~clock+120m"
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "rpc eth_getBlockByNumber": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "number": "0x7d"
+                }
+              }
+            },
+            "rpc eth_getBlockByNumber:latest": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "number": "0x83"
+                }
+              }
+            },
+            "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e101": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "status": "0x1",
+                  "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                  "blockNumber": "0x5f",
+                  "logs": [
+                    {
+                      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                        "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                      ],
+                      "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                      "logIndex": "0x0"
+                    }
+                  ]
+                }
+              }
+            },
+            "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e103": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "status": "0x1",
+                  "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                  "blockNumber": "0x67",
+                  "logs": [
+                    {
+                      "address": "0x00000000000000000000000000000000000000ff",
+                      "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                        "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                      ],
+                      "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                      "logIndex": "0x0"
+                    }
+                  ]
+                }
+              }
+            },
+            "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e104": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "status": "0x1",
+                  "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                  "blockNumber": "0x6a",
+                  "logs": [
+                    {
+                      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                        "0x00000000000000000000000000000000000000000000000000000000000000b9"
+                      ],
+                      "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                      "logIndex": "0x0"
+                    }
+                  ]
+                }
+              }
+            },
+            "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e1ff": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "status": "0x1",
+                  "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e1ff",
+                  "blockNumber": "0x6e",
+                  "logs": [
+                    {
+                      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                        "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                      ],
+                      "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                      "logIndex": "0x0"
+                    }
+                  ]
+                }
+              }
+            },
+            "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e102": {
+              "body": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "result": {
+                  "status": "0x1",
+                  "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                  "blockNumber": "0x7c",
+                  "logs": [
+                    {
+                      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "topics": [
+                        "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                        "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                        "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                      ],
+                      "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                      "logIndex": "0x0"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "variants": {
+    "none": {
+      "steps": [
+        {
+          "name": "seed",
+          "jobs": []
+        },
+        {
+          "name": "after-window",
+          "clock": "~clock+155m",
+          "jobs": [
+            "follow.claims"
+          ],
+          "mocks": {
+            "chain": {
+              "8453": {
+                "rpc eth_chainId": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": "0x2105"
+                  }
+                },
+                "mock timeline": {
+                  "body": {
+                    "genesis": "2027-02-03T06:40:00Z",
+                    "blockMinutes": 5
+                  }
+                },
+                "rpc alchemy_getAssetTransfers": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "transfers": [
+                        {
+                          "blockNum": "0x5f",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e101:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock-25m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x67",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e103:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x00000000000000000000000000000000000000ff",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+15m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x6a",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e104:log:0",
+                          "to": "0x00000000000000000000000000000000000000b9",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+30m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x7c",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e102:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+120m"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x7d"
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber:latest": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x83"
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e101": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                      "blockNumber": "0x5f",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e103": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                      "blockNumber": "0x67",
+                      "logs": [
+                        {
+                          "address": "0x00000000000000000000000000000000000000ff",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e104": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                      "blockNumber": "0x6a",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b9"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e102": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                      "blockNumber": "0x7c",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "after-window-2",
+          "clock": "~clock+165m",
+          "jobs": [
+            "follow.claims"
+          ],
+          "mocks": {
+            "chain": {
+              "8453": {
+                "rpc eth_chainId": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": "0x2105"
+                  }
+                },
+                "mock timeline": {
+                  "body": {
+                    "genesis": "2027-02-03T06:40:00Z",
+                    "blockMinutes": 5
+                  }
+                },
+                "rpc alchemy_getAssetTransfers": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "transfers": [
+                        {
+                          "blockNum": "0x5f",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e101:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock-25m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x67",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e103:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x00000000000000000000000000000000000000ff",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+15m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x6a",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e104:log:0",
+                          "to": "0x00000000000000000000000000000000000000b9",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+30m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x7c",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e102:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+120m"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x7f"
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber:latest": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x85"
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e101": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                      "blockNumber": "0x5f",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e103": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                      "blockNumber": "0x67",
+                      "logs": [
+                        {
+                          "address": "0x00000000000000000000000000000000000000ff",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e104": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                      "blockNumber": "0x6a",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b9"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e102": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                      "blockNumber": "0x7c",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "assigned",
+          "clock": "~clock+180m",
+          "seed": {
+            "commands": [
+              {
+                "id": "@assign",
+                "kind": "assign-transfer",
+                "target": "$data:claimId",
+                "payload": {
+                  "claimId": "$data:claimId",
+                  "txHash": "0x000000000000000000000000000000000000000000000000000000000000e1aa"
+                },
+                "submitted_at": "~clock+175m",
+                "verify_status": "verified",
+                "verified_at": "~clock+176m"
+              }
+            ]
+          },
+          "jobs": [
+            "follow.commands",
+            "follow.claims"
+          ],
+          "mocks": {
+            "chain": {
+              "8453": {
+                "rpc eth_chainId": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": "0x2105"
+                  }
+                },
+                "mock timeline": {
+                  "body": {
+                    "genesis": "2027-02-03T06:40:00Z",
+                    "blockMinutes": 5
+                  }
+                },
+                "rpc alchemy_getAssetTransfers": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "transfers": [
+                        {
+                          "blockNum": "0x5f",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e101:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock-25m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x67",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e103:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x00000000000000000000000000000000000000ff",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+15m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x6a",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e104:log:0",
+                          "to": "0x00000000000000000000000000000000000000b9",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+30m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x7c",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e102:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+120m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x5f",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e1aa",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e1aa:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock-25m"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x82"
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber:latest": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x88"
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e101": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                      "blockNumber": "0x5f",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e103": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                      "blockNumber": "0x67",
+                      "logs": [
+                        {
+                          "address": "0x00000000000000000000000000000000000000ff",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e104": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                      "blockNumber": "0x6a",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b9"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e102": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                      "blockNumber": "0x7c",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e1aa": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e1aa",
+                      "blockNumber": "0x5f",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "assigned-again",
+          "clock": "~clock+185m",
+          "jobs": [
+            "follow.commands",
+            "follow.claims"
+          ],
+          "mocks": {
+            "chain": {
+              "8453": {
+                "rpc eth_chainId": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": "0x2105"
+                  }
+                },
+                "mock timeline": {
+                  "body": {
+                    "genesis": "2027-02-03T06:40:00Z",
+                    "blockMinutes": 5
+                  }
+                },
+                "rpc alchemy_getAssetTransfers": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "transfers": [
+                        {
+                          "blockNum": "0x5f",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e101:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock-25m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x67",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e103:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x00000000000000000000000000000000000000ff",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+15m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x6a",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e104:log:0",
+                          "to": "0x00000000000000000000000000000000000000b9",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+30m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x7c",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e102:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+120m"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x83"
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber:latest": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x89"
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e101": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                      "blockNumber": "0x5f",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e103": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                      "blockNumber": "0x67",
+                      "logs": [
+                        {
+                          "address": "0x00000000000000000000000000000000000000ff",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e104": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                      "blockNumber": "0x6a",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b9"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e102": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                      "blockNumber": "0x7c",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "two": {
+      "steps": [
+        {
+          "name": "seed",
+          "jobs": []
+        },
+        {
+          "name": "after-window",
+          "clock": "~clock+155m",
+          "jobs": [
+            "follow.claims"
+          ],
+          "mocks": {
+            "chain": {
+              "8453": {
+                "rpc eth_chainId": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": "0x2105"
+                  }
+                },
+                "mock timeline": {
+                  "body": {
+                    "genesis": "2027-02-03T06:40:00Z",
+                    "blockMinutes": 5
+                  }
+                },
+                "rpc alchemy_getAssetTransfers": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "transfers": [
+                        {
+                          "blockNum": "0x5f",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e101:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock-25m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x67",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e103:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x00000000000000000000000000000000000000ff",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+15m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x6a",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e104:log:0",
+                          "to": "0x00000000000000000000000000000000000000b9",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+30m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x7c",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e102:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+120m"
+                          }
+                        },
+                        {
+                          "blockNum": "0x64",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e1f1",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e1f1:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock"
+                          }
+                        },
+                        {
+                          "blockNum": "0x67",
+                          "hash": "0x000000000000000000000000000000000000000000000000000000000000e1f2",
+                          "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000e1f2:log:0",
+                          "to": "0x00000000000000000000000000000000000000B0",
+                          "rawContract": {
+                            "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                            "value": "0x1dcd6500",
+                            "decimal": "0x6"
+                          },
+                          "metadata": {
+                            "blockTimestamp": "~clock+15m"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x7d"
+                    }
+                  }
+                },
+                "rpc eth_getBlockByNumber:latest": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "number": "0x83"
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e101": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e101",
+                      "blockNumber": "0x5f",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e103": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e103",
+                      "blockNumber": "0x67",
+                      "logs": [
+                        {
+                          "address": "0x00000000000000000000000000000000000000ff",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e104": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e104",
+                      "blockNumber": "0x6a",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b9"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e102": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e102",
+                      "blockNumber": "0x7c",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e1f1": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e1f1",
+                      "blockNumber": "0x64",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000e1f2": {
+                  "body": {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "result": {
+                      "status": "0x1",
+                      "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000e1f2",
+                      "blockNumber": "0x67",
+                      "logs": [
+                        {
+                          "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                          "topics": [
+                            "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                            "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                            "0x00000000000000000000000000000000000000000000000000000000000000b0"
+                          ],
+                          "data": "0x000000000000000000000000000000000000000000000000000000001dcd6500",
+                          "logIndex": "0x0"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

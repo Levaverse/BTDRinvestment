@@ -1,0 +1,68 @@
+{
+  "name": "notify-reminders-later",
+  "label": "卖出建议提醒（稍后）",
+  "module": "notify",
+  "clock": "2027-01-05T14:00:00Z",
+  "seed": {
+    "sell_proposals": [
+      {
+        "id": "@proposal",
+        "source": "rules",
+        "tier": "scout-1",
+        "shares": "32",
+        "reason": "R4",
+        "reason_key": "R4:reminders",
+        "price_floor": "2.94",
+        "valid_until": "2027-03-01T21:00:00.000Z",
+        "status": "later",
+        "created_at": "2027-01-05T14:00:00.000Z",
+        "remind_after": "2027-01-12T14:00:00.000Z"
+      }
+    ]
+  },
+  "mocks": {
+    "mailer": [
+      {
+        "outcome": "sent",
+        "detail": "250 synthetic accepted"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "d01-06",
+      "clock": "2027-01-06T14:00:00Z",
+      "jobs": [
+        "notify.reminders"
+      ]
+    },
+    {
+      "name": "d01-09",
+      "clock": "2027-01-09T14:00:00Z",
+      "jobs": [
+        "notify.reminders"
+      ]
+    },
+    {
+      "name": "d01-11",
+      "clock": "2027-01-11T14:00:00Z",
+      "jobs": [
+        "notify.reminders"
+      ]
+    },
+    {
+      "name": "d01-12",
+      "clock": "2027-01-12T14:00:00Z",
+      "jobs": [
+        "notify.reminders"
+      ]
+    },
+    {
+      "name": "d01-13",
+      "clock": "2027-01-13T14:00:00Z",
+      "jobs": [
+        "notify.reminders"
+      ]
+    }
+  ]
+}

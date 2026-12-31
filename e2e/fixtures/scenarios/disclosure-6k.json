@@ -1,0 +1,45 @@
+{
+  "name": "disclosure-6k",
+  "label": "已读全的 6-K（facts 占位）",
+  "module": "foundation",
+  "clock": "2027-01-06T01:30:00Z",
+  "seed": {
+    "disclosures": [
+      {
+        "accession": "0001899123-27-000011",
+        "form": "6-K",
+        "filed_at": "2027-01-05T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000011/synthetic6k.htm",
+        "source_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "complete": true,
+        "fetched_at": "~clock-30m"
+      }
+    ],
+    "disclosure_documents": [
+      {
+        "accession": "0001899123-27-000011",
+        "name": "synthetic6k.htm",
+        "content_type": "text/html",
+        "bytes": 120,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "body": "<p>Synthetic report on Form 6-K.</p>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000011",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 140,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "body": "<p>Synthetic exhibit 99.1.</p>",
+        "complete": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

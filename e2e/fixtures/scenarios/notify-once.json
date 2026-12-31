@@ -1,0 +1,79 @@
+{
+  "name": "notify-once",
+  "label": "同一事件只发一次",
+  "module": "notify",
+  "clock": "2027-01-05T15:00:00Z",
+  "seed": {
+    "notifications": [
+      {
+        "event_key": "trade-fill:scout-1:1",
+        "level": "immediate",
+        "template": "trade-fill",
+        "params": {
+          "summary": "synthetic trade-fill"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-1m"
+      }
+    ]
+  },
+  "mocks": {
+    "mailer": [
+      {
+        "outcome": "sent",
+        "detail": "250 synthetic accepted"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "first",
+      "jobs": [
+        "notify.deliver"
+      ]
+    },
+    {
+      "name": "again",
+      "clock": "~clock+5m",
+      "jobs": [
+        "notify.deliver"
+      ]
+    }
+  ],
+  "variants": {
+    "crash-after-send": {
+      "steps": [
+        {
+          "name": "crash-1",
+          "jobs": [
+            "notify.deliver"
+          ],
+          "crashAt": "notify.deliver.after-send"
+        },
+        {
+          "name": "crash-2",
+          "clock": "~clock+5m",
+          "jobs": [
+            "notify.deliver"
+          ],
+          "crashAt": "notify.deliver.after-send"
+        },
+        {
+          "name": "third",
+          "clock": "~clock+10m",
+          "jobs": [
+            "notify.deliver"
+          ]
+        },
+        {
+          "name": "fourth",
+          "clock": "~clock+15m",
+          "jobs": [
+            "notify.deliver"
+          ]
+        }
+      ]
+    }
+  }
+}

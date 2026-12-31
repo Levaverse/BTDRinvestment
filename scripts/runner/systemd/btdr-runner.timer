@@ -1,0 +1,13 @@
+[Unit]
+Description=BTDR runner every 5 minutes (jobs decide by Eastern time whether they are due)
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=10s
+# Missed triggers while the machine or timer was down fire once at the next start (plan 1.4).
+# Slots skipped while a cycle was still running, or while the runner was down, are recorded by
+# src/runner/main.ts as expected-but-missing rows in job_runs, so they can be queried.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

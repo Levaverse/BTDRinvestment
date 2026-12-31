@@ -1,0 +1,387 @@
+{
+  "name": "trading-trial",
+  "label": "试单",
+  "module": "trading",
+  "clock": "2027-01-06T15:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "trial",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ],
+    "trial_runs": [
+      {
+        "status": "not_started",
+        "loss_usdc": "0"
+      }
+    ],
+    "holder_ledger": [
+      {
+        "holder": "owner",
+        "available": "1000.000000",
+        "shares": "0"
+      }
+    ],
+    "scan_receipts": [
+      {
+        "scanned_at": "~clock-10m",
+        "complete": true,
+        "latest_accession": "0001899123-27-000021",
+        "all_judged": true
+      }
+    ]
+  },
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/account/apiRestrictions": {
+        "body": {
+          "ipRestrict": true,
+          "enableReading": true,
+          "enableWithdrawals": false,
+          "enableInternalTransfer": false,
+          "permitsUniversalTransfer": false,
+          "enableMargin": false,
+          "enableFutures": false
+        }
+      },
+      "GET /sapi/v1/equity/market/exchangeInfo": {
+        "body": {
+          "symbols": [
+            {
+              "symbol": "BTDR",
+              "tradability": "BUY_SELL",
+              "stepSize": "1",
+              "minQty": "1",
+              "minNotional": "1"
+            }
+          ]
+        }
+      },
+      "GET /sapi/v1/equity/market/quote": {
+        "body": {
+          "symbol": "BTDR",
+          "bidPrice": "2.99",
+          "bidQty": "100",
+          "askPrice": "3.01",
+          "askQty": "100"
+        }
+      },
+      "POST /sapi/v1/asset/get-funding-asset": {
+        "body": [
+          {
+            "asset": "USDC",
+            "free": "1000.00",
+            "locked": "0",
+            "freeze": "0"
+          }
+        ]
+      },
+      "GET /sapi/v1/equity/corp-action/history": {
+        "body": {
+          "rows": []
+        }
+      },
+      "POST /sapi/v1/equity/order/place": {
+        "body": {
+          "status": "S",
+          "orderId": "o-1"
+        }
+      },
+      "GET /sapi/v1/equity/order/detail": {
+        "body": {
+          "orderId": "o-1",
+          "status": "FILLED",
+          "filledQty": "32",
+          "avgFilledPrice": "3.05",
+          "fee": "0.17"
+        }
+      },
+      "GET /sapi/v1/equity/trade/history": {
+        "body": {
+          "total": 1,
+          "rows": [
+            {
+              "executionId": "exec-1",
+              "qty": "32",
+              "price": "3.05"
+            }
+          ]
+        }
+      },
+      "POST /sapi/v1/equity/order/cancel": {
+        "body": {
+          "status": "S"
+        }
+      }
+    },
+    "market": {
+      "GET alpaca /v2/stocks/quotes/latest": {
+        "body": {
+          "quotes": {
+            "BTDR": {
+              "t": "~clock-30s",
+              "ap": 3.01,
+              "as": 1,
+              "bp": 2.99,
+              "bs": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "buy",
+      "clock": "2027-01-06T15:00:00Z",
+      "jobs": [
+        "trading.recover",
+        "trading.trial"
+      ],
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "8",
+              "avgFilledPrice": "3.05",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-tb",
+                  "qty": "8",
+                  "price": "3.05"
+                }
+              ]
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "2027-01-06T14:59:30.000Z",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sell",
+      "clock": "2027-01-06T15:10:00Z",
+      "jobs": [
+        "trading.recover",
+        "trading.trial"
+      ],
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": [
+            {
+              "body": {
+                "orderId": "o-1",
+                "status": "FILLED",
+                "filledQty": "8",
+                "avgFilledPrice": "3.05",
+                "fee": "0.17"
+              },
+              "match": "clientOrderId=trial-buy-"
+            },
+            {
+              "body": {
+                "orderId": "o-1",
+                "status": "FILLED",
+                "filledQty": "8",
+                "avgFilledPrice": "3.00",
+                "fee": "0.17"
+              },
+              "match": "clientOrderId=trial-sell-"
+            }
+          ],
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 2,
+              "rows": [
+                {
+                  "executionId": "exec-tb",
+                  "qty": "8",
+                  "price": "3.05"
+                },
+                {
+                  "executionId": "exec-ts",
+                  "qty": "8",
+                  "price": "3.00"
+                }
+              ]
+            }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "975.43",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "2027-01-06T15:09:30.000Z",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "settle",
+      "clock": "2027-01-08T15:00:00Z",
+      "jobs": [
+        "trading.recover",
+        "trading.trial",
+        "trading.reconcile"
+      ],
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": [
+            {
+              "body": {
+                "orderId": "o-1",
+                "status": "FILLED",
+                "filledQty": "8",
+                "avgFilledPrice": "3.05",
+                "fee": "0.17"
+              },
+              "match": "clientOrderId=trial-buy-"
+            },
+            {
+              "body": {
+                "orderId": "o-1",
+                "status": "FILLED",
+                "filledQty": "8",
+                "avgFilledPrice": "3.00",
+                "fee": "0.17"
+              },
+              "match": "clientOrderId=trial-sell-"
+            }
+          ],
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 2,
+              "rows": [
+                {
+                  "executionId": "exec-tb",
+                  "qty": "8",
+                  "price": "3.05"
+                },
+                {
+                  "executionId": "exec-ts",
+                  "qty": "8",
+                  "price": "3.00"
+                }
+              ]
+            }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "999.26",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "2027-01-08T14:59:30.000Z",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "again",
+      "clock": "2027-01-11T15:00:00Z",
+      "jobs": [
+        "trading.recover",
+        "trading.trial"
+      ],
+      "transitions": [
+        {
+          "kind": "mode",
+          "to": "watch",
+          "at": "2027-01-08T21:00:00.000Z"
+        },
+        {
+          "kind": "mode",
+          "to": "trial",
+          "at": "2027-01-11T14:30:00.000Z"
+        }
+      ],
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "999.26",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "2027-01-11T14:59:30.000Z",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

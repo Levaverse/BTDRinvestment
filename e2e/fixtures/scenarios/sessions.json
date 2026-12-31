@@ -1,0 +1,32 @@
+{
+  "name": "sessions",
+  "label": "登录身份",
+  "module": "foundation",
+  "clock": "2027-01-05T16:00:00Z",
+  "seed": {
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "email": "follower_a@example.com",
+        "approved_at": "~clock-7d",
+        "status": "approved"
+      },
+      {
+        "id": "@follower-b",
+        "privy_user_id": "did:privy:mockfollowerb000000000000",
+        "signer_address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "email": "follower_b@example.com",
+        "approved_at": "~clock-7d",
+        "status": "approved"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

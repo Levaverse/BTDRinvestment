@@ -1,0 +1,74 @@
+{
+  "name": "console-base",
+  "label": "控制台公共数据",
+  "module": "console",
+  "clock": "now",
+  "data": {
+    "totpSecret": "KRUGS4ZANFZSAYJAONUW45DIMV2GSYZAONSWG4TFOQ"
+  },
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ],
+    "order_intents": [
+      {
+        "id": "@order-scout",
+        "intent_key": "scout-1",
+        "attempt": 1,
+        "client_order_id": "scout-1-1-0000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "32",
+        "status": "filled",
+        "fee": "0.17"
+      }
+    ],
+    "fills": [
+      {
+        "execution_id": "exec-scout",
+        "order_intent_id": "@order-scout",
+        "client_order_id": "scout-1-1",
+        "quantity": "32",
+        "price": "3.05",
+        "filled_at": "~clock-10d"
+      }
+    ],
+    "sell_proposals": [
+      {
+        "id": "@proposal-1",
+        "source": "rules",
+        "tier": "scout-1",
+        "shares": "32",
+        "reason": "R4：新的可转债公告",
+        "reason_key": "R4:@proposal-1",
+        "price_floor": "2.94",
+        "valid_until": "~clock+20h",
+        "status": "open"
+      },
+      {
+        "id": "@proposal-2",
+        "source": "rules",
+        "tier": "scout-1",
+        "shares": "32",
+        "reason": "R4：新的可转债公告",
+        "reason_key": "R4:second",
+        "price_floor": "2.94",
+        "valid_until": "~clock+20h",
+        "status": "open"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "verify",
+      "jobs": [
+        "console.commands"
+      ]
+    }
+  ]
+}

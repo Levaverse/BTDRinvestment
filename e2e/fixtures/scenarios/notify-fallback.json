@@ -1,0 +1,156 @@
+{
+  "name": "notify-fallback",
+  "label": "连续发送失败",
+  "module": "notify",
+  "clock": "2027-01-05T15:00:00Z",
+  "seed": {
+    "notifications": [
+      {
+        "event_key": "e1",
+        "level": "immediate",
+        "template": "trade-fill",
+        "params": {
+          "summary": "synthetic trade-fill"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-3m"
+      },
+      {
+        "event_key": "e2",
+        "level": "immediate",
+        "template": "auto-pause",
+        "params": {
+          "summary": "synthetic auto-pause"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-2m"
+      },
+      {
+        "event_key": "e3",
+        "level": "immediate",
+        "template": "sell-proposal",
+        "params": {
+          "summary": "synthetic sell-proposal"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-1m"
+      }
+    ]
+  },
+  "mocks": {
+    "heartbeat": {
+      "GET heartbeat ok": {
+        "rawBody": "OK"
+      },
+      "GET heartbeat fail": {
+        "rawBody": "OK"
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "s1",
+      "jobs": [
+        "notify.deliver",
+        "notify.heartbeat"
+      ],
+      "mocks": {
+        "mailer": [
+          {
+            "outcome": "failed",
+            "detail": "535 synthetic bad credentials"
+          },
+          {
+            "outcome": "unknown",
+            "detail": "synthetic connection dropped"
+          },
+          {
+            "outcome": "failed",
+            "detail": "535 synthetic bad credentials"
+          }
+        ]
+      }
+    },
+    {
+      "name": "s2",
+      "clock": "~clock+1h",
+      "seed": {
+        "notifications": [
+          {
+            "event_key": "e4",
+            "level": "immediate",
+            "template": "trial-result",
+            "params": {
+              "summary": "synthetic trial-result"
+            },
+            "recipient": "owner",
+            "status": "pending",
+            "created_at": "~clock+59m"
+          }
+        ]
+      },
+      "jobs": [
+        "notify.deliver",
+        "notify.heartbeat"
+      ],
+      "mocks": {
+        "mailer": [
+          {
+            "outcome": "failed",
+            "detail": "535 synthetic bad credentials"
+          }
+        ]
+      }
+    },
+    {
+      "name": "restart",
+      "restart": true,
+      "clock": "~clock+2h",
+      "jobs": [
+        "foundation.self-check",
+        "notify.heartbeat"
+      ]
+    },
+    {
+      "name": "s4",
+      "clock": "~clock+3h",
+      "seed": {
+        "notifications": [
+          {
+            "event_key": "e5",
+            "level": "immediate",
+            "template": "redemption",
+            "params": {
+              "summary": "synthetic redemption"
+            },
+            "recipient": "owner",
+            "status": "pending",
+            "created_at": "~clock+179m"
+          }
+        ]
+      },
+      "jobs": [
+        "notify.deliver"
+      ],
+      "mocks": {
+        "mailer": [
+          {
+            "outcome": "sent",
+            "detail": "250 synthetic accepted"
+          }
+        ]
+      }
+    },
+    {
+      "name": "s5",
+      "clock": "~clock+4h",
+      "jobs": [
+        "foundation.self-check",
+        "notify.heartbeat"
+      ]
+    }
+  ]
+}

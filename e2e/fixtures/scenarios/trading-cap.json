@@ -1,0 +1,1156 @@
+{
+  "name": "trading-cap",
+  "label": "累计上限",
+  "module": "trading",
+  "clock": "2027-01-08T15:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ],
+    "decisions": [
+      {
+        "id": "@decision",
+        "decision_date": "2027-01-05",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "met",
+            "basis": "synthetic"
+          },
+          {
+            "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "met",
+            "basis": "synthetic"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "met",
+            "basis": "synthetic"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "met",
+            "basis": "synthetic"
+          }
+        ],
+        "condition_states": [],
+        "conclusion": "buy",
+        "tier": "confirm",
+        "tranche": 1,
+        "ratio": "0.40",
+        "valid_until": "2027-01-19",
+        "chase_cap": "3.45"
+      }
+    ],
+    "buy_rounds": [
+      {
+        "tier": "confirm",
+        "tranche": 1,
+        "opened_on": "2027-01-05",
+        "expires_on": "2027-01-19",
+        "status": "open",
+        "decision_id": "@decision",
+        "breakout": "3.00"
+      }
+    ],
+    "scan_receipts": [
+      {
+        "scanned_at": "~clock-10m",
+        "complete": true,
+        "latest_accession": "0001899123-27-000021",
+        "all_judged": true
+      }
+    ],
+    "trial_runs": [
+      {
+        "status": "passed",
+        "loss_usdc": "0"
+      }
+    ]
+  },
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/account/apiRestrictions": {
+        "body": {
+          "ipRestrict": true,
+          "enableReading": true,
+          "enableWithdrawals": false,
+          "enableInternalTransfer": false,
+          "permitsUniversalTransfer": false,
+          "enableMargin": false,
+          "enableFutures": false
+        }
+      },
+      "GET /sapi/v1/equity/market/exchangeInfo": {
+        "body": {
+          "symbols": [
+            {
+              "symbol": "BTDR",
+              "tradability": "BUY_SELL",
+              "stepSize": "1",
+              "minQty": "1",
+              "minNotional": "1"
+            }
+          ]
+        }
+      },
+      "GET /sapi/v1/equity/market/quote": {
+        "body": {
+          "symbol": "BTDR",
+          "bidPrice": "2.99",
+          "bidQty": "100",
+          "askPrice": "3.01",
+          "askQty": "100"
+        }
+      },
+      "POST /sapi/v1/asset/get-funding-asset": {
+        "body": [
+          {
+            "asset": "USDC",
+            "free": "1000.00",
+            "locked": "0",
+            "freeze": "0"
+          }
+        ]
+      },
+      "GET /sapi/v1/equity/corp-action/history": {
+        "body": {
+          "rows": []
+        }
+      },
+      "POST /sapi/v1/equity/order/place": {
+        "body": {
+          "status": "S",
+          "orderId": "o-1"
+        }
+      },
+      "GET /sapi/v1/equity/order/detail": {
+        "body": {
+          "orderId": "o-1",
+          "status": "FILLED",
+          "filledQty": "32",
+          "avgFilledPrice": "3.05",
+          "fee": "0.17"
+        }
+      },
+      "GET /sapi/v1/equity/trade/history": {
+        "body": {
+          "total": 1,
+          "rows": [
+            {
+              "executionId": "exec-1",
+              "qty": "32",
+              "price": "3.05"
+            }
+          ]
+        }
+      },
+      "POST /sapi/v1/equity/order/cancel": {
+        "body": {
+          "status": "S"
+        }
+      }
+    },
+    "market": {
+      "GET alpaca /v2/stocks/quotes/latest": {
+        "body": {
+          "quotes": {
+            "BTDR": {
+              "t": "~clock-30s",
+              "ap": 3.01,
+              "as": 1,
+              "bp": 2.99,
+              "bs": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "buy",
+      "jobs": [
+        "trading.recover",
+        "trading.buy"
+      ]
+    }
+  ],
+  "variants": {
+    "exact": {
+      "seed": {
+        "order_intents": [
+          {
+            "id": "@trial-buy",
+            "intent_key": "trial-buy",
+            "attempt": 1,
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "side": "BUY",
+            "purpose": "trial-buy",
+            "limit_price": "3.06",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@trial-sell",
+            "intent_key": "trial-sell",
+            "attempt": 1,
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "side": "SELL",
+            "purpose": "trial-sell",
+            "limit_price": "2.94",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.54"
+          },
+          {
+            "id": "@scout-1",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@scout-2",
+            "intent_key": "scout-2",
+            "attempt": 1,
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@upgrade",
+            "intent_key": "upgrade",
+            "attempt": 1,
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "130",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@confirm-1",
+            "intent_key": "confirm",
+            "attempt": 1,
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "124",
+            "status": "partial_canceled",
+            "fee": "0.89"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-trial-buy",
+            "order_intent_id": "@trial-buy",
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "quantity": "8",
+            "price": "3.00",
+            "filled_at": "2026-09-15T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-trial-sell",
+            "order_intent_id": "@trial-sell",
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "quantity": "8",
+            "price": "3.13",
+            "filled_at": "2026-09-16T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-1",
+            "order_intent_id": "@scout-1",
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-09-22T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-2",
+            "order_intent_id": "@scout-2",
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-10-27T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-upgrade",
+            "order_intent_id": "@upgrade",
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "quantity": "130",
+            "price": "3.05",
+            "filled_at": "2026-12-01T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-confirm-1",
+            "order_intent_id": "@confirm-1",
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "quantity": "93",
+            "price": "3.05",
+            "filled_at": "2027-01-06T15:30:00.000Z"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "122.920000",
+            "shares": "287"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "122.92",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "32",
+              "avgFilledPrice": "3.05",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-1",
+                  "qty": "32",
+                  "price": "3.05"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "one-cent-short": {
+      "seed": {
+        "order_intents": [
+          {
+            "id": "@trial-buy",
+            "intent_key": "trial-buy",
+            "attempt": 1,
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "side": "BUY",
+            "purpose": "trial-buy",
+            "limit_price": "3.06",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@trial-sell",
+            "intent_key": "trial-sell",
+            "attempt": 1,
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "side": "SELL",
+            "purpose": "trial-sell",
+            "limit_price": "2.94",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.54"
+          },
+          {
+            "id": "@scout-1",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@scout-2",
+            "intent_key": "scout-2",
+            "attempt": 1,
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@upgrade",
+            "intent_key": "upgrade",
+            "attempt": 1,
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "130",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@confirm-1",
+            "intent_key": "confirm",
+            "attempt": 1,
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "124",
+            "status": "partial_canceled",
+            "fee": "0.90"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-trial-buy",
+            "order_intent_id": "@trial-buy",
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "quantity": "8",
+            "price": "3.00",
+            "filled_at": "2026-09-15T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-trial-sell",
+            "order_intent_id": "@trial-sell",
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "quantity": "8",
+            "price": "3.13",
+            "filled_at": "2026-09-16T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-1",
+            "order_intent_id": "@scout-1",
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-09-22T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-2",
+            "order_intent_id": "@scout-2",
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-10-27T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-upgrade",
+            "order_intent_id": "@upgrade",
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "quantity": "130",
+            "price": "3.05",
+            "filled_at": "2026-12-01T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-confirm-1",
+            "order_intent_id": "@confirm-1",
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "quantity": "93",
+            "price": "3.05",
+            "filled_at": "2027-01-06T15:30:00.000Z"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "122.910000",
+            "shares": "287"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "122.91",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "31",
+              "avgFilledPrice": "3.05",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-1",
+                  "qty": "31",
+                  "price": "3.05"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "dust": {
+      "seed": {
+        "order_intents": [
+          {
+            "id": "@trial-buy",
+            "intent_key": "trial-buy",
+            "attempt": 1,
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "side": "BUY",
+            "purpose": "trial-buy",
+            "limit_price": "3.06",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@trial-sell",
+            "intent_key": "trial-sell",
+            "attempt": 1,
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "side": "SELL",
+            "purpose": "trial-sell",
+            "limit_price": "2.94",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.54"
+          },
+          {
+            "id": "@scout-1",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@scout-2",
+            "intent_key": "scout-2",
+            "attempt": 1,
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@upgrade",
+            "intent_key": "upgrade",
+            "attempt": 1,
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "130",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@confirm-1",
+            "intent_key": "confirm",
+            "attempt": 1,
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "124",
+            "status": "filled",
+            "fee": "1.71"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-trial-buy",
+            "order_intent_id": "@trial-buy",
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "quantity": "8",
+            "price": "3.00",
+            "filled_at": "2026-09-15T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-trial-sell",
+            "order_intent_id": "@trial-sell",
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "quantity": "8",
+            "price": "3.13",
+            "filled_at": "2026-09-16T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-1",
+            "order_intent_id": "@scout-1",
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-09-22T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-2",
+            "order_intent_id": "@scout-2",
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-10-27T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-upgrade",
+            "order_intent_id": "@upgrade",
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "quantity": "130",
+            "price": "3.05",
+            "filled_at": "2026-12-01T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-confirm-1",
+            "order_intent_id": "@confirm-1",
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "quantity": "124",
+            "price": "3.05",
+            "filled_at": "2027-01-06T15:30:00.000Z"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "27.550000",
+            "shares": "318"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "27.55",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "retry-fees": {
+      "seed": {
+        "order_intents": [
+          {
+            "id": "@trial-buy",
+            "intent_key": "trial-buy",
+            "attempt": 1,
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "side": "BUY",
+            "purpose": "trial-buy",
+            "limit_price": "3.06",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@trial-sell",
+            "intent_key": "trial-sell",
+            "attempt": 1,
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "side": "SELL",
+            "purpose": "trial-sell",
+            "limit_price": "2.94",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.54"
+          },
+          {
+            "id": "@scout-1",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@scout-2",
+            "intent_key": "scout-2",
+            "attempt": 1,
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@upgrade",
+            "intent_key": "upgrade",
+            "attempt": 1,
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "130",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@confirm-1",
+            "intent_key": "confirm",
+            "attempt": 1,
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "124",
+            "status": "partial_canceled",
+            "fee": "0.40"
+          },
+          {
+            "id": "@confirm-2",
+            "intent_key": "confirm",
+            "attempt": 2,
+            "client_order_id": "confirm-2-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "canceled",
+            "fee": "0.50"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-trial-buy",
+            "order_intent_id": "@trial-buy",
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "quantity": "8",
+            "price": "3.00",
+            "filled_at": "2026-09-15T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-trial-sell",
+            "order_intent_id": "@trial-sell",
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "quantity": "8",
+            "price": "3.13",
+            "filled_at": "2026-09-16T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-1",
+            "order_intent_id": "@scout-1",
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-09-22T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-2",
+            "order_intent_id": "@scout-2",
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-10-27T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-upgrade",
+            "order_intent_id": "@upgrade",
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "quantity": "130",
+            "price": "3.05",
+            "filled_at": "2026-12-01T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-confirm-1",
+            "order_intent_id": "@confirm-1",
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "quantity": "93",
+            "price": "3.05",
+            "filled_at": "2027-01-06T15:30:00.000Z"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "122.910000",
+            "shares": "287"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "122.91",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "31",
+              "avgFilledPrice": "3.05",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-1",
+                  "qty": "31",
+                  "price": "3.05"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "unsettled": {
+      "clock": "2027-01-08T16:00:00Z",
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "50.00",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "16",
+              "avgFilledPrice": "3.05",
+              "fee": "0.10"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-1",
+                  "qty": "16",
+                  "price": "3.05"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "seed": {
+        "sell_proposals": [
+          {
+            "id": "@sell-confirm",
+            "source": "manual",
+            "tier": "confirm",
+            "shares": "98",
+            "reason": "发起人主动卖出",
+            "reason_key": "manual",
+            "valid_until": "~clock+5h",
+            "status": "used"
+          }
+        ],
+        "order_intents": [
+          {
+            "id": "@confirm-1",
+            "intent_key": "confirm",
+            "attempt": 1,
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "130",
+            "status": "partial_canceled",
+            "fee": "1.10"
+          },
+          {
+            "id": "@confirm-sell",
+            "intent_key": "confirm-sell",
+            "attempt": 1,
+            "client_order_id": "confirm-sell-1-000000000000000000000",
+            "side": "SELL",
+            "purpose": "sell",
+            "limit_price": "3.00",
+            "quantity": "98",
+            "status": "filled",
+            "fee": "0.86",
+            "proposal_id": "@sell-confirm"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-confirm-1",
+            "order_intent_id": "@confirm-1",
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "quantity": "98",
+            "price": "3.05",
+            "filled_at": "2027-01-07T15:30:00.000Z"
+          },
+          {
+            "execution_id": "exec-confirm-sell",
+            "order_intent_id": "@confirm-sell",
+            "client_order_id": "confirm-sell-1-000000000000000000000",
+            "quantity": "98",
+            "price": "3.07",
+            "filled_at": "2027-01-08T15:10:00.000Z"
+          }
+        ],
+        "account_snapshots": [
+          {
+            "taken_at": "~clock-5m",
+            "usdc_free": "50.00",
+            "usdc_pending": "300.00",
+            "source": "api"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "350.000000",
+            "shares": "0"
+          }
+        ]
+      }
+    },
+    "below-min-notional": {
+      "seed": {
+        "order_intents": [
+          {
+            "id": "@trial-buy",
+            "intent_key": "trial-buy",
+            "attempt": 1,
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "side": "BUY",
+            "purpose": "trial-buy",
+            "limit_price": "3.06",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@trial-sell",
+            "intent_key": "trial-sell",
+            "attempt": 1,
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "side": "SELL",
+            "purpose": "trial-sell",
+            "limit_price": "2.94",
+            "quantity": "8",
+            "status": "filled",
+            "fee": "0.54"
+          },
+          {
+            "id": "@scout-1",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@scout-2",
+            "intent_key": "scout-2",
+            "attempt": 1,
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          },
+          {
+            "id": "@upgrade",
+            "intent_key": "upgrade",
+            "attempt": 1,
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "130",
+            "status": "filled",
+            "fee": "0.50"
+          },
+          {
+            "id": "@confirm-1",
+            "intent_key": "confirm",
+            "attempt": 1,
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "124",
+            "status": "partial_canceled",
+            "fee": "0.89"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-trial-buy",
+            "order_intent_id": "@trial-buy",
+            "client_order_id": "trial-buy-1-000000000000000000000000",
+            "quantity": "8",
+            "price": "3.00",
+            "filled_at": "2026-09-15T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-trial-sell",
+            "order_intent_id": "@trial-sell",
+            "client_order_id": "trial-sell-1-00000000000000000000000",
+            "quantity": "8",
+            "price": "3.13",
+            "filled_at": "2026-09-16T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-1",
+            "order_intent_id": "@scout-1",
+            "client_order_id": "scout-1-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-09-22T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-scout-2",
+            "order_intent_id": "@scout-2",
+            "client_order_id": "scout-2-1-00000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2026-10-27T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-upgrade",
+            "order_intent_id": "@upgrade",
+            "client_order_id": "upgrade-1-00000000000000000000000000",
+            "quantity": "130",
+            "price": "3.05",
+            "filled_at": "2026-12-01T15:00:00.000Z"
+          },
+          {
+            "execution_id": "exec-confirm-1",
+            "order_intent_id": "@confirm-1",
+            "client_order_id": "confirm-1-00000000000000000000000000",
+            "quantity": "93",
+            "price": "3.05",
+            "filled_at": "2027-01-06T15:30:00.000Z"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "122.920000",
+            "shares": "287"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "122.92",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "32",
+              "avgFilledPrice": "3.05",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-1",
+                  "qty": "32",
+                  "price": "3.05"
+                }
+              ]
+            }
+          },
+          "GET /sapi/v1/equity/market/exchangeInfo": {
+            "body": {
+              "symbols": [
+                {
+                  "symbol": "BTDR",
+                  "tradability": "BUY_SELL",
+                  "stepSize": "1",
+                  "minQty": "1",
+                  "minNotional": "100"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

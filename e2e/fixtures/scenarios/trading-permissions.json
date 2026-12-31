@@ -1,0 +1,281 @@
+{
+  "name": "trading-permissions",
+  "label": "密钥权限",
+  "module": "trading",
+  "clock": "2027-01-06T15:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ],
+    "decisions": [
+      {
+        "id": "@decision",
+        "decision_date": "2027-01-05",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "met",
+            "basis": "0001899123-27-000021"
+          }
+        ],
+        "condition_states": [],
+        "conclusion": "buy",
+        "tier": "scout-1",
+        "tranche": 1,
+        "ratio": "0.10",
+        "valid_until": "2027-01-19",
+        "chase_cap": "3.77"
+      }
+    ],
+    "buy_rounds": [
+      {
+        "tier": "scout-1",
+        "tranche": 1,
+        "opened_on": "2027-01-05",
+        "expires_on": "2027-01-19",
+        "status": "open",
+        "decision_id": "@decision",
+        "event_close": "2.90"
+      }
+    ],
+    "scan_receipts": [
+      {
+        "scanned_at": "~clock-10m",
+        "complete": true,
+        "latest_accession": "0001899123-27-000021",
+        "all_judged": true
+      }
+    ],
+    "trial_runs": [
+      {
+        "status": "passed",
+        "loss_usdc": "0"
+      }
+    ],
+    "holder_ledger": [
+      {
+        "holder": "owner",
+        "available": "1000.000000",
+        "shares": "0"
+      }
+    ]
+  },
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/account/apiRestrictions": {
+        "body": {
+          "ipRestrict": true,
+          "enableReading": true,
+          "enableWithdrawals": false,
+          "enableInternalTransfer": false,
+          "permitsUniversalTransfer": false,
+          "enableMargin": false,
+          "enableFutures": false
+        }
+      },
+      "GET /sapi/v1/equity/market/exchangeInfo": {
+        "body": {
+          "symbols": [
+            {
+              "symbol": "BTDR",
+              "tradability": "BUY_SELL",
+              "stepSize": "1",
+              "minQty": "1",
+              "minNotional": "1"
+            }
+          ]
+        }
+      },
+      "GET /sapi/v1/equity/market/quote": {
+        "body": {
+          "symbol": "BTDR",
+          "bidPrice": "2.99",
+          "bidQty": "100",
+          "askPrice": "3.01",
+          "askQty": "100"
+        }
+      },
+      "POST /sapi/v1/asset/get-funding-asset": {
+        "body": [
+          {
+            "asset": "USDC",
+            "free": "1000.00",
+            "locked": "0",
+            "freeze": "0"
+          }
+        ]
+      },
+      "GET /sapi/v1/equity/corp-action/history": {
+        "body": {
+          "rows": []
+        }
+      },
+      "POST /sapi/v1/equity/order/place": {
+        "body": {
+          "status": "S",
+          "orderId": "o-1"
+        }
+      },
+      "GET /sapi/v1/equity/order/detail": {
+        "body": {
+          "orderId": "o-1",
+          "status": "FILLED",
+          "filledQty": "32",
+          "avgFilledPrice": "3.05",
+          "fee": "0.17"
+        }
+      },
+      "GET /sapi/v1/equity/trade/history": {
+        "body": {
+          "total": 1,
+          "rows": [
+            {
+              "executionId": "exec-1",
+              "qty": "32",
+              "price": "3.05"
+            }
+          ]
+        }
+      },
+      "POST /sapi/v1/equity/order/cancel": {
+        "body": {
+          "status": "S"
+        }
+      }
+    },
+    "market": {
+      "GET alpaca /v2/stocks/quotes/latest": {
+        "body": {
+          "quotes": {
+            "BTDR": {
+              "t": "~clock-30s",
+              "ap": 3.01,
+              "as": 1,
+              "bp": 2.99,
+              "bs": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "buy",
+      "jobs": [
+        "trading.recover",
+        "trading.buy"
+      ]
+    }
+  ],
+  "variants": {
+    "no-ip": {
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/account/apiRestrictions": {
+            "body": {
+              "ipRestrict": false,
+              "enableReading": true,
+              "enableWithdrawals": false,
+              "enableInternalTransfer": false,
+              "permitsUniversalTransfer": false,
+              "enableMargin": false,
+              "enableFutures": false
+            }
+          }
+        }
+      }
+    },
+    "withdrawals": {
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/account/apiRestrictions": {
+            "body": {
+              "ipRestrict": true,
+              "enableReading": true,
+              "enableWithdrawals": true,
+              "enableInternalTransfer": false,
+              "permitsUniversalTransfer": false,
+              "enableMargin": false,
+              "enableFutures": false
+            }
+          }
+        }
+      }
+    },
+    "internal-transfer": {
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/account/apiRestrictions": {
+            "body": {
+              "ipRestrict": true,
+              "enableReading": true,
+              "enableWithdrawals": false,
+              "enableInternalTransfer": true,
+              "permitsUniversalTransfer": false,
+              "enableMargin": false,
+              "enableFutures": false
+            }
+          }
+        }
+      }
+    },
+    "universal-transfer": {
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/account/apiRestrictions": {
+            "body": {
+              "ipRestrict": true,
+              "enableReading": true,
+              "enableWithdrawals": false,
+              "enableInternalTransfer": false,
+              "permitsUniversalTransfer": true,
+              "enableMargin": false,
+              "enableFutures": false
+            }
+          }
+        }
+      }
+    },
+    "margin": {
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/account/apiRestrictions": {
+            "body": {
+              "ipRestrict": true,
+              "enableReading": true,
+              "enableWithdrawals": false,
+              "enableInternalTransfer": false,
+              "permitsUniversalTransfer": false,
+              "enableMargin": true,
+              "enableFutures": false
+            }
+          }
+        }
+      }
+    },
+    "futures": {
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/account/apiRestrictions": {
+            "body": {
+              "ipRestrict": true,
+              "enableReading": true,
+              "enableWithdrawals": false,
+              "enableInternalTransfer": false,
+              "permitsUniversalTransfer": false,
+              "enableMargin": false,
+              "enableFutures": true
+            }
+          }
+        }
+      }
+    }
+  }
+}

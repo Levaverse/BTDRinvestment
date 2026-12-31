@@ -1,0 +1,39 @@
+{
+  "name": "market-sample",
+  "label": "行情样板",
+  "extends": "foundation-mocks",
+  "module": "foundation",
+  "data": {
+    "start": "2027-01-04"
+  },
+  "steps": [
+    {
+      "name": "normal",
+      "jobs": [
+        "foundation.market-sample"
+      ]
+    },
+    {
+      "name": "bad-shape",
+      "jobs": [
+        "foundation.market-sample"
+      ],
+      "mocks": {
+        "market": {
+          "GET alpaca /v2/stocks/bars": {
+            "body": {
+              "bars": [
+                {
+                  "t": "2027-01-05T05:00:00Z",
+                  "c": 3.01
+                }
+              ],
+              "symbol": "BTDR",
+              "next_page_token": null
+            }
+          }
+        }
+      }
+    }
+  ]
+}

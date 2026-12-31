@@ -1,0 +1,1115 @@
+{
+  "name": "trading-sell-denied",
+  "label": "卖出被拒",
+  "module": "trading",
+  "clock": "2027-01-06T15:00:00Z",
+  "seed": {},
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/account/apiRestrictions": {
+        "body": {
+          "ipRestrict": true,
+          "enableReading": true,
+          "enableWithdrawals": false,
+          "enableInternalTransfer": false,
+          "permitsUniversalTransfer": false,
+          "enableMargin": false,
+          "enableFutures": false
+        }
+      },
+      "GET /sapi/v1/equity/market/exchangeInfo": {
+        "body": {
+          "symbols": [
+            {
+              "symbol": "BTDR",
+              "tradability": "BUY_SELL",
+              "stepSize": "1",
+              "minQty": "1",
+              "minNotional": "1"
+            }
+          ]
+        }
+      },
+      "GET /sapi/v1/equity/market/quote": {
+        "body": {
+          "symbol": "BTDR",
+          "bidPrice": "2.99",
+          "bidQty": "100",
+          "askPrice": "3.01",
+          "askQty": "100"
+        }
+      },
+      "POST /sapi/v1/asset/get-funding-asset": {
+        "body": [
+          {
+            "asset": "USDC",
+            "free": "902.23",
+            "locked": "0",
+            "freeze": "0"
+          }
+        ]
+      },
+      "GET /sapi/v1/equity/corp-action/history": {
+        "body": {
+          "rows": []
+        }
+      },
+      "POST /sapi/v1/equity/order/place": {
+        "body": {
+          "status": "S",
+          "orderId": "o-1"
+        }
+      },
+      "GET /sapi/v1/equity/order/detail": {
+        "body": {
+          "orderId": "o-1",
+          "status": "FILLED",
+          "filledQty": "32",
+          "avgFilledPrice": "2.98",
+          "fee": "0.17"
+        }
+      },
+      "GET /sapi/v1/equity/trade/history": {
+        "body": {
+          "total": 1,
+          "rows": [
+            {
+              "executionId": "exec-sell",
+              "qty": "32",
+              "price": "2.98"
+            }
+          ]
+        }
+      },
+      "POST /sapi/v1/equity/order/cancel": {
+        "body": {
+          "status": "S"
+        }
+      }
+    },
+    "market": {
+      "GET alpaca /v2/stocks/quotes/latest": {
+        "body": {
+          "quotes": {
+            "BTDR": {
+              "t": "~clock-30s",
+              "ap": 3.01,
+              "as": 1,
+              "bp": 2.99,
+              "bs": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "sell",
+      "jobs": [
+        "trading.recover",
+        "trading.sell"
+      ]
+    }
+  ],
+  "variants": {
+    "no-confirmation": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "@decision",
+            "decision_date": "2027-01-05",
+            "rule_version": "rules.v1",
+            "results": [
+              {
+                "tier": "scout-1",
+                "key": "phase1-delivered",
+                "state": "met",
+                "basis": "0001899123-27-000021"
+              }
+            ],
+            "condition_states": [],
+            "conclusion": "buy",
+            "tier": "scout-1",
+            "tranche": 1,
+            "ratio": "0.10",
+            "valid_until": "2027-01-19",
+            "chase_cap": "3.77"
+          }
+        ],
+        "buy_rounds": [
+          {
+            "tier": "scout-1",
+            "tranche": 1,
+            "opened_on": "2027-01-05",
+            "expires_on": "2027-01-19",
+            "status": "open",
+            "decision_id": "@decision",
+            "event_close": "2.90"
+          }
+        ],
+        "scan_receipts": [
+          {
+            "scanned_at": "~clock-10m",
+            "complete": true,
+            "latest_accession": "0001899123-27-000021",
+            "all_judged": true
+          }
+        ],
+        "trial_runs": [
+          {
+            "status": "passed",
+            "loss_usdc": "0"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "902.230000",
+            "shares": "32"
+          }
+        ],
+        "order_intents": [
+          {
+            "id": "@o-buy",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-1",
+            "order_intent_id": "@o-buy",
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2027-01-05T15:30:00.000Z"
+          }
+        ],
+        "sell_proposals": [
+          {
+            "id": "@proposal",
+            "source": "rules",
+            "tier": "scout-1",
+            "shares": "32",
+            "reason": "R4",
+            "reason_key": "R4:x",
+            "price_floor": "2.94",
+            "valid_until": "~clock+6h",
+            "status": "open"
+          }
+        ]
+      }
+    },
+    "expired": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "@decision",
+            "decision_date": "2027-01-05",
+            "rule_version": "rules.v1",
+            "results": [
+              {
+                "tier": "scout-1",
+                "key": "phase1-delivered",
+                "state": "met",
+                "basis": "0001899123-27-000021"
+              }
+            ],
+            "condition_states": [],
+            "conclusion": "buy",
+            "tier": "scout-1",
+            "tranche": 1,
+            "ratio": "0.10",
+            "valid_until": "2027-01-19",
+            "chase_cap": "3.77"
+          }
+        ],
+        "buy_rounds": [
+          {
+            "tier": "scout-1",
+            "tranche": 1,
+            "opened_on": "2027-01-05",
+            "expires_on": "2027-01-19",
+            "status": "open",
+            "decision_id": "@decision",
+            "event_close": "2.90"
+          }
+        ],
+        "scan_receipts": [
+          {
+            "scanned_at": "~clock-10m",
+            "complete": true,
+            "latest_accession": "0001899123-27-000021",
+            "all_judged": true
+          }
+        ],
+        "trial_runs": [
+          {
+            "status": "passed",
+            "loss_usdc": "0"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "902.230000",
+            "shares": "32"
+          }
+        ],
+        "order_intents": [
+          {
+            "id": "@o-buy",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-1",
+            "order_intent_id": "@o-buy",
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2027-01-05T15:30:00.000Z"
+          }
+        ],
+        "sell_proposals": [
+          {
+            "id": "@proposal",
+            "source": "rules",
+            "tier": "scout-1",
+            "shares": "32",
+            "reason": "R4",
+            "reason_key": "R4:x",
+            "price_floor": "2.94",
+            "confirmed_price": "3.00",
+            "valid_until": "~clock+6h",
+            "status": "confirmed"
+          }
+        ],
+        "commands": [
+          {
+            "id": "@sell-command",
+            "kind": "sell",
+            "target": "@proposal",
+            "payload": {
+              "proposalId": "@proposal",
+              "shares": "32",
+              "priceFloor": "2.94",
+              "confirmedPrice": "3.00",
+              "expiresAt": "~clock-1m"
+            },
+            "submitted_at": "~clock-20m",
+            "verify_status": "verified",
+            "verified_at": "~clock-15m"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "32",
+              "avgFilledPrice": "2.98",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-sell",
+                  "qty": "32",
+                  "price": "2.98"
+                }
+              ]
+            }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "902.23",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/market/quote": {
+            "body": {
+              "symbol": "BTDR",
+              "bidPrice": "2.99",
+              "bidQty": "100",
+              "askPrice": "3.01",
+              "askQty": "100"
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock-30s",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "used": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "@decision",
+            "decision_date": "2027-01-05",
+            "rule_version": "rules.v1",
+            "results": [
+              {
+                "tier": "scout-1",
+                "key": "phase1-delivered",
+                "state": "met",
+                "basis": "0001899123-27-000021"
+              }
+            ],
+            "condition_states": [],
+            "conclusion": "buy",
+            "tier": "scout-1",
+            "tranche": 1,
+            "ratio": "0.10",
+            "valid_until": "2027-01-19",
+            "chase_cap": "3.77"
+          }
+        ],
+        "buy_rounds": [
+          {
+            "tier": "scout-1",
+            "tranche": 1,
+            "opened_on": "2027-01-05",
+            "expires_on": "2027-01-19",
+            "status": "open",
+            "decision_id": "@decision",
+            "event_close": "2.90"
+          }
+        ],
+        "scan_receipts": [
+          {
+            "scanned_at": "~clock-10m",
+            "complete": true,
+            "latest_accession": "0001899123-27-000021",
+            "all_judged": true
+          }
+        ],
+        "trial_runs": [
+          {
+            "status": "passed",
+            "loss_usdc": "0"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "902.230000",
+            "shares": "32"
+          }
+        ],
+        "order_intents": [
+          {
+            "id": "@o-buy",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-1",
+            "order_intent_id": "@o-buy",
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2027-01-05T15:30:00.000Z"
+          }
+        ],
+        "sell_proposals": [
+          {
+            "id": "@proposal",
+            "source": "rules",
+            "tier": "scout-1",
+            "shares": "32",
+            "reason": "R4",
+            "reason_key": "R4:x",
+            "price_floor": "2.94",
+            "confirmed_price": "3.00",
+            "valid_until": "~clock+6h",
+            "status": "used"
+          }
+        ],
+        "commands": [
+          {
+            "id": "@sell-command",
+            "kind": "sell",
+            "target": "@proposal",
+            "payload": {
+              "proposalId": "@proposal",
+              "shares": "32",
+              "priceFloor": "2.94",
+              "confirmedPrice": "3.00",
+              "expiresAt": "~clock+6h"
+            },
+            "submitted_at": "~clock-20m",
+            "verify_status": "verified",
+            "verified_at": "~clock-15m",
+            "exec_status": "done"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "32",
+              "avgFilledPrice": "2.98",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-sell",
+                  "qty": "32",
+                  "price": "2.98"
+                }
+              ]
+            }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "902.23",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/market/quote": {
+            "body": {
+              "symbol": "BTDR",
+              "bidPrice": "2.99",
+              "bidQty": "100",
+              "askPrice": "3.01",
+              "askQty": "100"
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock-30s",
+                  "ap": 3.01,
+                  "as": 1,
+                  "bp": 2.99,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "at-98": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "@decision",
+            "decision_date": "2027-01-05",
+            "rule_version": "rules.v1",
+            "results": [
+              {
+                "tier": "scout-1",
+                "key": "phase1-delivered",
+                "state": "met",
+                "basis": "0001899123-27-000021"
+              }
+            ],
+            "condition_states": [],
+            "conclusion": "buy",
+            "tier": "scout-1",
+            "tranche": 1,
+            "ratio": "0.10",
+            "valid_until": "2027-01-19",
+            "chase_cap": "3.77"
+          }
+        ],
+        "buy_rounds": [
+          {
+            "tier": "scout-1",
+            "tranche": 1,
+            "opened_on": "2027-01-05",
+            "expires_on": "2027-01-19",
+            "status": "open",
+            "decision_id": "@decision",
+            "event_close": "2.90"
+          }
+        ],
+        "scan_receipts": [
+          {
+            "scanned_at": "~clock-10m",
+            "complete": true,
+            "latest_accession": "0001899123-27-000021",
+            "all_judged": true
+          }
+        ],
+        "trial_runs": [
+          {
+            "status": "passed",
+            "loss_usdc": "0"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "902.230000",
+            "shares": "32"
+          }
+        ],
+        "order_intents": [
+          {
+            "id": "@o-buy",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-1",
+            "order_intent_id": "@o-buy",
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2027-01-05T15:30:00.000Z"
+          }
+        ],
+        "sell_proposals": [
+          {
+            "id": "@proposal",
+            "source": "rules",
+            "tier": "scout-1",
+            "shares": "32",
+            "reason": "R4",
+            "reason_key": "R4:x",
+            "price_floor": "2.94",
+            "confirmed_price": "3.00",
+            "valid_until": "~clock+6h",
+            "status": "confirmed"
+          }
+        ],
+        "commands": [
+          {
+            "id": "@sell-command",
+            "kind": "sell",
+            "target": "@proposal",
+            "payload": {
+              "proposalId": "@proposal",
+              "shares": "32",
+              "priceFloor": "2.94",
+              "confirmedPrice": "3.00",
+              "expiresAt": "~clock+6h"
+            },
+            "submitted_at": "~clock-20m",
+            "verify_status": "verified",
+            "verified_at": "~clock-15m"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "32",
+              "avgFilledPrice": "2.98",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-sell",
+                  "qty": "32",
+                  "price": "2.98"
+                }
+              ]
+            }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "902.23",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/market/quote": {
+            "body": {
+              "symbol": "BTDR",
+              "bidPrice": "2.93",
+              "bidQty": "100",
+              "askPrice": "2.95",
+              "askQty": "100"
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock-30s",
+                  "ap": 2.95,
+                  "as": 1,
+                  "bp": 2.93,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "below-98": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "@decision",
+            "decision_date": "2027-01-05",
+            "rule_version": "rules.v1",
+            "results": [
+              {
+                "tier": "scout-1",
+                "key": "phase1-delivered",
+                "state": "met",
+                "basis": "0001899123-27-000021"
+              }
+            ],
+            "condition_states": [],
+            "conclusion": "buy",
+            "tier": "scout-1",
+            "tranche": 1,
+            "ratio": "0.10",
+            "valid_until": "2027-01-19",
+            "chase_cap": "3.77"
+          }
+        ],
+        "buy_rounds": [
+          {
+            "tier": "scout-1",
+            "tranche": 1,
+            "opened_on": "2027-01-05",
+            "expires_on": "2027-01-19",
+            "status": "open",
+            "decision_id": "@decision",
+            "event_close": "2.90"
+          }
+        ],
+        "scan_receipts": [
+          {
+            "scanned_at": "~clock-10m",
+            "complete": true,
+            "latest_accession": "0001899123-27-000021",
+            "all_judged": true
+          }
+        ],
+        "trial_runs": [
+          {
+            "status": "passed",
+            "loss_usdc": "0"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "902.230000",
+            "shares": "32"
+          }
+        ],
+        "order_intents": [
+          {
+            "id": "@o-buy",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-1",
+            "order_intent_id": "@o-buy",
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2027-01-05T15:30:00.000Z"
+          }
+        ],
+        "sell_proposals": [
+          {
+            "id": "@proposal",
+            "source": "rules",
+            "tier": "scout-1",
+            "shares": "32",
+            "reason": "R4",
+            "reason_key": "R4:x",
+            "price_floor": "2.94",
+            "confirmed_price": "3.00",
+            "valid_until": "~clock+6h",
+            "status": "confirmed"
+          }
+        ],
+        "commands": [
+          {
+            "id": "@sell-command",
+            "kind": "sell",
+            "target": "@proposal",
+            "payload": {
+              "proposalId": "@proposal",
+              "shares": "32",
+              "priceFloor": "2.94",
+              "confirmedPrice": "3.00",
+              "expiresAt": "~clock+6h"
+            },
+            "submitted_at": "~clock-20m",
+            "verify_status": "verified",
+            "verified_at": "~clock-15m"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "32",
+              "avgFilledPrice": "2.98",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-sell",
+                  "qty": "32",
+                  "price": "2.98"
+                }
+              ]
+            }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "902.23",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/market/quote": {
+            "body": {
+              "symbol": "BTDR",
+              "bidPrice": "2.92",
+              "bidQty": "100",
+              "askPrice": "2.94",
+              "askQty": "100"
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock-30s",
+                  "ap": 2.94,
+                  "as": 1,
+                  "bp": 2.92,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "price-up": {
+      "seed": {
+        "system_state": [
+          {
+            "mode": "live",
+            "pause_level": "none",
+            "updated_by": "fixture"
+          }
+        ],
+        "decisions": [
+          {
+            "id": "@decision",
+            "decision_date": "2027-01-05",
+            "rule_version": "rules.v1",
+            "results": [
+              {
+                "tier": "scout-1",
+                "key": "phase1-delivered",
+                "state": "met",
+                "basis": "0001899123-27-000021"
+              }
+            ],
+            "condition_states": [],
+            "conclusion": "buy",
+            "tier": "scout-1",
+            "tranche": 1,
+            "ratio": "0.10",
+            "valid_until": "2027-01-19",
+            "chase_cap": "3.77"
+          }
+        ],
+        "buy_rounds": [
+          {
+            "tier": "scout-1",
+            "tranche": 1,
+            "opened_on": "2027-01-05",
+            "expires_on": "2027-01-19",
+            "status": "open",
+            "decision_id": "@decision",
+            "event_close": "2.90"
+          }
+        ],
+        "scan_receipts": [
+          {
+            "scanned_at": "~clock-10m",
+            "complete": true,
+            "latest_accession": "0001899123-27-000021",
+            "all_judged": true
+          }
+        ],
+        "trial_runs": [
+          {
+            "status": "passed",
+            "loss_usdc": "0"
+          }
+        ],
+        "holder_ledger": [
+          {
+            "holder": "owner",
+            "available": "902.230000",
+            "shares": "32"
+          }
+        ],
+        "order_intents": [
+          {
+            "id": "@o-buy",
+            "intent_key": "scout-1",
+            "attempt": 1,
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "side": "BUY",
+            "purpose": "buy",
+            "limit_price": "3.06",
+            "quantity": "32",
+            "status": "filled",
+            "fee": "0.17"
+          }
+        ],
+        "fills": [
+          {
+            "execution_id": "exec-1",
+            "order_intent_id": "@o-buy",
+            "client_order_id": "scout-1-1-0000000000000000000000000",
+            "quantity": "32",
+            "price": "3.05",
+            "filled_at": "2027-01-05T15:30:00.000Z"
+          }
+        ],
+        "sell_proposals": [
+          {
+            "id": "@proposal",
+            "source": "rules",
+            "tier": "scout-1",
+            "shares": "32",
+            "reason": "R4",
+            "reason_key": "R4:x",
+            "price_floor": "2.94",
+            "confirmed_price": "3.00",
+            "valid_until": "~clock+6h",
+            "status": "confirmed"
+          }
+        ],
+        "commands": [
+          {
+            "id": "@sell-command",
+            "kind": "sell",
+            "target": "@proposal",
+            "payload": {
+              "proposalId": "@proposal",
+              "shares": "32",
+              "priceFloor": "2.94",
+              "confirmedPrice": "3.00",
+              "expiresAt": "~clock+6h"
+            },
+            "submitted_at": "~clock-20m",
+            "verify_status": "verified",
+            "verified_at": "~clock-15m"
+          }
+        ]
+      },
+      "mocks": {
+        "exchange": {
+          "GET /sapi/v1/equity/order/detail": {
+            "body": {
+              "orderId": "o-1",
+              "status": "FILLED",
+              "filledQty": "32",
+              "avgFilledPrice": "3.19",
+              "fee": "0.17"
+            }
+          },
+          "GET /sapi/v1/equity/trade/history": {
+            "body": {
+              "total": 1,
+              "rows": [
+                {
+                  "executionId": "exec-sell",
+                  "qty": "32",
+                  "price": "3.19"
+                }
+              ]
+            }
+          },
+          "POST /sapi/v1/asset/get-funding-asset": {
+            "body": [
+              {
+                "asset": "USDC",
+                "free": "902.23",
+                "locked": "0",
+                "freeze": "0"
+              }
+            ]
+          },
+          "GET /sapi/v1/equity/market/quote": {
+            "body": {
+              "symbol": "BTDR",
+              "bidPrice": "3.19",
+              "bidQty": "100",
+              "askPrice": "3.21",
+              "askQty": "100"
+            }
+          }
+        },
+        "market": {
+          "GET alpaca /v2/stocks/quotes/latest": {
+            "body": {
+              "quotes": {
+                "BTDR": {
+                  "t": "~clock-30s",
+                  "ap": 3.21,
+                  "as": 1,
+                  "bp": 3.19,
+                  "bs": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

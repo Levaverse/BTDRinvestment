@@ -1,0 +1,476 @@
+{
+  "name": "notify-monthly-shares",
+  "label": "月报核对股数",
+  "module": "notify",
+  "clock": "2027-02-01T14:00:00Z",
+  "seed": {
+    "order_intents": [
+      {
+        "id": "@order",
+        "intent_key": "scout-1",
+        "attempt": 1,
+        "client_order_id": "scout-1-1-0000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "32",
+        "status": "filled",
+        "fee": "0.17"
+      }
+    ],
+    "fills": [
+      {
+        "execution_id": "exec-1",
+        "order_intent_id": "@order",
+        "client_order_id": "scout-1-1",
+        "quantity": "32",
+        "price": "3.05",
+        "filled_at": "2027-01-06T15:00:00.000Z"
+      }
+    ],
+    "decisions": [
+      {
+        "id": "@decision-0",
+        "decision_date": "2027-01-04",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet",
+            "basis": "synthetic reason for phase1-delivered"
+          },
+          {
+            "tier": "scout-1",
+            "key": "financing-rate",
+            "state": "unmet",
+            "basis": "synthetic reason for financing-rate"
+          },
+          {
+            "tier": "scout-1",
+            "key": "no-large-low-offering",
+            "state": "unmet",
+            "basis": "synthetic reason for no-large-low-offering"
+          },
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "unmet",
+            "basis": "synthetic reason for rent-collected"
+          },
+          {
+            "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "unmet",
+            "basis": "synthetic reason for ai-cloud-margin-2q"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "unmet",
+            "basis": "synthetic reason for operating-cash-improved"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unmet",
+            "basis": "synthetic reason for trend-confirmed"
+          },
+          {
+            "tier": "upgrade",
+            "key": "current-ratio",
+            "state": "unmet",
+            "basis": "synthetic reason for current-ratio"
+          },
+          {
+            "tier": "upgrade",
+            "key": "share-growth",
+            "state": "unmet",
+            "basis": "synthetic reason for share-growth"
+          },
+          {
+            "tier": "upgrade",
+            "key": "cash-runway",
+            "state": "unmet",
+            "basis": "synthetic reason for cash-runway"
+          },
+          {
+            "tier": "upgrade",
+            "key": "revenue-or-margin",
+            "state": "unmet",
+            "basis": "synthetic reason for revenue-or-margin"
+          },
+          {
+            "tier": "upgrade",
+            "key": "trend-confirmed",
+            "state": "unmet",
+            "basis": "synthetic reason for trend-confirmed"
+          }
+        ],
+        "condition_states": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet"
+          },
+          {
+            "tier": "scout-1",
+            "key": "financing-rate",
+            "state": "unmet"
+          },
+          {
+            "tier": "scout-1",
+            "key": "no-large-low-offering",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "current-ratio",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "share-growth",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "cash-runway",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "revenue-or-margin",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "trend-confirmed",
+            "state": "unmet"
+          }
+        ],
+        "conclusion": "no-buy"
+      },
+      {
+        "id": "@decision-1",
+        "decision_date": "2027-01-15",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet",
+            "basis": "synthetic reason for phase1-delivered"
+          },
+          {
+            "tier": "scout-1",
+            "key": "financing-rate",
+            "state": "unmet",
+            "basis": "synthetic reason for financing-rate"
+          },
+          {
+            "tier": "scout-1",
+            "key": "no-large-low-offering",
+            "state": "unmet",
+            "basis": "synthetic reason for no-large-low-offering"
+          },
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "unmet",
+            "basis": "synthetic reason for rent-collected"
+          },
+          {
+            "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "unmet",
+            "basis": "synthetic reason for ai-cloud-margin-2q"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "unmet",
+            "basis": "synthetic reason for operating-cash-improved"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unmet",
+            "basis": "synthetic reason for trend-confirmed"
+          },
+          {
+            "tier": "upgrade",
+            "key": "current-ratio",
+            "state": "unmet",
+            "basis": "synthetic reason for current-ratio"
+          },
+          {
+            "tier": "upgrade",
+            "key": "share-growth",
+            "state": "unmet",
+            "basis": "synthetic reason for share-growth"
+          },
+          {
+            "tier": "upgrade",
+            "key": "cash-runway",
+            "state": "unmet",
+            "basis": "synthetic reason for cash-runway"
+          },
+          {
+            "tier": "upgrade",
+            "key": "revenue-or-margin",
+            "state": "unmet",
+            "basis": "synthetic reason for revenue-or-margin"
+          },
+          {
+            "tier": "upgrade",
+            "key": "trend-confirmed",
+            "state": "unmet",
+            "basis": "synthetic reason for trend-confirmed"
+          }
+        ],
+        "condition_states": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet"
+          },
+          {
+            "tier": "scout-1",
+            "key": "financing-rate",
+            "state": "unmet"
+          },
+          {
+            "tier": "scout-1",
+            "key": "no-large-low-offering",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "current-ratio",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "share-growth",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "cash-runway",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "revenue-or-margin",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "trend-confirmed",
+            "state": "unmet"
+          }
+        ],
+        "conclusion": "no-buy"
+      },
+      {
+        "id": "@decision-2",
+        "decision_date": "2027-01-29",
+        "rule_version": "rules.v1",
+        "results": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet",
+            "basis": "synthetic reason for phase1-delivered"
+          },
+          {
+            "tier": "scout-1",
+            "key": "financing-rate",
+            "state": "unmet",
+            "basis": "synthetic reason for financing-rate"
+          },
+          {
+            "tier": "scout-1",
+            "key": "no-large-low-offering",
+            "state": "unmet",
+            "basis": "synthetic reason for no-large-low-offering"
+          },
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "unmet",
+            "basis": "synthetic reason for rent-collected"
+          },
+          {
+            "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "unmet",
+            "basis": "synthetic reason for ai-cloud-margin-2q"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "unmet",
+            "basis": "synthetic reason for operating-cash-improved"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unmet",
+            "basis": "synthetic reason for trend-confirmed"
+          },
+          {
+            "tier": "upgrade",
+            "key": "current-ratio",
+            "state": "unmet",
+            "basis": "synthetic reason for current-ratio"
+          },
+          {
+            "tier": "upgrade",
+            "key": "share-growth",
+            "state": "unmet",
+            "basis": "synthetic reason for share-growth"
+          },
+          {
+            "tier": "upgrade",
+            "key": "cash-runway",
+            "state": "unmet",
+            "basis": "synthetic reason for cash-runway"
+          },
+          {
+            "tier": "upgrade",
+            "key": "revenue-or-margin",
+            "state": "unmet",
+            "basis": "synthetic reason for revenue-or-margin"
+          },
+          {
+            "tier": "upgrade",
+            "key": "trend-confirmed",
+            "state": "unmet",
+            "basis": "synthetic reason for trend-confirmed"
+          }
+        ],
+        "condition_states": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet"
+          },
+          {
+            "tier": "scout-1",
+            "key": "financing-rate",
+            "state": "unmet"
+          },
+          {
+            "tier": "scout-1",
+            "key": "no-large-low-offering",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "rent-collected",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "ai-cloud-margin-2q",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "operating-cash-improved",
+            "state": "unmet"
+          },
+          {
+            "tier": "confirm",
+            "key": "trend-confirmed",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "current-ratio",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "share-growth",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "cash-runway",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "revenue-or-margin",
+            "state": "unmet"
+          },
+          {
+            "tier": "upgrade",
+            "key": "trend-confirmed",
+            "state": "unmet"
+          }
+        ],
+        "conclusion": "no-buy"
+      }
+    ]
+  },
+  "mocks": {
+    "mailer": [
+      {
+        "outcome": "sent",
+        "detail": "250 synthetic accepted"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "monthly",
+      "jobs": [
+        "notify.monthly"
+      ]
+    }
+  ]
+}

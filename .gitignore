@@ -32,3 +32,7 @@ desktop.ini
 
 # 研报原文：不得进入公开仓库（只允许在 docs/ 里引用自己的摘要与结论）
 /docs/BTDR/
+
+# Next 生成的类型引用与增量编译缓存
+next-env.d.ts
+*.tsbuildinfo

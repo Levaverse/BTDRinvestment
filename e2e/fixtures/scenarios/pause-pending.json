@@ -1,0 +1,28 @@
+{
+  "name": "pause-pending",
+  "label": "未处理的暂停指令",
+  "module": "foundation",
+  "clock": "2027-01-05T16:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ],
+    "commands": [
+      {
+        "id": "@pause-1",
+        "kind": "pause",
+        "submitted_at": "~clock-1m"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

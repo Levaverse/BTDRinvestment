@@ -1,0 +1,65 @@
+{
+  "name": "notify-waiting-owner",
+  "label": "等你处理",
+  "module": "notify",
+  "clock": "2027-01-05T15:00:00Z",
+  "seed": {
+    "payouts": [
+      {
+        "id": "@payout",
+        "version": 1,
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "pending",
+        "kind": "redemption",
+        "created_at": "~clock-47h"
+      },
+      {
+        "id": "@payout-young",
+        "version": 1,
+        "payout_address": "0x00000000000000000000000000000000000000c4",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "120.00",
+        "status": "pending",
+        "kind": "redemption",
+        "created_at": "~clock-1h"
+      }
+    ]
+  },
+  "mocks": {
+    "mailer": [
+      {
+        "outcome": "failed",
+        "detail": "535 synthetic bad credentials"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "first",
+      "jobs": [
+        "notify.reminders",
+        "notify.deliver"
+      ]
+    },
+    {
+      "name": "night",
+      "clock": "~clock+12h",
+      "jobs": [
+        "notify.reminders",
+        "notify.deliver"
+      ]
+    },
+    {
+      "name": "next-day",
+      "clock": "~clock+24h",
+      "jobs": [
+        "notify.reminders",
+        "notify.deliver"
+      ]
+    }
+  ]
+}

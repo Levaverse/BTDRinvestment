@@ -1,0 +1,126 @@
+{
+  "name": "privy-sample",
+  "label": "Privy 用户（follow 占位）",
+  "module": "foundation",
+  "clock": "2027-02-01T16:00:00Z",
+  "mocks": {
+    "privy": {
+      "GET privy /v1/users": {
+        "body": {
+          "id": "did:privy:candidate0000000000000000",
+          "linked_accounts": [
+            {
+              "type": "email",
+              "address": "candidate@example.com"
+            },
+            {
+              "type": "wallet",
+              "wallet_client_type": "privy",
+              "chain_type": "ethereum",
+              "address": "0x00000000000000000000000000000000000000d1"
+            }
+          ],
+          "mfa_methods": [
+            {
+              "type": "passkey"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    },
+    {
+      "name": "sample",
+      "jobs": [
+        "foundation.privy-sample"
+      ],
+      "data": {
+        "privyUsers": [
+          {
+            "name": "approvable",
+            "userId": "did:privy:candidate0000000000000000"
+          },
+          {
+            "name": "noSignerWallet",
+            "userId": "did:privy:nowallet00000000000000000"
+          },
+          {
+            "name": "smsOnly",
+            "userId": "did:privy:smsonly000000000000000000"
+          }
+        ]
+      },
+      "mocks": {
+        "privy": {
+          "GET privy /v1/users": [
+            {
+              "body": {
+                "id": "did:privy:candidate0000000000000000",
+                "linked_accounts": [
+                  {
+                    "type": "email",
+                    "address": "candidate@example.com"
+                  },
+                  {
+                    "type": "wallet",
+                    "wallet_client_type": "privy",
+                    "chain_type": "ethereum",
+                    "address": "0x00000000000000000000000000000000000000d1"
+                  }
+                ],
+                "mfa_methods": [
+                  {
+                    "type": "passkey"
+                  }
+                ]
+              }
+            },
+            {
+              "body": {
+                "id": "did:privy:nowallet00000000000000000",
+                "linked_accounts": [
+                  {
+                    "type": "email",
+                    "address": "nowallet@example.com"
+                  }
+                ],
+                "mfa_methods": [
+                  {
+                    "type": "passkey"
+                  }
+                ]
+              }
+            },
+            {
+              "body": {
+                "id": "did:privy:smsonly000000000000000000",
+                "linked_accounts": [
+                  {
+                    "type": "email",
+                    "address": "smsonly@example.com"
+                  },
+                  {
+                    "type": "wallet",
+                    "wallet_client_type": "privy",
+                    "chain_type": "ethereum",
+                    "address": "0x00000000000000000000000000000000000000d2"
+                  }
+                ],
+                "mfa_methods": [
+                  {
+                    "type": "sms"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

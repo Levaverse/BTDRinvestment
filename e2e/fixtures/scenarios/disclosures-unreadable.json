@@ -1,0 +1,56 @@
+{
+  "name": "disclosures-unreadable",
+  "label": "连续读不到",
+  "module": "disclosures",
+  "clock": "2027-01-06T01:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "watch",
+        "pause_level": "none",
+        "updated_by": "fixture"
+      }
+    ]
+  },
+  "mocks": {
+    "edgar": {
+      "GET /submissions": {
+        "http": 403,
+        "rawBody": "<html>Undeclared Automated Tool</html>",
+        "headers": {
+          "content-type": "text/html"
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "day-1",
+      "clock": "2027-01-06T01:00:00Z",
+      "jobs": [
+        "disclosures.scan"
+      ]
+    },
+    {
+      "name": "day-2",
+      "clock": "2027-01-07T01:00:00Z",
+      "jobs": [
+        "disclosures.scan"
+      ]
+    },
+    {
+      "name": "day-3",
+      "clock": "2027-01-08T01:00:00Z",
+      "jobs": [
+        "disclosures.scan"
+      ]
+    },
+    {
+      "name": "day-3-again",
+      "clock": "2027-01-08T01:30:00Z",
+      "jobs": [
+        "disclosures.scan"
+      ]
+    }
+  ]
+}

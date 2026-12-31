@@ -1,0 +1,40 @@
+{
+  "name": "llm-sample",
+  "label": "两家模型样例（facts 占位）",
+  "module": "foundation",
+  "clock": "2027-01-06T15:00:00Z",
+  "mocks": {
+    "claude": {
+      "POST /v1/messages": [
+        {
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"phase1_delivered\",\"value\":\"true\",\"unit\":\"bool\",\"period\":\"2027-Q1\",\"asOf\":\"2027-02-01\",\"quote\":\"Phase 1 of the Tydal project has been delivered and accepted by the customer on February 1, 2027\"},{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"8.20\",\"unit\":\"pct\",\"period\":\"2027-Q1\",\"asOf\":null,\"quote\":\"The project financing bears an effective interest rate of 8.20% per annum\"},{\"key\":\"large_low_offering\",\"value\":\"false\",\"unit\":\"bool\",\"period\":\"2027-Q1\",\"asOf\":null,\"quote\":\"No public offering, convertible notes or at-the-market program expansion was announced\"}]}"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "codex": [
+      {
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "turn.completed"
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"phase1_delivered\",\"value\":\"true\",\"unit\":\"bool\",\"period\":\"2027-Q1\",\"asOf\":\"2027-02-01\",\"quote\":\"Phase 1 of the Tydal project has been delivered and accepted by the customer on February 1, 2027\"},{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"8.20\",\"unit\":\"pct\",\"period\":\"2027-Q1\",\"asOf\":null,\"quote\":\"The project financing bears an effective interest rate of 8.20% per annum\"},{\"key\":\"large_low_offering\",\"value\":\"false\",\"unit\":\"bool\",\"period\":\"2027-Q1\",\"asOf\":null,\"quote\":\"No public offering, convertible notes or at-the-market program expansion was announced\"}]}"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "name": "disclosures-new",
+  "label": "新披露",
+  "module": "disclosures",
+  "clock": "2027-01-06T01:00:00Z",
+  "mocks": {
+    "edgar": {
+      "GET /submissions": {
+        "body": {
+          "filings": {
+            "recent": {
+              "accessionNumber": [
+                "0001899123-27-000011",
+                "0001899123-27-000011"
+              ],
+              "form": [
+                "6-K",
+                "6-K"
+              ],
+              "filingDate": [
+                "2027-01-05",
+                "2027-01-05"
+              ],
+              "acceptanceDateTime": [
+                "2027-01-05T21:05:00.000Z",
+                "2027-01-05T21:05:00.000Z"
+              ],
+              "primaryDocument": [
+                "synthetic6k.htm",
+                "synthetic6k.htm"
+              ]
+            },
+            "files": []
+          }
+        }
+      },
+      "GET /index.json:0001899123-27-000011": {
+        "body": {
+          "directory": {
+            "item": [
+              {
+                "name": "synthetic6k.htm"
+              },
+              {
+                "name": "ex99-1.htm"
+              }
+            ]
+          }
+        }
+      },
+      "GET /document/0001899123-27-000011/synthetic6k.htm": {
+        "rawBody": "<html><body><p>Synthetic report on Form 6-K 0001899123-27-000011.</p></body></html>",
+        "headers": {
+          "content-type": "text/html"
+        }
+      },
+      "GET /document/0001899123-27-000011/ex99-1.htm": {
+        "rawBody": "<html><body><p>Exhibit 99.1 for 0001899123-27-000011: synthetic press release.</p></body></html>",
+        "headers": {
+          "content-type": "text/html"
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "main",
+      "clock": "2027-01-06T01:00:00Z",
+      "jobs": [
+        "disclosures.scan"
+      ]
+    }
+  ]
+}

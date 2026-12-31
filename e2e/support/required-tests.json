@@ -1,0 +1,7236 @@
+{
+  "version": 1,
+  "viewports": [
+    "desktop",
+    "mobile"
+  ],
+  "cases": [
+    {
+      "id": "foundation:home-health",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:login-owner",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/login?run=e2e-local-sample"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/login",
+          "kind": "page",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:debug-guard",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "call": 2,
+          "url": "/api/debug/run?scope=e2e-local-sample"
+        },
+        {
+          "call": 4,
+          "url": "/api/debug/run?scope=e2e-local-sample"
+        },
+        {
+          "call": 5,
+          "url": "/login?run=e2e-local-sample"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/login",
+          "kind": "page",
+          "method": "POST"
+        },
+        {
+          "extra": "/",
+          "kind": "page",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:run-scenario",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/login?run=e2e-local-sample"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/login",
+          "kind": "page",
+          "method": "POST"
+        },
+        {
+          "extra": "/",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/debug",
+          "kind": "page",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:run-scope-denied",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:cleanup",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:web-role-limits",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:state-transitions",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:outbox",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:tables-roundtrip",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:edgar-chain",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/debug",
+          "kind": "page",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:market-adapter",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:exchange-contract",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:receive-config",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:chain-adapter",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:signature",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:holder-ledger",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "foundation:no-egress",
+      "module": "foundation",
+      "intent": "plan",
+      "contracts": [],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:readings",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:source-mismatch",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:indicators",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:signals",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:split",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-05",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "prices:missing",
+      "module": "prices",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:dedupe",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:ir-missing",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-16",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:unread-pause",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-14",
+        "W-16",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:resume",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:scan-receipt",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:blocked-page",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "disclosures:incomplete",
+      "module": "disclosures",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-16",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:extract",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:quote-missing",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:models-disagree",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:injection",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:bad-output",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:rate",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:sum-check",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-06",
+        "W-17",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:escalate",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-06",
+        "W-17",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "facts:budget",
+      "module": "facts",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-06",
+        "W-17",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "rules:scout-buy",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:confirm-buy",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:upgrade-buy",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:scout-each-missing",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:confirm-each-missing",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:upgrade-each-missing",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:red-flags",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:red-flag-ack",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-10",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:once-a-day",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:current-no-buy",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:scout-second",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:window",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:tier-gap",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:chase-cap",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:sell-scout",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-14",
+        "W-21",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:sell-others",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-14",
+        "W-21",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:expiry",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-07",
+        "W-09",
+        "W-14",
+        "W-21",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "rules:replay",
+      "module": "rules",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-07",
+        "W-14",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=rules base=f8bac78d345d head=2fdd82891122 cases=18 verified=18 skipped=0 pass=18 mutations=7 caught=7 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "2fdd8289112227026f675fb68b3338951124a202",
+        "cases": [
+          "rules:chase-cap",
+          "rules:confirm-buy",
+          "rules:confirm-each-missing",
+          "rules:current-no-buy",
+          "rules:expiry",
+          "rules:once-a-day",
+          "rules:red-flag-ack",
+          "rules:red-flags",
+          "rules:replay",
+          "rules:scout-buy",
+          "rules:scout-each-missing",
+          "rules:scout-second",
+          "rules:sell-others",
+          "rules:sell-scout",
+          "rules:tier-gap",
+          "rules:upgrade-buy",
+          "rules:upgrade-each-missing",
+          "rules:window"
+        ]
+      }
+    },
+    {
+      "id": "trading:buy",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-26",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:timeout-filled",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:crash-restart",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:duplicate-id",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:unknown-halt",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:partial",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:cap",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-26",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:guards",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:stale-evidence",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-06",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:paused",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-10",
+        "W-11",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:permissions",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:mismatch",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-15",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:token-found",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-15",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:two-failures",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:shadow",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:trial",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-14",
+        "W-15",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:trial-partial",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-14",
+        "W-15",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:trial-gate",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-08",
+        "W-15",
+        "W-22",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:sell-confirmed",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-10",
+        "W-11",
+        "W-14",
+        "W-15",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:pool-allocation",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-10",
+        "W-11",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-26",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:redeem-sell",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-14",
+        "W-15",
+        "W-22",
+        "W-26",
+        "W-27",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:lock-wait",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-26",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:follow-chain",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-06",
+        "W-07",
+        "W-08",
+        "W-10",
+        "W-13",
+        "W-14",
+        "W-15",
+        "W-16",
+        "W-20",
+        "W-22",
+        "W-23",
+        "W-24",
+        "W-25",
+        "W-26",
+        "W-27",
+        "W-28",
+        "W-33",
+        "W-35",
+        "W-36",
+        "W-37",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "trading:redeem-guard",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-14",
+        "W-15",
+        "W-22",
+        "W-26",
+        "W-27",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:sell-denied",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-10",
+        "W-11",
+        "W-14",
+        "W-15",
+        "W-21",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:expiry",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-08",
+        "W-10",
+        "W-11",
+        "W-14",
+        "W-15",
+        "W-20",
+        "W-22",
+        "W-26",
+        "W-27",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:restore",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-15",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=trading base=f8bac78d345d head=cf2d108b5eef cases=28 verified=26 skipped=2 pass=26 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "cf2d108b5eefab5a29fecdd4dc305a36c0f6fe33",
+        "cases": [
+          "trading:buy",
+          "trading:cap",
+          "trading:crash-restart",
+          "trading:duplicate-id",
+          "trading:expiry",
+          "trading:guards",
+          "trading:lock-wait",
+          "trading:mismatch",
+          "trading:partial",
+          "trading:paused",
+          "trading:permissions",
+          "trading:pool-allocation",
+          "trading:redeem-guard",
+          "trading:redeem-sell",
+          "trading:restore",
+          "trading:sell-confirmed",
+          "trading:sell-denied",
+          "trading:shadow",
+          "trading:stale-evidence",
+          "trading:timeout-filled",
+          "trading:token-found",
+          "trading:trial",
+          "trading:trial-gate",
+          "trading:trial-partial",
+          "trading:two-failures",
+          "trading:unknown-halt"
+        ]
+      }
+    },
+    {
+      "id": "trading:full-chain",
+      "module": "trading",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-06",
+        "W-07",
+        "W-08",
+        "W-12",
+        "W-14",
+        "W-15",
+        "W-16",
+        "W-17",
+        "W-18",
+        "W-20",
+        "W-22",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:auth",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/"
+        },
+        {
+          "call": 2,
+          "url": "/"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/sell",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/controls",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/followers",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/payouts",
+          "kind": "page",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:status",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-07",
+        "W-08",
+        "W-09",
+        "W-13",
+        "W-19",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:sell-confirm",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-11",
+        "W-13",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:totp-late",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-11",
+        "W-13",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:totp-replay",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-11",
+        "W-13",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:totp-lock",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-04",
+        "W-11",
+        "W-13",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:double-submit",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-11",
+        "W-13",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:bound",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-11",
+        "W-13",
+        "W-14",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:later-reject",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-11",
+        "W-13",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:manual-sell",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-09",
+        "W-11",
+        "W-13",
+        "W-21",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:pause",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-13",
+        "W-22",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:resume",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-13",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:follower-approve",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-31",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:assign-transfer",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-31",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:moved-in",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-31",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:end-follow",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-31",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:payout-mark",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-29",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:payout-readdress",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-13",
+        "W-29",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "console:mobile",
+      "module": "console",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-02",
+        "W-11",
+        "W-13",
+        "W-36",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/sell/00000000-0000-4000-8000-000000000001",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/commands",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:once",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:fallback",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18",
+        "W-19",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:reminders",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-11",
+        "W-18",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:quiet-month",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-07",
+        "W-08",
+        "W-09",
+        "W-18",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:merge-day",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:monthly-shares",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-08",
+        "W-09",
+        "W-18",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:heartbeat",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-18",
+        "W-19",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:heartbeat-body",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18",
+        "W-19",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:waiting-owner",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18",
+        "W-29",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "notify:daily-budget",
+      "module": "notify",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-18",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:auth",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-23",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/strategy"
+        },
+        {
+          "call": 4,
+          "url": "/api/follow/followers/00000000-0000-0000-0000-000000000000"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/invest",
+          "kind": "page",
+          "method": "GET"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:public-view",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-23",
+        "W-32",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:apply",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-23",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:approve",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-10",
+        "W-25",
+        "W-34",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:approved-view",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-23",
+        "W-28",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:switch-off",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-23",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:mobile",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-23",
+        "W-30",
+        "W-37",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/follow/redemptions",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:receive-page",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-05",
+        "W-23",
+        "W-25",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:claim",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-03",
+        "W-04",
+        "W-05",
+        "W-10",
+        "W-14",
+        "W-23",
+        "W-24",
+        "W-25",
+        "W-31",
+        "W-35",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/follow/claims",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:claim-once",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-24",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:lock",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-05",
+        "W-08",
+        "W-10",
+        "W-14",
+        "W-24",
+        "W-25",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "unverified",
+        "at": null,
+        "by": null,
+        "evidence": null
+      }
+    },
+    {
+      "id": "follow:moved-in",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-04",
+        "W-05",
+        "W-10",
+        "W-25",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:redeem-sign",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-23",
+        "W-30",
+        "W-37",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/follow/redemptions",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:redeem-once",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-23",
+        "W-30",
+        "W-37",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        },
+        {
+          "extra": "/api/follow/redemptions",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:redeem-cash",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-08",
+        "W-28",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:passive",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-05",
+        "W-10",
+        "W-14",
+        "W-28",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:settlement",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-15",
+        "W-28",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:payout-sheet",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-15",
+        "W-28",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "call": 1,
+          "url": "/api/follow/payouts/00000000-0000-0000-0000-000000000000"
+        },
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    },
+    {
+      "id": "follow:payout-verify",
+      "module": "follow",
+      "intent": "plan",
+      "contracts": [
+        "W-01",
+        "W-10",
+        "W-24",
+        "W-29",
+        "W-33",
+        "W-38"
+      ],
+      "routes": [
+        {
+          "extra": "/api/health",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "POST"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "extra": "/api/debug/run",
+          "kind": "api",
+          "method": "DELETE"
+        }
+      ],
+      "verified": {
+        "state": "reference",
+        "at": "f8bac78d345dc67a2f5b45e627b0ef6592dd0ed2",
+        "by": "e1c",
+        "evidence": "REF-VERIFY module=follow base=f8bac78d345d head=e8ce55a45670 cases=19 verified=18 skipped=1 pass=18 mutations=6 caught=6 survived=0 wrong=0 inconclusive=0 counted=yes",
+        "impl": "e8ce55a4567000ea90faacdd363f78198929601a",
+        "cases": [
+          "follow:apply",
+          "follow:approve",
+          "follow:approved-view",
+          "follow:auth",
+          "follow:claim",
+          "follow:claim-once",
+          "follow:mobile",
+          "follow:moved-in",
+          "follow:passive",
+          "follow:payout-sheet",
+          "follow:payout-verify",
+          "follow:public-view",
+          "follow:receive-page",
+          "follow:redeem-cash",
+          "follow:redeem-once",
+          "follow:redeem-sign",
+          "follow:settlement",
+          "follow:switch-off"
+        ]
+      }
+    }
+  ]
+}

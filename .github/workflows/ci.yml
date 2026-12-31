@@ -15,6 +15,19 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # 地基返修（审查 R1-F18，plan 3.3）：权限测试在 PostgreSQL 服务容器里用 prod_web、prod_worker、test_web、test_worker 实跑。
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,4 +39,13 @@ jobs:
       - run: corepack enable
       - run: corepack pnpm install --frozen-lockfile
       - run: corepack pnpm verify
+      # 地基返修（审查预跑 r13 F2，G2-g3-03、G2-g7-06）：网页写入与清理的双连接并发用例只在设了 TEST_POSTGRES_URL 时跑（PGlite 只有一个会话），
+      # verify 那一步没设、会跳过，所以和权限测试一起在服务容器上实跑；--no-file-parallelism：每次建库都先清掉上一次的 schema 和角色。
+      # 最终审查 r14 F5（RK-040、RK-041）：第一批 disclosures（W-16）、console（W-13）、notify（W-04）按测试身份调用共享接口的最小用例，
+      # 和 console 同一条合成指令"审批 → 入队 → 中断 → 恢复"（runner 会话级咨询锁、两条连接争同一行），同样只在服务容器上实跑。
+      # 最终审查 r15 F4：command-thread.test.ts（同一条合成指令经 runCycle 核验、中断、恢复、生效）verify 里已在 PGlite 上跑，这里再在 PostgreSQL 上跑一遍。
+      - name: 权限测试与双连接并发测试（PostgreSQL 服务容器）
+        run: corepack pnpm exec vitest run src/lib/db/rls.test.ts src/lib/db/run-gate-concurrency.test.ts src/lib/auth/admit-concurrency.test.ts src/lib/testing/first-batch-shared.test.ts src/lib/testing/command-thread.test.ts --no-file-parallelism
+        env:
+          TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: corepack pnpm secrets

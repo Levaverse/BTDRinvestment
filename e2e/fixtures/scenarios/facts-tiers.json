@@ -1,0 +1,126 @@
+{
+  "name": "facts-tiers",
+  "label": "三档用到的事实（rules 占位）",
+  "module": "foundation",
+  "clock": "2027-01-06T01:30:00Z",
+  "seed": {
+    "facts": [
+      {
+        "fact_key": "phase1_delivered",
+        "value": "true",
+        "unit": "bool",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for phase1_delivered",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "financing_effective_rate_pct",
+        "value": "8.50",
+        "unit": "pct",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for financing_effective_rate_pct",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "large_low_offering",
+        "value": "false",
+        "unit": "bool",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for large_low_offering",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "tydal_rent_collected",
+        "value": "true",
+        "unit": "bool",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for tydal_rent_collected",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "ai_cloud_margin_positive_2q",
+        "value": "true",
+        "unit": "bool",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for ai_cloud_margin_positive_2q",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "operating_cash_improved",
+        "value": "true",
+        "unit": "bool",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for operating_cash_improved",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "current_ratio",
+        "value": "1.20",
+        "unit": "ratio",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for current_ratio",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "share_growth_yoy_pct",
+        "value": "15.00",
+        "unit": "pct",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for share_growth_yoy_pct",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "cash_positive_or_runway",
+        "value": "true",
+        "unit": "bool",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for cash_positive_or_runway",
+        "method": "code+models",
+        "status": "confirmed"
+      },
+      {
+        "fact_key": "revenue_or_margin_improving",
+        "value": "true",
+        "unit": "bool",
+        "period": "2026-Q3",
+        "as_of": null,
+        "accession": "0001899123-26-000101",
+        "quote": "synthetic quote for revenue_or_margin_improving",
+        "method": "code+models",
+        "status": "confirmed"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

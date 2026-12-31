@@ -1,0 +1,8 @@
+{
+  "version": "deposit-destinations.v1",
+  "note": "币安子账户的 USDC 充值目的地（发起人从自己的钱包转进子账户时转到的地址）。由发起人在 V-10 核对后经合并的 PR 填入并把 v10Confirmed 改为 true；全零地址或未确认的链不核对入账（记待核实）。",
+  "chains": [
+    { "chainId": 8453, "network": "BASE", "address": "0x0000000000000000000000000000000000000000", "v10Confirmed": false },
+    { "chainId": 42161, "network": "ARBITRUM", "address": "0x0000000000000000000000000000000000000000", "v10Confirmed": false }
+  ]
+}

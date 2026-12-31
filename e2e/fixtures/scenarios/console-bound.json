@@ -1,0 +1,57 @@
+{
+  "name": "console-bound",
+  "label": "确认的绑定",
+  "extends": "console-base",
+  "module": "console",
+  "seed": {
+    "job_runs": [
+      {
+        "cycle_id": "console-bound:confirm-quote",
+        "job": "trading.reconcile",
+        "expected": true,
+        "status": "ok",
+        "details": {
+          "confirmQuote": {
+            "price": "3.00",
+            "capturedAt": "~clock",
+            "source": "fixture-synthetic"
+          }
+        },
+        "started_at": "~clock",
+        "finished_at": "~clock"
+      }
+    ],
+    "sell_proposals": [
+      {
+        "id": "@expired",
+        "source": "rules",
+        "tier": "scout-1",
+        "shares": "32",
+        "reason": "R4：新的可转债公告",
+        "reason_key": "R4:expired",
+        "price_floor": "2.94",
+        "valid_until": "~clock-1h",
+        "status": "open"
+      },
+      {
+        "id": "@used",
+        "source": "rules",
+        "tier": "scout-1",
+        "shares": "32",
+        "reason": "R4：新的可转债公告",
+        "reason_key": "R4:used",
+        "price_floor": "2.94",
+        "valid_until": "~clock+20h",
+        "status": "used"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "verify",
+      "jobs": [
+        "console.commands"
+      ]
+    }
+  ]
+}

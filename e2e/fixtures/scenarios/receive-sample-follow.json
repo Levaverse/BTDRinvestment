@@ -1,0 +1,44 @@
+{
+  "name": "receive-sample-follow",
+  "label": "收款配置与充值记录（follow 占位）",
+  "module": "foundation",
+  "clock": "2027-02-01T16:00:00Z",
+  "seed": {
+    "chain_checks": [
+      {
+        "chain_id": 8453,
+        "available": true
+      },
+      {
+        "chain_id": 42161,
+        "available": true
+      }
+    ]
+  },
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/capital/deposit/hisrec": {
+        "body": [
+          {
+            "id": "dep_0101",
+            "amount": "499.5",
+            "coin": "USDC",
+            "network": "BASE",
+            "status": 1,
+            "address": "0x00000000000000000000000000000000000000b2",
+            "txId": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+            "insertTime": 1801000000000,
+            "travelRuleStatus": 0,
+            "transferType": 0
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

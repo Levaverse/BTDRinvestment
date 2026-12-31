@@ -1,0 +1,22 @@
+{
+  "name": "foundation-restart",
+  "label": "地基重启步",
+  "module": "foundation",
+  "clock": "2027-01-05T16:00:00Z",
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.self-check"
+      ]
+    },
+    {
+      "name": "restart",
+      "restart": true,
+      "clock": "~clock+1h",
+      "jobs": [
+        "foundation.self-check"
+      ]
+    }
+  ]
+}

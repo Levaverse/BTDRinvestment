@@ -1,0 +1,145 @@
+{
+  "name": "receive-sample",
+  "label": "收款配置样板",
+  "module": "foundation",
+  "clock": "2027-01-05T16:00:00Z",
+  "seed": {
+    "chain_checks": [
+      {
+        "chain_id": 8453,
+        "available": true
+      },
+      {
+        "chain_id": 42161,
+        "available": true
+      }
+    ]
+  },
+  "data": {
+    "configs": {
+      "compliant": {
+        "version": "receive-addresses.v1",
+        "chains": [
+          {
+            "name": "8453",
+            "chainId": 8453,
+            "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "receiveAddress": "0x00000000000000000000000000000000000000b0",
+            "open": true,
+            "finalityMinutes": 30
+          },
+          {
+            "name": "42161",
+            "chainId": 42161,
+            "usdc": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "receiveAddress": "0x00000000000000000000000000000000000000b0",
+            "open": true,
+            "finalityMinutes": 30
+          }
+        ]
+      },
+      "addressDiffers": {
+        "version": "receive-addresses.v1",
+        "chains": [
+          {
+            "name": "8453",
+            "chainId": 8453,
+            "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "receiveAddress": "0x00000000000000000000000000000000000000b0",
+            "open": true,
+            "finalityMinutes": 30
+          },
+          {
+            "name": "42161",
+            "chainId": 42161,
+            "usdc": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "receiveAddress": "0x00000000000000000000000000000000000000b1",
+            "open": true,
+            "finalityMinutes": 30
+          }
+        ]
+      },
+      "notCircle": {
+        "version": "receive-addresses.v1",
+        "chains": [
+          {
+            "name": "8453",
+            "chainId": 8453,
+            "usdc": "0x00000000000000000000000000000000000000ff",
+            "receiveAddress": "0x00000000000000000000000000000000000000b0",
+            "open": true,
+            "finalityMinutes": 30
+          },
+          {
+            "name": "42161",
+            "chainId": 42161,
+            "usdc": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+            "receiveAddress": "0x00000000000000000000000000000000000000b0",
+            "open": true,
+            "finalityMinutes": 30
+          }
+        ]
+      },
+      "uncheckedChain": {
+        "version": "receive-addresses.v1",
+        "chains": [
+          {
+            "name": "8453",
+            "chainId": 8453,
+            "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "receiveAddress": "0x00000000000000000000000000000000000000b0",
+            "open": true,
+            "finalityMinutes": 30
+          },
+          {
+            "name": "10",
+            "chainId": 10,
+            "usdc": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+            "receiveAddress": "0x00000000000000000000000000000000000000b0",
+            "open": true,
+            "finalityMinutes": 30
+          }
+        ]
+      }
+    }
+  },
+  "mocks": {
+    "exchange": {
+      "GET /sapi/v1/capital/deposit/hisrec": {
+        "body": [
+          {
+            "id": "dep_0001",
+            "amount": "499.5",
+            "coin": "USDC",
+            "network": "BASE",
+            "status": 1,
+            "address": "0x00000000000000000000000000000000000000b2",
+            "txId": "0x000000000000000000000000000000000000000000000000000000000000c001",
+            "insertTime": 1798000000000,
+            "travelRuleStatus": 0,
+            "transferType": 0
+          },
+          {
+            "id": "dep_0009",
+            "amount": "100",
+            "coin": "USDC",
+            "status": 1,
+            "address": "0x00000000000000000000000000000000000000b2",
+            "txId": "0x000000000000000000000000000000000000000000000000000000000000c009",
+            "insertTime": 1798000000000,
+            "travelRuleStatus": 0,
+            "transferType": 0
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.receive-sample"
+      ]
+    }
+  ]
+}

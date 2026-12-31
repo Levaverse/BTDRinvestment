@@ -1,0 +1,89 @@
+{
+  "name": "notify-merge-day",
+  "label": "同一天合并",
+  "module": "notify",
+  "clock": "2027-01-05T15:00:00Z",
+  "seed": {
+    "notifications": [
+      {
+        "event_key": "digest-1",
+        "level": "digest",
+        "template": "disclosure-missed",
+        "params": {
+          "summary": "synthetic disclosure-missed"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-2h"
+      },
+      {
+        "event_key": "digest-2",
+        "level": "digest",
+        "template": "chain-closed",
+        "params": {
+          "summary": "synthetic chain-closed"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-1h"
+      },
+      {
+        "event_key": "fill-1",
+        "level": "immediate",
+        "template": "trade-fill",
+        "params": {
+          "summary": "synthetic trade-fill"
+        },
+        "recipient": "owner",
+        "status": "pending",
+        "created_at": "~clock-30m"
+      },
+      {
+        "event_key": "follower-1",
+        "level": "immediate",
+        "template": "follow-deposit-confirmed",
+        "params": {
+          "summary": "synthetic follow-deposit-confirmed"
+        },
+        "recipient": "follower_a@example.com",
+        "status": "pending",
+        "created_at": "~clock-20m"
+      },
+      {
+        "event_key": "bad-1",
+        "level": "immediate",
+        "template": "generic",
+        "params": {
+          "summary": "synthetic generic"
+        },
+        "recipient": "stranger@example.com",
+        "status": "pending",
+        "created_at": "~clock-10m"
+      }
+    ]
+  },
+  "mocks": {
+    "mailer": [
+      {
+        "outcome": "sent",
+        "detail": "250 synthetic accepted"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "daytime",
+      "jobs": [
+        "notify.deliver"
+      ]
+    },
+    {
+      "name": "digest",
+      "clock": "2027-01-06T02:30:00Z",
+      "jobs": [
+        "notify.digest",
+        "notify.deliver"
+      ]
+    }
+  ]
+}

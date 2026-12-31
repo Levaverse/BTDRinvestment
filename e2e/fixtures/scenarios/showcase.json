@@ -1,0 +1,37 @@
+{
+  "name": "showcase",
+  "label": "展示投影（follow 占位）",
+  "module": "foundation",
+  "clock": "2027-02-01T16:00:00Z",
+  "seed": {
+    "decisions": [
+      {
+        "decision_date": "2027-01-04",
+        "rule_version": "rules.v1",
+        "results": [],
+        "condition_states": [
+          {
+            "tier": "scout-1",
+            "key": "phase1-delivered",
+            "state": "unmet",
+            "basis": "US$1,210.0 million, 0x00000000000000000000000000000000000000b0"
+          }
+        ],
+        "conclusion": "no-buy",
+        "valid_until": "2027-01-04"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    },
+    {
+      "name": "sample",
+      "jobs": [
+        "foundation.showcase-sample"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "name": "sell-proposal",
+  "label": "一条卖出建议（console 占位）",
+  "module": "foundation",
+  "clock": "2027-01-06T01:30:00Z",
+  "seed": {
+    "order_intents": [
+      {
+        "id": "@order-scout-1",
+        "intent_key": "scout-1",
+        "attempt": 1,
+        "client_order_id": "scout-1-1-00000000000000000000000000",
+        "side": "BUY",
+        "purpose": "buy",
+        "limit_price": "3.06",
+        "quantity": "32",
+        "reserved_usdc": "0",
+        "status": "filled",
+        "fee": "0.17"
+      }
+    ],
+    "fills": [
+      {
+        "execution_id": "exec-scout-1",
+        "order_intent_id": "@order-scout-1",
+        "client_order_id": "scout-1-1",
+        "quantity": "32",
+        "price": "3.05",
+        "filled_at": "2027-01-05T15:30:00.000Z"
+      }
+    ],
+    "sell_proposals": [
+      {
+        "id": "@proposal-1",
+        "source": "rules",
+        "tier": "scout-1",
+        "shares": "32",
+        "reason": "R4：新的可转债公告",
+        "reason_key": "R4:0001899123-27-000022",
+        "price_floor": "2.94",
+        "valid_until": "~clock+20h",
+        "status": "open"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

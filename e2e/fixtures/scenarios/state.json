@@ -1,0 +1,34 @@
+{
+  "name": "state",
+  "label": "暂停与恢复样板",
+  "module": "foundation",
+  "clock": "2027-01-05T16:00:00Z",
+  "seed": {
+    "commands": [
+      {
+        "id": "@resume-pending",
+        "kind": "resume",
+        "submitted_at": "~clock-10m"
+      },
+      {
+        "id": "@resume-ok",
+        "kind": "resume",
+        "submitted_at": "~clock-10m",
+        "verify_status": "verified",
+        "verified_at": "~clock-5m"
+      }
+    ]
+  },
+  "data": {
+    "pendingResume": "@resume-pending",
+    "verifiedResume": "@resume-ok"
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.state-sample"
+      ]
+    }
+  ]
+}

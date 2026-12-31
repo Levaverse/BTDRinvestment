@@ -1,0 +1,327 @@
+# 板块 foundation 的决策记录
+
+## 需要地基变更：`.ai/bin/review-run.mjs` 可信自检误把注释当依赖（2026-12-28）
+
+- 现象：`node .ai/bin/review-run.mjs review --local-commit --author anthropic` 退出码 20，`review-run: trusted-missing .ai/bin/x 不在固定的 main 提交上，无法确认审查脚本可信`（`origin/main` = `a2f09db`）。
+- 原因：`main` 上第 236 行注释举例写了 `import "./x"`，`localImports()` 的正则不跳过注释，`dependencyClosure()` 去 `main` 上找 `.ai/bin/x` 找不到。缺陷从 `c104f34`（安装模板）起就在。
+- 为什么不在本分支修：自检读的是 `main` 上的文本；`.ai/` 是受保护路径。设 `REVIEW_RUN_TRUSTED` 跳过自检等于绕过守卫，没做。
+- 最小补丁（只改注释，不改行为）与重跑步骤：见 `docs/stage0-report.md` 第 8.4、8.5 节。
+- 状态：搁置，等维护者把补丁合进 `main`。
+
+## 第一轮审查返修里的小决定（2026-12-29，可撤回）
+
+- 授权到期日当天起算失效（生效日期 ≤ 今天 < 到期日，美东日期）。撤回：改 `src/runner/gates.ts#activeAuthorizations`。
+- shadow 交易日的"正常运行"证据：`prices.daily`、`rules.decide`、`trading.reconcile` 当天各至少一次 ok（`src/runner/evidence.ts#SHADOW_DAY_JOBS`）。撤回：改这个列表。
+- 隔离恢复改认数据库标记 `btdr.restore_target = 'isolated'`，不比主机名（运行手册第 5 节）。
+- 赎回卖出在持仓里按各档股数比例摊（`readPositions`）。
+- 指令执行时被拒：`exec_status = failed`、`reason` 非空（`docs/wiring.md`"场景约定"）。
+- manual-test 上 Privy 登录的发起人在 `/debug` 只读看真实链路记录（`src/lib/debug/access.ts`）。
+- 权限测试可以连本机的 PostgreSQL 服务端（`TEST_POSTGRES_URL`，只许 localhost），CI 的容器步骤暂存在 `stage0/github/workflows/ci.yml`。
+- need_decision：R2-F18 状态页那一半、转账查询的区块窗口，见 `docs/stage0-report.md`"第一轮审查返修"。
+- 上一节的 `review-run.mjs` 卡点：两次审查都已经跑完，不再挡路。
+
+## 第二次审查返修里的小决定（2026-12-29，可撤回）
+
+- 公链转账按区块范围查：插值查找，每两步夹一步二分，最多探 64 次；Mock 公链没写块的，按"最终确认块就是现在，往前每块 15 分钟"推时间线（`src/lib/adapters/transport.ts`）。
+- `windowFinalized`：窗口已结束、最终确认块 ≥ `toBlock`、窗口里的候选都已确认。
+- `cycleHealthy`：推迟不算做完，跳过算做完（plan 1.4）。撤回：改 `src/lib/runner/job-runs.ts`。
+- `permissions()` 默认核对交易密钥；V-2 传 `"read"`。
+- F3 用追加迁移里的限制性策略收紧，不改已有迁移。
+- 写入前预检的后台角色也接受网页角色（预览没设 `WORKER_DATABASE_URL` 时会回落）。（作废：a4 F13 起预检只认计划第 6 节的成对角色；第 8 轮 F2 起连共享测试库的预览也不再回落，见下面"第 8 轮审查返修"。）
+- F13 等发起人决定；分支没有 `switch -C`（会丢掉 9 个没推送的本地提交）。
+
+## 第三次审查返修里的小决定（2026-12-29，可撤回）
+
+- 授权行的内容规则（runner、交易密钥、BTDR、金额、各行的操作关键词与 30 的上限）：`src/runner/gates.ts#PLAN_ROWS`，写法见运行手册第 3 节。
+- 卖出按平均成本减剩余成本；scout-1、scout-2 都看 scout 档的条件。
+- 分服务请求数只给 live 落库（`foundation.request-counts`，expected 为假）；e2e 只进报告。
+- 注册上限用事务级咨询锁串行（`admitAccountTx`）。
+- 页面时刻一律按美东时间 `YYYY-MM-DD HH:mm`（接线表"场景约定"）。
+- `notify:daily-budget` 改为 26 件（见报告），计划 4.7 待同步。
+- CR-008 已落实到 `console:status`、`notify:heartbeat-body`、`required-tests.json`、接线表 W-04。
+
+
+## 分块通查七线返修与收尾的小决定（2026-12-29，可撤回）
+
+七线各自的报告（`docs/stage0-fixes/a1.md`–`a7.md`）里请协调者登记的小决定，以及收尾这一轮统一做法时定的，都记在这里。逐条理由见各报告和 `docs/stage0-fixes/closeout.md`。
+
+**取代前几轮的决定**
+- "赎回卖出在持仓里按各档股数比例摊"（第一轮）改为：按这笔成交的 `follow_allocations` 认出赎回人，只扣他本人在各档的股数（a3 F12）。
+- "写入前预检的后台角色也接受网页角色"（第二次）改为：按 plan 第 6 节成对核对，PR 预览 `preview_web`/`preview_web`，`integration`、`manual-test`、本机 `test_web`/`test_worker`，其余中止（a4 F13、收尾）。
+- "Mock 公链没写块的按最终确认块就是现在推时间线"（第二次）补充：可以用只写 `number` 的 `latest` 声明更高的链头（收尾，a6 F24）。
+
+**runner 与运维（a1）**
+- 恢复指令也认网页记下的 `payload.pauseSeenAt`，但只认等于当时某条暂停原因时刻的值（a1 F20、收尾）。撤回：改 `src/lib/contracts/command.ts#pauseSeenAtOf`。
+- `deploy.sh` 启动后最多等 75 分钟（`HEARTBEAT_WAIT_MINUTES`）runner 自己发出的成功心跳，超时停 runner、拒绝。
+- 漏跑时刻（含 `cycle-overlap`）都算 shadow 日的异常，偏严。撤回：改 `cleanShadowDays` 那条查询。
+- 本机设 `ADAPTER_MODE=sandbox`、`AUTH_ADAPTER=privy` 只提醒，不拒绝；CI 与普通预览拒绝。
+- `/api/health` 在生产不报项目编号。
+- 备份和恢复照旧用 `WORKER_LOCK_DATABASE_URL`（pg_dump 要直连，runner 上只有这一条），与 plan 第 9 节"只用来取锁"的字面不一致；要收紧就得另配一条只读直连串，属于新密钥，见 `docs/stage0-report.md`"分块通查与七线返修"的"需要你决定"。
+- 限速冷却跨轮统一用状态文件（a2 F8，`RATE_LIMIT_STATE_FILE`，生产 runner 默认 `/var/lib/btdr-runner/rate-limits.json`），不另写 `job_runs` 的 `foundation.rate-limits` 行（a1 F25 的提议）。最小间隔按真正发出的时刻算。
+
+**适配器（a2）**
+- 中间价不提前舍入，写法至少两位小数；价差除不尽向上进位。
+- 币安只读请求的优先级档：权限、规则、余额、公司行动、下单、查单、撤单、成交算"下单前检查"，充值设置和记录算"充值核对"，报价算"行情"；下单前检查与卖出用 `withPriority("pre-order")`、`withPriority("sell")`。
+- 页面 CSP 按请求 nonce（`src/proxy.ts`），页面因此一律动态渲染；`style-src` 仍带 `'unsafe-inline'`。
+
+**钱与账本（a3）**
+- 收款配置里同一链编号写两条，整份配置拒绝。
+- 了结待核实款复用流水类型 `credit`、`move_to_payable`（检查约束只许 7 种，本轮不加迁移），只能整笔了结。
+- 没关联轮次的决策只按有效期判断（`trading-guards#half-day-afternoon` 预置的决策没有轮次）；关联轮次 `filled` 也算无效。
+- 只对 `sell`、`manual-sell` 强制要求有效期。
+- 金额写法 `plain`：至少两位小数，原值更长按原值。
+
+**权限与登录（a4）**
+- Privy 范围：生产固定 `live`，其余（manual-test、本机设 Privy）都是 `e2e-manual-test`。
+- ~~付款凭证核对没通过时付款单回到 `pending`；`mismatch` 只表示少付，它的交易编号算已核销（`payouts_tx_applied_once`）。~~ 第六轮审查 F1 作废，照计划 4.8 改，见文末"第六轮审查返修"。
+- 场景种子的 `id` 只许写 `"@名字"`，按范围推导；主键含不含 scope 见"需要你决定"。
+- 非 Mock 的场景适配器只放行计划批准的 EDGAR 样板，且部署要同时是预览、开了真实链路、`ADAPTER_MODE=sandbox`。
+
+**测试支撑（a5）**
+- Playwright `trace` 关闭，口令和动态码用 `fillSecret` 填。与手册附录 B.4"trace 只在失败时保留"不一致，按 plan 3.1"口令不进网址和日志"、4.6"测试报告里只出现状态，不出现码"走。撤回：改 `playwright.config.ts` 并恢复 `fill`。
+- 本机跑 Playwright 也要有 `EXPECTED_DATABASE_HOST`；远程目标、CI、自报 preview 时要有 `DEPLOYMENT_SHA`。
+
+**场景（a6、a7、收尾）**
+- 场景余额的约定：卖出所得次一个交易日到账，当天不进余额接口的 `free`；一步里的余额 Mock 反映这一步运行之前的状态。
+- `allocation-pool` 那张 99 股的单改记在确认仓（先锋仓的钱放不下）；`trading-pool` 核过放得下（限价 1.50 × 99 + 0.50 = 149.00 ≤ 150），不改。
+- `trading:trial-gate`：不动锁定用例，场景追加四个只含一档步骤的变体。`trading:pool-allocation`：卖出步移进基础步骤。
+- 跟投截止由 `rules.decide` 在决策事务里调 `closeLockOnFirstMet`，不写新版本；场景 `follow-lock` 的 `close` 步只跑 `rules.decide`。
+- 场景步骤可以写 `transitions` 真的切换模式（操作者 `foundation.scenario`），状态事件记场景时刻。
+- 状态页三档条件按 `data-tier` 容器逐档放；邮件带事件键 `MailMessage.events`，只给调试读回。
+
+## 发起人决定后的返修（2026-12-29，发起人对报告"分块通查与七线返修 / 需要你决定"13 条与第四轮审查 7 条必修回复"全部照推荐"）
+
+**已定、照做**
+- 规则修订号（报告第 1 条，a3 F19）：不动锁定用例；`src/lib/policy/rules.ts#ruleRevision` 派生修订号，`loadRules()` 带 `revision`；`rules` 写决策时在 `results` 每一条写附加字段 `ruleRevision`，`activeDecision` 第四个参数改为修订号并按它比对。没写修订号的旧行按 `rule_version` 算。撤回：`activeDecision` 改回比对 `rule_version`。
+- 地基表主键不含 scope（报告第 2 条，a4 F5）：维持现状，不改迁移。
+- `follow:moved-in` 的 `used` 变体（报告第 5 条，a6 F23）：改正锁定用例——核对登记 `@claim-a` 变为 `pending_review`、原有 `dep_0101` 入账行（别人的登记、`fixture` 写的、100.000000）不变、没有入账流水、`follow.commands` 写了一条通知；`follow_deposits` 的唯一键不动。
+- `follow:claim` 与 `follow-*` 的公链时间线（报告第 6 条，a6 F25、a7 #14 后半）：`e2e-` 范围的登记时间取场景时钟（`claimRegisteredAt`，场景时钟记在 `e2e_runs.refs` 的 `"~clock"`，不加列、不改迁移）；`follow-claim` 时钟改为 2027-02-03T15:00:00Z（周三美东 10:00，常规时段），锁定用例用这一刻算 `expectedEta`，并追加核对登记时间。Mock 公链加"固定时间线"（`"mock timeline"` 键，块 n = 创世 + n × 15 分钟，按请求块范围回应，核对转账时间），没写这个键的场景行为不变。`follow-claim` 的时间线（创世 03:45Z）：0x2b 14:30（窗口前 e101、指定归属用的 e1aa）、0x2d 15:00（e1f1）、0x2e 15:15（非原生 e103、e1f2）、0x2f 15:30（别的地址 e104）、0x30 15:45（正确的 e1ff）、0x32 16:15（窗口后 e102）；认领窗口 14:40–16:00。步骤：`seen` 15:55（链头 0x30、确认到 0x2e）、`final` 16:32（链头 0x33、确认到 0x31）；`none` 的 `after-window` 16:35、`after-window-2` 16:45、`assigned` 17:00、`assigned-again` 17:05；`two` 的 `after-window` 16:35。原来 `final` 在 +62m、`after-window` 在 +70m，确认块追不上窗口结束（Base 最终确认约 30 分钟），按真实节奏往后挪到窗口结束 30 分钟以后。`follow-claim-once`（创世 01:00Z，e201 移到 0x3d 16:15）、`follow-payout-verify`（创世 00:00Z，-1h 的在 0x3c，-3h 的 f005 在 0x34）同样改成固定时间线。撤回：去掉 `"mock timeline"` 键即回到随步骤时钟的合成时间线。（`follow-claim` 的块时间与步骤时钟已由第五轮审查 F3 改为 5 分钟一块，见下文"第五轮审查返修"；`follow-claim-once`、`follow-payout-verify` 不变。）
+- `trading:cap` 的 `unsettled` 变体（报告第 7 条、审查 F6）：锁定的 16 股不动，变体改成发起人只入金 350（CR-010：入金可少于授权上限，不算账实不符）。时钟 2027-01-08T16:00:00Z（美东 11:00）；确认仓这一轮 01-07 已买 98 股 × 3.05 + 手续费 1.10 = 300.00（`partial_canceled`），01-08 15:10Z 主动卖出 98 股 × 3.07 − 0.86 = 300.00，当天未到账。账本 350.00 = 交易所可用 50.00 + 未到账 300.00。本笔剩余 100、授权剩余 700、可用现金 50 → 16 股；把未到账算进去会买 32 股。这一单是确认仓的第 2 次（`confirm-2-`）。
+- 暂停级别的显示名（报告第 8 条，a5 F20 的一部分，CR-010）：冻结副本 `e2e/support/labels.md` 按计划第 14 节补 `status.pauseNone`"正常"、`status.pauseBuy`"停买"、`status.pauseAll`"全停"，`node .ai/bin/gen-labels.mjs` 重新生成 `labels.ts`（92 行，计划与冻结副本不再有差异）。`console:status` 追加：`console-status`（停买）运行模式那一块显示停买、不显示正常和全停；`console-base`（没有暂停）显示正常。`required-tests.json` 里 `console:status` 已引用 W-03（读暂停状态），登记内容不用改，`check` 通过。
+- `notify:fallback` 的状态一行（报告第 9 条，a7 #13）：改正锁定用例为 `failed` 只有 e4、`given_up` 是 e1、e2、e3；接线表"场景约定"新增"送达状态"一条，写明"同一事件用满 2 次记 `given_up`"。按投递记录逐轮核对的部分不动。
+- 取数的最坏预留（报告第 10 条，a5 F27）：接线表"契约补充·W-17 的最坏预留"定下算法：单次最坏费用 =（提示词 token 上限 20000 × 输入标价 + `max_tokens` 2000 × 输出标价）= 0.15 美元；提示词按 UTF-8 字节数加 1000 估上界，超过上限不发（`prompt-too-long`）。标价常量（输入 5、输出 25 美元每百万 token）**没有核对过**，D1/F2 按控制台价目表核对，变了就改 `parse.ts` 并照 `llm.test.ts` 重算场景前提。`facts-budget-concurrent` 预置花费 9.40 改为 9.84：剩 0.16，在一次（0.15）到两次（0.30）之间；先发的那份结算后（实际 0.0275）剩 0.1325，也不够第二次预留，所以两份同时跑、先后跑都恰好一份能发。`facts-budget`、`facts-budget-timeout` 剩 0.01，照旧一次都发不出。撤回：改回固定金额预留。
+- 三份初始迁移（审查 F1）：`migrate.yml` 从没运行过（GitHub 上没有运行记录），三份迁移没在任何库上应用过，所以把 `20261229070000_foundation_secrets_delete.sql`（live 动态码只有 `prod_worker` 能删）、`20261229082335_foundation_scope_fixed_payout_tx.sql`（每张表的范围不变限制性策略、少付也算已核销的唯一索引）并进 `20261228170000_foundation_schema.sql`，删掉这两份。并入时：动态码删除直接写进原来那条后台删除策略（`(scope = 'live' and current_user = 'prod_worker') or e2e- 测试角色`，与"放行 + 限制"两条同时满足等价）；`payouts_tx_once` 换成 `payouts_tx_applied_once`（前者是后者的子集）；38 条范围不变策略原样放在文件末尾。列没有变，`src/lib/database.types.ts` 不用改。`rls.test.ts` 的"地基之后追加的迁移"改为"只有一份引导迁移"并核对并进来的三样都在。
+- 生产角色的表级删除授权（审查 F7）：照计划第 18 节第 8 条维持现状——生产角色的限制写在行级权限的角色判断里，授权语句不去掉，因为迁移对各环境是同一份；不改迁移。证明见接线表 S-04 与 `src/lib/db/rls.test.ts`（`prod_web` 什么都删不了、`prod_worker` 只能删 `command_secrets`）。
+
+**已定、延后（只记下来，地基这次不改）**
+- `trading:follow-chain` 经真实入口（报告第 4 条、审查 F5）：**已在地基完成**（发起人 2026-12-29 改定"现在就改，不再延后"，第五轮审查 F2）。原来定的是"`console`、`follow` 交付后、`trading` 开工前开一次锁定测试勘误"；现在地基在接线表追加 W-35（`POST /api/follow/claims`）、W-36（`POST /api/commands`）、W-37（`POST /api/follow/redemptions`）三行契约和返回 501 的占位路由，锁定用例改为经这三个入口提交，场景 `trading-follow-chain` 删掉了起点里的跟投登记和中途预置的指令、动态码、赎回、一次性编号。详见下文"第五轮审查返修"。
+- 备份用的只读连接（报告第 11 条，a1 #5）：给 runner 另配一条只读直连串，只给 `scripts/runner/backup.sh` 用，守住 plan 第 9 节"取锁那条只用来取锁"。这是新密钥，上线前由发起人配置；地基现在不改，备份照旧用 `WORKER_LOCK_DATABASE_URL`。
+- 移进 `.github/` 时的配套（报告第 12 条、审查 F3）：E2 时发起人把 `stage0/github/workflows/e2e.yml` 移进 `.github/`，同时更新 `.github/scripts/test/workflow-shape-cases.mjs` 里 e2e.yml 新步骤（槽位步骤、等待循环、作业输出）的断言。（第 11 轮审查 F1 起作废：暂存工作流不再动 `deploy` 作业，可信断言不用改，见文末"第 11 轮"。）`.ai/bin/real-chain.mjs` 不改，保持"只限 EDGAR、只限两个样板、只限开了真实链路的 sandbox 预览"的收窄。
+- 证明门禁时点（报告第 3 条、审查 F2）：协调者正在 `main` 上改 `.ai/bin/required-tests.mjs`，地基合并只核对提供者是 `foundation` 的接线证明、服务端契约表与 `foundation:` 用例；业务板块提供的证明在该板块交付时核对。已由 `main` 上的护栏改动处理，这里不改。
+- E1b 契约缺口清单（审查 F4，`docs/contract-gaps.md`）：E1b 是下一步，由另一家模型只读审计后交给地基返修；这里不做。
+
+**前几节还开着的两条，已定**
+- 计划第 6 节 S-05 起的措辞：CR-009 第 4 条核对后，计划原文没有"靠行级权限"的说法，不改计划；接线表已按实际机制写（别的运行范围靠查询条件 `scope = 运行编号` 隔开）。
+- F17 跳过算不算做完：CR-009 第 2 条，维持计划 1.4，跳过算做完（`src/lib/runner/job-runs.ts#cycleHealthy` 不变）。
+
+## 第五轮审查返修（2026-12-29，可撤回）
+
+- **F3 `follow-claim` 的固定时间线**：15 分钟一块时，计划 4.8 与 CR-005 锁定的"登记前 25 分钟、登记后 50 分钟、登记后 2 小时"三个时刻相差 75、145 分钟，落不到同一条时间线上；所以 Mock 公链的固定时间线加可选的 `"blockMinutes"`（1 到 60 的整数，没写仍是 15 分钟，`src/lib/adapters/transport.ts`），`follow-claim` 用 5 分钟一块。时间线（创世 06:40Z，块 n = 06:40Z + 5n 分钟，0x64 = 15:00 = 登记时刻）：0x5f 14:35（登记前 25 分钟的 e101，以及 `none` 变体里指定归属用的 e1aa）、0x64 15:00（`two` 的 e1f1）、0x67 15:15（非原生 e103、`two` 的 e1f2）、0x6a 15:30（别的地址 e104）、0x6e 15:50（登记后 50 分钟、正确的 e1ff）、0x7c 17:00（登记后 2 小时的 e102）；认领窗口 14:40–16:00 = 0x60–0x70。步骤：`seen` 15:55（链头 0x6f、确认到 0x69，e1ff 已看到未确认）、`final` 17:35（链头 0x83、确认到 0x7d）；`none` 的 `after-window` 17:35、`after-window-2` 17:45、`assigned` 18:00（指令 17:55 提交、17:56 核验）、`assigned-again` 18:05；`two` 的 `after-window` 17:35。做判断的步骤都挪到 e102 已出块且已最终确认之后，它只能靠窗口排除，不能靠"还没出块"。锁定用例的期望不变（照计划：只有登记后 50 分钟的 e1ff 算）。撤回：去掉 `blockMinutes`、改回原来的块号与步骤时钟。
+- **F1 付款凭证核对没通过**（第六轮审查 F1 作废：协调者按"计划为准"定，改回计划 4.8，见文末"第六轮审查返修"）：错链、错地址、早于付款单（以及金额、时间读不出）的凭证不核销、付款单回到 `pending`，`mismatch` 只留给少付，照接线表 W-29 与迁移里的 `payouts_tx_applied_once`。`src/lib/adapters/chain/parse.ts#judgePayout` 对这些情况改为返回 `rejected`（原来是 `mismatch`），并可核对链和币种（两边都给时必须相同，只给一边算对不上）；锁定用例 `follow:payout-verify` 改正为断言 `@wrong-address`、`@wrong-chain`、`@before-sheet` 是 `pending`、没记上各自的交易编号，`mismatch` 只有 `@short`。场景 `follow-payout-verify` 只是输入（付款单和凭证），没有写状态，不用改。**与计划原文不一致，要发起人补一张变更单**：计划 4.8 `follow:payout-verify` 写的是"收款地址或链不对、时间早于付款单生成，变'金额不符'"，而计划 2.9 只说"少付：显示'金额不符'"；这次按发起人的指示与接线契约改，`docs/plan.md`、`docs/changes.md` 本线不能改。撤回：`judgePayout` 改回返回 `mismatch`，锁定用例改回原断言。
+- **F2 `trading:follow-chain` 经业务入口**：见上一节改过的那一条。提交时刻：跟投登记照旧取场景时钟（`claimRegisteredAt`）；指令和赎回按新加的 `src/lib/contracts/web-clock.ts#webSubmittedAt`——固定时钟的场景取最近跑完那一步的时钟（`src/lib/debug/run.ts` 每步写 `e2e_runs.refs` 的 `"~step-clock"`），时钟写 `"now"` 的场景不写、并清掉旧的，由数据库 `now()` 写，所以 `console`、`follow` 现有锁定用例的动态码仍按真实时间核验。场景加了两步不跑任务的 `start`（场景时钟 16:00，用例在这一步之后提交登记）和 `redeem-open`（2027-03-01 15:00:30，赎回的提交时刻）；"已转入子账户"在 `claim` 步（16:30）之后提交，动态码按 16:30 算，`moved-in` 步（17:05）核验和执行。三条占位路由（`src/app/api/follow/claims/route.ts`、`src/app/api/commands/route.ts`、`src/app/api/follow/redemptions/route.ts`）照跟投页占位页的做法放在提供者板块的可写路径里，一律返回 501，由 `follow`、`console` 按契约实现。撤回：恢复场景里的预置、锁定用例改回整条场景一次跑完，删掉 W-35 到 W-37 与占位路由。
+- **F4 写入前预检**：槽位模式（非 `integration`）的 PR 预览，健康探针的 `sharedDatabaseVars` 报了任何名称、或者没报这一项，`e2e/support/preflight.ts#healthProblems` 都中止（附录 B.4：槽位模式不带共享库凭据）；`integration` 照旧放行。`preflight.test.ts` 原有槽位样例补上探针必报的 `sharedDatabaseVars: []`，期望值不变。撤回：去掉这两条检查。
+
+## 第六轮审查返修（2026-12-29，可撤回）
+
+- **F1 付款凭证核对以计划 4.8 为准**（协调者定，推翻上一节的 F1）：收款地址或链不对、转账早于付款单生成，付款单变"金额不符"（`mismatch`），不生成补付单；只有少付按差额生成补付单；这几种的交易编号不算核销。
+  - 小决定：用一列 `payouts.mismatch_reason`（`short`、`wrong-address`、`wrong-chain`、`wrong-token`、`before-sheet`、`unreadable`）区分"少付"和"核对没通过"，没有另加状态值。这样计划 2.9 的三种显示（已付、金额不符、多付）不变，`console` 照旧按 `status` 显示，原因作为附加信息。迁移里的检查：`mismatch` 必须带原因、其余为 null；原因不是 `short` 时 `tx_hash` 为 null，所以唯一索引 `payouts_tx_applied_once` 不用改。凭证里的交易编号留在那条付款凭证指令的 `payload`。补付单 `kind = 'topup'`，三个来源编号同原付款单。
+  - 改在引导迁移里：照发起人 2026-12-29 定的"只有一份引导迁移"（`rls.test.ts` 有一条用例核对），这份迁移还没在任何库上应用过；类型文件与可信生成脚本在内存库上的输出逐字节一致。
+  - 判定函数：`judgePayout` 改回只返回 `paid`、`mismatch`、`overpaid`（第五轮加的 `rejected` 去掉），新增 `judgePayoutDetail` 给出 `reason`、`applies`、`topup`。检查顺序跟原来一样：地址、链、币种、时间读不读得出、是否早于付款单、金额格式、金额。
+  - 锁定用例 `follow:payout-verify`：标题改回计划原文"地址不对、链不对或早于付款单：金额不符"；三张都断言 `mismatch` 和各自的原因；原有的"没记上各自的交易编号"保留；"`mismatch` 只有 `@short`"改正为这四张；追加 `@short` 的原因是 `short`、记上了 f002，补付单只有一张且属于 `@short`。场景 `follow-payout-verify` 只是输入，不用改；`console-payouts` 预置的少付付款单补上 `mismatch_reason: "short"`（新检查要求），期望不变。
+  - 撤回：去掉 `mismatch_reason` 列和两条检查，`judgePayout` 改回第五轮的样子，锁定用例改回第五轮的断言。上一节"要发起人补一张变更单"那一条不用再做了。
+- **F2 卖出指令只能确认一次**（plan 2.6 第 4 项、2.7 第 1 步）：`createProposal` 写 `confirmed` 时，指令还要 `exec_status = 'pending'`，也不能已被别的建议引用（`sell_proposals.command_id`）；并发的后一个由新加的唯一索引 `sell_proposals_command_once`（`scope`、`command_id`，`command_id` 非空时）挡下，同样报 `not-confirmed`。小决定：不新加拒绝码，沿用 `not-confirmed`（审查复现命令也按这个码断言），只改拒绝说明为"没有经动态码核验、还没用过的卖出指令"。~~指令有效期（`payload.expiresAt`）不在这里查：`createProposal` 没有当前时刻参数，有效期照旧由 `verifiedCommands` 和下单前检查第 4 项管。~~（第七轮审查 F1 作废：`createProposal` 加了 `now` 参数，有效期和授权内容都在这里查，见文末"第七轮审查返修"。）撤回：去掉两条查询和索引。
+- **F3 脱敏失败时不上传**：脱敏那一步加 `id: redact`；出错时逐个删报告目录（不再忽略删除错误），删完不管成不成都 `sys.exit(1)`，整个作业失败；绑定记录和上传两步的条件改为 `always() && steps.redact.outcome == 'success'`。小决定：脱敏失败时连绑定记录也不写（没有可证明的报告，写了也对不上）。（第 11 轮审查 F1 撤回这一半：绑定记录那一步回到模板的 `always()`，上传仍只在脱敏成功时运行。）模板的 `workflow-shape-cases.mjs` 只读模拟过，失败的仍是原来"e2e.yml 的新步骤"那三条，没有新的失败。撤回：去掉 `id`、`sys.exit(1)`，两步条件改回 `always()`。
+
+## 第七轮审查返修（2026-12-29，可撤回）
+
+- **F1 `createProposal` 的已确认建议**（W-21，plan 2.5、2.6、2.7、4.6）：条件逐条写在接线表"契约补充·W-21"①～⑦。小决定：
+  - 加第三个参数 `now`（默认当前时间），和 `verifiedCommands`、`openProposal` 一致；没有改用数据库时间，因为场景用假时钟，审查给的复现也是不带数据库时钟的模拟库。撤回：去掉参数和有效期检查。
+  - 新加两个拒绝码：`expired`（建议的有效期不晚于 now，不论来源）和 `blocked`（模式不是 `live` 或实际生效的暂停是全停）。指令本身的问题（过期、档位股数价格不符、种类不对）仍报 `not-confirmed`（审查复现按这个码断言）。撤回：两个码并回 `not-confirmed`。
+  - 只认 `manual-sell`，不再认 `sell`：`sell` 指令的 `payload.proposalId` 指向它确认的那一条建议，console:bound 写明"确认只对那一条建议有效"，拿它新建另一条就是一次确认用两回。地基没有别的调用方（只有样板和单测）。撤回：种类条件改回 `in ('sell', 'manual-sell')`。
+  - 确认时价格：输入加可选的 `confirmedPrice`，已确认的建议必填、和指令 `payload.confirmedPrice` 相等，写进已有的列 `sell_proposals.confirmed_price`（迁移本来就有这一列，不改迁移）。理由：plan 2.6"参考价低于确认时价格的 98%，这次确认作废"、2.7 第 8 项"价格下限 = 确认时价格 × 0.98"——没有它 `trading` 做不了卖出的价格检查。`SellProposal` 的读出形状没有加这一项（`trading` 直接读这一列），以免改动 W-11 的读出契约。撤回：去掉这一项和对应检查。
+  - 价格下限是否等于确认时价格 × 0.98 不在这里算：计划没定舍入方式（2.7 只定了限价向上舍入到分），只要求和指令里发起人确认过的值一致、且为正。
+  - 同一档已确认、还没用掉的卖出要占持仓（条件 ⑥）：不然两条主动卖出各自不超过持仓、合起来超过，`trading` 会卖第二次时才失败。只算没过期的（过期的确认不会再执行）。撤回：去掉那句求和。
+  - 模式与暂停（条件 ⑦）照 plan 2.6 第 1、2 项"确认过的卖出"一列：要 `live`，只有全停拦；暂停读法与下单入口相同（`effectivePause`：还没处理的暂停指令也算全停，没有状态行按全停）。下单前 `trading` 仍要再查一次，这里只是不写出一条执行不了的确认。撤回：去掉这两句查询。
+  - 整股（2.7 第 2 项）不在这里查：属于下单前检查第 9 项"股数符合交易规则"，由 `trading` 在发单前查；这里加了会和 `console:manual-sell` 的页面提示（只定了"超过持仓"）对不上。
+- **F2 `judgePayoutDetail` 缺字段**（plan 2.9 Q8）：收款地址、链编号、USDC 合约、金额、时间任何一项缺或读不出，记 `unreadable`。小决定：计划没有"核实不了"这一种显示，沿用第六轮定的 `mismatch` + `unreadable`（"金额不符"、不核销、不生成补付单、交易编号不记在付款单上），不新加付款单状态，不改迁移。原来"两边都不给链编号和合约算相同"、"只一边给算 `wrong-chain`/`wrong-token`"都改为 `unreadable`；`PayoutSide` 的 `chainId`、`usdc` 由可选改为必填。撤回：恢复可选与原来的比较。
+  - 举一反三：同一文件的 `checkReceipt`，候选那条日志缺合约地址、`topics` 或 `data`（或读不出）原来判 `mismatch`（这一笔跳过、查询照常成功），改为 `unverifiable`（整次不可用），和"回执本身读不清"一致；不然可能藏掉一笔同额候选。撤回：去掉那条 `readable` 检查。
+- **F3 `console:totp-late` 的明确拒绝**：核验状态认 `failed` 或 `expired` 两种（plan 4.6 只写"无效"，没定是哪一个）。页面一侧：计划第 14 节名称表没有"核验没通过"或"动态码无效"这样的名称，锁定用例只能断言过期那条不再显示"已提交，等待核验"、也不显示"已核验"，有效那条显示"已核验"。
+  - **需要地基变更（由发起人定）**：要页面给出明确的拒绝文字，需要在计划第 14 节加一个名称（建议 `sell.rejected` | 卖出确认页 | text | 动态码无效，请重新输入），再按附录 B.4 生成冻结副本，锁定用例追加一句 `await expect(ui(main, "sell.rejected")).toBeVisible()`。`docs/plan.md` 本线不能改，先搁置。
+- **F4 地基 spec 的交付开关**：`skipUnlessDelivered("foundation")` 放在 `foundation.spec.ts` 顶层；首页健康的例外名单写死在 `e2e/support/delivered-gate.ts`（只有 `foundation: ["foundation:home-health"]`），地基开关关着时其余地基用例在 `beforeEach` 里跳过、首页健康照跑；业务板块照旧在文件这一层整份跳过。不另开一份首页健康的 spec：锁定 spec 只能是 `e2e/acceptance/<板块ID>.spec.ts`，`e2e/features/foundation/` 只在地基自己的 PR 里跑。附录 B.4 写的是"每份非地基的 spec 顶部只调用一次"，更严清单 S3 写的是"每份锁定 spec"；照更严的做，`required-tests.mjs` 对地基不查这一条，不冲突。撤回：删掉那一行调用，`delivered.ts` 改回只有 `test.skip`。
+
+
+## 第 8 轮审查返修（2026-12-29，可撤回）
+
+- **F1 工作流单测读哪一份**：`src/lib/testing/stage0-workflows.test.ts` 先看 `stage0/github/workflows/e2e.yml` 在不在，在就读它，不在就读 `.github/workflows/e2e.yml`。没有改成"只读 `.github/`"：E2 之前那里是模板原样，没有地基加的步骤，测试会变红。撤回：改回写死的暂存路径（E2 之后会让 `pnpm verify` 变红）。
+- **F2 共享测试库预览的后台连接**：`workerConnectionUrl` 在 `VERCEL_ENV=preview` 且没进槽位（`stage-0` 启用槽位之前、`PREVIEW_SCHEMA_MODE` 不设或 `shared`，以及原来就有的 `integration`、`manual-test`）时，必须有 `WORKER_DATABASE_URL`，缺了就报错，不回落到网页连接。依据：计划 3.1 连接表（`stage-0` 启用槽位之前走共享测试库）与第 6 节角色表（共享测试库的 `test_web` 配 `test_worker`）；预检本来就不接受 `test_web` 当后台。本机照旧回落（本机复验库靠 `LOCAL_DATABASE_ROLE` 切到 `test_worker`），槽位模式的 PR 预览照旧用槽位连接。`/api/health` 的 `workerProject` 这时报 `null`，预检按"后台连接项目不符"中止，不会先写一半。撤回：去掉 `src/lib/db/admin.ts` 条件里的 `|| !slotsActive(env)`，同时把交接报告第 3.1 节改回（不建议：会让写入型验收整轮中止）。
+- **F3 漏读提醒认哪一封**：新增场景约定"漏读提醒"（`docs/wiring.md`）：`disclosures.inbox` 的 `disclosure-missed` 提醒在 `params.messageId` 记 IR 邮件的 `Message-ID` 原样。选 `Message-ID` 而不是标题：它不是原文内容，且唯一；事件键的字符集（小写、数字、`:._-`）放不下 `<`、`@`，所以放在 `params`。场景 `disclosures-ir-first` 原来就分 `early`、`main` 两步，没改。撤回：删这条约定和用例里按 `messageId` 的两句（只剩"只有一条"，会放过提醒错一封的实现）。
+  - 举一反三：`follow-move-in-reminder` 原来没有 24 小时之前的一步，追加 `early`（时钟 −3h：到账 22 小时、登记 23 小时，两种读法都不满 24 小时），整份跑时它排在最前、不影响原来两步。
+- **F4 确认卖出的成交价**：用例按"挂在这张卖单上的成交"核对，只认交易所回的 `exec-sell` 一笔、32 股、2.98，且不低于下限 2.94。没有顺带断言卖后现金：计划没写卖出所得怎样记进账本（`trading:buy` 只定了买入一侧"成交明细加手续费"），写死 997.42 等于替 `trading` 定规则。
+
+## 第 9 轮审查返修（2026-12-29，可撤回）
+
+- **F1 分段板块怎样认"这一段"**：开关为 `false` 时，`trading`、`follow`、`console` 三份 spec 只要运行器命令行显式给了非空的 `--grep`（或 `-g`）就照跑被选中的用例；选哪几条交给 Playwright 的 `--grep` 过滤，门禁不按段核对编号。没做成"只认恰好一整段"：计划第 7 节只写"用 `--grep <这一段的编号>`"，没规定正则的写法，按段硬卡会让合法的写法（只跑本段其中几条重跑失败的）也被跳过。段表 `SEGMENTS` 照计划 4.5、4.6 与 console 节抄写，单测核对它与登记一一对应；`segmentGrep(<板块>, <段号>)` 给出本段的正则，供分段 PR 直接用。读 `--grep` 用 Playwright 公开的 `testInfo.config.argv`（运行器进程的 `process.argv`，worker 里也有），判定写成不带夹具的回调式 `test.skip`，排在 spec 的 `beforeAll` 之前。其余业务板块不分段，没有这个例外；地基的首页健康例外不变。撤回：`delivered.ts` 删掉 `segmentsOf` 那一段，`delivered-gate.ts` 删掉 `SEGMENTS`、`segmentGrep`、`hasExplicitGrep` 和 `shouldSkip` 的 `argv` 参数。
+  - 顺带：板块名查表改用 `Object.hasOwn`（`alwaysRunOf`、`segmentsOf`）。板块 ID 的格式 `^[a-z][a-z0-9-]*$` 放得进 `constructor`，原来 `ALWAYS_RUN[moduleId]` 会把原型上的函数当成名单。
+  - 本机没在浏览器里真跑（不起开发服务器、全量 e2e 只由 CI 跑）；用 `playwright test --list --grep <本段正则>` 核对过八段各自列出的条数等于计划条数 × 两个视口。
+- **F2 E3 命令**：报告第 4 节那一行照适配器声明补 `--allow-secret DEBUG_TOKEN`，并写明运行前要备好的值和状态。没有改 `.ai/bin/real-chain.mjs` 的默认允许列表（模板受保护，而且"适配器自己说了不算、由运行者点名"是它的设计）；模板手册 `docs/workflow-manual.md` E3 动作 3 那条通用命令没改，它是各项目通用写法，附录 B.2 的运行器一行已写明"别的用 `--allow-secret <名>`"。撤回：报告那一行改回原样（不建议，按原样运行会被拒）。
+
+## 第 10 轮审查返修（2026-12-29，可撤回）
+
+- **F1 同一条用例里几条要核验通过的指令怎样取码**：加 `e2e/support/totp.ts#totpSequence`，只发"现在"或"下一个"周期的码，周期严格递增，两个都用过时等到下一个周期开始。没选"往前取上一个周期"：取码到提交之间跨过边界时，上一个周期会落到容许范围外。没选"每次都等到新周期"：最多多等 30 秒，用例总时限 60 秒。周期严格递增，所以按"不接受不晚于上次的周期"实现的核验也能通过。`console:payout-mark` 里历史交易编号那一次由页面直接拒绝、不落指令，照旧用 `code()`，免得三次取码时要等一个周期。守卫用例只数不带偏移的 `code()`：`code(-120)` 是故意过期的码，不占现在的周期。撤回：两条锁定用例改回 `code()`、删掉 `totpSequence` 和守卫用例（不建议，照 plan 4.6 实现的核验会拒掉第二条）。
+- **F2 什么算"请求了不存在的文件"的证据**：只认适配器的 `http-404`（`EDGAR_MISSING_FILE_REASON`）。没把 410 一起算进来，因为计划没提，SEC 对缺文件答 404。真实联调时 SEC 要是答了别的状态，E3 会明确报错，不会悄悄通过；到时候要放宽，改 `samples.ts` 与 `scripts/real-chain-adapter.mjs` 里同名的常量就行。这个编号的旧记录改成在请求之前删：请求抛错时任务直接失败，旧记录也不会留下来当证据。撤回：`edgarFailure` 去掉原因判断，删除挪回"请求竟然成功"那一支；适配器去掉两处原因核对。
+
+## 第 11 轮审查返修（2026-12-29，可撤回）
+
+- **F1 槽位与代际在哪里取**：暂存 `e2e.yml` 的 `deploy` 作业改回与模板逐字相同（可信形状用例要它只多那一步、输出只有四项），取值挪到新加的只读作业 `slot`（`contents`、`statuses`、`actions` 只读，没有密钥，三步都带开关和非 integration 两个条件），`browser` 改为 `needs: [deploy, slot]`、权限不变。没把取值放进 `browser`：那个作业跑 PR 的代码，不给它读状态和运行的令牌。小决定：提交上没有任何 `preview-schema` 状态时当作这次没等槽位，输出留空、作业成功（`slot` 作业看不到 deploy 的 `slot` 输出）；槽位模式的 PR 预览拿不到预期值时由 `e2e/support/preflight.ts` 中止，安全性不变。撤回：删掉 `slot` 作业，`browser` 的 `needs` 和两个 env 改回取 `deploy` 的输出（那样就要你改可信断言）。
+- **F1 绑定记录那一步的条件**：回到模板的 `always()`（可信用例 RT-38 要它测试失败时也写记录），撤回第 6 轮"脱敏失败时连绑定记录也不写"那一半。上传那一步仍只在脱敏成功时运行，记录只有哈希、不上传，报告不会被传出去。撤回：条件改回 `always() && steps.redact.outcome == 'success'`（那样装进 `.github/` 后 RT-38 会红）。
+- **F1 怎样证明装进去之后可信用例照样全过**：`src/lib/testing/stage0-workflows.test.ts` 在读文件处把 `.github/workflows/{e2e,ci}.yml` 换成暂存的那一份，实跑 `workflow-shape-cases.mjs`、`required-tests-cases.mjs` 的 RT-38、`failure-comment-cases.mjs`。这几组是 `.github/scripts/test/` 里直接读这两份工作流的全部用例。`stage0/` 移走后直接跑 `.github/` 里的。
+- **F2 等待期的那一步放在几分钟**：`wait` 放在 `~clock+9m`，离第一次查不到（+5m）和离写意向（+0）都不满 10 分钟。计划"等 10 分钟再查一次"从哪一刻算起没写死，两种算法下这一步都还在等待期，所以不替计划选。settle（+16m）离两者都满 10 分钟。第 1 号作废后的状态名计划没定，用例只要求它到了终态、不是成交、没有成交行。撤回：删掉 `wait` 一步和对应断言。
+- **F2 举一反三：restart 一步的报价**：四个变体 restart 一步的报价原来都是过期的，"重启不再发单"可能只是被过期报价挡住。现在每个 restart 一步都补了一份新鲜报价（离那一步 30 秒），扫描、决策本来就放行。撤回：删掉各 restart 一步的 `market` Mock。
+- **F3 联调分支的触发凭据**：不新增变量名，也不改代码，交接改为 `manual-test` 用分支级变量把 `DEBUG_TOKEN` 覆盖成另一个值，CI 拿不到。适配器不能用 `REAL_CHAIN_TOKEN`：运行器 `.ai/bin/real-chain.mjs` 的 `NEVER_SECRET` 禁止 `REAL_CHAIN_` 开头的名字，`x-real-chain-token` 也是适配器的禁用请求头。这个值要你生成和保管，所以同时列进报告"需要你决定"。撤回：删掉第 4 步里那一句，`manual-test` 继承全部预览的值。
+- **F4 怎样清理**：用现有的 `DELETE /api/debug/run?scope=…`（S-03），对 `e2e-<运行编号>` 和 `e2e-<运行编号>-f` 各清一次，用 `GET` 读回、用 `/api/debug/real-chain?op=lookup` 复核。`manual-test` 用 Privy 登录，`/debug` 是只读的，没有"清理本次数据"按钮可点，所以写成本机 `curl`，凭据用 `read -rs` 从终端读入。
+
+## 第 12 轮审查返修（2026-12-30，可撤回）
+
+- **F1 什么时间算读得出**：带时区的完整 ISO 时刻（zod `datetime({ offset: true })`），而且年月日真实存在，返回毫秒；`src/lib/contracts/common.ts#isoInstant` 共用。付款核对、公链候选的区块时间、认领窗口、行情报价时间、指令有效期都用它。不在读的时候替调用方纠正日期（例如把 2 月 29 日改成 28 日）：读不出就按 plan 2.9 Q8 判"核实不了"，不核销。撤回：`parse.ts` 的 `validTime` 和"早于付款单"比较改回 `new Date()`，其余几处同样改回（不建议，会重新放行不存在的日子）。
+- **F2 "最近一次对账"怎样排**：按最后一次状态变化的时间，即 `greatest(created_at, coalesce(finished_at, created_at))`，相同时先算没成功的那条。没用 `started_at`，因为没完成的那次也可能还没开始（每轮开始时到点的任务先登记成 pending）。除 `ok` 以外的状态（`pending`、`crashed`、`deferred`、`skipped`、`failed`）都判不一致：这样只会让 `set-mode.sh live` 拒绝，等下一次对账成功后再切就行。成功之后漏跑的对账时刻按"没成功"算，汇总行（漏跑超过 7 天）也算。撤回：查询改回 `finished_at is not null order by finished_at desc`，删掉漏跑那一段。
+- **F2 举一反三：心跳为绿**：最近那次成功之后有 `failed` 或 `crashed` 的心跳任务就不算绿；`pending` 不算失败，免得 `deploy.sh` 轮询时碰上正在跑的那一轮而来回跳。撤回：`heartbeatSince` 改回只数 since 之后成功的记录。
+- **F3 10 分钟从哪一刻算起**：从第一次查不到算起。plan 2.7 第 6 项写的是"停在预留且交易所查不到的，等 10 分钟再查一次"，先查不到、再等；第 11 轮按"两种算法都还在等待期"放 `wait`，没替计划选，审查指出这样会漏掉"从写预留起算"的实现，这一轮按计划原文定下来。原来那一步改名 `wait-early`，没有删：两种算法下它都在等待期里，留着不减少覆盖。撤回：删掉新加的 `wait`（+12 分钟）一步，`wait-early` 改回 `wait`，同时撤掉 spec 与场景单测里的对应改动（不建议，会重新放过从写预留起算、提前换号的实现）。
+
+## E1b 契约缺口审计返修与收尾（2026-12-30，可撤回）
+
+三条线（l1 共享契约与适配器、l2 夹具场景与锁定用例、l3 调试入口服务端契约与行情前提）各自报告里的小决定照旧有效，原文见 `docs/stage0-fixes/e1b-l1.md`、`e1b-l2.md`、`e1b-l3.md`"小决定"一节；l3 请收尾代记的几条和收尾自己的决定记在这里。
+
+- **l3 代记：调试读回的 `date` 列**写成 `YYYY-MM-DD`，在 SQL 里转，不经驱动按进程时区换算（G-g4-02）。撤回：`src/lib/debug/run.ts` 的 `readColumns` 改回 `select *`。
+- **l3 代记：场景点名了还没交付的任务**时，调试入口先回 400 `jobs-not-delivered:<任务名>`，不灌种子；`runCycle` 自己照旧拒绝（G-g1-05、G-g1-07）。撤回：删掉 `runScenario` 里那段核对。
+- **l3 代记：表读写样板往返不合格**时整笔回滚，再记失败结果（G-g7-04）。撤回：`src/features/foundation/samples.ts` 不抛 `RoundtripFailed`，改回提交后记结果。
+- **l3 代记：W-05 兼容表只打印 SQL、不连库**（G-g4-01），由维护者装进一次性库；SQL 遇到已有同名表或在 prod schema 时自己拒绝。撤回：删 `scripts/w05-compat.mjs`，改由测试库初始化脚本装表（要先解决一次性库与共享测试库 schema 同名的问题）。
+- **新出口登在哪里：一律挂在所属的 W 行**，接线表只在"消费者""消费者用例"两格末尾追加，验收登记的 `contracts` 同一提交引用（统一 l1"只写契约补充"和 l3"W-05 行追加"两种做法；l1 小决定第 1 条由此改为"已登记"）。不另开 W-38 起的新行：新出口读写的是原行的同一张表、提供者和证明用例都不变，新开行还得另找证明用例。撤回：给这些出口各开一行 W 编号，把追加的消费者用例从原行挪过去，登记的 `contracts` 同步改，两边要在同一个提交里。
+- **"使用方用例列全"按什么算**：W-22（判暂停）按"跑 `trading.buy`、`trading.sell`、`trading.redeem-sell`、`trading.trial` 的用例"全列（plan 2.6 第 2 项每次下单前判暂停，`placeOrder` 也再判一次），23 条；W-04（通知）按 plan 4.7 立即发信的几类（成交、卖出建议、自动暂停、试单结果）列会写这些通知的 trading 用例，追加 13 条；W-26 只追加 E1c 报的三条；W-33 追加 E1c 报的三条（`pool-allocation` 原来就有）和锁定断言核对持有人账本的 `timeout-filled`、`sell-confirmed`，以及 `follow:settlement`（`shareProfit`）；W-20 追加 l3 要的 `trading:follow-chain`，和会走到 plan 2.6 第 5 项（扫描）的 `pool-allocation`、`lock-wait`、`permissions`（权限是第 11 项，排在扫描之后）；`trial-gate` 没加（试单门禁属第 4 项，在读扫描回执之前就被拦下）。撤回：从接线表的消费者用例和登记的 `contracts` 两边同时删掉对应编号。
+- **确认报价挂在 W-02**（参考价），不挂 W-05（发起人对 G-g3-03 的答复不用 `price_readings`），也不挂 W-19（虽然数据放在 `job_runs`，但它是 runner 读到的参考价）。撤回：把 `console`、`console:manual-sell` 从 W-02 挪到 W-19，登记同步改。
+- **console-sell 的合成确认报价**采集时刻写 `~clock`（这个场景的时钟是 `now`，等于灌种那一刻），沿用 l1 的 120 秒新鲜度（plan 2.6 第 8 项"报价不超过 2 分钟"）。风险：CI 上从灌种到页面打开超过 120 秒，"提交"按钮会是灰的、用例失败。撤回或缓解：这时在 `console:manual-sell` 打开页面之前追加一次只灌种的步骤，不放宽 120 秒。
+- **`answerProposal` 的"同意卖出"不重复 `createProposal` 的⑥⑦**（同档已确认股数不超过持仓、模式与暂停）：这两项由 `trading.sell` 卖出前照计划再核对；这里只核对指令与建议绑定、确认价、价格下限和股数。撤回：在 `answerProposal` 的 confirm 分支里照 `createProposal` 加上这两项。
+- **`markProposalUsed`、`answerProposal` 认"担保"的口径**：建议记着指令编号时只认那条；没记的（场景预置的旧行）认指令的 `target` 或 `payload.proposalId` 指向这条建议。撤回：要求 `sell_proposals.command_id` 必填，并给 `trading-sell-confirmed`、`trading-paused`、`trading-expiry` 的预置建议补 `command_id`。
+- **`jobIssues` 的"久未结束"门槛 30 分钟**（可传 `stuckMinutes`）：短于一轮的正在跑的任务不报。撤回：调用方传别的值，或去掉 `stuck` 这一类。
+- **W-36 撤销批准被拒的原因写 `follower-has-claims`**，409 与跟投登记被拒一致（l2 定了状态码，收尾补原因和判定口径：`followerFunding.revocable`）。撤回：只改契约补充那一条和 `console` 的实现，锁定用例只核对 409。
+- **G-g2-02 记"已补"而不是"不是缺口"**：没分给任何一条线；地基缺的只是开跑前提的说明（任务名一节），`closeLockOnFirstMet` 早已交付，`rules.decide` 的实现归 `rules`。撤回：把结论改成"不是缺口"，删任务名一节的 `follow:lock` 一条和对应用例。
+- **分成不加新的变动种类**（l1 小决定第 2 条）这一轮仍不加迁移；以后要加 `profit_share` 种类时另写一条只追加的迁移。
+- **提交说明的笔误**：`42baed5` 的说明写"54 处 contracts"，实际是 57 处（1+13+2+2+1+1+1+3+1+23+3+6）；之后又给 `trading:permissions` 补了 W-20，共 58 处。已有提交不改写，以这里和报告为准。
+
+## E1b 第二轮返修与收尾（2026-12-30，可撤回）
+
+三条线（`stage0-e1b2/l1`、`l2`、`l3`）不能写这份文件，它们报告里的小决定由收尾抄在这里（原文见 `docs/stage0-fixes/e1b2-l1.md`"小决定"、`e1b2-l2.md`"小决定"、`e1b2-l3.md`"几处取舍"），后面是收尾自己的。
+
+**l1 代记**
+- **结算记录放在 `holder_ledger_moves`**：一条 `kind = 'settle'`、`ref = redemption-settlement:<赎回编号>`、金额与股数为 0 的流水，`reason` 写 `settlement.v1 …` 明细；已有读 `settle` 的三处（`closeReservation`、`reservationsFor`、`shareProfit`）都不会把它当成预留结算或分成。撤回：另写只追加的迁移建 `redemption_settlements` 表或给 `redemptions` 加列，`redemptionSettlement` 改读那里。
+- **卖出扣股记 `settle`（`sale:<executionId>`），所得入账记 `credit`（`sale-proceeds:<executionId>`）**：检查约束只认 7 种变动，不另加种类。撤回：迁移加 `sale`、`proceeds` 两种。
+- **付款核销过账 = min(付款单金额, 实际转账) + 提现费快照**：多付多出的部分不进账本（不是从应付里出的，由发起人线下追回、人工结清）；少付只记实际核销的部分，差额由补付单核销时另记。撤回：改 `payOutForPayout` 的金额算法和 `follow:payout-verify` 追加的 620 / 619.99 / 620 三个数。
+- **网页门禁放行没登记的 `e2e-` 范围和 `live`**（只有 `e2e-manual-test`），与 `admitAccountTx` 一致；已登记的不是 `active` 一律拒绝。撤回：`assertRunWritable` 对没登记的 `e2e-` 也抛 `RunClosedError`（manual-test 要先登记运行）。
+- **指定归属"没最终确认"可重试**：指令留到下一轮，不判失败。撤回：`judgeAssignedTransfer` 去掉 `retryable`，按失败记。
+
+**l2 代记**
+- G2-g4-01：直接改正三个场景里错误的条件键，没有另加正确的键。撤回：还原 `c15f385` 里这三个 JSON 的键名，按审计的办法追加。
+- G2-g4-06：直接改正 `rules-current`，没有另开对照场景。撤回：还原 `c15f385` 里 `rules-current.json` 的改动，另建场景放第三季度读数。
+- G2-g3-05：`clickAndAwaitCommand` 默认核对 202。撤回或改：只改 `e2e/support/web-submit.ts` 的默认参数。
+- G2-g6-06：l2 当时只核对 `price_readings`；收尾补了 `price_bars` 的最少列和断言（见下）。
+
+**l3 代记**
+- **G2-g1-07 健康探针只报布尔值 `mockLogin`**（同登录页的 `mockLoginAvailable`，生产固定 `false`，不报密钥长度与变量名）。撤回：删这个字段，并删收尾在 `preflight.ts` 里加的那条判断。
+- **G2-g6-01、G2-g6-02 引导迁移按文件名 `<14 位时间戳>_foundation_schema.sql` 认**，与 `release-preview.mjs`、`migrate-schema.mjs` 的第 0 批一致，不另立清单。撤回：改回 `createTestDb`。
+- **G2-g7-07 删兼容表前两层核对**：不是生产 schema、不是生产角色；表注释带 `btdr:w05-compat` 标记（关键一层，正式表没有标记，在哪个库都不会被删）。撤回：`scripts/w05-compat.mjs --drop` 去掉标记核对。
+- **G2-g5-03 重启用 `vi.resetModules` 模拟**，不加依赖、不起子进程；对照用的模块变量放在普通模块 `restart-memory.ts`。撤回：删 `src/lib/testing/restart.ts`，改用子进程。
+- **G2-g5-03 的证明边界**（要发起人知道）：部署上的调试入口跑在 Vercel 函数里，换不了进程，同一个热实例的模块变量可能沿用；`notify:fallback` 在部署上只能证明"每个请求重建适配器、时钟、规则和引用"，"换进程后计数不丢"由 notify 自己的单元测试经 `runStepsWithRestart(…, ["s1","s2","restart"])` 证明，只放内存的对照实现在那里失败。收尾按 l3 的建议定为单元测试这一层够用，不改锁定用例。撤回：另让 runner 进程跑 `restart` 步（要改调试入口与 runner 的分工，另立条目）。
+
+**收尾自己的**
+- **新开 W-38 一行（`GET /api/health`）**：验收登记给 134 条用例都补了这条路由（`global-setup.ts` 每轮先调一次），契约矩阵要求地基路由由某一行 W 的入口提供，所以开新行，116 条业务用例引用它，地基 18 条不引用。和 E1b 收尾"不另开 W-38 起的新行"不冲突：那条说的是挂在已有出口下的新函数。撤回：删 W-38 行、删各用例的 W-38 与 `/api/health` 路由（备份在 `local/e1b2-wrap/rt.bak` 的写法），`scenarios-e1b2-wrap.test.ts` 的对应两条一起删。
+- **场景值 `"~ref:<前缀>@<名字>"`** 显式写前缀才拼接，原有 `"R4:@proposal-1"` 之类照旧是字面值（场景里已有这种写法，自动识别会改变它们的含义）。撤回：删 `scenario.ts` 的 `PREFIXED_REF` 分支，`follow-payout-verify` 的结算记录改由别的办法写关联单号。
+- **付款核对的提现费快照统一用 l1 的结算记录，不加列、不写迁移**（l2 报告写的"`payouts` 加提现费快照列"不做）：一处真相，`follow.payouts` 已要先读 `redemptionSettlement`。退款单、补付单的提现费仍待发起人定（报告"需要你决定"）。撤回：另写只追加的迁移给 `payouts` 加 `withdraw_fee`，`payOutForPayout` 的 `withdrawFee` 改从付款单取。
+- **`follow:payout-verify` 追加的账本断言把金额钉死**：精确 620.00、少付 619.99、多付 620.00，已付出 1859.99，应付余 2581.01（= 4441 − 1859.99），不核销与冻结的都没有 `pay_out`，重跑不重复。依据是 plan 2.8 与上面 l1 的"min + 提现费"。撤回：只留"有/没有 `pay_out`"的断言，去掉金额。
+- **登记齐全的普查用例和 29 条例外**：`scenarios-e1b2-wrap.test.ts` 按"预置或读写的上游表 → W 行"核对 134 条用例；`EXEMPT` 里每条写理由（plan 2.6 第 5 项只对买入、`trading` 读自己的 `follow_allocations`、子场景继承的预置等），理由过期也失败。撤回：删这个 `describe`；例外有争议时把那条从 `EXEMPT` 移进登记。
+- **W-03 给 14 条 `rules` 和 18 条下单类 `trading` 用例补登**（E1c 两份参考实现都直接读了 `system_state`）：后台读状态归 W-03（`loadState`、`acknowledged`），网页读状态才是 `readSystemState`。撤回：删这 32 条的 W-03 与接线表里对应的消费者用例。
+- **确认报价改由 `trading` 每一轮都跑的任务写**（参考实现是 `trading.recover` 每轮都跑），`trading.reconcile` 照写；120 秒有效期不变，和 5 分钟一轮的冲突列进报告"需要你决定"。撤回：契约补充两处改回"由 `trading.reconcile` 每轮写"。
+- **G2-g6-04 不在调试入口加跨请求的同步点**：预览上两份披露的请求可能落在不同函数实例，进程内的同步点不可靠；确定的竞争由 `facts` 的两连接单测手动控制两个事务证明（契约补充写了 `pg_advisory_xact_lock` 的口径和对照要求），锁定用例的 `Promise.all` 照旧核对结果。撤回：在 `src/lib/debug/run.ts` 加一个按运行编号、存在库里的同步点（步骤可写 `barrier`），`facts` 在预留前调用。
+- **G2-g6-06 `price_bars` 的最少列由地基写进契约**（`scope`、`produced_by`、`trading_day`、`source`、`adj_close`，按 `(scope, source, trading_day)` 唯一），这样锁定断言写得出，不猜列名；其余列由 `prices` 自定。撤回：`prices` 迁移定了别的列名时，只改 `price-reading.ts` 开头的注释、契约补充一条和 `prices:split` 的 `price_bars` 断言。
+- **地基单测不依赖板块交付状态**（G-e1c-11）：`run.test.ts` 用合成任务名 `synthetic.undelivered-*`（并核对它不在任务登记里）；`contracts.test.ts` "行情表还没建"另开只装地基迁移的库；`evidence.test.ts` 按交付文件的实际值判断；`delivered-gate.test.ts` 在测试里替换读文件的结果，`true` 的情况另加一条。撤回：各自改回原写法（板块交付后会失败）。
+- **G2-g3-03、G2-g7-06 的两连接并发证明放在 `src/lib/db/run-gate-concurrency.test.ts`**，只在有 `TEST_POSTGRES_URL` 的地方（CI）跑；本机跳过（PGlite 只有一条连接）。撤回：删这个文件，并删契约补充里那一条。
+- **`rules-expiry-ready` 追加 `phase2_delivered`、`lc_effective` 两条已确认事实**（E1c `rules` spec-suspect 第 1 条）：不追加它们，R1 的期限早过了，证明不了"只因到期而不买"。撤回：删这两条事实和 `rules:expiry` 追加的"没有红线"断言。
+- **统一限速的发送时刻改为 fetch 调用返回之后才记、才放下一个**（收尾 verify 里 EDGAR 第 2、3 个请求只隔 436 毫秒）：原来在调 fetch 之前记，负载下两者之间卡一下，下一个就离真正发出不到间隔；`MIN_INTERVAL_MS` 不变（EDGAR 500 毫秒，plan 第 494 行每秒最多 2 次）。撤回：`request()` 里把 `releaseSlot` 挪回调 fetch 之前，同时删掉 `http.test.ts` 的"卡了一下"用例（它会变红）。
+- **依赖计时器的单测改走假时钟**（只换 `setTimeout`、`clearTimeout`、`Date`）：`http.test.ts` 的 F7 两条，期望从 490 收紧到 `MIN_INTERVAL_MS.edgar`；`llm.test.ts` 的 Codex 到时用例改成先用真实时间等外层包装把 trap 装好，再推假时钟到时、宽限。等子进程退出的固定 600 毫秒改为最多轮询 10 秒：要求的仍然是"整组退出"，另外加了一条"SIGKILL 之前整组还在"，证明返回没有等 close。撤回：两处改回真实时钟写法。
+
+## E1b 第三轮返修（2026-12-30，可撤回）
+
+条目见 `docs/contract-gaps.md`"第三轮（被审 09ba67e，只复核第二轮改动）"；[需要你决定] 的 G3-a-01、G3-b-02、G3-b-04 发起人答复照推荐，推翻已有答案：否。
+
+- **G3-a-01 `trading-follow-chain` 的 `settle`、`rerun` 两步加 `trading.reconcile`**，排在 `follow.redemptions` 之前，不另加 Mock（`settle` 步原有的资金余额 1448.18 就是交割后的余额）。撤回：两步的任务表里删掉 `trading.reconcile`，删契约补充"W-33 赎回卖出的交割交接"一条。`trading` 交付时若对账还要别的 Mock，按 spec_suspect 报，不在地基里猜。
+- **G3-a-04 新开 `payOutForPayoutOnChain`，不改 `payOutForPayout`**：链编号从 `payouts.chain_id` 读，同交易编号的另一张单读不到时保守拒绝。撤回：删这个导出和契约补充那一条，`follow.payouts` 回到 `payOutForPayout`（异链同编号会被拒，不会重复过账）。
+- **G3-a-08 `notificationTime` 自带日历回算，不直接调 `isoInstant`**：`isoInstant` 要求有秒，会拒绝 `enqueueAt` 原来接受的省略秒写法。撤回：删 `realCalendarTime` 一段。
+- **G3-a-02、G3-a-03、G3-a-07 提供者自己的用例也双向登记**（W-31、W-29 加 `follow`，W-05 加 `prices`），照 W-35 到 W-37 的先例；W-31 加 `follow` 后 18 条读自己名单的 `follow` 用例写进普查例外表。撤回：从三行的两格里删掉追加的板块与用例、登记的 `contracts` 删对应编号、删那 18 条例外。
+- **G3-a-06 不往 `trading:follow-chain` 的 `routes` 补三条 POST**：用例里是字面地址，契约矩阵直接识别，`extra` 只给经辅助函数发的请求。撤回：照 G3-a-06 的原建议加三条 `extra`（矩阵会多数 3 次访问，结论不变）。
+- **G3-b-02 第二轮 `skipped` 的原因要写出当天日期**（`2027-01-05`），而不是规定固定的原因码。撤回：锁定用例回到两轮都 `ranOk`，契约补充删那一条。
+- **G3-b-04 用 `fillIfEnabled`（`count()` 为 0 或没启用就不填）**，没加等待：前一步已等到按钮出现，同一行的输入框随它一起渲染。撤回：锁定用例回到直接 `fillSecret` 填错码。
+- **G3-c-01 地基策略比较只限地基表，另查所有表都开着行级权限**；对照用合成表名，不用 `price_readings`（`prices` 交付后照样能装）。撤回：恢复精确相等（`prices` 交付迁移时会红）。
+- **G3-c-02 不在部署上另起进程**，改为交付门禁：`notify` 交付时 `src/features/notify/` 下要有经 `runStepsWithRestart` 跑 `notify-fallback` `restart` 步的单测。撤回：删 `scenarios-e1b3.test.ts` 里的门禁一组；要真换进程，另立条目改调试入口与 runner 的分工。
+- **G3-c-03 一次性库登记写在当前 schema 的注释里**（`btdr:w05-disposable db=<库名> schema=<schema>`），装表不要求登记，只有删表核对。撤回：删 `--register` 和删表 SQL 里的登记核对（回到只看生产 schema、角色与表标记）。
+- **G3-c-04 只给 `price_bars` 放宽读回到 2000 行**，其余表仍 500，不加排序。撤回：`READ_BACK_LIMIT` 改回空对象。
+
+## 地基返修（答复落地，2026-12-30，可撤回）
+
+发起人 2026-12-30 对 `docs/stage0-report.md`"E1b 第二轮返修 / 需要你决定"第 1、2 条的答复：**照推荐，都不推翻计划**（推翻已有答案：否）。计划、`docs/changes.md` 都不改；契约补充见 `docs/wiring.md`"地基返修（答复落地，2026-12-30）"。
+
+- **答复 1：确认报价的有效期保留 120 秒，不改 runner 的轮次**（plan 2.6 第 8 项）。`CONFIRM_QUOTE_MAX_AGE_SECONDS`、`latestConfirmQuote` 都不动；契约补充写明 `trading` 每轮经现有出口（`job_runs.details.confirmQuote`）写一条带采集时刻的报价，网页按点确认那一刻的服务端时间判新鲜，超过 120 秒不收，页面提示"报价超过 2 分钟，请稍后再试"这一类意思。
+  - 小决定：这句提示文案归 `console`，地基不往 `e2e/support/labels.md` 加项、不改锁定用例；要锁成名称表的一项，在报告里写成建议的 CR（见报告"答复落地"一节）。撤回：删契约补充"确认报价的有效期"一条，回到报告的"需要你决定"；要改成 360 秒，另开 CR 改 plan 2.6 第 8 项后只改那一个常量。
+- **答复 2：退款付款单由发起人承担提现费；补付单不再收第二次**（plan 2.8、2.9 没写，属补充口径）。新开导出 `payOutForPayoutSheet` 与口径表 `PAYOUT_FEE_BEARER`，`payOutForPayout`、`payOutForPayoutOnChain` 签名、行为都不变；`holder-ledger-fee.test.ts` 证明三种单的过账结果。
+  - 小决定一：付款单种类、金额、赎回编号从 `payouts` 这一行读，不信调用方传入；赎回单的提现费取 `redemptionSettlement` 快照，读不出或结算记录不属于这位持有人就 `payout-mismatch`。撤回：改回由调用方传 `withdrawFee`（即直接用 `payOutForPayoutOnChain`）。
+  - 小决定二：发起人承担的提现费从发起人的**可用**转进**已付出**（`holder = owner`、`kind = pay_out`、`ref = payout-fee:<付款单编号>:<交易编号>`），不加流水种类、不加迁移：plan 2.8 CR-002 的"已付出（付款和退款，含提现费）"要含这笔钱，子账户合计才对得上。发起人可用不够时整笔拒绝 `insufficient`、跟投人一侧也不写，`follow` 记失败、下一轮再核。撤回：删发起人一侧那一段（提现费不进账本，对账时由发起人手工说明差额）。
+  - 小决定三：**补付这次提现实际收的提现费也记在发起人名下**。答复只定了"跟投人不再收第二次"，但交易所对补付那次提现照收手续费，已付出要含它，跟投人一侧又不能扣，只能是发起人；少付本来也是发起人付款时造成的。撤回：`PAYOUT_FEE_BEARER.topup` 不变（跟投人一侧仍为 0），对 `topup` 跳过发起人一侧的过账。
+  - 小决定四：实际提现费 `actualWithdrawFee` 由调用方传（登记凭证时那条链的 W-15 `NetworkConfig.withdrawFee`），为 0 时不写发起人流水；赎回单不用它（以结算快照为准，网络费在结算后变了也不追补跟投人）。撤回：改为另读交易所的提现记录里的实际手续费（要新的适配器出口，属地基变更）。
+
+## E1b 收尾补修（2026-12-30，可撤回）
+
+E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G3-b-02、G3-c-02 三条没补好；逐条补修的结论在 `docs/contract-gaps.md`"第三轮"一节这三条之后的"收尾核对后补"。
+
+- **G3-a-04 核对付款单归属，`follower_id` 为空也拒绝**：`payOutForPayoutOnChain`（连带 `payOutForPayoutSheet`）要求 `payouts.follower_id` 等于 `holder`（不分大小写），同一组（单、交易）已记给另一位持有人时拒绝 `payout-mismatch`；`payOutForPayout` 不读付款单，只补"同一组换持有人"的拒绝。锁定场景里的付款单都带 `follower_id`；地基单测的付款单 fixture 补上 `follower_id`（改正 fixture，期望不变）。撤回：删 `sheetOf` 的归属判断和两处"另一位持有人"判断（会重新允许换持有人重复过账）。
+- **G3-b-02 规定固定的原因码，并用 `details.decisionId` 与库时钟核对**：取代第三轮"只写出当天日期"的小决定。第二轮 `skipped` 的 `reason` 恰好是 `decision-exists:<YYYY-MM-DD>`，`details.decisionId` 指向当天那一条决策，那条决策的 `created_at` 在第一轮与第二轮的 `job_runs.created_at` 之间（三者都是数据库 `now()`；runner 在单独事务里先登记应跑任务，任务写的行一定更晚）。核对写成 `e2e/support/rules-once.ts#onceADayAgainProblems`，单测各种不该通过的跳过。`rules` 还没交付，不影响已交付的板块。撤回：锁定用例回到 `includes("2027-01-05")`，删 `rules-once.ts` 与契约补充的收尾一句。
+- **G3-c-02 部署上用 `node:worker_threads` 新线程跑 `restart` 起的那一段**，取代第三轮"不在部署上另起进程、改交付门禁"的小决定。工作线程有自己的 V8 隔离区与模块实例，等价于换进程（同一个函数实例里，不要求 runner 参与，不改调试入口与 runner 的分工）；没用子进程：Vercel 函数包里没有可以单独起的源码入口，Turbopack 认 `new Worker(new URL(...))` 并把工作线程入口连同依赖单独打包（本地 `corepack pnpm build` 产物里有 `[worker thread]-src_lib_debug_restart-worker_ts_*` 入口块，`server-only` 的抛错版没有进任何服务端块）。返回体加 `instance`、`isolation` 两项（只加字段，原有字段不变）；分段时先核对整个请求再写数据。单元测试里 `isolated` 换成 `freshModuleIsolation`（`vi.resetModules`），消息协议另用一个真的工作线程核对；第三轮的字符串门禁换成 `e2e/support/notify-restart.test.ts`（`notify` 交付后在 `verify` 里真的跑五步）。新增地基场景 `foundation-restart`，追加在 `foundation:run-scenario` 里核对部署上的真实路径（不新开用例编号）。撤回：路由与 `/debug` 动作改回直接调 `runScenario`，删 `restart-isolation.ts`、`restart-worker.ts`、`foundation-restart.json` 与两份锁定用例里追加的 `isolation` 断言。
+  - 风险（要发起人知道）：工作线程在 Vercel 上能否正常起，本地只能证明到"构建产物里有这个入口、入口块能在 Node 的工作线程里加载并回错误分类"；部署上的实跑由 CI 的 `foundation:run-scenario` 在两个视口证明。若 CI 红在这一处，属于这一条的问题，不是 `notify` 的。
+
+## E1c 实跑与审查预跑的返修（2026-12-30，可撤回）
+
+起因：E1c 第 6 步在一次性测试库上实跑 rules 参考实现，7 条多子运行的锁定用例撞 60 秒时限（分诊在主副本 `local/ref/rules/foundation-asks.md`）；合并前全量审查预跑（3.2b r13，被审 `249ec61`）给了 3 条必修。结论与提交号见报告"E1c 实跑与审查预跑的返修"一节。
+
+- **种子按表批量写**（`src/lib/debug/seed.ts`）：一张表一条多行 VALUES；各行给的列不同时取并集，某行没给的列写 `DEFAULT`（与逐行写入时省略那一列相同，取默认值而不是 null）；绑定参数超过 30000 个就分成几条，行的先后不变。核对与报错的先后与逐行相同：前面合格的行先写（数据库的拒绝先报），遇到第一处不合格（自带 `scope`、没有的列）才报；不合格的表名留到轮到它时回 400 `bad-table`。列信息只在一次请求里缓存（不跨请求、不跨进程：测试会在同一进程里换库）。撤回：把 `seed.ts`、`run.ts` 里 `insertSeed` 的两处换回逐行 `insertRow`（`insertRow` 签名没变）。
+- **读回共用一次列清单，并可按表读**（`src/lib/debug/run.ts#readBack`、`GET /api/debug/run?scope=…&table=…`、`e2e/support/run.ts#Run.rows`）：表清单与列信息一条查询拿回；给了 `table` 只读那一张，返回形状不变（`tables` 里只有它；不是带 `scope` 的基表或是 `e2e_runs` 时为空对象，与整读后取不到一样）。`rows()`、`job()`、`jobIn()` 改走按表读；`read()` 与 `cleanupAll` 的清理后核对仍整读。撤回：`Run.rows()` 改回 `(await this.read()).tables[table] ?? []`，路由不传 `table`。
+- **清理一个事务删完**（`cleanupRun`）：先单独提交 `cleaning`（拿行锁、等写事务，与原来相同），再在一个事务里删每一张表（含已记完成的表，即原来最后那遍"再扫一遍"）、把还没记的表追加进 `cleanup_progress`、标 `cleaned`。`failAfter=n` 删还没清的前 n 张（一个事务，进度一起记）后报中断，`n` 不是整数时向上取整（与原来逐张计数的结果相同）。代价：这个事务中途失败会整笔回滚（状态留在 `cleaning`、进度不变），下次调用从头删一遍，结果相同。撤回：恢复 `249ec61` 的逐表事务写法。
+- **不加 `test.setTimeout`**：同一段子运行（`src/lib/debug/roundtrips.test.ts`）实测 871 → 196 次往返。按分诊里桌面端 7 个子运行约 60 秒反推每次往返约 9 到 10 毫秒，最重的 `rules:upgrade-each-missing`（10 个子运行）改后约 2200 次往返，约 20 到 25 秒，离 60 秒有一倍以上余量，所以锁定用例一条没动。撤回或加码：F1 的 CI 上哪条仍超时，就在那条锁定用例里只追加 `test.setTimeout(180_000)`，写进报告。
+- **重复核销回第一次记下的金额**（`payOutForPayoutSheet`，r13 F1）：跟投人一侧回 duplicate 时两边都不写，`posted`、`ownerFee` 取已记的流水（发起人一侧没写过按 0），不按这次的入参重算；跟投人一侧这次才写、发起人一侧却已有这组提现费流水时，按账本不一致整笔拒绝 `payout-mismatch`。撤回：删掉 `if (!result.applied)` 那一段与随后的 `owner.applied` 判断（会重新露出 F1）。
+- **双连接并发测试与权限测试放在同一步**（`.github/workflows/ci.yml`，r13 F2）：同一个服务容器、同样 `--no-file-parallelism`，不另开步骤。`run-gate-concurrency.test.ts` 的 r13-F2 静态用例要求：凡"没有 `TEST_POSTGRES_URL` 就跳过"的测试文件，都要在设了它的步骤里点名执行。撤回：把文件名从那一步的命令里去掉（静态用例会变红，要一起删）。
+- **slot 作业按部署分支判断免领槽位**（`.github/workflows/e2e.yml`，r13 F3）：deploy 作业要与模板逐字相同、不能多导出 `slot`，所以 slot 作业三步都加"`github.event.deployment.ref` 不是 `stage-0`（或 `refs/heads/stage-0`）"。依据：deploy 只认头分支就是部署分支的 PR，`stage-0` 只有"目标 main"一类（`change-classes.mjs` 的 bootstrap 行），`requiresSlot` 为假。判断错了（例如有人开 `stage-0` → `integration`）时，开跑前核对见到槽位模式却没有预期值会中止，不会假绿。审查给的复现要求 deploy 导出 `slot`，与"deploy 逐字相同"冲突，按用意改、没有照字面。撤回：三步的 `if` 去掉后两个条件。
+
+## 审查欠账一轮（2026-12-30，可撤回）
+
+起因：发起人 2026-12-30 定新审查规则（只有 P1、钱权限密钥、误导后面板块或让已交付板块退步、更严清单不满足的才挡住合并，其余 P2、P3 记成欠账，F2 之前关闭）。规则文字还在没合并的 `origin/e2/review-debt-rule`，`main` 上没有，这一轮按会话里的规则做。
+
+- **R2-F19 举一反三按六位小数规范化、非规范写法明确拒绝**（`src/lib/adapters/chain/parse.ts#usdcAmount`）：`checkReceipt` 判 `unverifiable`，`receiptConfirms` 判 `false`，`judgePayoutDetail` 的应付金额超过六位小数判 `unreadable`。撤回办法：`checkReceipt`、`receiptConfirms` 改回直接比 `expected.value`，`PAYOUT_AMOUNT` 改回 `^\d+(\.\d+)?$`。
+- **R1-F20 要求 read committed，不另建计数表**（`src/lib/auth/session.ts#admitAccountTx`）：取锁后核对隔离级别，不是 read committed 就抛 `AdmissionIsolationError`，计数和新增合成一条带条件的插入。另建计数表要新迁移、新的行级策略和清理同步，范围大，撤回也难，所以没选。撤回办法：删掉隔离级别核对，改回先数再插。
+- **两连接用例单独成文件**（`src/lib/auth/admit-concurrency.test.ts`），在 `ci.yml` 服务容器那一步点名跑；没有放进 `run-gate-concurrency.test.ts`（那个文件讲的是写入与清理）。撤回办法：把两条用例挪进那个文件，从 `ci.yml` 删掉点名。
+- **6 条转欠账的登记写法照发起人给的**（`docs/review-risks.md` RK-037 到 RK-042），偏离规则 6 的取值。撤回办法见 `docs/stage0-report.md`"AI 代你决定"。
+
+## 合并前最终审查 r14 的返修（2026-12-30，可撤回）
+
+- **F1 slot 作业自己定要不要槽位，不改 deploy 作业**（`.github/workflows/e2e.yml` 的 `need` 一步）：deploy 作业要与模板逐字相同、不能多导出 `slot`，所以照 deploy 认 PR 的同一套筛选在 slot 作业里重算（分支名不联网，提交号时读一次这个提交的 PR），后三步只在 `required == 'true'` 时跑。撤回办法：删掉 `need` 一步和 `required` 输出，三步的条件改回按 `github.event.deployment.ref` 判 stage-0。
+- **F1 browser 只在"定下要槽位之后失败"时不跑**：slot 作业在定之前失败（读 PR 失败）时 browser 照跑，预期值为空，槽位模式的预览由开跑前核对中止（`e2e/support/preflight.ts`），不会假绿。撤回办法：删掉 browser 的 `if`，恢复"slot 作业失败就不跑"。
+- **F2 份额按"分子 / 分母"断言**（`follow:approved-view` 追加的正则，小数位、全角斜杠、千分位不限）：计划 2.9 份额存分子分母，夹具给 500 与 1800；百分数写法（参考实现的 `27.77%`）不再通过。撤回办法：正则另加百分数写法 `27\.7[78]\s*%`，或删掉这一条追加的断言。
+- **F5 第一批的最小用例放在一个文件**（`src/lib/testing/first-batch-shared.test.ts`），共用一个测试库；板块自己的那一段（disclosures 写表、console 核验指令）用一句 SQL 代替。撤回办法：拆成按板块的三份，`ci.yml` 那一步跟着改点名。
+
+## 合并前最终审查 r15 的返修（2026-12-31，可撤回）
+
+- **F1 need 一步读不到 PR 时不失败、不写 required**（`.github/workflows/e2e.yml`）：读 PR 最多三次（间隔 5 秒，`NEED_RETRY_MS` 只给单测改成 0），还读不到、或读到的认不出恰好一条时，打一条 `::warning::`、退出 0、不写 `required`；后三步不运行、预期值为空，browser 照跑。真要槽位的预览由开跑前核对见到槽位模式却没有预期值而中止（`e2e/support/preflight.ts`），不会假绿。没有改 deploy 作业（要与模板逐字相同），也没有改上传的证据文件。撤回办法：把 `if (required === undefined)` 分支改回抛错，`r14-F1/r15-F1` 用例改回期望退出码 1。
+- **F3 份额断言认几种写法**（`follow:approved-view`）：分子 / 分母（可约成 5/18），百分数至少一位小数（四舍五入或截断：27.8%、27.78%、27.7%、27.77%……），小数至少三位（0.278、0.2778……）；只写到整数的 28%、两位小数的 0.28 不算，因为分不清相邻的份额。撤回办法：正则里去掉百分数、小数两支，回到 r14 的分子分母写法。
+- **F4 核验、执行用测试里的替身任务**（`src/lib/testing/command-thread.ts`）：console、follow 都还没交付，地基不写它们的实现；替身只用地基的共享契约，按 plan 4.6 的核验步骤和 4.8 的批准写法，经 `runCycle` 跑，只给测试导入。单连接的一份放在不设跳过的 `command-thread.test.ts`，本机 verify 在 PGlite 上跑，CI 服务容器那一步也点名跑；runner 锁与两连接的一份仍在 `first-batch-shared.test.ts`。撤回办法：删掉这两个新文件，`first-batch-shared.test.ts` 的 console 用例回到 `8af8998` 的写法。
+- **r15 的 suggest 逐条登记**（`docs/review-risks.md`）：已有行（RK-038 到 RK-042）在"来源"一栏补上 r15 的编号，没另起新行；其余 10 条新登记为 RK-043 到 RK-052。之前已经修过的写"已修待核对"并附提交号。撤回办法：删掉新行和补上的来源文字。
+
+## 合并前最终审查 r16 的返修（2026-12-31，可撤回）
+
+- **F3 空内容不算保存**（`disclosures:dedupe`）：附件正文要 `[redacted:<正整数>]`；附件 `sha256` 和披露 `source_hash` 都排除空串的 SHA-256。原有的正则就地收紧，没有删断言。撤回办法：把三条正则改回 `^\[redacted:\d+\]$`、`^[0-9a-f]{64}$`。
+- **F4 份额按数值比较**（`follow:approved-view`）：先等页面出现份额样子的数，再从页面文字解析出百分数（至少一位小数）、`0.` 开头的小数、分数，和 500 ÷ 1800 的差不超过 0.0008 就算对。三种写法用同一个容差。这一条取代 r15 的"F3 份额断言认几种写法"。撤回办法：`git revert 75aad74`。
+- **F2 slot 作业读取统一可重试**（`.github/workflows/e2e.yml`）：`need`、`slot` 两步里逐字相同的 `read`，调用失败、读回的不是 JSON 都退出 3，由同一个 90×20 秒的循环重读，超时才失败；只有槽位失败状态（2）、来源不对、数据不合法（1）才不重试。这一条取代 r15 的"F1 need 一步读不到 PR 时不失败、不写 required"中读不到的那一半（认不出恰好一条时仍不失败、不写 `required`）。回执复现要的退出 0 没照做，理由见报告"G"节。撤回办法：`git revert 5b2ff64`。
+- **r16 的 suggest**（`docs/review-risks.md`）：15 条都已有行，只在"来源"一栏补上 r16 的编号，没有新开行，状态没改。撤回办法：删掉补上的"；3.2b 审查 r16 的 …"。

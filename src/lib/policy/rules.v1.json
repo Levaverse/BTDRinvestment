@@ -1,0 +1,251 @@
+{
+  "version": "rules.v1",
+  "symbol": "BTDR",
+  "quoteAsset": "USDC",
+  "timezone": "America/New_York",
+  "authorization": {
+    "ownerBudgetUsdc": "1000",
+    "expiresAt": "2030-01-01T00:00:00-05:00",
+    "lastBuyDay": "2029-12-31"
+  },
+  "money": {
+    "orderDecimals": 2,
+    "ledgerDecimals": 6,
+    "feeReservePerOrder": "0.50",
+    "buyLimitMultiplier": "1.02",
+    "sellLimitMultiplier": "0.98",
+    "sellFloorMultiplier": "0.98",
+    "reconcileToleranceUsdc": "0.02",
+    "defaultShareStep": "1"
+  },
+  "tiers": [
+    {
+      "id": "scout-1",
+      "label": "先锋仓第一笔",
+      "ratio": "0.10",
+      "chaseCap": {
+        "kind": "event-close",
+        "multiplier": "1.30"
+      }
+    },
+    {
+      "id": "scout-2",
+      "label": "先锋仓第二笔",
+      "ratio": "0.10",
+      "chaseCap": {
+        "kind": "event-close",
+        "multiplier": "1.30"
+      },
+      "afterFirstFillDays": 28,
+      "withinTradingDays": 10
+    },
+    {
+      "id": "confirm",
+      "label": "确认仓",
+      "ratio": "0.40",
+      "chaseCap": {
+        "kind": "breakout",
+        "multiplier": "1.15"
+      }
+    },
+    {
+      "id": "upgrade",
+      "label": "升级仓",
+      "ratio": "0.40",
+      "chaseCap": {
+        "kind": "breakout",
+        "multiplier": "1.15"
+      }
+    }
+  ],
+  "conditions": {
+    "scout-1": [
+      {
+        "key": "phase1-delivered",
+        "fact": "phase1_delivered",
+        "test": "eq:true"
+      },
+      {
+        "key": "financing-rate",
+        "fact": "financing_effective_rate_pct",
+        "test": "lt:9.5",
+        "requiresV13": true
+      },
+      {
+        "key": "no-large-low-offering",
+        "fact": "large_low_offering",
+        "test": "eq:false"
+      }
+    ],
+    "scout-2": [
+      {
+        "key": "scout1-filled-28d",
+        "source": "positions"
+      },
+      {
+        "key": "no-red-flag",
+        "source": "red_flags"
+      },
+      {
+        "key": "no-large-low-offering",
+        "fact": "large_low_offering",
+        "test": "eq:false"
+      },
+      {
+        "key": "terms-unchanged",
+        "fact": "financing_terms_changed",
+        "test": "eq:false"
+      }
+    ],
+    "confirm": [
+      {
+        "key": "rent-collected",
+        "fact": "tydal_rent_collected",
+        "test": "eq:true"
+      },
+      {
+        "key": "ai-cloud-margin-2q",
+        "fact": "ai_cloud_margin_positive_2q",
+        "test": "eq:true"
+      },
+      {
+        "key": "operating-cash-improved",
+        "fact": "operating_cash_improved",
+        "test": "eq:true"
+      },
+      {
+        "key": "trend-confirmed",
+        "source": "price_readings"
+      }
+    ],
+    "upgrade": [
+      {
+        "key": "current-ratio",
+        "fact": "current_ratio",
+        "test": "gte:1"
+      },
+      {
+        "key": "share-growth",
+        "fact": "share_growth_yoy_pct",
+        "test": "lte:15"
+      },
+      {
+        "key": "cash-runway",
+        "fact": "cash_positive_or_runway",
+        "test": "eq:true"
+      },
+      {
+        "key": "revenue-or-margin",
+        "fact": "revenue_or_margin_improving",
+        "test": "eq:true"
+      },
+      {
+        "key": "trend-confirmed",
+        "source": "price_readings"
+      }
+    ]
+  },
+  "rounds": {
+    "validTradingDays": 10,
+    "minDaysBetweenTiers": 28
+  },
+  "thresholds": {
+    "effectiveRateMaxPct": "9.5",
+    "couponPlusFallbackPct": "1.0",
+    "largeOfferingUsd": "100000000",
+    "offeringLookbackTradingDays": 60,
+    "operatingCashFloorUsd": "-50000000",
+    "currentRatioMin": "1",
+    "shareGrowthMaxPct": "15",
+    "shareCountLookbackMaxDays": 31,
+    "pricesMismatchMaxPct": "0.5",
+    "missingDataPauseTradingDays": 3
+  },
+  "redFlags": {
+    "R1": {
+      "phase1DueDate": "2027-03-31",
+      "phase2DueDate": "2027-06-30",
+      "delayDaysMax": 90,
+      "lcDueDate": "2027-10-31",
+      "facts": [
+        "phase1_delivered",
+        "phase2_delivered",
+        "phase1_delay_days",
+        "lc_effective"
+      ]
+    },
+    "R2": {
+      "rateMinPct": "9.5",
+      "year10UnpaidMaxPct": "30",
+      "projectFinancingCapUsd": "210000000",
+      "amortRatePct": "8",
+      "amortYears": 10,
+      "facts": [
+        "financing_effective_rate_pct",
+        "year10_unpaid_pct",
+        "financing_total_usd"
+      ]
+    },
+    "R3": {
+      "afterFullQuarters": 2,
+      "offeringUsd": "100000000",
+      "facts": [
+        "rent_full_quarters",
+        "operating_cash_ex_prepayments_usd",
+        "interest_expense_usd",
+        "maintenance_capex_usd",
+        "atm_quarter_net_usd",
+        "other_offering"
+      ]
+    },
+    "R4": {
+      "lookbackTradingDays": 60,
+      "atmQuarterUsd": "100000000",
+      "exemptProgram": "2026-08 已申报的 10 亿美元随市增发计划",
+      "facts": [
+        "offering_announced_on",
+        "atm_quarter_net_usd",
+        "atm_new_or_expanded"
+      ]
+    }
+  },
+  "signals": {
+    "weeklyHighWeeks": 13,
+    "weeklyMaWeeks": 10,
+    "monthlyMaMonths": 10
+  },
+  "sell": {
+    "scoutLossPct": "50",
+    "remindDailyDays": 7,
+    "laterDays": 7
+  },
+  "preTrade": {
+    "sessionStart": "10:00",
+    "sessionEnd": "15:30",
+    "halfDayEnd": "12:30",
+    "retryEveryMinutes": 15,
+    "quoteMaxAgeSeconds": 120,
+    "maxSpreadPct": "2",
+    "maxMidDeviationPct": "1",
+    "scanFreshMinutes": 30,
+    "orderTimeoutSeconds": 120,
+    "unknownHaltMinutes": 10,
+    "maxBuyOrdersPerDay": 1
+  },
+  "trial": {
+    "maxUsdcInclFees": "30",
+    "targetUsdc": "25",
+    "maxDays": 3
+  },
+  "follow": {
+    "ownerShareOfProfit": "0.20",
+    "claimWindowBeforeMinutes": 20,
+    "claimWindowAfterMinutes": 60,
+    "redeemSellMaxDays": 3,
+    "signatureMaxAgeSeconds": 300,
+    "accountCap": 400,
+    "moveInReminderHours": 24,
+    "refundDays": 7
+  },
+  "v13": null
+}

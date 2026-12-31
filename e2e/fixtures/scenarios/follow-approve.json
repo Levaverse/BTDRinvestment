@@ -1,0 +1,151 @@
+{
+  "name": "follow-approve",
+  "label": "批准跟投",
+  "module": "follow",
+  "clock": "2027-02-01T16:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "follow_switch": "on",
+        "follow_ever_on": true,
+        "updated_by": "fixture"
+      }
+    ],
+    "chain_checks": [
+      {
+        "chain_id": 8453,
+        "available": true
+      },
+      {
+        "chain_id": 42161,
+        "available": false,
+        "reason": "synthetic-unavailable"
+      }
+    ],
+    "commands": [
+      {
+        "id": "@approve",
+        "kind": "approve-follower",
+        "target": "did:privy:candidate0000000000000000",
+        "payload": {
+          "privyUserId": "did:privy:candidate0000000000000000"
+        },
+        "submitted_at": "~clock-10m",
+        "verify_status": "verified",
+        "verified_at": "~clock-5m"
+      }
+    ]
+  },
+  "mocks": {
+    "privy": {
+      "GET privy /v1/users": {
+        "body": {
+          "id": "did:privy:candidate0000000000000000",
+          "linked_accounts": [
+            {
+              "type": "email",
+              "address": "candidate@example.com"
+            },
+            {
+              "type": "wallet",
+              "wallet_client_type": "privy",
+              "chain_type": "ethereum",
+              "address": "0x00000000000000000000000000000000000000d1"
+            }
+          ],
+          "mfa_methods": [
+            {
+              "type": "passkey"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "follow.commands"
+      ]
+    }
+  ],
+  "variants": {
+    "no-wallet": {
+      "mocks": {
+        "privy": {
+          "GET privy /v1/users": {
+            "body": {
+              "id": "did:privy:candidate0000000000000000",
+              "linked_accounts": [
+                {
+                  "type": "email",
+                  "address": "candidate@example.com"
+                }
+              ],
+              "mfa_methods": [
+                {
+                  "type": "passkey"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "sms-only": {
+      "mocks": {
+        "privy": {
+          "GET privy /v1/users": {
+            "body": {
+              "id": "did:privy:candidate0000000000000000",
+              "linked_accounts": [
+                {
+                  "type": "email",
+                  "address": "candidate@example.com"
+                },
+                {
+                  "type": "wallet",
+                  "wallet_client_type": "privy",
+                  "chain_type": "ethereum",
+                  "address": "0x00000000000000000000000000000000000000d1"
+                }
+              ],
+              "mfa_methods": [
+                {
+                  "type": "sms"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "no-email": {
+      "mocks": {
+        "privy": {
+          "GET privy /v1/users": {
+            "body": {
+              "id": "did:privy:candidate0000000000000000",
+              "linked_accounts": [
+                {
+                  "type": "wallet",
+                  "wallet_client_type": "privy",
+                  "chain_type": "ethereum",
+                  "address": "0x00000000000000000000000000000000000000d1"
+                }
+              ],
+              "mfa_methods": [
+                {
+                  "type": "passkey"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

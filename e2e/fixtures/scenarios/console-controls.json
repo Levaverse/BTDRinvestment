@@ -1,0 +1,49 @@
+{
+  "name": "console-controls",
+  "label": "暂停与恢复",
+  "module": "console",
+  "clock": "now",
+  "data": {
+    "totpSecret": "KRUGS4ZANFZSAYJAONUW45DIMV2GSYZAONSWG4TFOQ"
+  },
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "all",
+        "updated_by": "fixture",
+        "pause_reasons": [
+          {
+            "level": "buy",
+            "reason": "R4 新的可转债公告",
+            "at": "2027-01-05T15:00:00.000Z",
+            "flag": "R4",
+            "basis": "0001899123-27-000022"
+          },
+          {
+            "level": "all",
+            "reason": "余额与账本不符",
+            "at": "2027-01-05T16:00:00.000Z",
+            "flag": null,
+            "basis": null
+          }
+        ]
+      }
+    ],
+    "red_flags": [
+      {
+        "code": "R4",
+        "basis": "0001899123-27-000022",
+        "detected_on": "2027-01-05"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "verify",
+      "jobs": [
+        "console.commands"
+      ]
+    }
+  ]
+}

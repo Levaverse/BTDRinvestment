@@ -1,0 +1,81 @@
+{
+  "name": "no-egress",
+  "label": "无外呼",
+  "extends": "foundation-mocks",
+  "module": "foundation",
+  "data": {
+    "queries": [
+      {
+        "name": "exact",
+        "chainId": 8453,
+        "to": "0x00000000000000000000000000000000000000b0",
+        "usdc": "0x00000000000000000000000000000000000000a1",
+        "windowStart": "2027-01-05T14:40:00.000Z",
+        "windowEnd": "2027-01-05T16:00:00.000Z",
+        "amount": "500.000000"
+      }
+    ],
+    "start": "2027-01-04"
+  },
+  "mocks": {
+    "mailer": [
+      {
+        "outcome": "sent",
+        "detail": "250 synthetic accepted"
+      },
+      {
+        "outcome": "failed",
+        "detail": "535 synthetic bad credentials"
+      },
+      {
+        "outcome": "unknown",
+        "detail": "synthetic connection dropped"
+      }
+    ],
+    "heartbeat": {
+      "GET heartbeat ok": {
+        "rawBody": "OK"
+      },
+      "GET heartbeat fail": {
+        "rawBody": "OK (not found)"
+      }
+    },
+    "exchange": {
+      "GET /sapi/v1/capital/deposit/hisrec": {
+        "body": [
+          {
+            "id": "dep_0001",
+            "amount": "499.5",
+            "coin": "USDC",
+            "network": "BASE",
+            "status": 1,
+            "address": "0x00000000000000000000000000000000000000b2",
+            "txId": "0x000000000000000000000000000000000000000000000000000000000000c001",
+            "insertTime": 1798000000000,
+            "travelRuleStatus": 0,
+            "transferType": 0
+          },
+          {
+            "id": "dep_0009",
+            "amount": "100",
+            "coin": "USDC",
+            "status": 1,
+            "address": "0x00000000000000000000000000000000000000b2",
+            "txId": "0x000000000000000000000000000000000000000000000000000000000000c009",
+            "insertTime": 1798000000000,
+            "travelRuleStatus": 0,
+            "transferType": 0
+          }
+        ]
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "foundation.no-egress"
+      ]
+    }
+  ]
+}

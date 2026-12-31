@@ -1,0 +1,22 @@
+{
+  "name": "scan-fresh",
+  "label": "新鲜的扫描记录（trading 占位）",
+  "module": "foundation",
+  "clock": "2027-01-06T15:00:00Z",
+  "seed": {
+    "scan_receipts": [
+      {
+        "scanned_at": "~clock-10m",
+        "complete": true,
+        "latest_accession": "0001899123-27-000011",
+        "all_judged": true
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": []
+    }
+  ]
+}

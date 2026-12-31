@@ -1,0 +1,77 @@
+{
+  "name": "btdr-investment",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24.13.0 <25"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run --passWithNoTests",
+    "acceptance": "node .ai/bin/gen-labels.mjs --check && node .ai/bin/required-tests.mjs check && node .ai/bin/spec-lint.mjs",
+    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm acceptance",
+    "e2e": "playwright test",
+    "secrets": "secretlint \"**/*\""
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
+    "@binance/stocks": "1.2.2",
+    "@binance/wallet": "22.2.12",
+    "@privy-io/node": "0.43.0",
+    "@privy-io/react-auth": "3.54.0",
+    "cheerio": "1.2.0",
+    "decimal.js": "10.6.0",
+    "imapflow": "2.15.2",
+    "luxon": "3.7.2",
+    "next": "16.5.3",
+    "nodemailer": "11.4.1",
+    "otpauth": "9.6.0",
+    "pg": "8.23.1",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "0.0.1",
+    "viem": "2.58.15",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@electric-sql/pglite": "0.6.4",
+    "@electric-sql/pglite-socket": "0.3.5",
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.66.1",
+    "@shadcn/lint": "0.2.5",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/luxon": "3.7.6",
+    "@types/node": "24.19.5",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@typescript-eslint/parser": "8.77.0",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.5.3",
+    "eslint-plugin-playwright": "2.12.3",
+    "secretlint": "15.5.0",
+    "tailwindcss": "4.3.5",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ],
+    "ignoredBuiltDependencies": [
+      "@reown/appkit"
+    ]
+  }
+}

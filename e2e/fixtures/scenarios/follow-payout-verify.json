@@ -1,0 +1,631 @@
+{
+  "name": "follow-payout-verify",
+  "label": "付款核对",
+  "module": "follow",
+  "clock": "2027-02-01T16:00:00Z",
+  "seed": {
+    "system_state": [
+      {
+        "mode": "live",
+        "pause_level": "none",
+        "follow_switch": "on",
+        "follow_ever_on": true,
+        "updated_by": "fixture"
+      }
+    ],
+    "chain_checks": [
+      {
+        "chain_id": 8453,
+        "available": true
+      },
+      {
+        "chain_id": 42161,
+        "available": true
+      }
+    ],
+    "followers": [
+      {
+        "id": "@follower-a",
+        "privy_user_id": "did:privy:mockfollowera000000000000",
+        "signer_address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        "email": "follower_a@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      },
+      {
+        "id": "@follower-b",
+        "privy_user_id": "did:privy:mockfollowerb000000000000",
+        "signer_address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "email": "follower_b@example.com",
+        "approved_at": "~clock-30d",
+        "status": "approved"
+      }
+    ],
+    "payouts": [
+      {
+        "id": "@exact",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c1",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "awaiting_chain",
+        "kind": "redemption",
+        "redemption_id": "@exact-r",
+        "created_at": "~clock-2h"
+      },
+      {
+        "id": "@short",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c2",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "awaiting_chain",
+        "kind": "redemption",
+        "redemption_id": "@short-r",
+        "created_at": "~clock-2h"
+      },
+      {
+        "id": "@over",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c3",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "awaiting_chain",
+        "kind": "redemption",
+        "redemption_id": "@over-r",
+        "created_at": "~clock-2h"
+      },
+      {
+        "id": "@wrong-address",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c4",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "awaiting_chain",
+        "kind": "redemption",
+        "redemption_id": "@wrong-address-r",
+        "created_at": "~clock-2h"
+      },
+      {
+        "id": "@before-sheet",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c5",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "awaiting_chain",
+        "kind": "redemption",
+        "redemption_id": "@before-sheet-r",
+        "created_at": "~clock-2h"
+      },
+      {
+        "id": "@reused",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c1",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "awaiting_chain",
+        "kind": "redemption",
+        "redemption_id": "@reused-r",
+        "created_at": "~clock-2h"
+      },
+      {
+        "id": "@wrong-chain",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c8",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "619.00",
+        "status": "awaiting_chain",
+        "kind": "redemption",
+        "redemption_id": "@wrong-chain-r",
+        "created_at": "~clock-2h"
+      },
+      {
+        "id": "@frozen",
+        "version": 1,
+        "follower_id": "@follower-a",
+        "payout_address": "0x00000000000000000000000000000000000000c6",
+        "chain_id": 8453,
+        "usdc_contract": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "amount": "100.00",
+        "status": "frozen",
+        "kind": "redemption",
+        "redemption_id": "@frozen-r",
+        "created_at": "~clock-2h"
+      }
+    ],
+    "holder_ledger": [
+      {
+        "holder": "@follower-a",
+        "available": "0",
+        "payable": "4441.000000",
+        "paid_out": "0"
+      }
+    ],
+    "holder_ledger_moves": [
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@exact-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@short-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@over-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@wrong-address-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@before-sheet-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@reused-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@wrong-chain-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=650.000000 principal=500.000000 profit=150.000000 ownerTake=30.000000 withdrawFee=1.000000 payable=619.000000 at=2027-02-01T13:00:00.000Z"
+      },
+      {
+        "holder": "@follower-a",
+        "kind": "settle",
+        "ref": "~ref:redemption-settlement:@frozen-r",
+        "amount": "0",
+        "shares": "0",
+        "reason": "settlement.v1 proceeds=101.000000 principal=101.000000 profit=0.000000 ownerTake=0.000000 withdrawFee=1.000000 payable=100.000000 at=2027-02-01T13:00:00.000Z"
+      }
+    ],
+    "commands": [
+      {
+        "id": "@exact-proof",
+        "kind": "payout-proof",
+        "target": "@exact",
+        "payload": {
+          "payoutId": "@exact",
+          "txHash": "0x000000000000000000000000000000000000000000000000000000000000f001"
+        },
+        "submitted_at": "~clock-30m",
+        "verify_status": "verified",
+        "verified_at": "~clock-29m"
+      },
+      {
+        "id": "@short-proof",
+        "kind": "payout-proof",
+        "target": "@short",
+        "payload": {
+          "payoutId": "@short",
+          "txHash": "0x000000000000000000000000000000000000000000000000000000000000f002"
+        },
+        "submitted_at": "~clock-30m",
+        "verify_status": "verified",
+        "verified_at": "~clock-29m"
+      },
+      {
+        "id": "@over-proof",
+        "kind": "payout-proof",
+        "target": "@over",
+        "payload": {
+          "payoutId": "@over",
+          "txHash": "0x000000000000000000000000000000000000000000000000000000000000f003"
+        },
+        "submitted_at": "~clock-30m",
+        "verify_status": "verified",
+        "verified_at": "~clock-29m"
+      },
+      {
+        "id": "@wrong-address-proof",
+        "kind": "payout-proof",
+        "target": "@wrong-address",
+        "payload": {
+          "payoutId": "@wrong-address",
+          "txHash": "0x000000000000000000000000000000000000000000000000000000000000f004"
+        },
+        "submitted_at": "~clock-30m",
+        "verify_status": "verified",
+        "verified_at": "~clock-29m"
+      },
+      {
+        "id": "@before-sheet-proof",
+        "kind": "payout-proof",
+        "target": "@before-sheet",
+        "payload": {
+          "payoutId": "@before-sheet",
+          "txHash": "0x000000000000000000000000000000000000000000000000000000000000f005"
+        },
+        "submitted_at": "~clock-30m",
+        "verify_status": "verified",
+        "verified_at": "~clock-29m"
+      },
+      {
+        "id": "@reused-proof",
+        "kind": "payout-proof",
+        "target": "@reused",
+        "payload": {
+          "payoutId": "@reused",
+          "txHash": "0x000000000000000000000000000000000000000000000000000000000000f001"
+        },
+        "submitted_at": "~clock-25m",
+        "verify_status": "verified",
+        "verified_at": "~clock-24m"
+      },
+      {
+        "id": "@wrong-chain-proof",
+        "kind": "payout-proof",
+        "target": "@wrong-chain",
+        "payload": {
+          "payoutId": "@wrong-chain",
+          "txHash": "0x000000000000000000000000000000000000000000000000000000000000f008"
+        },
+        "submitted_at": "~clock-30m",
+        "verify_status": "verified",
+        "verified_at": "~clock-29m"
+      },
+      {
+        "id": "@readdress",
+        "kind": "payout-readdress",
+        "target": "@frozen",
+        "payload": {
+          "payoutId": "@frozen",
+          "newAddress": "0x00000000000000000000000000000000000000c7"
+        },
+        "submitted_at": "~clock-20m",
+        "verify_status": "verified",
+        "verified_at": "~clock-19m"
+      }
+    ]
+  },
+  "mocks": {
+    "chain": {
+      "8453": {
+        "rpc eth_chainId": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": "0x2105"
+          }
+        },
+        "mock timeline": {
+          "body": {
+            "genesis": "2027-02-01T00:00:00Z"
+          }
+        },
+        "rpc alchemy_getAssetTransfers": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "transfers": [
+                {
+                  "blockNum": "0x3c",
+                  "hash": "0x000000000000000000000000000000000000000000000000000000000000f001",
+                  "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000f001:log:0",
+                  "to": "0x00000000000000000000000000000000000000c1",
+                  "rawContract": {
+                    "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "value": "0x24e530c0",
+                    "decimal": "0x6"
+                  },
+                  "metadata": {
+                    "blockTimestamp": "~clock-1h"
+                  }
+                },
+                {
+                  "blockNum": "0x3c",
+                  "hash": "0x000000000000000000000000000000000000000000000000000000000000f002",
+                  "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000f002:log:0",
+                  "to": "0x00000000000000000000000000000000000000c2",
+                  "rawContract": {
+                    "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "value": "0x24e509b0",
+                    "decimal": "0x6"
+                  },
+                  "metadata": {
+                    "blockTimestamp": "~clock-1h"
+                  }
+                },
+                {
+                  "blockNum": "0x3c",
+                  "hash": "0x000000000000000000000000000000000000000000000000000000000000f003",
+                  "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000f003:log:0",
+                  "to": "0x00000000000000000000000000000000000000c3",
+                  "rawContract": {
+                    "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "value": "0x24e557d0",
+                    "decimal": "0x6"
+                  },
+                  "metadata": {
+                    "blockTimestamp": "~clock-1h"
+                  }
+                },
+                {
+                  "blockNum": "0x3c",
+                  "hash": "0x000000000000000000000000000000000000000000000000000000000000f004",
+                  "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000f004:log:0",
+                  "to": "0x00000000000000000000000000000000000000cf",
+                  "rawContract": {
+                    "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "value": "0x24e530c0",
+                    "decimal": "0x6"
+                  },
+                  "metadata": {
+                    "blockTimestamp": "~clock-1h"
+                  }
+                },
+                {
+                  "blockNum": "0x34",
+                  "hash": "0x000000000000000000000000000000000000000000000000000000000000f005",
+                  "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000f005:log:0",
+                  "to": "0x00000000000000000000000000000000000000c5",
+                  "rawContract": {
+                    "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "value": "0x24e530c0",
+                    "decimal": "0x6"
+                  },
+                  "metadata": {
+                    "blockTimestamp": "~clock-3h"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "rpc eth_getBlockByNumber": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "number": "0x40"
+            }
+          }
+        },
+        "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000f001": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "status": "0x1",
+              "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000f001",
+              "blockNumber": "0x3c",
+              "logs": [
+                {
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                    "0x00000000000000000000000000000000000000000000000000000000000000c1"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000024e530c0",
+                  "logIndex": "0x0"
+                }
+              ]
+            }
+          }
+        },
+        "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000f002": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "status": "0x1",
+              "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000f002",
+              "blockNumber": "0x3c",
+              "logs": [
+                {
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                    "0x00000000000000000000000000000000000000000000000000000000000000c2"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000024e509b0",
+                  "logIndex": "0x0"
+                }
+              ]
+            }
+          }
+        },
+        "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000f003": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "status": "0x1",
+              "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000f003",
+              "blockNumber": "0x3c",
+              "logs": [
+                {
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                    "0x00000000000000000000000000000000000000000000000000000000000000c3"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000024e557d0",
+                  "logIndex": "0x0"
+                }
+              ]
+            }
+          }
+        },
+        "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000f004": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "status": "0x1",
+              "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000f004",
+              "blockNumber": "0x3c",
+              "logs": [
+                {
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                    "0x00000000000000000000000000000000000000000000000000000000000000cf"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000024e530c0",
+                  "logIndex": "0x0"
+                }
+              ]
+            }
+          }
+        },
+        "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000f005": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "status": "0x1",
+              "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000f005",
+              "blockNumber": "0x34",
+              "logs": [
+                {
+                  "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                    "0x00000000000000000000000000000000000000000000000000000000000000c5"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000024e530c0",
+                  "logIndex": "0x0"
+                }
+              ]
+            }
+          }
+        },
+        "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000f008": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": null
+          }
+        }
+      },
+      "42161": {
+        "rpc eth_chainId": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": "0xa4b1"
+          }
+        },
+        "mock timeline": {
+          "body": {
+            "genesis": "2027-02-01T00:00:00Z"
+          }
+        },
+        "rpc alchemy_getAssetTransfers": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "transfers": [
+                {
+                  "blockNum": "0x3c",
+                  "hash": "0x000000000000000000000000000000000000000000000000000000000000f008",
+                  "uniqueId": "0x000000000000000000000000000000000000000000000000000000000000f008:log:0",
+                  "to": "0x00000000000000000000000000000000000000c8",
+                  "rawContract": {
+                    "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+                    "value": "0x24e530c0",
+                    "decimal": "0x6"
+                  },
+                  "metadata": {
+                    "blockTimestamp": "~clock-1h"
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "rpc eth_getBlockByNumber": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "number": "0x40"
+            }
+          }
+        },
+        "rpc eth_getTransactionReceipt:0x000000000000000000000000000000000000000000000000000000000000f008": {
+          "body": {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {
+              "status": "0x1",
+              "transactionHash": "0x000000000000000000000000000000000000000000000000000000000000f008",
+              "blockNumber": "0x3c",
+              "logs": [
+                {
+                  "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+                  "topics": [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x00000000000000000000000000000000000000000000000000000000000000e9",
+                    "0x00000000000000000000000000000000000000000000000000000000000000c8"
+                  ],
+                  "data": "0x0000000000000000000000000000000000000000000000000000000024e530c0",
+                  "logIndex": "0x0"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "follow.commands",
+        "follow.payouts"
+      ]
+    }
+  ]
+}

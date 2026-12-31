@@ -1,0 +1,8 @@
+{
+  "version": "receive-addresses.v1",
+  "note": "发起人的收款钱包地址在 D1 后由发起人合并的 PR 填入；全零地址表示还没填，这条链不开放。",
+  "chains": [
+    { "name": "Base", "chainId": 8453, "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "receiveAddress": "0x0000000000000000000000000000000000000000", "open": false, "finalityMinutes": 30 },
+    { "name": "Arbitrum One", "chainId": 42161, "usdc": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", "receiveAddress": "0x0000000000000000000000000000000000000000", "open": false, "finalityMinutes": 17 }
+  ]
+}

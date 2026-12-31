@@ -207,7 +207,16 @@
 板块：foundation（真实读取披露）
 用例：无
 操作：运行 real-chain 脚本后打开 /debug，刷新一次；再看故意失败的那一条。
-预期：显示真实的最新披露编号，刷新后还在；失败的那条写着"失败"和简短原因。
+  核对完按运行编号清理两组记录（plan"最小真实链路"：两者的记录都按运行编号清理；第 11 轮审查 F4）。运行编号是脚本摘要行里 `run=` 后面那一串（`rc` 开头）：
+  成功那组的范围是 `e2e-<运行编号>`，故意失败那组是 `e2e-<运行编号>-f`。在本机终端先 `read -rs DEBUG_TOKEN`（粘贴 manual-test 那个联调专用值，不回显、不进命令行历史）和 `read -rs REAL_CHAIN_TOKEN`，
+  预览开了保护层的再 `read -rs VERCEL_AUTOMATION_BYPASS_SECRET`，然后对两个范围各做一遍：
+    清理：curl -sS -X DELETE -H "x-debug-token: $DEBUG_TOKEN" -H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" "<manual-test 地址>/api/debug/run?scope=<范围>"
+    读回：curl -sS -H "x-debug-token: $DEBUG_TOKEN" -H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" "<manual-test 地址>/api/debug/run?scope=<范围>"
+  再按运行编号查真实链路记录：curl -sS -H "x-real-chain-token: $REAL_CHAIN_TOKEN" -H "x-vercel-protection-bypass: $VERCEL_AUTOMATION_BYPASS_SECRET" "<manual-test 地址>/api/debug/real-chain?op=lookup&kind=external&id=<运行编号>"，
+  以及 kind=failure&id=<运行编号>-f 各一次；最后刷新 /debug。做完 unset DEBUG_TOKEN REAL_CHAIN_TOKEN VERCEL_AUTOMATION_BYPASS_SECRET。
+预期：显示真实的最新披露编号，刷新后还在；失败的那条写着"失败"和简短原因 `http-404`（SEC 答复没有这个文件）。原因是超时、`http-403`、`http-5xx` 之类时，说明没拿到 SEC 对不存在编号的答复：样板不写这条记录、real-chain 脚本报错，这一步不算通过（第 10 轮审查 F2）。
+  清理：两个范围的清理都返回 `"status":"cleaned"`；读回的 `status` 是 `cleaned`，`tables` 里每张表都是空的（`real_chain_records`、`job_runs` 都没有这次的行）；两次查询都是 `"found":false`；
+  刷新后 /debug 上这次运行的两条记录都不见了。清理可以重复做，重复做结果相同；任何一个范围读回还有行、或查询还是 `"found":true`，这一步不算通过，再清理一次并记进 docs/field-notes.md。
 ```
 
 真实发信、币安只读核对和试单在正式的 runner 上做，步骤见 `docs/plan.md` 第 1.3、10、11 节。跟投的真钱测试（V-10、V-11）是人工项，步骤见接入清单的 `receive-wallet`、`follow-mainnet-test`。
