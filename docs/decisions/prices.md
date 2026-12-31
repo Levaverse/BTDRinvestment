@@ -8,8 +8,14 @@
   - 指标与信号 `src/features/prices/indicators.ts`（纯函数）；任务 `prices.daily`（`src/features/prices/daily.ts`，登记在 `jobs.ts`）。
   - 单测：`src/features/prices/indicators.test.ts`；`src/features/prices/daily.test.ts` 用调试入口的 `runScenario` 在 PGlite 上实跑六个锁定场景（含全部变体与多步），断言与 `e2e/acceptance/prices.spec.ts` 逐条对应。
 - 通过：`vitest run src/features/prices src/lib/db src/lib/testing src/lib/debug src/lib/contracts src/lib/runner`（863 通过）、`pnpm typecheck`、`eslint src/features/prices`、`pnpm acceptance`。
-- 下一步：工作流跑全量 `pnpm verify`；预览上双视口实跑锁定验收。
+- 下一步：等地基修好 `stage0-workflows.test.ts` 与 e2e.yml 的不一致（见"需要地基变更"）后重跑 `pnpm verify`；预览上双视口实跑锁定验收。prices 自己的用例在合并后仍全部通过（verify 只红这一条）。
 - 卡点：`e2e/acceptance/delivered/prices.json` 在受保护路径 `e2e/acceptance/**`，不在本板块的可写路径里，这次没改（仍为 `false`）；按 AGENTS.md 第 4 节，验收在预览通过后由有权限的一方改为 `true`。
+
+## 需要地基变更
+
+- **合入 `origin/integration`（503b3cc）后 `pnpm verify` 红，与 prices 无关**：`979926d`（#46）把 `.github/workflows/e2e.yml` 的 SLOT_CHECK 改成"提交上没有 `preview-schema` 状态就退出 1"（r17-F2），但 `src/lib/testing/stage0-workflows.test.ts:337-341`（"F1 提交上没有 preview-schema 状态…：成功，不写预期值"）仍断言退出 0。合并前 verify 全绿；这个用例单独跑在本分支（= integration 的这两份文件，无差异）上同样失败。两份文件都是受保护路径、不在本板块可写范围，不改。
+  - 建议的最小补丁（由地基或维护者在 `integration`/`main` 上改）：把该用例改成断言 `{ status: 1, out: "" }`（没有状态时失败、不写预期值），与 r17-F2 的新行为一致；别人发的 `preview-schema` 状态那一行同理。
+  - 本板块搁置在这一处，等地基修好后重跑 verify。
 
 ## 决定（AI 代决，均可撤回，只影响计算口径）
 
