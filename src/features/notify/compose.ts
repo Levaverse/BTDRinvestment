@@ -63,10 +63,37 @@ export function eventsOf(n: Pick<NotificationRow, "template" | "event_key" | "pa
   return [n.event_key];
 }
 
-export function compose(n: NotificationRow, opts: { possibleDuplicate: boolean }): { subject: string; text: string } {
+// 发给跟投人的到账邮件只写金额、链和交易编号，不写地址和别的链上细节（plan 2.9，CR-005）：按白名单取参数，其余一概不进正文。
+const FOLLOWER_PARAMS: ReadonlyArray<[string, string]> = [["amount", "金额"], ["chainId", "链"], ["chain", "链"], ["txHash", "交易编号"]];
+
+function followerLines(params: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  for (const [k, label] of FOLLOWER_PARAMS) {
+    const v = params[k];
+    if (typeof v === "string" || typeof v === "number") out.push(`${label}: ${String(v)}`);
+  }
+  return out;
+}
+
+// 汇总邮件的事件键只经 MailMessage.events 给调试读回（W-18、docs/wiring.md"邮件带的事件键"），正文只写日期、件数和摘要。
+function digestLines(params: Record<string, unknown>): string[] {
+  const out: string[] = [];
+  if (typeof params.day === "string") out.push(`日期: ${params.day}`);
+  if (typeof params.count === "number") out.push(`件数: ${params.count}`);
+  if (Array.isArray(params.lines)) for (const l of params.lines) out.push(`  - ${String(l)}`);
+  return out;
+}
+
+function bodyLines(n: Pick<NotificationRow, "template" | "params">): string[] {
+  if (n.template === "follow-deposit-confirmed") return followerLines(n.params);
+  if (n.template === "daily-digest") return digestLines(n.params);
+  return paramLines(n.params);
+}
+
+export function compose(n: Pick<NotificationRow, "template" | "params">, opts: { possibleDuplicate: boolean }): { subject: string; text: string } {
   const title = titleOf(n.template);
   const subject = `${opts.possibleDuplicate ? `[${POSSIBLE_DUPLICATE}] ` : ""}BTDR：${title}`;
-  const lines = [title, "", ...paramLines(n.params)];
+  const lines = [title, "", ...bodyLines(n)];
   if (opts.possibleDuplicate) lines.push("", "上一次发送结果不明，这封可能与之前那封重复。");
   return { subject, text: lines.join("\n") };
 }

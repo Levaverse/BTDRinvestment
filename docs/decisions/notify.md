@@ -17,6 +17,18 @@
 11. **"3 项抽查指标"**：plan 4.7 只列了这个名目，没说是哪三项。月报先写 `spotChecks: ["待核实: 计划没有定义三项抽查指标"]`，等计划补上定义再填。这一项不影响锁定验收。
 12. **验收开关**：按手册与 AGENTS.md 第 4 节，把 `e2e/acceptance/delivered/notify.json` 改为 `true`。任务卡的可写路径没列这个文件，prices 也是这样做的。
 
+## 第 1 轮审查返修（`61eb851`）
+
+审查（codex-cli）提了三项 P2，复现栏都没跑通，经仲裁维持。三项都在本板块内照审查意见修。
+
+| 审查项 | 修法与依据 |
+|---|---|
+| F1 少付原单仍按原金额催付 | `ownerItems` 跳过 `mismatch` 且 `mismatchReason = short` 的原单。这种原单已核销那笔转账，差额由补付单承接（W-29），所以只给补付单（`pending`）计 48 小时。其余原因的 `mismatch`（地址、链、币种不对等）没核销，原单仍要发起人处理，照旧提醒。 |
+| F2 到账邮件带出地址等参数 | `follow-deposit-confirmed` 的正文按白名单只写金额（`amount`）、链（`chainId` 或 `chain`）和交易编号（`txHash`），其余参数一概不进正文（plan 2.9，CR-005）。 |
+| F3 汇总正文带出事件键 | `daily-digest` 的正文只写日期、件数和各件摘要。事件键只经 `MailMessage.events` 给调试读回（W-18）。 |
+
+测试：`rules.test.ts` 加了三条，分别是到账邮件带额外地址参数、汇总带事件键、少付原单加补付单。
+
 ## 需要地基变更
 
 无。
@@ -25,4 +37,5 @@
 
 - 已完成：五个任务（`src/features/notify/*.ts`）；`scenarios.test.ts` 在 PGlite 上经调试入口按锁定断言跑通 10 个锁定场景；`rules.test.ts` 测口径（提醒时点、每日上限、汇总时刻、美东日界）；`delivered/notify.json` 已改为 `true`。
 - 已通过：`vitest run src/features/notify`，以及 `e2e/support/notify-restart.test.ts`、`scenarios-e1b3.test.ts`、`check-delivered.test.ts`、`delivered-gate.test.ts`、`src/lib/runner`、`src/lib/notify` 各组；`pnpm typecheck`、notify 目录的 eslint、`pnpm acceptance` 也已通过。
+- 第 1 轮审查 F1–F3 已修，`vitest run src/features/notify`、typecheck、eslint 已通过。
 - 下一步：由工作流跑全量 `pnpm verify`；桌面、手机两个视口的浏览器锁定验收由 CI 跑。

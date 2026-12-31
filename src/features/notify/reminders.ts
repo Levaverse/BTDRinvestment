@@ -31,7 +31,8 @@ type OwnerItem = { kind: "payout" | "claim"; id: string; since: string; summary:
 
 async function ownerItems(db: Queryable, scope: string): Promise<OwnerItem[]> {
   const payouts = (await openPayouts(db, scope))
-    .filter((p) => p.status === "pending" || p.status === "mismatch")
+    // 少付（short）的原单已核销那笔转账，差额由补付单承接（W-29）：原单不再按原金额催付，只给补付单计时。
+    .filter((p) => p.status === "pending" || (p.status === "mismatch" && p.mismatchReason !== "short"))
     .map((p) => ({ kind: "payout" as const, id: p.id, since: p.createdAt, summary: `付款单 ${p.amount} USDC 等你处理` }));
   const claims = (await openClaims(db, scope))
     .filter((c) => c.status === "pending_review")
