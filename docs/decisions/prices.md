@@ -8,7 +8,7 @@
   - 行类型 `src/features/prices/db-types.ts`（zod），写入前校验。
   - 指标与信号 `src/features/prices/indicators.ts`（纯函数）；任务 `prices.daily`（`src/features/prices/daily.ts`，登记在 `jobs.ts`）。
   - 单测：`indicators.test.ts`；`daily.test.ts` 用调试入口的 `runScenario` 在 PGlite 上实跑六个锁定场景（含全部变体与多步），断言与 `e2e/acceptance/prices.spec.ts` 逐条对应。
-- 通过：`vitest run src/features/prices src/lib/testing/stage0-workflows.test.ts src/lib/debug src/lib/contracts`（666 通过、1 跳过）、`pnpm typecheck`、`eslint src/features/prices`；`pnpm verify` 结果见下一条提交。
+- 通过：`vitest run src/features/prices src/lib/testing/stage0-workflows.test.ts src/lib/debug src/lib/contracts`（666 通过、1 跳过）、`pnpm typecheck`、`eslint src/features/prices`；`pnpm verify`、`pnpm secrets` 全绿。
 - 下一步：预览上桌面、手机两个视口实跑 prices 锁定验收。
 - 卡点：`e2e/acceptance/delivered/prices.json` 在受保护路径 `e2e/acceptance/**`，不在本板块可写路径里，没改（仍为 `false`）；验收在预览通过后由有权限的一方改为 `true`。
 
