@@ -84,16 +84,39 @@ function digestLines(params: Record<string, unknown>): string[] {
   return out;
 }
 
-function bodyLines(n: Pick<NotificationRow, "template" | "params">): string[] {
+// 合进汇总的通知要原样保留内容的模板（第 2 轮审查 F3：月报并进汇总后仍要有账本股数和 App 核对提示、条件、持仓与异常）。
+const FULL_IN_DIGEST: ReadonlySet<string> = new Set(["monthly-report"]);
+
+export type DigestMember = Pick<NotificationRow, "template" | "params">;
+
+/** 汇总正文：日期、件数，每件一行摘要；月报这类按单封的正文整段写进来。事件键不进正文（W-18）。 */
+function digestMemberLines(params: Record<string, unknown>, members: DigestMember[]): string[] {
+  const out: string[] = [];
+  if (typeof params.day === "string") out.push(`日期: ${params.day}`);
+  out.push(`件数: ${members.length}`);
+  for (const m of members) {
+    const title = titleOf(m.template);
+    if (FULL_IN_DIGEST.has(m.template)) {
+      out.push("", `【${title}】`, ...bodyLines(m));
+    } else {
+      const summary = typeof m.params.summary === "string" ? m.params.summary.slice(0, 300) : "";
+      out.push(`  - ${title}${summary ? `：${summary}` : ""}`);
+    }
+  }
+  return out;
+}
+
+function bodyLines(n: DigestMember, members?: DigestMember[]): string[] {
   if (n.template === "follow-deposit-confirmed") return followerLines(n.params);
-  if (n.template === "daily-digest") return digestLines(n.params);
+  if (n.template === "daily-digest") return members ? digestMemberLines(n.params, members) : digestLines(n.params);
   return paramLines(n.params);
 }
 
-export function compose(n: Pick<NotificationRow, "template" | "params">, opts: { possibleDuplicate: boolean }): { subject: string; text: string } {
+/** members：汇总那一封里合并进来的通知（由 notify.deliver 按事件键从库里读回、复核过的）；不给就按汇总自己的摘要行写。 */
+export function compose(n: DigestMember, opts: { possibleDuplicate: boolean; members?: DigestMember[] }): { subject: string; text: string } {
   const title = titleOf(n.template);
   const subject = `${opts.possibleDuplicate ? `[${POSSIBLE_DUPLICATE}] ` : ""}BTDR：${title}`;
-  const lines = [title, "", ...bodyLines(n)];
+  const lines = [title, "", ...bodyLines(n, opts.members)];
   if (opts.possibleDuplicate) lines.push("", "上一次发送结果不明，这封可能与之前那封重复。");
   return { subject, text: lines.join("\n") };
 }

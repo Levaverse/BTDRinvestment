@@ -40,6 +40,21 @@ async function ownerItems(db: Queryable, scope: string): Promise<OwnerItem[]> {
   return [...payouts, ...claims];
 }
 
+/** 还在等发起人处理的事项（种类:编号）。提醒生成、投递、并入汇总前都按它复核（W-29、第 2 轮审查 F2）。 */
+export async function pendingOwnerItems(db: Queryable, scope: string): Promise<Set<string>> {
+  return new Set((await ownerItems(db, scope)).map((i) => `${i.kind}:${i.id}`));
+}
+
+/** 这条通知是不是等你处理的提醒、而那件事已经不待处理（已付、已结清、已作废、少付原单已由补付单承接、跟投款已核实）。 */
+export function staleOwnerReminder(n: { template: string; params: Record<string, unknown> }, pending: ReadonlySet<string>): boolean {
+  if (n.template !== "reminder") return false;
+  const { kind, item } = n.params;
+  if ((kind !== "payout" && kind !== "claim") || typeof item !== "string") return false;
+  return !pending.has(`${kind}:${item}`);
+}
+
+export const STALE_REASON = "owner-item-no-longer-pending";
+
 export async function runReminders(ctx: JobContext): Promise<JobResult> {
   const { scope, now } = ctx;
   return ctx.db(async (db) => {

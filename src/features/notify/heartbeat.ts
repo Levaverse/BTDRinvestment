@@ -5,7 +5,7 @@ import { consecutiveFailures, easternDayBounds, FAILURE_LIMIT, JOBS } from "./sh
 
 // notify.heartbeat（plan 4.7，W-18、W-19）：
 //   - 只在 job_runs 里本轮应跑的任务（心跳自己除外）都成功、而且跨事件的连续明确失败不到 3 次时发成功心跳；
-//     否则发 /fail（HC-03），由 Healthchecks 从它自己的邮箱告警。
+//     否则发 /fail（HC-03），由 Healthchecks 从它自己的邮箱告警，任务记 failed（fail 被收下也一样）。
 //   - Healthchecks 对错误地址也返回 200，正文必须正好是 OK；否则当作没送到，记为心跳失败（任务 failed），
 //     并写一条状态级通知 heartbeat-failed（CR-002；状态页上看得到由 console:status 证明）。同一天只写一条。
 export async function runHeartbeat(ctx: JobContext): Promise<JobResult> {
@@ -29,5 +29,7 @@ export async function runHeartbeat(ctx: JobContext): Promise<JobResult> {
     );
     return { status: "failed", reason: "heartbeat-not-delivered", details };
   }
-  return { status: "ok", ...(why ? { reason: why } : {}), details };
+  // 只有健康轮次的成功心跳送达才算 ok；fail 心跳被 Healthchecks 收下也记 failed，发布门禁（heartbeatSince）不会把告警当成绿灯。
+  if (why) return { status: "failed", reason: why, details };
+  return { status: "ok", details };
 }

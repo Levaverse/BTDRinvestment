@@ -29,6 +29,22 @@
 
 测试：`rules.test.ts` 加了三条，分别是到账邮件带额外地址参数、汇总带事件键、少付原单加补付单。
 
+## 第 2 轮审查代决（PR #62，`0bba8fb`）
+
+`VERDICT: human` 对应 F1–F3 的人工复现。对照 plan §1.3、§4.7、§6 的 W-04、W-18、W-19、W-29 及问卷 R5，三项都能在 notify 的范围内返修。预判维护者会同意按计划修正并用 Mock 验证，直接进入返修。
+
+| 审查项 | 决定与依据 | 备选与撤回 |
+|---|---|---|
+| F1 失败心跳让发布门禁变绿 | 只在本轮健康且成功心跳送达时返回 `ok`。`fail` 即使被 Healthchecks 接收也返回 `failed`，记录本轮不健康的原因；心跳未送达仍写原有的状态级通知。`heartbeatSince` 已用 `ok` 判绿，并会被之后的 `failed` 清除，生产端可直接使用现有门禁。 | 备选是在门禁加一层 `details.beat` 检查，涉及共享发布逻辑。选用 notify 的返回值修正，并用板块内的回归测试核对现有门禁。此改动及测试可单独回退。 |
+| F2 付款单结清后仍催付 | 投递前及纳入汇总前按 `params.item` 经 W-29 `openPayouts` 复核同一范围的付款单，复用生成提醒时的待处理判断，排除已付、已结清、已作废及由补付单承接的少付原单。已排队的汇总在发送或重试前也复核其付款提醒。失效提醒用现有的终止状态 `refused`，原因记录为付款单已不待处理，保留原通知和 `delivery_attempts`；从实际邮件和 `MailMessage.events` 去掉失效项，汇总无剩余项时结束投递。 | 备选是给地基新增取消状态。现有状态和原因足以停止投递并保留历史。校验与状态写入可单独回退，无需迁移；偶发的契约读取错误按任务失败处理，留待下一轮复核。 |
+| F3 月报并入汇总时丢失对账内容 | 汇总保留同一范围内已合并原件的事件键，发送时由原月报参数复用单封月报的正文渲染。这样可以带上账本股数、App 核对提示、条件、持仓与异常，也适用于此前已入队的汇总。原件仍按日限额规则记 `merged`，事件键留在 `MailMessage.events`。 | 备选是把月报正文复制进摘要字段或让月报绕过限额。前者受 W-04 的字符串长度约束，后者改变计划列出的例外。原件和汇总继续使用现有数据格式，渲染改动可单独回退。 |
+
+返修验证用本板块的 PGlite 和 Mock 适配器。F1 检查失败轮次的 `fail` 已被 Mock 接收，`heartbeatSince` 仍为假，随后健康轮才为真。F2 让首发失败后将合成付款单设为已付，核对投递历史保留，且单发、汇总与待重试的汇总都没有旧催付。F3 在 20 封达到上限后生成 fills 月报并走实际汇总投递，直接检查 Mock 邮件正文及事件归属。现有调试读回只记录邮件收件人、标题和事件键，F3 的测试从 Mock 发信调用读取正文。
+
+**已实施**：F1 改 `heartbeat.ts`；F2 加 `reminders.ts#pendingOwnerItems`、`staleOwnerReminder`，在 `deliver.ts`（单发、重试和已排队的汇总）和 `digest.ts`（并入汇总前）复核，失效提醒记 `refused`，原因 `owner-item-no-longer-pending`，汇总没有剩余项时记 `refused`，原因 `digest-empty`；F3 在 `compose.ts` 按汇总成员渲染正文，月报整段写进汇总。回归测试在 `review2.test.ts`，共 4 条，覆盖 F1 门禁、F2 单发和汇总、F3 正文。
+
+F4–F8 仍是本轮审查建议。原浏览器报告绑定 `0bba8fb`，10 个 notify 锁定用例在桌面和手机均通过；返修后的提交需要由 CI 重新验证。
+
 ## 需要地基变更
 
 无。
@@ -39,4 +55,5 @@
 - 已通过：`vitest run src/features/notify`，以及 `e2e/support/notify-restart.test.ts`、`scenarios-e1b3.test.ts`、`check-delivered.test.ts`、`delivered-gate.test.ts`、`src/lib/runner`、`src/lib/notify` 各组；`pnpm typecheck`、notify 目录的 eslint、`pnpm acceptance` 也已通过。
 - 第 1 轮审查 F1–F3 已修，`vitest run src/features/notify`、typecheck、eslint 已通过。
 - `5dc8a5b` 的一次全量 verify 里，`scripts/runner/runner-scripts.test.ts`（受保护路径，本板块没改 `scripts/`）有一条 sudo 规则用例失败；同一提交的复跑全绿，单独跑这个文件两次也都通过。判为全量并行下的偶发失败，不改代码。
+- 第 2 轮审查 F1–F3 已修，`vitest run src/features/notify`、`e2e/support/notify-restart.test.ts`、`src/runner`、typecheck、eslint 均已通过。
 - 下一步：由工作流跑全量 `pnpm verify`；桌面、手机两个视口的浏览器锁定验收由 CI 跑。

@@ -1,7 +1,8 @@
 import type { Queryable } from "@/lib/db/types";
 import { resolveRecipient } from "@/lib/notify/recipient";
 import type { JobContext, JobResult } from "@/lib/runner/types";
-import { compose, eventsOf, type NotificationRow } from "./compose";
+import { compose, eventsOf, type DigestMember, type NotificationRow } from "./compose";
+import { pendingOwnerItems, STALE_REASON, staleOwnerReminder } from "./reminders";
 import { CAP_EXEMPT_TEMPLATES, CHANNEL, DAILY_CAP, DAILY_CAP_REASON, DAILY_EXTRA_CAP, JOBS, mailsToday, MAX_ATTEMPTS } from "./shared";
 
 // notify.deliver（plan 4.7，W-12）：投递待发的即时通知。
@@ -61,6 +62,21 @@ export function withinBudget(template: string, sentToday: number): boolean {
   return sentToday < DAILY_CAP;
 }
 
+type Member = DigestMember & { id: string; event_key: string };
+
+/** 汇总里合进来的通知（同一范围、按事件键读回），先后照产生时间。 */
+async function digestMembers(db: Queryable, scope: string, keys: string[]): Promise<Member[]> {
+  if (keys.length === 0) return [];
+  const r = await db.query<Record<string, unknown>>(
+    "select id, event_key, template, params from notifications where scope = $1 and event_key = any($2::text[]) order by created_at, event_key",
+    [scope, keys],
+  );
+  return r.rows.map((x) => ({
+    id: String(x.id), event_key: String(x.event_key), template: String(x.template),
+    params: (typeof x.params === "string" ? JSON.parse(x.params) : x.params ?? {}) as Record<string, unknown>,
+  }));
+}
+
 export async function runDeliver(ctx: JobContext): Promise<JobResult> {
   const { scope, now } = ctx;
   const list = await ctx.db(async (db) => {
@@ -68,12 +84,38 @@ export async function runDeliver(ctx: JobContext): Promise<JobResult> {
     return candidates(db, scope, now);
   });
   const counts = { sent: 0, failed: 0, unknown: 0, givenUp: 0, refused: 0, heldForDigest: 0 };
+  // 等你处理的提醒发出（含重试、并进汇总的）之前，按 W-29 复核那件事是否还待处理（第 2 轮审查 F2）：
+  // 已不待处理的记 refused（原因 owner-item-no-longer-pending），通知和投递记录都保留，不再发。
+  const pending = list.length ? await ctx.db((db) => pendingOwnerItems(db, scope), { readOnly: true }) : new Set<string>();
   for (const n of list) {
     const prior = await ctx.db((db) => attemptsOf(db, scope, n.id));
     if (prior.length >= MAX_ATTEMPTS) {
       await ctx.db((db) => setStatus(db, scope, n.id, "given_up", "max-attempts", prior.length));
       counts.givenUp += 1;
       continue;
+    }
+    if (staleOwnerReminder(n, pending)) {
+      await ctx.db((db) => setStatus(db, scope, n.id, "refused", STALE_REASON));
+      counts.refused += 1;
+      continue;
+    }
+    let members: Member[] | undefined;
+    let events = eventsOf(n);
+    if (n.template === "daily-digest") {
+      const all = await ctx.db((db) => digestMembers(db, scope, events));
+      const stale = all.filter((m) => staleOwnerReminder(m, pending));
+      if (stale.length) {
+        await ctx.db(async (db) => {
+          for (const m of stale) await setStatus(db, scope, m.id, "refused", STALE_REASON);
+        });
+      }
+      members = all.filter((m) => !stale.includes(m));
+      events = members.map((m) => m.event_key);
+      if (members.length === 0) {
+        await ctx.db((db) => setStatus(db, scope, n.id, "refused", "digest-empty"));
+        counts.refused += 1;
+        continue;
+      }
     }
     const to = resolveRecipient({ template: n.template, recipient: n.recipient });
     if (!to.ok && to.reason !== "owner-address-missing") {
@@ -102,8 +144,8 @@ export async function runDeliver(ctx: JobContext): Promise<JobResult> {
     let outcome: "sent" | "failed" | "unknown";
     let detail: string;
     if (to.ok) {
-      const { subject, text } = compose(n, { possibleDuplicate });
-      const result = await ctx.adapters.mailer.send({ to: to.to, subject, text, events: eventsOf(n) });
+      const { subject, text } = compose(n, { possibleDuplicate, members });
+      const result = await ctx.adapters.mailer.send({ to: to.to, subject, text, events });
       outcome = result.outcome;
       detail = detailOf(result.detail);
       ctx.fault(AFTER_SEND);
