@@ -105,12 +105,44 @@
 - 建议项没做：F7（截图与 axe 证据）等 CI 跑完 19 条自然产生；F8（候选转账用了原生单选框）要在 `src/components/ui/` 加共用单选组件，见下节。
 - 撤回：按表中位置逐项改回。
 
+## C15 `console:status` 锁定用例疑似有误（`spec_suspect`，搁置）
+- 属于哪一种：定位器有歧义（《工作流手册》`spec_suspect` 三种情形的第一种）。
+- 用例与位置：`console:status`，`e2e/acceptance/console.spec.ts:21` 的辅助函数 `block`，第 72 行第一次用到。
+- 期望值：运行模式那一块里能找到"停买"。实测值：找不到这一块，0 个元素。
+- 报错摘要：`expect(locator).toBeVisible() failed … Error: element(s) not found`，定位为 `locator('main').locator('section').filter({ has: locator('main').getByRole('heading', { name: '运行模式', exact: true }) }).last().getByText('停买', { exact: true })`。桌面、手机各跑两次都一样（运行 53027338823，提交 `241921b`）。
+- 原因：Playwright 的 `has` 从外层元素（这里是 `section`）内部开始找。`block` 传进去的定位以 `main` 开头，等于要求 `section` 里面再有一个 `main`，所以任何正常页面都匹配不到。同一份失败报告的页面快照里，"运行模式"一块写着"暂停级别： 停买"。
+- 计划依据：第 14 节名称表 `status.pauseBuy`"停买"、`status.mode`"运行模式"；第 4.6 节 `console:status`；`docs/wiring.md`"状态页的块"（按包住标题的最内层 `section` 找）。
+- 为什么在可改路径里改不了：只有在每个 `section` 里再套一个 `main` 才能匹配，那是无效的页面结构，也会破坏无障碍要求。
+- 最小补丁（只改定位的起点，不动断言）：
+
+```diff
+--- a/e2e/acceptance/console.spec.ts
++++ b/e2e/acceptance/console.spec.ts
+@@ -21 +21 @@
+-const block = (root: Locator, key: LabelKey) => root.locator("section").filter({ has: ui(root, key) }).last();
++const block = (root: Locator, key: LabelKey) => root.locator("section").filter({ has: ui(root.page(), key) }).last();
+```
+
+- 补丁的本机核对（用两个锁定场景的预置数据渲染真实首页，再用 Playwright 按这条用例的定位数元素；不是完整的锁定用例运行）：
+
+| 场景 | 原写法 | 补丁后 |
+|---|---|---|
+| `console-status` | 各块全部 0 个 | 停买 1、正常 0、全停 0；满足 3、不满足 4、待核实 2、无法判断 3；三档各自的条数与三条依据都对上；异常里"送达失败"1 |
+| `console-base` | 各块全部 0 个 | 正常 1、停买 0、全停 0；异常标题在；"送达失败"0 |
+
+- 决定：不改锁定文件，不为它改页面，搁置等勘误。
+- 恢复条件：在 `fix/foundation-<序号>` 上开一个只改这一行的勘误 PR（`locked-test-erratum`），经更严清单审查合入 `integration`；然后本分支同步，CI 上 19 条在两个视口都通过，再做独立审查。
+- 撤回：勘误若认定原写法是对的，删掉本节，照审查意见改首页。
+
 ## 需要地基变更
+- **`console:status` 的定位勘误（挡住本板块）**：最小补丁与证据见 C15。
 - W-03 恢复时核对暂停快照（PR #68 审查 F1，P1）：已由地基修订 5 承接，`rules` 合入之前必须合入，不挡本板块。
 - 建议（PR #68 审查 F8，P3）：在 `src/components/ui/` 加单选组件，加好后替换 `AssignTransferForm` 里的原生单选框，保留单选角色和可访问名称。
 
 ## 进度
 - 第 1 阶段（完成）：从归档标签 `archive/f1b1/console/attempt-2`（`6a1ef68`）取回第 2 次尝试的成果。
 - 第 2 阶段（完成）：修 F2–F5，打开交付开关；新增 `route.test.ts`、`home-page.test.ts`，补 `tx-use`、`guards` 的跨链与到期用例。
-- 通过的检查：`verify` 的四项（typecheck、lint、全量 test、acceptance）、`secrets`、`build`。19 条锁定用例没在本机浏览器里跑（C11）。
-- 下一步：CI 在待交付提交上跑 19 条锁定用例（桌面、手机），运行编号补记在这里；重新独立审查。
+- 通过的检查：`verify` 的四项（typecheck、lint、全量 test、acceptance）、`secrets`、`build`。
+- 第 3 阶段（完成）：CI 第一次真正跑本板块的锁定用例（运行 53027338823，提交 `241921b`）：18 条在桌面、手机都通过（36 次），`console:status` 两个视口都没过，原因见 C15，不是页面的问题。
+- 下一步：等 C15 的勘误合入，同步后重跑 CI，再独立审查。
+- 地基修订 5 合入之后：接线表（#71）写明 W-03 统一核对恢复快照，"板块不要自己另做核对"。那时删掉 `execute.ts` 里 `resume` 的自查，改用地基的 `pauseSnapshot`；合入之前先留着，免得出现空档。
