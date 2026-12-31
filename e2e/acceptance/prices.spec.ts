@@ -9,7 +9,7 @@ type Reading = Record<string, unknown> & { trading_day: string; usable: boolean 
 const dayOf = (r: Record<string, unknown>) => String(r.trading_day).slice(0, 10);
 const num = (v: unknown) => Number(v);
 
-test("prices:readings 场景行情正常：写出当日指标、两源收盘价和来源；重复运行仍只有一条", async ({ run }) => {
+test("prices:readings 场景行情正常：写出当日指标、两源收盘价和来源；重复运行仍只有一条（勘误演练）", async ({ run }) => {
   await run.scenario("prices-normal");
   await run.scenario("prices-normal", { attempt: 2 });
   const rows = (await run.rows("price_readings")) as Reading[];
