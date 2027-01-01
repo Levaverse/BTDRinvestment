@@ -176,7 +176,7 @@ describe("第 2 轮审查回归（事件身份）", () => {
     const next = [...breach, fact("rent_full_quarters", "3", 2, "2027-10-20T12:00:00Z", q3), fact("operating_cash_flow_usd", "15", 2, "2027-10-20T12:00:00Z", q3)];
     const r = flagsOn("2027-10-25", next);
     expect(r.flags.filter((f) => f.code === "R3")).toEqual([]);
-    expect(r.notices).toMatchObject([{ eventKey: "rules.unknown:r3-cash:2027-Q3" }]);
+    expect(r.notices).toMatchObject([{ eventKey: "rules.unknown:r3-cash:2027-q3" }]);
     const full = [...next, fact("deferred_revenue_change_usd", "10", 3, "2027-10-21T12:00:00Z", q3), fact("interest_expense_usd", "20", 3, "2027-10-21T12:00:00Z", q3), fact("other_offering", "true", 3, "2027-10-21T12:00:00Z", q3)];
     expect(r3("2027-10-25", full)).toMatchObject([{ basis: acc(3), events: ["r3:2027-Q3"], reason: expect.stringContaining("现金流 5 ") }]);
     // 同季数据早就齐了、起租季数后来才报满两季：让这一季开始适用的是起租那份披露。

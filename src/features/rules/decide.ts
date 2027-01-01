@@ -17,6 +17,7 @@ import { acknowledged, loadState, transition } from "@/lib/state/system-state";
 import { type ConditionInput, evaluateTier, todaysReading } from "./conditions";
 import { type Candidate, type DayOutcome, decideDay } from "./engine";
 import { FactBook } from "./facts-book";
+import { noticeKey } from "./quarter";
 import { evaluateRedFlags, type Notice, type RedFlag } from "./red-flags";
 import { type SellInput, sellReasons } from "./sell";
 import { brokenTiers, flagHistory, latestRounds, readingReader, saveRound } from "./store";
@@ -28,6 +29,8 @@ import { brokenTiers, flagHistory, latestRounds, readingReader, saveRound } from
 //      盘前发现上一个交易日漏写了，不补写，只撤掉没核对过的旧买入，新的买入判断留到当晚 20:30；
 //   4. 有持仓的档按理由提卖出建议；
 //   5. 给看过的披露写判断凭据。
+// 截止线（第 3 轮审查 F1）：一次任务只有一条截止时刻，就是任务时钟 ctx.now。红线判断只用在它以前（含）公布的事实，
+// 判断凭据也只写给在它以前公布的披露（FactBook#sees）；晚于它公布的，这一轮既不参与判断，也不得凭据，等下一轮。
 export const JOB = "rules.decide";
 /** 当日决策的时刻（plan 1.4）。 */
 export const DECIDE_AT = "20:30";
@@ -85,9 +88,9 @@ async function raise(db: Queryable, ctx: JobContext, flags: RedFlag[], notices: 
     const r = await transition(db, { kind: "pause", scope: ctx.scope, level: "buy", reason: `${f.code} ${f.reason}`, actor: "auto", flag: f.code, basis: f.basis, producedBy: JOB, now: ctx.now });
     if (!r.ok) throw new Error("pause-refused");
     state = r.state;
-    await enqueueAt(db, { scope: ctx.scope, eventKey: `rules.red-flag:${f.code.toLowerCase()}:${f.basis.toLowerCase()}`, level: "immediate", template: "auto-pause", params: { summary: `${f.code}：${f.reason}，已停买`, flag: f.code, basis: f.basis }, producedBy: JOB }, ctx.now);
+    await enqueueAt(db, { scope: ctx.scope, eventKey: noticeKey("rules.red-flag", f.code, f.basis), level: "immediate", template: "auto-pause", params: { summary: `${f.code}：${f.reason}，已停买`.slice(0, 2000), flag: f.code, basis: f.basis }, producedBy: JOB }, ctx.now);
   }
-  for (const n of notices) await enqueueAt(db, { scope: ctx.scope, eventKey: n.eventKey.toLowerCase(), level: "digest", template: "data-unavailable", params: { summary: n.summary }, producedBy: JOB }, ctx.now);
+  for (const n of notices) await enqueueAt(db, { scope: ctx.scope, eventKey: n.eventKey, level: "digest", template: "data-unavailable", params: { summary: n.summary.slice(0, 2000) }, producedBy: JOB }, ctx.now);
 }
 
 /** 持仓；成交与订单对不上时为 null（不买、不提卖出，任务记失败，对账由 trading 管）。 */
@@ -100,12 +103,18 @@ async function positionsOf(db: Queryable, scope: string): Promise<Position[] | n
   }
 }
 
-/** 已取完数、还没按现在的事实判断过的披露，连同事实版本。要在读事实之前取：之后事实再变，凭据就写不进去（completion.ts）。 */
-async function toJudge(db: Queryable, ctx: JobContext): Promise<Array<{ accession: string; sourceHash: string; factsHash: string }>> {
-  const all = (await readComplete(db, ctx.scope)).map((d) => d.accession);
-  const out = [];
-  for (const c of await checkCompletion(db, ctx.scope, all, ctx.now)) {
-    if (c.extract === "done" && c.judge !== "done" && c.sourceHash) out.push({ accession: c.accession, sourceHash: c.sourceHash, factsHash: await factsVersion(db, ctx.scope, c.accession) });
+type ToJudge = { accession: string; filedAt: string | null; sourceHash: string; factsHash: string };
+
+/**
+ * 已取完数、还没按现在的事实判断过的披露，连同公布时刻和事实版本。要在读事实之前取：之后事实再变，凭据就写不进去（completion.ts）。
+ * 这里不按公布时刻筛；写凭据前由调用方用红线那本账的截止线（FactBook#sees）筛，和判断输入是同一条线。
+ */
+async function toJudge(db: Queryable, ctx: JobContext, cutoff: Date): Promise<ToJudge[]> {
+  const discs = await readComplete(db, ctx.scope);
+  const filedAt = new Map(discs.map((d) => [d.accession, d.filedAt]));
+  const out: ToJudge[] = [];
+  for (const c of await checkCompletion(db, ctx.scope, discs.map((d) => d.accession), cutoff)) {
+    if (c.extract === "done" && c.judge !== "done" && c.sourceHash) out.push({ accession: c.accession, filedAt: filedAt.get(c.accession) ?? null, sourceHash: c.sourceHash, factsHash: await factsVersion(db, ctx.scope, c.accession) });
   }
   return out;
 }
@@ -231,10 +240,15 @@ export async function runDecide(ctx: JobContext): Promise<JobResult> {
     await loadState(db, ctx.scope, JOB, true);
     await resume(db, ctx);
 
-    const judging = await toJudge(db, ctx);
+    // 这次任务唯一的截止线（第 3 轮审查 F1）。
+    const cutoff = ctx.now;
+    const candidates = await toJudge(db, ctx, cutoff);
     const facts = await factsForRules(db, ctx.scope);
-    const book = new FactBook(facts, ctx.now);
-    const { flags, notices } = evaluateRedFlags(ctx.rules, new FactBook(facts, ctx.now, "newest"), today);
+    const book = new FactBook(facts, cutoff);
+    const flagBook = new FactBook(facts, cutoff, "newest");
+    const { flags, notices } = evaluateRedFlags(ctx.rules, flagBook, today);
+    // 判断凭据只给这次红线判断看得到的披露：和判断输入同一条截止线。
+    const judging = candidates.filter((j) => flagBook.sees(j.filedAt));
     await raise(db, ctx, flags, notices);
 
     const { readingOn, closeOn } = readingReader(db, ctx.scope);
@@ -264,7 +278,7 @@ export async function runDecide(ctx: JobContext): Promise<JobResult> {
       result = { status: "ok", details: { ...details, decisionId: d.id, conclusion: d.conclusion, tier: outcome.candidate?.tier ?? null, blocked: outcome.gates.map((g) => `${g.tier}:${g.key}`) } };
     }
     // 还没写当日决策时不算判断过：旧决策还有效，不能让它带着没核对过的新披露去下单。
-    if (result.status === "ok") for (const j of judging) await recordCompletion(db, { scope: ctx.scope, stage: "judge", accession: j.accession, sourceHash: j.sourceHash, factsHash: j.factsHash, done: true, at: ctx.now, producedBy: JOB });
+    if (result.status === "ok") for (const j of judging) await recordCompletion(db, { scope: ctx.scope, stage: "judge", accession: j.accession, sourceHash: j.sourceHash, factsHash: j.factsHash, done: true, at: cutoff, producedBy: JOB });
     return positions ? result : { ...result, status: "failed", reason: "position-mismatch", details: { ...result.details, mismatchWithdrawn } };
   });
 }

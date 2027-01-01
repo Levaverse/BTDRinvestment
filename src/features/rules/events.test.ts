@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { checkCompletion, recordCompletion } from "@/lib/contracts/completion";
 import { activeDecision } from "@/lib/contracts/decision";
 import type { Queryable } from "@/lib/db/types";
 import { loadRules } from "@/lib/policy/rules";
@@ -7,7 +8,7 @@ import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 import { runDecide } from "./decide";
 import { find, play, type Result, type RulesRun, workerMock } from "./scenario-run";
 
-// 第 1、2 轮审查各条在 PGlite（Mock 适配器）上经 rules.decide 走一遍：场景灌好起点，按时间追加披露，每次都由任务自己判断、写库。
+// 第 1、2、3 轮审查各条在 PGlite（Mock 适配器）上经 rules.decide 走一遍：场景灌好起点，按时间追加披露，每次都由任务自己判断、写库。
 let tdb: TestDb;
 vi.mock("@/lib/db/admin", () => workerMock(() => tdb));
 beforeAll(async () => {
@@ -23,14 +24,14 @@ function decide(run: RulesRun, now: string) {
   return runDecide({ scope: run.scope, cycleId: now, now: at, clock: { now: () => at }, rules, db: worker, scenario: null } as unknown as JobContext);
 }
 const acc = (n: number) => `0001899123-27-${String(n).padStart(6, "0")}`;
-type F = { key: string; value: string; period?: string; asOf?: string | null };
-/** 一份披露带几条已确认的事实。 */
+type F = { key: string; value: string | null; period?: string; asOf?: string | null; status?: "confirmed" | "pending" };
+/** 一份披露带几条事实（默认已确认）。 */
 async function disclose(run: RulesRun, n: number, filedAt: string, facts: F[]): Promise<string> {
   const accession = acc(n);
   await worker(async (db) => {
     await db.query("insert into disclosures (scope, produced_by, accession, form, filed_at, complete, source_hash) values ($1, 'fixture', $2, '6-K', $3, true, $4)", [run.scope, accession, filedAt, "a".repeat(64)]);
     for (const f of facts) {
-      await db.query("insert into facts (scope, produced_by, fact_key, value, period, as_of, accession, method, status) values ($1, 'fixture', $2, $3, $4, $5::date, $6, 'code', 'confirmed')", [run.scope, f.key, f.value, f.period ?? "2027-Q1", f.asOf ?? null, accession]);
+      await db.query("insert into facts (scope, produced_by, fact_key, value, period, as_of, accession, method, status) values ($1, 'fixture', $2, $3, $4, $5::date, $6, 'code', $7)", [run.scope, f.key, f.value, f.period ?? "2027-Q1", f.asOf ?? null, accession, f.status ?? "confirmed"]);
     }
   });
   return accession;
@@ -133,5 +134,83 @@ describe("第 2 轮审查回归（PGlite）", () => {
     expect(r.details).toMatchObject({ decisionDate: "2027-02-03" });
     expect(r.details?.conclusion).not.toBe("buy");
     expect(await state(run, "2027-02-03", "scout-2", "terms-unchanged")).toMatchObject({ state: "unmet", basis: expect.stringContaining(withdrawn) });
+  }, 60_000);
+});
+
+describe("第 3 轮审查回归（PGlite）", () => {
+  /** W-04 的事件键格式（src/lib/notify/outbox.ts）。 */
+  const W04 = /^[a-z0-9][a-z0-9:._-]*$/;
+  const SOURCE = "a".repeat(64);
+  /** 原文读全（W-06 要有读全的文件），再记 facts 的取数凭据。 */
+  const extracted = (run: RulesRun, accession: string, at: string) =>
+    worker(async (db) => {
+      await db.query("insert into disclosure_documents (scope, produced_by, accession, name, complete) values ($1, 'fixture', $2, 'x', true)", [run.scope, accession]);
+      return recordCompletion(db, { scope: run.scope, accession, sourceHash: SOURCE, stage: "extract", done: true, at: new Date(at), producedBy: "facts.extract" });
+    });
+  const judged = async (run: RulesRun, accessions: string[], asOf: string) =>
+    (await worker((db) => checkCompletion(db, run.scope, accessions, new Date(asOf)))).map((c) => [c.accession, c.judge]);
+
+  it("F1：晚于任务时钟公布的披露不参与判断，也不得判断凭据；到了公布之后的那一轮才判断、才得凭据", async () => {
+    const run = await play("rules-confirm");
+    const early = await disclose(run, 61, "2027-01-06T12:00:00Z", [{ key: "phase1_delay_days", value: "10" }]);
+    const late = await disclose(run, 62, "2027-01-06T14:45:00Z", [{ key: "atm_new_or_expanded", value: "true", asOf: "2027-01-06" }]);
+    await extracted(run, early, "2027-01-06T12:30:00Z");
+    await extracted(run, late, "2027-01-06T13:00:00Z");
+    expect(await decide(run, "2027-01-06T13:05:00Z")).toMatchObject({ status: "ok" });
+    expect(await flags(run, "R4")).toEqual([]);
+    expect(await judged(run, [early, late], "2027-01-06T13:05:00Z")).toEqual([[early, "done"], [late, "missing"]]);
+    // 公布之后的下一轮：进了判断，停买，得凭据。
+    expect(await decide(run, "2027-01-06T21:35:00Z")).toMatchObject({ status: "ok" });
+    expect(await flags(run, "R4")).toEqual([late]);
+    expect(await judged(run, [late], "2027-01-06T21:35:00Z")).toEqual([[late, "done"]]);
+  }, 60_000);
+
+  it("F2：Q2 2027 写法的 R3 缺数通知键合 W-04，同一事务里的 R2 停买不回滚；通知正文保留原期间", async () => {
+    const run = await play("rules-confirm");
+    const a = await disclose(run, 61, "2027-01-06T13:00:00Z", [{ key: "rent_full_quarters", value: "2", period: "Q2 2027" }, { key: "financing_effective_rate_pct", value: "10", period: "Q2 2027" }]);
+    expect(await decide(run, "2027-01-06T13:05:00Z")).toMatchObject({ status: "ok" });
+    expect(await flags(run, "R2")).toEqual([a]);
+    expect(await pauses(run, "R2")).toBe(1);
+    const mine = await run.mine("notifications");
+    const notice = mine.find((n) => n.event_key === "rules.unknown:r3-cash:2027-q2");
+    expect(JSON.stringify(notice?.params)).toContain("Q2 2027");
+    for (const n of mine) expect(String(n.event_key)).toMatch(W04);
+  }, 60_000);
+
+  it("三种季度写法互相等价：2026-Q4、2026Q4、Q4 2026 混着报照样停买；换写法重述同一季不再停", async () => {
+    const run = await play("rules-confirm");
+    const a = await disclose(run, 61, "2027-01-06T13:00:00Z", [
+      { key: "rent_full_quarters", value: "2", period: "2026-Q4" }, { key: "operating_cash_ex_prepayments_usd", value: "10", period: "2026Q4" },
+      { key: "interest_expense_usd", value: "20", period: "Q4 2026" }, { key: "other_offering", value: "true", period: "Q4 2026" },
+    ]);
+    await decide(run, "2027-01-06T13:05:00Z");
+    await disclose(run, 62, "2027-01-07T13:00:00Z", [{ key: "interest_expense_usd", value: "20", period: "2026-Q4" }, { key: "rent_full_quarters", value: "2", period: "2026Q4" }]);
+    await decide(run, "2027-01-07T13:05:00Z");
+    expect(await flags(run, "R3")).toEqual([a]);
+    expect(await pauses(run, "R3")).toBe(1);
+  }, 60_000);
+
+  it("F4：同季起租时长从 2 更正为 1，以最新的为准，不停买", async () => {
+    const run = await play("rules-confirm");
+    await disclose(run, 61, "2027-01-06T13:00:00Z", [
+      { key: "rent_full_quarters", value: "2", period: "2026-Q4" }, { key: "operating_cash_ex_prepayments_usd", value: "10", period: "2026-Q4" },
+      { key: "interest_expense_usd", value: "20", period: "2026-Q4" }, { key: "other_offering", value: "true", period: "2026-Q4" },
+    ]);
+    await disclose(run, 62, "2027-01-06T14:00:00Z", [{ key: "rent_full_quarters", value: "1", period: "Q4 2026" }]);
+    await decide(run, "2027-01-06T17:05:00Z");
+    expect(await flags(run, "R3")).toEqual([]);
+    expect(await pauses(run, "R3")).toBe(0);
+  }, 60_000);
+
+  it("F5：新季度已披露、现金流待核实，按这一季缺数通知，不回退到旧季度停买", async () => {
+    const run = await play("rules-confirm");
+    await disclose(run, 61, "2027-01-05T13:00:00Z", [
+      { key: "rent_full_quarters", value: "2", period: "2026-Q3" }, { key: "operating_cash_ex_prepayments_usd", value: "10", period: "2026-Q3" },
+      { key: "interest_expense_usd", value: "20", period: "2026-Q3" }, { key: "other_offering", value: "true", period: "2026-Q3" },
+    ]);
+    await disclose(run, 62, "2027-01-06T13:00:00Z", [{ key: "operating_cash_flow_usd", value: null, period: "Q4 2026", status: "pending" }]);
+    await decide(run, "2027-01-06T13:05:00Z");
+    expect(await flags(run, "R3")).toEqual([]);
+    expect((await run.mine("notifications")).map((n) => n.event_key)).toContain("rules.unknown:r3-cash:2026-q4");
   }, 60_000);
 });
