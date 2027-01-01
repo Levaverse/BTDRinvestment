@@ -80,7 +80,7 @@ describe("引用与数值", () => {
     const wrong = [entry("current_assets_usd", "1300000000", line, Q3)];
     expect(reconcile(wrong, wrong, s)).toMatchObject([{ status: "pending", reason: "table-mismatch", value: null }]);
     const two = [entry("financing_coupon_pct", "5", "Notes bear interest at 5.00% or 6.00% per annum"), entry("financing_coupon_pct", "6", "Notes bear interest at 5.00% or 6.00% per annum")];
-    expect(reconcile(two, two, src("<p>Notes bear interest at 5.00% or 6.00% per annum.</p>"))).toMatchObject([{ status: "void", reason: "multiple-values" }]);
+    expect(reconcile(two, two, src("<p>Notes bear interest at 5.00% or 6.00% per annum.</p>"))).toMatchObject([{ status: "void", reason: "multiple-values" }, { key: "financing_event", status: "pending", reason: "financing-event-unknown" }]);
   });
 
   it("公告可转债就是有大额低价增发，它的票面不算项目融资利率；只有一家说没有增发的待核实", () => {

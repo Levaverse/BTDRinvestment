@@ -24,6 +24,16 @@ export function datesIn(text: string): string[] {
   ];
 }
 
+/** 文字里写全的日期和它在文字里的位置（按位置排序），用来看日期前面是什么说法（地基修订 10：融资事件日期）。 */
+export function datesAt(text: string): Array<{ date: string; index: number }> {
+  const at = (re: RegExp, pick: (m: RegExpMatchArray) => string[]) => [...text.matchAll(re)].flatMap((m) => pick(m).map((date) => ({ date, index: m.index ?? 0 })));
+  return [
+    ...at(MDY, (m) => make(m[3] ?? "", monthOf(m[1] ?? ""), m[2] ?? "")),
+    ...at(DMY, (m) => make(m[3] ?? "", monthOf(m[2] ?? ""), m[1] ?? "")),
+    ...at(ISO, (m) => make(m[1] ?? "", Number(m[2]), m[3] ?? "")),
+  ].sort((a, b) => a.index - b.index);
+}
+
 /** 去掉日期和季度写法，剩下的数字才可能是数值。 */
 export const withoutDates = (text: string): string =>
   text.replace(MDY, " ").replace(DMY, " ").replace(ISO, " ").replace(/\b(Q[1-4]|(first|second|third|fourth) quarter( of)?)\s+(20\d{2})\b/gi, " ").replace(/\b20\d{2}\s*Q[1-4]\b/gi, " ");

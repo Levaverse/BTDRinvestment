@@ -61,3 +61,64 @@ export async function factsForRules(db: Queryable, scope: string, opts: { keys?:
   );
   return found.rows.map((r) => RuleFactSchema.parse({ ...toFact(scope, r), filedAt: iso(r.filed_at), reason: r.reason ?? null }));
 }
+
+// ── 地基修订 10：rules 第 9 轮审查 F1、F2 ──
+// W-07 补充（面向 rules 的读取，上面两个读函数的签名、返回形状不变；下面是纯函数，输入是 factsForRules 读出来的列表）。
+
+/**
+ * 融资事件身份（R2）：facts.extract 给每份有融资条款（financing_*、year10_unpaid_pct，任何状态）的披露写一条 financing_event，
+ * 期间写发布那一季，方法 code（不问模型，由代码从原文认出）。已确认的值是 `fin:<事件日期>` 或 `fin:<事件日期>:<债项>`（如 `fin:2027-03-03:notes-a`），
+ * asOf 是事件日期（签约、定价那天；没有的话发行、交割、提款那天）；认不出（reason financing-event-unknown）或说不清（financing-event-unclear）的待核实。
+ * 同一笔融资的重述、更正得到同一个身份；两笔利率相同的融资身份不同。已确认的 financing_effective_rate_pct 的 asOf 也写这个事件日期。
+ */
+export const FINANCING_EVENT_KEY = "financing_event";
+
+/** new：这笔融资第一次出现这个键；restatement：同一笔、同一个数（重述，只算一次）；correction：同一笔、数变了（更正，归原事件，以后一条为准）。 */
+export type FinancingRelation = "new" | "restatement" | "correction";
+export type FinancingEntry = {
+  fact: RuleFact;
+  /** 融资事件身份；identity 不是 confirmed 时为 null。 */
+  event: string | null;
+  /** confirmed：同一份披露有已确认的身份；pending：有身份行、但待核实或作废（按待核实）；absent：这份披露没有身份行（不是 facts.extract 写的，例如场景预置）。 */
+  identity: "confirmed" | "pending" | "absent";
+  /** 只对已确认、身份已确认的事实给出；其余为 null。 */
+  relation: FinancingRelation | null;
+};
+
+const filedKey = (f: RuleFact): number => (f.filedAt === null ? Infinity : Date.parse(f.filedAt));
+const sameValue = (a: string | null, b: string | null): boolean => a === b || (a !== null && b !== null && /^-?\d+(\.\d+)?$/.test(a) && /^-?\d+(\.\d+)?$/.test(b) && Number(a) === Number(b));
+
+/**
+ * 某个 R2 键（financing_effective_rate_pct、year10_unpaid_pct、financing_total_usd）的事实按融资事件归组，按披露发布先后（同时刻按编号）排列。
+ * 身份只认同一份披露里的 financing_event，不按利率、披露编号或发布日期猜。rules 的读法见 docs/decisions/foundation.md"地基修订 10"。
+ */
+export function financingEvents(facts: readonly RuleFact[], key: string): FinancingEntry[] {
+  const ids = new Map<string, RuleFact>();
+  for (const f of facts) if (f.key === FINANCING_EVENT_KEY) ids.set(f.accession, f);
+  const order = facts.filter((f) => f.key === key).sort((a, b) => filedKey(a) - filedKey(b) || (a.accession < b.accession ? -1 : a.accession > b.accession ? 1 : 0));
+  const last = new Map<string, string | null>();
+  return order.map((fact): FinancingEntry => {
+    const id = ids.get(fact.accession);
+    const identity = !id ? "absent" : id.status === "confirmed" && id.value ? "confirmed" : "pending";
+    const event = identity === "confirmed" ? (id?.value ?? null) : null;
+    if (event === null || fact.status !== "confirmed") return { fact, event, identity, relation: null };
+    const prev = last.get(event);
+    last.set(event, fact.value);
+    return { fact, event, identity, relation: prev === undefined ? "new" : sameValue(prev, fact.value) ? "restatement" : "correction" };
+  });
+}
+
+/**
+ * 起租季数（R3）证明的报告期：facts.extract 把 rent_full_quarters 的期间写成原文那一句证明的那一季（截至哪一季已满这些完整季度），
+ * asOf 写这一季的季末；认不出的待核实（reason period-unknown），期间只是发布那一季，不是报告期。
+ * 返回可以拿来定 R3 季度的期间：已确认、asOf 是期间的季末的，返回期间；不是 facts.extract 写的（场景预置）且 asOf 为空的，按原期间；
+ * 其余（待核实、作废、facts.extract 写的却没有季末日期）返回 null，不拿来定季度。
+ */
+export function rentQuarter(fact: Fact): string | null {
+  if (fact.status !== "confirmed") return null;
+  const m = /^(\d{4})-Q([1-4])$/.exec(fact.period);
+  if (!m) return null;
+  if (fact.asOf === null) return fact.producedBy === "facts.extract" ? null : fact.period;
+  const end = new Date(Date.UTC(Number(m[1]), Number(m[2]) * 3, 0)).toISOString().slice(0, 10);
+  return fact.asOf === end ? fact.period : null;
+}

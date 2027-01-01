@@ -1,0 +1,224 @@
+{
+  "name": "facts-rent-period",
+  "label": "起租季数的报告期（地基修订 10）",
+  "module": "facts",
+  "clock": "2027-07-23T13:00:00Z",
+  "data": {
+    "expected": {
+      "0001899123-27-000611": {
+        "period": "2027-Q2",
+        "asOf": "2027-06-30"
+      },
+      "0001899123-27-000612": {
+        "period": "2027-Q3",
+        "reason": "period-unknown"
+      },
+      "0001899123-27-000613": {
+        "period": "2027-Q3",
+        "reason": "period-unknown"
+      }
+    }
+  },
+  "seed": {
+    "disclosures": [
+      {
+        "accession": "0001899123-27-000611",
+        "form": "6-K",
+        "filed_at": "2027-07-20T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000611/ex99-1.htm",
+        "source_hash": "0307d236dfb28b2456bde1d84b9598e3821ace43290c86e2618d78e9e0ef1534",
+        "complete": true,
+        "fetched_at": "2027-07-20T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000612",
+        "form": "6-K",
+        "filed_at": "2027-07-21T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000612/ex99-1.htm",
+        "source_hash": "c5ea7f035caa1b1c5848a448f47660aac81524da5642ed3361ec15ea64b4b2c5",
+        "complete": true,
+        "fetched_at": "2027-07-21T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000613",
+        "form": "6-K",
+        "filed_at": "2027-07-22T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000613/ex99-1.htm",
+        "source_hash": "ffbf4aad28e8c080d17f78ef96865a81f7489dd46448b3a3b3a0c386169dd79f",
+        "complete": true,
+        "fetched_at": "2027-07-22T21:05:00.000Z"
+      }
+    ],
+    "disclosure_documents": [
+      {
+        "accession": "0001899123-27-000611",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 271,
+        "sha256": "0307d236dfb28b2456bde1d84b9598e3821ace43290c86e2618d78e9e0ef1534",
+        "body": "<html><body><p>Release golf.</p><p>As of June 30, 2027, the Tydal lease had completed 2 full quarters of rent.</p><p>Tydal rental income was US$2.00 million for the three months ended June 30, 2027.</p><p>Tydal rent for the quarter was received in cash.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000612",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 108,
+        "sha256": "c5ea7f035caa1b1c5848a448f47660aac81524da5642ed3361ec15ea64b4b2c5",
+        "body": "<html><body><p>Release hotel.</p><p>The Tydal lease has completed 2 full quarters of rent.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000613",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 129,
+        "sha256": "ffbf4aad28e8c080d17f78ef96865a81f7489dd46448b3a3b3a0c386169dd79f",
+        "body": "<html><body><p>Release india.</p><p>As of July 15, 2027, the Tydal lease had completed 2 full quarters of rent.</p></body></html>",
+        "complete": true
+      }
+    ]
+  },
+  "mocks": {
+    "claude": {
+      "POST /v1/messages": [
+        {
+          "match": "Release golf.",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"rent_full_quarters\",\"value\":\"2\",\"unit\":\"quarters\",\"period\":null,\"asOf\":null,\"quote\":\"As of June 30, 2027, the Tydal lease had completed 2 full quarters of rent\"},{\"key\":\"tydal_rent_income_usd\",\"value\":\"2000000\",\"unit\":\"USD\",\"period\":\"2027-Q2\",\"asOf\":null,\"quote\":\"Tydal rental income was US$2.00 million for the three months ended June 30, 2027\"},{\"key\":\"tydal_rent_received\",\"value\":\"true\",\"unit\":\"bool\",\"period\":null,\"asOf\":null,\"quote\":\"Tydal rent for the quarter was received in cash\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Release hotel.",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"rent_full_quarters\",\"value\":\"2\",\"unit\":\"quarters\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal lease has completed 2 full quarters of rent\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Release india.",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"rent_full_quarters\",\"value\":\"2\",\"unit\":\"quarters\",\"period\":null,\"asOf\":null,\"quote\":\"As of July 15, 2027, the Tydal lease had completed 2 full quarters of rent\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        }
+      ]
+    },
+    "codex": [
+      {
+        "match": "Release golf.",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"rent_full_quarters\",\"value\":\"2\",\"unit\":\"quarters\",\"period\":null,\"asOf\":null,\"quote\":\"As of June 30, 2027, the Tydal lease had completed 2 full quarters of rent\"},{\"key\":\"tydal_rent_income_usd\",\"value\":\"2000000\",\"unit\":\"USD\",\"period\":\"2027-Q2\",\"asOf\":null,\"quote\":\"Tydal rental income was US$2.00 million for the three months ended June 30, 2027\"},{\"key\":\"tydal_rent_received\",\"value\":\"true\",\"unit\":\"bool\",\"period\":null,\"asOf\":null,\"quote\":\"Tydal rent for the quarter was received in cash\"}]}"
+      },
+      {
+        "match": "Release hotel.",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"rent_full_quarters\",\"value\":\"2\",\"unit\":\"quarters\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal lease has completed 2 full quarters of rent\"}]}"
+      },
+      {
+        "match": "Release india.",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"rent_full_quarters\",\"value\":\"2\",\"unit\":\"quarters\",\"period\":null,\"asOf\":null,\"quote\":\"As of July 15, 2027, the Tydal lease had completed 2 full quarters of rent\"}]}"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "facts.extract"
+      ]
+    }
+  ]
+}

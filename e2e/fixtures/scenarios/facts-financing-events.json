@@ -1,0 +1,416 @@
+{
+  "name": "facts-financing-events",
+  "label": "融资事件身份（地基修订 10）",
+  "module": "facts",
+  "clock": "2027-05-26T13:00:00Z",
+  "data": {
+    "expected": {
+      "0001899123-27-000601": {
+        "event": "fin:2027-03-03",
+        "relation": "new"
+      },
+      "0001899123-27-000602": {
+        "event": "fin:2027-03-03",
+        "relation": "restatement"
+      },
+      "0001899123-27-000603": {
+        "event": "fin:2027-03-03",
+        "relation": "correction"
+      },
+      "0001899123-27-000604": {
+        "event": "fin:2027-05-10",
+        "relation": "new"
+      },
+      "0001899123-27-000605": {
+        "event": "fin:2027-05-10",
+        "relation": "restatement"
+      },
+      "0001899123-27-000606": {
+        "event": null,
+        "relation": null
+      }
+    }
+  },
+  "seed": {
+    "disclosures": [
+      {
+        "accession": "0001899123-27-000601",
+        "form": "6-K",
+        "filed_at": "2027-03-04T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000601/ex99-1.htm",
+        "source_hash": "329ea161166f3ec308254f7a463258eaf022943aa16d22428597187689b35a3b",
+        "complete": true,
+        "fetched_at": "2027-03-04T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000602",
+        "form": "6-K",
+        "filed_at": "2027-03-18T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000602/ex99-1.htm",
+        "source_hash": "bb5f2b83a9301bade1ecdcac69dda591029555b15bbcd4c28ccfc12cfa1f23fe",
+        "complete": true,
+        "fetched_at": "2027-03-18T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000603",
+        "form": "6-K",
+        "filed_at": "2027-04-08T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000603/ex99-1.htm",
+        "source_hash": "0ea26fdf3f45e66be6067dc219c200c6457061fa37c201de737062fc426b0cb7",
+        "complete": true,
+        "fetched_at": "2027-04-08T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000604",
+        "form": "6-K",
+        "filed_at": "2027-05-12T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000604/ex99-1.htm",
+        "source_hash": "b7a453a7520f2185c0e913b9bb0994d951889fff532a5fe74d9790e81b4e5159",
+        "complete": true,
+        "fetched_at": "2027-05-12T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000605",
+        "form": "6-K",
+        "filed_at": "2027-05-20T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000605/ex99-1.htm",
+        "source_hash": "6e0dd1d6d65c4c51c07c1d53e8ec49d107240ac89c8566781571c4c19b5b4e4d",
+        "complete": true,
+        "fetched_at": "2027-05-20T21:05:00.000Z"
+      },
+      {
+        "accession": "0001899123-27-000606",
+        "form": "6-K",
+        "filed_at": "2027-05-25T21:05:00.000Z",
+        "url": "https://www.sec.gov/Archives/edgar/data/1899123/000189912327000606/ex99-1.htm",
+        "source_hash": "4169ecbc45a24f7d1843929c73a5af419af94d10954a673906fe44d43f7f684d",
+        "complete": true,
+        "fetched_at": "2027-05-25T21:05:00.000Z"
+      }
+    ],
+    "disclosure_documents": [
+      {
+        "accession": "0001899123-27-000601",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 248,
+        "sha256": "329ea161166f3ec308254f7a463258eaf022943aa16d22428597187689b35a3b",
+        "body": "<html><body><p>Release alpha.</p><p>On March 3, 2027, Bitdeer Tydal AS entered into the Tydal project financing agreement, which matures on March 3, 2037.</p><p>The Tydal project financing has an effective interest rate of 10.00%.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000602",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 241,
+        "sha256": "bb5f2b83a9301bade1ecdcac69dda591029555b15bbcd4c28ccfc12cfa1f23fe",
+        "body": "<html><body><p>Release bravo.</p><p>As previously disclosed, on March 3, 2027, Bitdeer Tydal AS entered into the Tydal project financing agreement.</p><p>The Tydal project financing has an effective interest rate of 10.00%.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000603",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 343,
+        "sha256": "0ea26fdf3f45e66be6067dc219c200c6457061fa37c201de737062fc426b0cb7",
+        "body": "<html><body><p>Release charlie.</p><p>This report corrects the effective interest rate previously reported for the Tydal project financing on March 4, 2027.</p><p>On March 3, 2027, Bitdeer Tydal AS entered into the Tydal project financing agreement.</p><p>The Tydal project financing has an effective interest rate of 10.50%.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000604",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 217,
+        "sha256": "b7a453a7520f2185c0e913b9bb0994d951889fff532a5fe74d9790e81b4e5159",
+        "body": "<html><body><p>Release delta.</p><p>On May 10, 2027, Bitdeer Tydal AS entered into a new Tydal project financing agreement.</p><p>The Tydal project financing has an effective interest rate of 10.00%.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000605",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 217,
+        "sha256": "6e0dd1d6d65c4c51c07c1d53e8ec49d107240ac89c8566781571c4c19b5b4e4d",
+        "body": "<html><body><p>Release echo.</p><p>The Tydal project financing agreement dated May 10, 2027 was signed by Bitdeer Tydal AS.</p><p>The Tydal project financing has an effective interest rate of 10.00%.</p></body></html>",
+        "complete": true
+      },
+      {
+        "accession": "0001899123-27-000606",
+        "name": "ex99-1.htm",
+        "content_type": "text/html",
+        "bytes": 125,
+        "sha256": "4169ecbc45a24f7d1843929c73a5af419af94d10954a673906fe44d43f7f684d",
+        "body": "<html><body><p>Release foxtrot.</p><p>The Tydal project financing has an effective interest rate of 12.00%.</p></body></html>",
+        "complete": true
+      }
+    ]
+  },
+  "mocks": {
+    "claude": {
+      "POST /v1/messages": [
+        {
+          "match": "Release alpha.",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.00%\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Release bravo.",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.00%\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Release charlie.",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.50\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.50%\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Release delta.",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.00%\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Release echo.",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.00%\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        },
+        {
+          "match": "Release foxtrot.",
+          "body": {
+            "stop_reason": "end_turn",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"12.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 12.00%\"}]}"
+              }
+            ],
+            "usage": {
+              "input_tokens": 4000,
+              "output_tokens": 300
+            }
+          }
+        }
+      ]
+    },
+    "codex": [
+      {
+        "match": "Release alpha.",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.00%\"}]}"
+      },
+      {
+        "match": "Release bravo.",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.00%\"}]}"
+      },
+      {
+        "match": "Release charlie.",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.50\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.50%\"}]}"
+      },
+      {
+        "match": "Release delta.",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.00%\"}]}"
+      },
+      {
+        "match": "Release echo.",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"10.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 10.00%\"}]}"
+      },
+      {
+        "match": "Release foxtrot.",
+        "exitCode": 0,
+        "events": [
+          {
+            "type": "thread.started"
+          },
+          {
+            "type": "turn.started"
+          },
+          {
+            "type": "item.completed"
+          },
+          {
+            "type": "turn.completed",
+            "usage": {
+              "input_tokens": 15000,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 300,
+              "reasoning_output_tokens": 0
+            }
+          }
+        ],
+        "lastMessage": "{\"fields\":[{\"key\":\"financing_disclosed_rate_pct\",\"value\":\"12.00\",\"unit\":\"pct\",\"period\":null,\"asOf\":null,\"quote\":\"The Tydal project financing has an effective interest rate of 12.00%\"}]}"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "name": "main",
+      "jobs": [
+        "facts.extract"
+      ]
+    }
+  ]
+}

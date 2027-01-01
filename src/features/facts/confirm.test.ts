@@ -6,7 +6,7 @@ import { readWith } from "./calls";
 import { reconcile, type Entry, type Source } from "./check";
 import { CONFIRM } from "./confirm";
 import { derive } from "./derive";
-import { MODEL_KEY_LIST, MODEL_KEYS, type ModelKey } from "./keys";
+import { FINANCING_EVENT_KEY, MODEL_KEY_LIST, MODEL_KEYS, type ModelKey } from "./keys";
 import { parseDocument } from "./text";
 
 // 返修 r2：确认条件的白名单（confirm.ts 的 CONFIRM 表）逐键写成测试。
@@ -32,7 +32,8 @@ const POSITIVE: Case[] = [
   { key: "phase2_delivered", value: "true", quote: "Phase 2 of the Tydal project was placed into service" },
   { key: "phase1_delay_days", value: "30", quote: "The Tydal project's Phase 1 delivery has been delayed by 30 days" },
   { key: "lc_effective", value: "true", quote: "The letter of credit for the Tydal lease has been issued" },
-  { key: "rent_full_quarters", value: "1", quote: "Tydal rent has been recognised for 1 full quarter" },
+  // 地基修订 10：起租季数要写明截至哪一季（期间按它记，不按发布那一季）。
+  { key: "rent_full_quarters", value: "1", quote: "As of September 30, 2026, Tydal rent has been recognised for 1 full quarter" },
   { key: "tydal_rent_income_usd", value: "2000000", quote: "Tydal rental income was US$2.00 million for the three months ended September 30, 2026", ...Q3 },
   { key: "tydal_rent_received", value: "true", quote: "Tydal rent for the quarter was received in cash" },
   { key: "tydal_rent_receivable_increase_usd", value: "500000", quote: "The Tydal rent receivable increased by US$0.50 million in the three months ended September 30, 2026", ...Q3 },
@@ -206,7 +207,7 @@ describe("债项归集（返修 r3 F2）", () => {
 
   it("A 期的票面配 B 期的发行价：条款全部待核实（debt-mixed），没有确认的实际利率", () => {
     const { drafts, rate } = rateOf([coupon, maturity, f("financing_issue_price_pct", "105.00", "Tydal Tranche B notes were issued at 105.00% of principal")]);
-    expect(drafts.filter((d) => d.key.startsWith("financing_")).map((d) => [d.key, d.status, d.reason])).toEqual([
+    expect(drafts.filter((d) => d.key.startsWith("financing_") && d.key !== FINANCING_EVENT_KEY).map((d) => [d.key, d.status, d.reason])).toEqual([
       ["financing_coupon_pct", "pending", "debt-mixed"], ["financing_maturity", "pending", "debt-mixed"], ["financing_issue_price_pct", "pending", "debt-mixed"],
     ]);
     expect(rate).toMatchObject({ status: "pending", value: null });
@@ -214,8 +215,11 @@ describe("债项归集（返修 r3 F2）", () => {
 
   it("对照：同一笔（A 期）的票面、发行价、到期日照样确认，算出 A 期的实际利率，高于 9.5%", () => {
     const { drafts, rate } = rateOf([coupon, maturity, f("financing_issue_price_pct", "90.00", "Tydal Tranche A notes were issued at 90.00% of principal")]);
-    expect(drafts.every((d) => d.status === "confirmed")).toBe(true);
+    expect(drafts.filter((d) => d.key !== FINANCING_EVENT_KEY).every((d) => d.status === "confirmed")).toBe(true);
+    // 地基修订 10：原文只有到期日、没有签约或发行日期，融资事件身份认不出，待核实；利率照样确认，asOf 为空。
+    expect(drafts.find((d) => d.key === FINANCING_EVENT_KEY)).toMatchObject({ status: "pending", reason: "financing-event-unknown", value: null });
     expect(rate?.status).toBe("confirmed");
+    expect(rate?.asOf).toBeNull();
     expect(Number(rate?.value)).toBeGreaterThan(9.5);
   });
 

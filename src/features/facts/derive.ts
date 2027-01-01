@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { addQuarters, plusDays, quarterEnd, quarterOf, yearBefore } from "./dates";
-import { DERIVED_UNITS, type DerivedKey, type FactDraft, type FactStatus } from "./keys";
+import { DERIVED_UNITS, FINANCING_EVENT_KEY, type DerivedKey, type FactDraft, type FactStatus } from "./keys";
 import { effectiveRate, paymentsPerYear } from "./rate";
 
 // 由已核对的原始事实按 plan 2.3 算出规则要的事实。纯函数：同样的输入永远得到同样的输出，重跑不改动已有的行。
@@ -135,7 +135,10 @@ export function derive(facts: StoredFact[], filings: Filing[], limits: Limits): 
     });
     if (!r) return;
     const quotes = (disclosed ? [disclosed] : present).flatMap((f) => (f.quote ? [f.quote] : []));
-    put(d.accession, "financing_effective_rate_pct", period, r.ok ? { s: "ok", v: r.pct, q: quotes } : { s: "void", why: r.reason }, { method: r.ok ? `code:${r.method}` : "code" });
+    // 地基修订 10（W-07）：asOf 写这笔融资的事件日期（同一份披露的 financing_event 已确认时），认不出的为空。
+    const event = term(d, FINANCING_EVENT_KEY);
+    const asOf = event?.status === "confirmed" ? event.asOf : null;
+    put(d.accession, "financing_effective_rate_pct", period, r.ok ? { s: "ok", v: r.pct, q: quotes } : { s: "void", why: r.reason }, { method: r.ok ? `code:${r.method}` : "code", asOf });
   }
 
   /** 总股本同比（plan 2.3）：一年前的股数只认上一年同一天、或早于它不超过 31 天的；按业绩稿、中报、招股书、20-F 的顺序找。 */
@@ -163,7 +166,9 @@ export function derive(facts: StoredFact[], filings: Filing[], limits: Limits): 
     const income = (own.get(d.accession) ?? []).filter((f) => f.key === "tydal_rent_income_usd").sort((x, y) => (x.period < y.period ? 1 : -1))[0];
     if (!income) return;
     const r = num(d.accession, "tydal_rent_income_usd", income.period);
-    const full = num(d.accession, "rent_full_quarters", quarterOf(d.filedOn));
+    // 地基修订 10：起租季数的期间是原文证明的那一季（check.ts#statedQuarter），不一定是发布那一季；取这份披露里最新那一季的。
+    const counted = (own.get(d.accession) ?? []).filter((f) => f.key === "rent_full_quarters").sort((x, y) => (x.period < y.period ? 1 : -1))[0];
+    const full: Got<Decimal> = counted ? num(d.accession, "rent_full_quarters", counted.period) : { s: "missing" };
     const paid = term(d, "tydal_rent_received");
     // 没披露收款就是"没有披露"，按否；再看应收款增加额。
     const received: Got<boolean> = !paid ? { s: "ok", v: false, q: [] } : paid.status === "confirmed" ? { s: "ok", v: paid.value === "true", q: paid.quote ? [paid.quote] : [] } : { s: paid.status === "void" ? "void" : "pending" };
