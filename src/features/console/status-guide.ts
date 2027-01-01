@@ -14,10 +14,12 @@ import { acceptsProof, isInFlight } from "./tx-use";
 //   下一步引导、明确禁止的引导（FORBID；status-guide.test.ts 逐行逐状态断言）。页面不再自己判断状态、不再自己写提示。
 // 原则：
 //   - 只有"可付款"的单给转账步骤；冻结、核对中、已被取代、已作废的单绝不出现转账步骤，也不把它们的地址标成"收款地址"。
-//   - 读不出、判断不了的，一律先核对，不提示再转；补转只出现在"只有确认原款没有按付款单到账"之后。
+//   - 读不出、判断不了的，一律先核对，不提示再转；部分到账先提交实际到账的编号（少付走补付单），
+//     按原额补转只出现在"只有确认……都没有给这张单付到任何金额"之后（docs/decisions/console.md C24）。
 //   - 只有能证明的才说：零成交、部分成交、全部成交按订单与成交记录（order_intents、fills，plan 第 5 节 console 是使用方）判断；
 //     "没有卖出"只在证明了没下单（下单前就被拒、确认到期时还没执行）或订单终态零成交时说；原因认不出时不断言有没有卖出。
-//   - 付款凭证的交易编号分两种：链上核对过的（说"链上核对的原转账"）和只是提交过、没进入链上核对的（说"最近一次提交"），不混称。
+//   - 付款凭证的交易编号分两种：链上核对过的（说"最近完成链上核对的凭证"）和另外提交过的（说"最近一次提交"）。
+//     核对过不等于就是付给这张单的那一笔，没核对过也不等于不是：归属由发起人在区块浏览器判断，页面不推断。
 
 export type CommandRecord = Command & { reason: string | null };
 export type StatusLine = { text: string; alert: boolean };
@@ -26,7 +28,7 @@ export type StatusLine = { text: string; alert: boolean };
 /** 明确禁止的引导类别。每类一个检查：返回违规说明，没有违规返回 null。 */
 export type Forbid = "pay-steps" | "payee-address" | "blind-retransfer" | "resubmit" | "claim-not-sold" | "claim-sold" | "waiting-sell" | "unchecked-tx";
 
-/** 检查用的材料：这一状态渲染出来的全部文字；地址标签；不能称作原转账的交易编号。 */
+/** 检查用的材料：这一状态渲染出来的全部文字；地址标签；不能称作已核对凭证、也不能断言归属的交易编号。 */
 export type Rendered = { texts: ReadonlyArray<string>; addressLabel?: string; uncheckedTx?: ReadonlyArray<string> };
 
 const PAYEE = "收款地址";
@@ -38,11 +40,11 @@ export const FORBID_CHECK: Record<Forbid, (r: Rendered) => string | null> = {
   "pay-steps": (r) => hit(r.texts, /提现白名单|提现转账|按付款单(提现|转账|补转)|补转|再转一笔/),
   // 把这张单上的地址标成现在的收款地址。
   "payee-address": (r) => (r.addressLabel === PAYEE ? `地址标为"${PAYEE}"` : null),
-  // 无条件的再转：不出现"重新转账""请按付款单转账"；"补转"只能跟在"只有确认原款没有…到账"之后。
+  // 无条件的再转：不出现"重新转账""请按付款单转账"；"补转"只能跟在"只有确认……都没有给这张单付到任何金额"之后（部分到账不算）。
   "blind-retransfer": (r) => {
     for (const t of r.texts) {
       if (/重新转账|请按付款单(重新)?转账/.test(t)) return t;
-      for (const m of t.matchAll(/补转/g)) if (!/只有确认原款没有[^。]*到账[^。]*$/.test(t.slice(0, m.index))) return t;
+      for (const m of t.matchAll(/补转/g)) if (!/只有确认[^。]*都没有给这张单付到任何金额[^。]*$/.test(t.slice(0, m.index))) return t;
     }
     return null;
   },
@@ -54,10 +56,10 @@ export const FORBID_CHECK: Record<Forbid, (r: Rendered) => string | null> = {
   "claim-sold": (r) => hit(r.texts, /已卖出|已成交|全部成交|部分成交/),
   // 确认已到期还说"等待卖出"。
   "waiting-sell": (r) => hit(r.texts, /等待卖出/),
-  // 把没进入链上核对的交易编号称作原转账或链上核对的那一笔。
+  // 把没进入链上核对的交易编号称作已核对的凭证，或断言它是、不是原转账。
   "unchecked-tx": (r) => {
     for (const tx of r.uncheckedTx ?? []) {
-      const re = new RegExp(`(原转账|链上核对的)[^。]*${escape(tx)}|${escape(tx)}[^。]*(?<!不)是原转账`);
+      const re = new RegExp(`(原转账|链上核对的凭证)[^。]*${escape(tx)}|${escape(tx)}[^。]*是原转账`);
       const t = hit(r.texts, re);
       if (t) return t;
     }
@@ -83,8 +85,11 @@ export const MISMATCH_TEXT: Record<string, string> = {
   unreadable: "金额或时间读不出",
 };
 
-const CHECK_FIRST = "请先在区块浏览器核对原转账：收款地址、链、币种、金额和转账时间。";
-const TOP_UP_LAST = "只有确认原款没有按付款单到账，才按付款单补转，再填补转的交易编号。";
+const CHECK_FIRST = "请先在区块浏览器逐笔核对可能付给这张单的转账：收款地址、链、USDC 合约、实到金额和转账时间。";
+// 金额不符（未核销）和上次凭证没通过的单共用这一条（C24）。
+const PAY_RULE =
+  "查到付给这张单的转账（包括只到账一部分的），就提交实际到账那一笔的交易编号；少付的等后台按实到金额核销、生成补付单，再按补付单付差额。" +
+  "还有转账或金额没查清的，查清之前不要再转。只有确认此前每一笔可能付给这张单的转账都没有给这张单付到任何金额，才按当前付款单的金额补转，再填补转的交易编号。";
 
 export type PayoutState =
   | "payable" // 待付、没提交过凭证
@@ -138,12 +143,12 @@ const neverChecked = (c: ProofAttempt): boolean => c.verifyStatus !== "verified"
 function proofLines(f: PayoutFacts): string {
   const checkedTx = txOf(f.checked);
   const lastTx = txOf(f.last);
-  const checked = checkedTx ? `链上核对的原转账交易编号是 ${checkedTx}。` : "没有记录能确认链上核对的是哪一个交易编号：请把付这张单的每一笔转账在区块浏览器核对一遍。";
+  const checked = checkedTx ? `最近完成链上核对的凭证交易编号是 ${checkedTx}。` : "没有记录能确认链上核对的是哪一个交易编号：请把付这张单的每一笔转账在区块浏览器核对一遍。";
   const last = f.last;
   if (!last || !lastTx || lastTx === checkedTx || reached(last)) return checked;
   const why = last.verifyStatus !== "verified" ? `（${verifyGuide(last).text}）` : "";
   const newer = neverChecked(last)
-    ? `最近一次提交的交易编号 ${lastTx}${why}没有进入链上核对，不是原转账。`
+    ? `最近一次提交的交易编号 ${lastTx}${why}没有进入链上核对，也要在区块浏览器核对这一笔。`
     : `最近一次提交的交易编号 ${lastTx} 执行失败（${last.reason ?? "没有记下原因"}），没有记录能确认它经过链上核对，先在区块浏览器核对这一笔。`;
   return checked + newer;
 }
@@ -167,7 +172,7 @@ export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
       const why = !last ? "没有记下原因" : last.verifyStatus !== "verified" ? verifyGuide(last).text : reached(last) ? "链上核对后付款单仍是待付" : `后台没有处理成功（${last.reason ?? "没有记下原因"}）`;
       const tx = txOf(last);
       const where = !last || neverChecked(last) ? "没有进入链上核对" : reached(last) ? "进入了链上核对，没有通过" : "不能确认是否经过链上核对，先在区块浏览器核对这一笔";
-      return `上次提交的付款凭证没有通过：${why}。付款单还是待付。已经转出的不要再转：${tx ? `上次提交的交易编号是 ${tx}（${where}），` : ""}核对交易编号，输新的动态码提交付款凭证即可；${TOP_UP_LAST}`;
+      return `上次提交的付款凭证没有通过：${why}。付款单还是待付。已经转出的不要再转：${tx ? `上次提交的交易编号是 ${tx}（${where}），` : ""}${CHECK_FIRST}${PAY_RULE}提交凭证要输新的动态码。`;
     },
     forbid: ["blind-retransfer", "unchecked-tx"],
   },
@@ -195,12 +200,12 @@ export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
   unreadable: {
     label: text("payouts.mismatch"), detail: () => MISMATCH_TEXT.unreadable ?? null, alert: true, group: "pay", addressLabel: PAYEE, txLabel: PLAIN_TX, actions: ["mark-paid"],
     next: (f) =>
-      `链上读不出这笔转账的金额或时间，还判断不了钱到没到，这次凭证没有核销，应付金额还在。不要急着再转。${proofLines(f)}${CHECK_FIRST}核对无误的，稍后用同一个交易编号重新提交付款凭证，等链上再核对一次；${TOP_UP_LAST}`,
+      `链上读不出这笔转账的金额或时间，还判断不了钱到没到，这次凭证没有核销，应付金额还在。不要急着再转。${proofLines(f)}${CHECK_FIRST}核对无误的，稍后用同一个交易编号重新提交付款凭证，等链上再核对一次。${PAY_RULE}`,
     forbid: ["blind-retransfer", "unchecked-tx"],
   },
   mismatch: {
     label: text("payouts.mismatch"), detail: (f) => (f.payout.mismatchReason && MISMATCH_TEXT[f.payout.mismatchReason]) || "转账和付款单对不上", alert: true, group: "pay", addressLabel: PAYEE, txLabel: PLAIN_TX, actions: ["mark-paid"],
-    next: (f) => `${MISMATCH_NEXT(f)}填错交易编号的，改填付这张单的那一笔；原款已经到了这张单的收款地址的，不要再转；${TOP_UP_LAST}`,
+    next: (f) => `${MISMATCH_NEXT(f)}填错交易编号的，改填付这张单的那一笔。${PAY_RULE}`,
     forbid: ["blind-retransfer", "unchecked-tx"],
   },
   short: {
@@ -291,7 +296,7 @@ export function payoutBoard<P extends PayoutFacts["payout"] & Pick<Payout, "prev
   return payouts.map((p) => ({ payout: p, guide: payoutGuide(p, { replaced: replaced.has(p.id), commands, inFlight }) }));
 }
 
-/** 检查用：这张单上不能称作原转账的编号（提交过、没进入链上核对的）。 */
+/** 检查用：这张单上不能称作已核对凭证的编号（提交过、没进入链上核对的）。 */
 export const uncheckedTx = (f: PayoutFacts, commands: ReadonlyArray<ProofAttempt>): string[] =>
   commands.filter((c) => c.kind === "payout-proof" && c.target === f.payout.id && !reached(c)).flatMap((c) => (txOf(c) ? [txOf(c) as string] : []));
 

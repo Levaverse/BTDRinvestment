@@ -50,10 +50,10 @@ vi.mock("@/features/console/web", () => ({
 let n = 0;
 const txHash = () => "0x" + (0xe4000 + ++n).toString(16).padStart(64, "0");
 const itemOf = (html: string, amount: string) => html.split("<li").find((li) => li.includes(amount)) ?? "";
-/** "补转"只能出现在"只有确认原款没有…到账"这个条件之后；不出现无条件的"重新转账""请按付款单转账"。 */
+/** "补转"只能出现在"只有确认……都没有给这张单付到任何金额"这个条件之后（C24）；不出现无条件的"重新转账""请按付款单转账"。 */
 const noBlindRetransfer = (s: string) => {
   expect(s).not.toMatch(/重新转账|请按付款单(重新)?转账/);
-  for (const m of s.matchAll(/补转/g)) expect(s.slice(0, m.index)).toMatch(/只有确认原款没有[^。]*到账[^。]*$/);
+  for (const m of s.matchAll(/补转/g)) expect(s.slice(0, m.index)).toMatch(/只有确认[^。]*都没有给这张单付到任何金额[^。]*$/);
 };
 
 describe("F1 付款单页：金额或时间读不出、凭证没通过时，先核对原转账，不提示重新转账", () => {
@@ -69,7 +69,7 @@ describe("F1 付款单页：金额或时间读不出、凭证没通过时，先�
        values ($1, 'fixture', 1, 'redemption', gen_random_uuid(), $2, 8453, $3, $4, 'pending') returning id`,
       [scope, "0x" + "c3".repeat(20), "0x" + "a1".repeat(20), amount],
     ))[0]!.id;
-  /** 一条已执行完（follow 核对过）的凭证指令，交易编号是原转账。 */
+  /** 一条已执行完（follow 核对过）的凭证指令，交易编号是核对过的那一笔。 */
   const doneProof = async (scope: string, payoutId: string, tx: string) =>
     sql(
       `insert into commands (scope, produced_by, kind, target, payload, verify_status, exec_status, verified_at, executed_at)
@@ -85,7 +85,7 @@ describe("F1 付款单页：金额或时间读不出、凭证没通过时，先�
     const data = await web((db) => readPayouts(db, scope));
     const p = data.payouts.find((x) => x.id === id)!;
     const hint = payoutGuide(p, { replaced: false, commands: data.commands, inFlight: data.inFlight }).next!;
-    expect(hint).toContain("核对原转账");
+    expect(hint).toContain("逐笔核对可能付给这张单的转账");
     expect(hint).toContain("用同一个交易编号重新提交付款凭证");
     expect(hint).toContain(tx);
     expect(hint).toContain("不要急着再转");
@@ -96,7 +96,7 @@ describe("F1 付款单页：金额或时间读不出、凭证没通过时，先�
     const html = renderToStaticMarkup(await PayoutsPage());
     const item = itemOf(html, "619.01");
     expect(item).toContain("金额或时间读不出");
-    expect(item).toContain("核对原转账");
+    expect(item).toContain("逐笔核对可能付给这张单的转账");
     expect(item).toContain("提交付款凭证");
     noBlindRetransfer(html);
   });
@@ -110,7 +110,7 @@ describe("F1 付款单页：金额或时间读不出、凭证没通过时，先�
     const html = renderToStaticMarkup(await PayoutsPage());
     for (const amount of Object.values(amounts)) {
       const item = itemOf(html, amount);
-      expect(item, amount).toContain("核对原转账");
+      expect(item, amount).toContain("逐笔核对可能付给这张单的转账");
       expect(item, amount).toContain("改填付这张单的那一笔");
       noBlindRetransfer(item);
     }

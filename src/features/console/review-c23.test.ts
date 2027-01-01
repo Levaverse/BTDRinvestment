@@ -76,7 +76,7 @@ describe("F1 付款指令历史：失败的指令只让看当前付款单，补�
     const id = await insertPayout(scope, "619.02", "pending");
     await proof(scope, id, txHash(), 10, "verified", "failed", "payout-mismatch");
     const html = await payoutsHtml(scope);
-    expect(itemOf(html, "619.02")).toContain("只有确认原款没有按付款单到账，才按付款单补转");
+    expect(itemOf(html, "619.02")).toContain("只有确认此前每一笔可能付给这张单的转账都没有给这张单付到任何金额，才按当前付款单的金额补转");
     expect(text(html.slice(html.indexOf("提交过的付款指令")))).not.toContain("补转");
   });
 });

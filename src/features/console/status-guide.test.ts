@@ -44,11 +44,11 @@ const PAYOUT_CASES: Record<PayoutState, PayoutCase> = {
   },
   unreadable: {
     payout: payout({ status: "mismatch", mismatchReason: "unreadable" }), ctx: ctx({ commands: [proof(TX_A, { execStatus: "done" })] }),
-    label: "金额不符", detail: "金额或时间读不出", group: "pay", actions: ["mark-paid"], says: ["不要急着再转", `链上核对的原转账交易编号是 ${TX_A}`, "用同一个交易编号重新提交付款凭证"],
+    label: "金额不符", detail: "金额或时间读不出", group: "pay", actions: ["mark-paid"], says: ["不要急着再转", `最近完成链上核对的凭证交易编号是 ${TX_A}`, "用同一个交易编号重新提交付款凭证"],
   },
   mismatch: {
     payout: payout({ status: "mismatch", mismatchReason: "wrong-address" }), ctx: ctx({ commands: [proof(TX_A, { execStatus: "done" })] }),
-    label: "金额不符", detail: "收款地址不对", group: "pay", actions: ["mark-paid"], says: ["核对原转账", "改填付这张单的那一笔"],
+    label: "金额不符", detail: "收款地址不对", group: "pay", actions: ["mark-paid"], says: ["逐笔核对可能付给这张单的转账", "改填付这张单的那一笔", "包括只到账一部分的"],
   },
   short: { payout: payout({ status: "mismatch", mismatchReason: "short", txHash: TX_A }), ctx: ctx(), label: "金额不符", detail: "少付，已按差额生成补付单", group: "history", actions: [], says: ["补付单", "这张不要再转"] },
   superseded: { payout: payout({ status: "mismatch", mismatchReason: "wrong-chain" }), ctx: ctx({ replaced: true }), label: "已被新版本取代", group: "history", actions: [], says: ["新版本"] },
@@ -204,12 +204,12 @@ describe("禁止引导的检查本身", () => {
   const bad: Record<Forbid, { hit: string; miss: string; addressLabel?: string; uncheckedTx?: string[] }> = {
     "pay-steps": { hit: "先在币安把收款地址加进提现白名单，按付款单提现转账", miss: "不要向冻结前的地址转账，也不要提交付款凭证" },
     "payee-address": { hit: "", miss: "", addressLabel: "收款地址" },
-    "blind-retransfer": { hit: "请按付款单重新转账", miss: "只有确认原款没有按付款单到账，才按付款单补转" },
+    "blind-retransfer": { hit: "只有确认原款没有按付款单到账，才按付款单补转", miss: "只有确认此前每一笔可能付给这张单的转账都没有给这张单付到任何金额，才按当前付款单的金额补转" },
     resubmit: { hit: "需要卖出再重新提交", miss: "核验前不要重复提交；再决定要不要重新提交" },
     "claim-not-sold": { hit: "原因代码 x。没有卖出。", miss: "说不清有没有下单" },
     "claim-sold": { hit: "已卖出 32 股", miss: "已交给交易下单" },
     "waiting-sell": { hit: "执行结果：等待卖出", miss: "已失效" },
-    "unchecked-tx": { hit: `原转账的交易编号是 ${TX_B}。`, miss: `最近一次提交的交易编号 ${TX_B}没有进入链上核对，不是原转账。`, uncheckedTx: [TX_B] },
+    "unchecked-tx": { hit: `原转账的交易编号是 ${TX_B}。`, miss: `最近一次提交的交易编号 ${TX_B}没有进入链上核对，也要在区块浏览器核对这一笔。`, uncheckedTx: [TX_B] },
   };
   for (const [f, c] of Object.entries(bad) as [Forbid, (typeof bad)[Forbid]][]) {
     it(f, () => {

@@ -82,7 +82,7 @@ describe("F2 只有链上核对完（执行结果 done）的凭证才称作原�
     await proof(scope, id, a, 60, "verified", "done");
     await proof(scope, id, b, 30, "verified", "failed", "payout-mismatch");
     const item = itemOf(await payoutsHtml(scope), "619.02");
-    expect(item).toContain(`链上核对的原转账交易编号是 ${a}`);
+    expect(item).toContain(`最近完成链上核对的凭证交易编号是 ${a}`);
     expect(item).toContain(`最近一次提交的交易编号 ${b} 执行失败`);
     expect(item).toContain("没有记录能确认它经过链上核对");
     expect(FORBID_CHECK["unchecked-tx"]({ texts: [item], uncheckedTx: [b] })).toBeNull();

@@ -212,8 +212,8 @@ describe("F4 凭证读不出后，更正提交没过动态码：只把链上核�
     await runJob(scope);
     expect((await sql("select verify_status from commands where id = $1", [wrong.commandId]))[0]).toMatchObject({ verify_status: "failed" });
     const item = itemOf(await payoutsHtml(scope), "619.04");
-    expect(item).toContain(`链上核对的原转账交易编号是 ${a}`);
-    expect(item).toContain(`最近一次提交的交易编号 ${b}（动态码没有通过核验）没有进入链上核对，不是原转账`);
+    expect(item).toContain(`最近完成链上核对的凭证交易编号是 ${a}`);
+    expect(item).toContain(`最近一次提交的交易编号 ${b}（动态码没有通过核验）没有进入链上核对，也要在区块浏览器核对这一笔`);
     expect(item).not.toContain(`原转账的交易编号是 ${b}`);
     expect(FORBID_CHECK["unchecked-tx"]({ texts: [item.replace(/<[^>]+>/g, "")], uncheckedTx: [b] })).toBeNull();
     expect(item).toContain("提交付款凭证");
