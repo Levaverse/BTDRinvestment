@@ -165,7 +165,8 @@ export function derive(facts: StoredFact[], filings: Filing[], limits: Limits): 
     const r = num(d.accession, "tydal_rent_income_usd", income.period);
     const full = num(d.accession, "rent_full_quarters", quarterOf(d.filedOn));
     const paid = term(d, "tydal_rent_received");
-    const received: Got<boolean> = !paid ? { s: "missing" } : paid.status === "confirmed" ? { s: "ok", v: paid.value === "true", q: paid.quote ? [paid.quote] : [] } : { s: paid.status === "void" ? "void" : "pending" };
+    // 没披露收款就是"没有披露"，按否；再看应收款增加额。
+    const received: Got<boolean> = !paid ? { s: "ok", v: false, q: [] } : paid.status === "confirmed" ? { s: "ok", v: paid.value === "true", q: paid.quote ? [paid.quote] : [] } : { s: paid.status === "void" ? "void" : "pending" };
     const less = combine([num(d.accession, "tydal_rent_receivable_increase_usd", income.period), r], ([up, got]) => (up as Decimal).lt(got as Decimal));
     put(d.accession, "tydal_rent_collected", income.period, all([combine([r], ([v]) => (v as Decimal).gt(0)), combine([full], ([v]) => (v as Decimal).gte(1)), any([received, less])]), { asOf: quarterEnd(income.period) });
   }
