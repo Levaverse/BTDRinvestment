@@ -1,10 +1,11 @@
 // batch-io.mjs 的交付分支判断（2.5，M6A-RD-21）：真实的临时 Git 仓库，origin 是只有 main、没有 integration 的裸仓库。BI-1 到 BI-4。
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { openForge } from "../../../.ai/bin/batch-io.mjs";
+import { GITHUB_LOGIN_PROBLEM, checkGithubLogin, loginProblems, openCezar, openForge, refusalDetail, refusedForLogin } from "../../../.ai/bin/batch-io.mjs";
 import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
 
 const flags = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"];
@@ -88,6 +89,16 @@ describe("远端与本地分支读取、带旧值的删除", () => {
     assert.equal(forge.localBranchHead("module/side"), null);
   });
 
+  test("dropTrackingRef：只删本地的跟踪引用，远端分支不动；没有这个引用也不报错", () => {
+    const forge = openForge(work);
+    git(work, "push", "origin", "main:module/track");
+    git(work, "fetch", "origin");
+    forge.dropTrackingRef("module/track");
+    assert.throws(() => git(work, "show-ref", "--verify", "--quiet", "refs/remotes/origin/module/track"));
+    assert.match(git(work, "ls-remote", "origin", "refs/heads/module/track"), new RegExp(mainSha));
+    forge.dropTrackingRef("module/track");
+  });
+
   test("参数不合法时直接抛错", () => {
     const forge = openForge(work);
     assert.throws(() => forge.remoteBranchHead("main"), /Invalid task branch/);
@@ -123,9 +134,10 @@ describe("verifyDeliveryRules", () => {
     assert.doesNotThrow(() => forgeWith({ rules: [...kinds, rule(...four)] }).forge.verifyDeliveryRules("integration"));
     for (const missing of ["verify", "guard", "e2e", "Vercel"]) {
       const { forge } = forgeWith({ rules: [...kinds, rule(...four.filter(([name]) => name !== missing))] });
-      assert.throws(() => forge.verifyDeliveryRules("integration"), /^Error: Required integration rules are missing$/, missing);
+      assert.throws(() => forge.verifyDeliveryRules("integration"), new RegExp("^Error: Required integration rules are missing: " + missing + " is not required$"), missing);
     }
-    assert.throws(() => forgeWith({ rules: [...kinds, rule(...four.map(([name]) => [name, null]))] }).forge.verifyDeliveryRules("integration"), /Required integration rules are missing/);
+    assert.throws(() => forgeWith({ rules: [...kinds, rule(...four.map(([name]) => [name, name === "Vercel" ? null : 1]))] }).forge.verifyDeliveryRules("integration"),
+      /^Error: Required integration rules are missing: Vercel has no source \(integration_id\)$/, "只填了名字、没选来源的那一项要点名");
     assert.throws(() => forgeWith({ rules: [...kinds.slice(0, 2), rule(...four)] }).forge.verifyDeliveryRules("integration"), /Required integration rules are missing/);
   });
 
@@ -168,5 +180,88 @@ describe("remoteFixNumbers", () => {
     assert.deepEqual(forge.remoteFixNumbers("cart"), []);
     assert.throws(() => forge.remoteFixNumbers("Shop"), /Invalid module ID/);
     assert.throws(() => forge.remoteFixNumbers("a b"), /Invalid module ID/);
+  });
+});
+
+// 驾驶舱拒收时说清楚（Cezar 0.20.0 收运行前核对每款命令行的登录，认不到就回 409 "<命令行> credentials are unavailable"）。BI-L1 到 BI-L4。
+describe("驾驶舱拒收时说清楚", () => {
+  test("BI-L1 refusalDetail：去掉控制字符，像令牌的、URL 里的口令遮掉，最多 300 字", () => {
+    const text = refusalDetail('{"error":"bad\n token sk-abcdefghijklmnop ghp_' + "a".repeat(30) + ' Bearer abc.def http://u:pw@host/x"}' + "x".repeat(400));
+    assert.ok(!/sk-abcdefgh|ghp_a|abc\.def|u:pw/.test(text), text);
+    assert.ok(!text.includes("\n"));
+    assert.equal(text.length, 300);
+    assert.equal(refusalDetail(undefined), "");
+  });
+  test("BI-L2 refusedForLogin：只认 409 且说登录不可用的；别的状态码、别的说法都不算（可能已经收下了）", () => {
+    const refusal = (status, detail) => Object.assign(new Error("x"), { cezarStatus: status, cezarDetail: detail });
+    assert.equal(refusedForLogin(refusal(409, '{"error":"Claude Code credentials are unavailable"}')), true);
+    assert.equal(refusedForLogin(refusal(409, "Codex credentials are unavailable")), true);
+    assert.equal(refusedForLogin(refusal(409, "A run with this task already exists")), false);
+    assert.equal(refusedForLogin(refusal(500, "credentials are unavailable")), false);
+    assert.equal(refusedForLogin(new Error("socket hang up")), false);
+    assert.equal(refusedForLogin(undefined), false);
+  });
+  test("BI-L3 loginProblems：明说没连上的才算问题；有一个连上的、格式不认识、状态词不认识的都不拦", () => {
+    assert.deepEqual(loginProblems([{ provider: "claude", status: "connected" }, { provider: "codex", status: "connected" }], ["claude", "codex"]), []);
+    assert.deepEqual(loginProblems({ profiles: [{ provider: "codex", status: "disconnected", reason: "Not logged in" }] }, ["claude", "codex"]), ["codex disconnected (Not logged in)"]);
+    assert.deepEqual(loginProblems([{ provider: "claude", status: "unavailable" }, { provider: "claude", status: "connected" }], ["claude"]), [], "有一个具名账号连上了就不拦");
+    assert.deepEqual(loginProblems([{ provider: "claude", status: "ready" }], ["claude"]), [], "不认识的状态词不拦");
+    assert.deepEqual(loginProblems([{ provider: "claude", status: "ready" }, { provider: "claude", status: "disconnected" }], ["claude"]), [], "有一个状态不认识的（可能正在用）就不拦");
+    assert.deepEqual(loginProblems({ something: "else" }, ["claude", "codex"]), []);
+    assert.deepEqual(loginProblems(null, ["claude"]), []);
+    assert.deepEqual(loginProblems([{ provider: "gemini", status: "disconnected" }], ["claude", "codex"]), [], "图里不用的命令行不管");
+  });
+  test("BI-L4 真的 HTTP：提交被 409 拒时错误里有状态码和驾驶舱的原话；读登录状态只读，接口没有时当作没问题", async () => {
+    const repo = join(dir, "cezar-repo");
+    mkdirSync(join(repo, ".ai", "cezar"), { recursive: true });
+    writeFileSync(join(repo, ".ai", "cezar", "agents.json"), JSON.stringify({ worker: "claude", reviewer: "codex" }));
+    let profiles = { status: 200, body: JSON.stringify([{ provider: "claude", status: "connected" }, { provider: "codex", status: "disconnected", reason: "Not logged in" }]) };
+    const seen = [];
+    const server = http.createServer((request, response) => {
+      seen.push(request.method + " " + request.url);
+      response.setHeader("content-type", "application/json");
+      if (request.url === "/api/v1/projects") response.end(JSON.stringify({ projects: [{ id: "p1", root: realpathSync(repo) }] }));
+      else if (request.url === "/api/v1/workspace/agent-profiles") { response.statusCode = profiles.status; response.end(profiles.body); }
+      else if (request.url === "/api/v1/p/p1/runs" && request.method === "POST") { response.statusCode = 409; response.end('{"error":"Claude Code credentials are unavailable"}'); }
+      else { response.statusCode = 404; response.end("{}"); }
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const cezar = await openCezar("http://127.0.0.1:" + server.address().port, repo);
+      assert.deepEqual(await cezar.agentLogins(["claude", "codex"]), ["codex disconnected (Not logged in)"]);
+      profiles = { status: 404, body: "{}" };
+      assert.deepEqual(await cezar.agentLogins(["claude", "codex"]), [], "接口没有（旧版或没开）时不拦");
+      const error = await cezar.submit("module-delivery", "task").then(() => null, (e) => e);
+      assert.ok(error, "提交应被拒");
+      assert.match(error.message, /^Cezar returned HTTP 409 while submitting: .*Claude Code credentials are unavailable/);
+      assert.equal(error.cezarStatus, 409);
+      assert.equal(refusedForLogin(error), true);
+      assert.ok(seen.every((line) => !line.startsWith("POST") || line === "POST /api/v1/p/p1/runs"), "读登录状态不发 POST");
+    } finally {
+      server.close();
+    }
+  });
+});
+
+// 提交服务的 GitHub 账号（手册 3.5.3"提交服务的设置"）：设了 CEZAR_GITHUB_LOGIN，gh api user 必须正好是它。BI-G1。
+describe("提交服务用的 GitHub 账号", () => {
+  const answering = (value) => (file, args) => {
+    assert.deepEqual([file, ...args], ["gh", "api", "user", "--jq", ".login"]);
+    if (value instanceof Error) throw value;
+    return value;
+  };
+  test("BI-G1 对上不报；账号不对、令牌被拒是设置问题（退出 78 那一类）；连不上 GitHub 是可以重试的；没设就不核对", () => {
+    assert.doesNotThrow(() => checkGithubLogin("dev-bot", "/x", answering("dev-bot\n")));
+    assert.doesNotThrow(() => checkGithubLogin("Dev-Bot", "/x", answering("dev-bot")), "GitHub 的登录名不分大小写");
+    const limited = Object.assign(new Error("Command failed: gh api user"), { stderr: "gh: API rate limit exceeded for user (HTTP 403)" });
+    assert.throws(() => checkGithubLogin("dev-bot", "/x", answering(limited)), (e) => !e.message.startsWith(GITHUB_LOGIN_PROBLEM), "限流也回 403：可以重试，不是设置问题");
+    assert.throws(() => checkGithubLogin("dev-bot", "/x", answering("someone-else")), (e) => e.message.startsWith(GITHUB_LOGIN_PROBLEM) && /someone-else, expected dev-bot/.test(e.message));
+    const rejected = Object.assign(new Error("Command failed: gh api user"), { stderr: "gh: Bad credentials (HTTP 401)" });
+    assert.throws(() => checkGithubLogin("dev-bot", "/x", answering(rejected)), (e) => e.message.startsWith(GITHUB_LOGIN_PROBLEM) && /rejected/.test(e.message));
+    const offline = Object.assign(new Error("Command failed: gh api user"), { stderr: "dial tcp: lookup api.github.com: no such host" });
+    assert.throws(() => checkGithubLogin("dev-bot", "/x", answering(offline)), (e) => !e.message.startsWith(GITHUB_LOGIN_PROBLEM) && /could not be reached/.test(e.message));
+    let called = false;
+    checkGithubLogin(undefined, "/x", () => { called = true; return ""; });
+    assert.equal(called, false);
   });
 });

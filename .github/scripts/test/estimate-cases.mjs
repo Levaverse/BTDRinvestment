@@ -44,6 +44,13 @@ describe("工作量和完成占比", () => {
     const ff = fractionDone(f, T0);
     assert.ok(ff > 0.5 && ff < 0.65, String(ff));
   });
+
+  test("ES-11 搁置的板块按要重做算：和还没开工的一样不算完成，不按做了一半", () => {
+    const parked = fractionDone({ kind: "F", parallel: 1, modules: [{ state: "merged" }, { state: "parked" }] }, T0);
+    const pending = fractionDone({ kind: "F", parallel: 1, modules: [{ state: "merged" }, { state: "pending" }] }, T0);
+    assert.equal(parked, pending);
+    assert.ok(parked < 0.5, String(parked));
+  });
 });
 
 describe("估计与修正", () => {

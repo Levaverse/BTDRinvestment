@@ -36,9 +36,6 @@ nodes:
   - id: "round_move_on"
     type: "if"
     condition: {"kind":"output","ref":"judge_round.exitCode","op":"equals","value":10}
-  - id: "judge_retry"
-    type: "loop"
-    max: 2
   - id: "judge_next"
     type: "check"
     command: "node .ai/bin/judge.mjs next --author anthropic"
@@ -48,6 +45,9 @@ nodes:
   - id: "next_move_on"
     type: "if"
     condition: {"kind":"output","ref":"judge_next.exitCode","op":"equals","value":10}
+  - id: "judge_retry"
+    type: "loop"
+    max: 2
   - id: "judge_wait"
     type: "loop"
     max: 2
@@ -57,9 +57,6 @@ nodes:
   - id: "move_on_note"
     type: "git.commit"
     message: "docs: record the AI decision"
-  - id: "review_round"
-    type: "loop"
-    max: 12
   - id: "repro_check"
     type: "check"
     command: "node .ai/bin/review-run.mjs repro --local-commit"
@@ -78,6 +75,9 @@ nodes:
   - id: "arbitrate_exhausted"
     type: "if"
     condition: {"kind":"output","ref":"arbitrate.exitCode","op":"equals","value":11}
+  - id: "review_round"
+    type: "loop"
+    max: 12
   - id: "retry"
     type: "loop"
     max: 2
@@ -212,14 +212,14 @@ edges:
   - { from: judge_retry.repeat, to: fix }
   - { from: judge_retry.exhausted, to: prepare_human }
   - { from: judge_next.fail, to: next_wait }
-  - { from: next_wait.true, to: judge_pause }
+  - { from: next_wait.true, to: judge_wait }
+  - { from: judge_wait.repeat, to: judge_pause }
+  - { from: judge_wait.exhausted, to: prepare_human }
   - { from: next_wait.false, to: next_move_on }
   - { from: next_move_on.true, to: move_on_note }
   - { from: next_move_on.false, to: prepare_human }
-  - { from: judge_pause.pass, to: judge_wait }
-  - { from: judge_pause.fail, to: judge_wait }
-  - { from: judge_wait.repeat, to: verify }
-  - { from: judge_wait.exhausted, to: prepare_human }
+  - { from: judge_pause.pass, to: verify }
+  - { from: judge_pause.fail, to: verify }
   - { from: move_on_note.done, to: validate }
   - { from: move_on_note.nothing, to: validate }
   - { from: move_on_note.failed, to: prepare_blocked }

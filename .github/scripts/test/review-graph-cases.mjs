@@ -34,15 +34,33 @@ const REPRO_TAIL = [
 ];
 const ROUND_EDGES = ["{ from: review_changes.true, to: judge_round }", "{ from: judge_round.pass, to: repro_check }", "{ from: judge_round.fail, to: round_move_on }", "{ from: round_move_on.false, to: repro_check }"];
 const REPRO_EDGES = [...ROUND_EDGES, "{ from: repro_check.pass, to: retry }", ...REPRO_TAIL];
+// 地基的复现成立经 review_round（loop，max 12，只是兜底）回 fix：Cezar 0.20.0 要每个环都经过一个 loop 节点的 repeat 口。
 const FOUNDATION_REPRO_EDGES = [...ROUND_EDGES, "{ from: repro_check.pass, to: review_round }", "{ from: review_round.repeat, to: fix }", "{ from: review_round.exhausted, to: judge_next }", ...REPRO_TAIL];
-// 熔断之后：两张图都从 retry.exhausted 进 judge_next；换个修法进 fix，等一等再试睡十分钟再跑本地检查，其余停下等你。
-const NEXT_EDGES = ["{ from: retry.exhausted, to: judge_next }", "{ from: judge_next.pass, to: judge_retry }", "{ from: judge_retry.repeat, to: fix }", "{ from: judge_retry.exhausted, to: prepare_human }", "{ from: judge_next.fail, to: next_wait }", "{ from: next_wait.true, to: judge_pause }",
-  "{ from: judge_pause.pass, to: judge_wait }", "{ from: judge_pause.fail, to: judge_wait }", "{ from: judge_wait.repeat, to: verify }",
-  "{ from: judge_wait.exhausted, to: prepare_human }"];
+// 熔断之后：两张图都从 retry.exhausted 进 judge_next；换个修法经 judge_retry 进 fix，等一等再试经 judge_wait 睡十分钟再跑本地检查，其余停下等你。
+// judge_retry、judge_wait 是 loop（各 max 2，judge.mjs 自己最多决定 2 次，平常用不完）：没有它们，这两条回路不经过任何 repeat 口，Cezar 0.20.0 不收这张图。
+const NEXT_EDGES = ["{ from: retry.exhausted, to: judge_next }", "{ from: judge_next.pass, to: judge_retry }", "{ from: judge_retry.repeat, to: fix }", "{ from: judge_retry.exhausted, to: prepare_human }",
+  "{ from: judge_next.fail, to: next_wait }", "{ from: next_wait.true, to: judge_wait }", "{ from: judge_wait.repeat, to: judge_pause }", "{ from: judge_wait.exhausted, to: prepare_human }",
+  "{ from: judge_pause.pass, to: verify }", "{ from: judge_pause.fail, to: verify }"];
 
 describe("云端图：module-delivery.yaml", { skip: skipUnless(MODULE_GRAPH) }, () => {
   const text = has(MODULE_GRAPH) ? read(MODULE_GRAPH) : "";
   const lines = text.split("\n");
+  test("停因码：进 prepare_human 的每个来源先经写码节点（decide 的 must_human 由它自己写），judge next 的 10、11、20 分开", () => {
+    const node = (body, id, type, line) => body.includes(`  - id: "${id}"\n    type: "${type}"\n    ${line}`);
+    const into = [...text.matchAll(/\{ from: ([a-z_]+\.[a-z_]+), to: prepare_human \}/g)].map((m) => m[1]).sort();
+    assert.deepEqual(into, ["decide.must_human", ...["deferred", "error", "infra", "other", "ask"].flatMap((n) => ["park_" + n + ".fail", "park_" + n + ".pass"])].sort());
+    const park = { infra: "infra", deferred: "ai-deferred", ask: "judge-ask", error: "judge-error", other: "other" };
+    for (const [id, code] of Object.entries(park)) assert.ok(node(text, "park_" + id, "check", 'command: "bash .ai/bin/delivery.sh park-cause module ' + code + '"'), id);
+    for (const edge of ["{ from: ci_quota.pass, to: park_infra }", "{ from: infra_wait.exhausted, to: park_infra }", "{ from: round_move_on.true, to: park_deferred }",
+      "{ from: next_wait.false, to: next_defer }", "{ from: next_defer.true, to: park_deferred }", "{ from: next_defer.false, to: next_ask }",
+      "{ from: next_ask.true, to: park_ask }", "{ from: next_ask.false, to: park_error }", "{ from: decisions.exhausted, to: park_other }",
+      "{ from: decide.failed, to: park_other }", "{ from: merge_human.true, to: park_other }", "{ from: merge_retry.exhausted, to: park_other }"]) {
+      assert.equal(count(text, edge), 1, edge);
+    }
+    assert.ok(node(text, "next_defer", "if", 'condition: {"kind":"output","ref":"judge_next.exitCode","op":"equals","value":10}'));
+    assert.ok(node(text, "next_ask", "if", 'condition: {"kind":"output","ref":"judge_next.exitCode","op":"equals","value":11}'));
+    assert.match(text, /before answering must_human, record why with exactly one of: bash \.ai\/bin\/delivery\.sh park-cause module contract-missing/);
+  });
   test('id: "review" 之后两行内是 type: "check"，命令是 review-run.mjs review（带 PR 号与 --author）', () => {
     const at = lines.findIndex((line) => line === '  - id: "review"');
     assert.ok(at >= 0);
@@ -93,6 +111,8 @@ describe("云端图：foundation-delivery.yaml", { skip: skipUnless(FOUNDATION_G
     assert.ok(!text.includes("{ from: review_changes.true, to: repro_check }"));
     assert.ok(!text.includes("{ from: repro_check.pass, to: retry }"));
     for (const edge of FOUNDATION_REPRO_EDGES) assert.equal(count(text, edge), 1, edge);
+    assert.ok(text.includes('  - id: "review_round"\n    type: "loop"\n    max: 12'), "地基的审查返修经 review_round");
+    assert.ok(!text.includes("{ from: repro_check.pass, to: fix }"));
     assert.ok(text.includes('command: "node .ai/bin/review-run.mjs repro --local-commit"'));
     assert.ok(text.includes('command: "node .ai/bin/review-run.mjs arbitrate --local-commit --author anthropic"'));
   });
@@ -130,7 +150,7 @@ describe("云端图：地基返修在驾驶舱里跑（每次新分支，快进�
 describe("云端图：等你决定时的判断（judge.mjs）", () => {
   const graphs = [[MODULE_GRAPH, "板块"], [FOUNDATION_GRAPH, "地基"]].filter(([file]) => has(file));
   const node = (text, id, type, line) => text.includes(`  - id: "${id}"\n    type: "${type}"\n    ${line}`);
-  test("两张图：judge_round、judge_next 是检查节点（--author 是干活这一款），三个 if 的条件，等一等再试睡十分钟；熔断之后的六条边各一次", { skip: graphs.length ? false : "没有云端图" }, () => {
+  test("两张图：judge_round、judge_next 是检查节点（--author 是干活这一款），三个 if 的条件，等一等再试睡十分钟；熔断之后的十条边各一次", { skip: graphs.length ? false : "没有云端图" }, () => {
     for (const [file, name] of graphs) {
       const text = read(file);
       assert.ok(node(text, "judge_round", "check", 'command: "node .ai/bin/judge.mjs round --author anthropic"'), name);
@@ -138,7 +158,11 @@ describe("云端图：等你决定时的判断（judge.mjs）", () => {
       assert.ok(node(text, "round_move_on", "if", 'condition: {"kind":"output","ref":"judge_round.exitCode","op":"equals","value":10}'), name);
       assert.ok(node(text, "next_wait", "if", 'condition: {"kind":"output","ref":"judge_next.exitCode","op":"equals","value":3}'), name);
       assert.ok(node(text, "judge_pause", "check", 'command: "sleep 600"'), name);
-      for (const edge of NEXT_EDGES) assert.equal(count(text, edge), 1, name + " " + edge);
+      assert.ok(node(text, "judge_retry", "loop", "max: 2") && node(text, "judge_wait", "loop", "max: 2"), name + "：换个修法、等一等再试各经一个循环节点");
+      assert.ok(!text.includes("{ from: judge_next.pass, to: fix }") && !text.includes("{ from: next_wait.true, to: judge_pause }"), name + "：不再绕开循环节点");
+      // 板块图：熔断后停下的几条先经写停因码的节点（park_error）再进 prepare_human；地基图没有停因码，直接进 prepare_human
+      const expected = file === MODULE_GRAPH ? NEXT_EDGES.map((edge) => edge.replace("exhausted, to: prepare_human", "exhausted, to: park_error")) : NEXT_EDGES;
+      for (const edge of expected) assert.equal(count(text, edge), 1, name + " " + edge);
       assert.ok(!text.includes("{ from: retry.exhausted, to: prepare_blocked }"), name + "：失败熔断先判断，不直接受阻");
       assert.doesNotMatch(text, /\{ from: (review_escalate\.true|disputes\.exhausted|arbitrate_exhausted\.true), to: prepare_human \}/, name + "：审查熔断、仲裁用完先判断");
       assert.ok(text.includes("local/judge/") && text.includes("instruction.md") && text.includes("stop.md"), name + "：修复读思路，写说明读停下的问题");
@@ -146,7 +170,8 @@ describe("云端图：等你决定时的判断（judge.mjs）", () => {
   });
   test("板块图：先往前走就是挂起（进 prepare_human，写说明写明不用回复）；合并重新排队用完也先判断；decide 先预判你的回复", { skip: skipUnless(MODULE_GRAPH) }, () => {
     const text = read(MODULE_GRAPH);
-    for (const edge of ["{ from: round_move_on.true, to: prepare_human }", "{ from: next_wait.false, to: prepare_human }", "{ from: requeue.exhausted, to: judge_next }"]) assert.equal(count(text, edge), 1, edge);
+    // 先往前走经写停因码（ai-deferred）的节点再进 prepare_human；next 的 10 同样，11、20 各有自己的码
+    for (const edge of ["{ from: round_move_on.true, to: park_deferred }", "{ from: next_wait.false, to: next_defer }", "{ from: park_deferred.pass, to: prepare_human }", "{ from: requeue.exhausted, to: judge_next }"]) assert.equal(count(text, edge), 1, edge);
     assert.ok(text.includes("predict the maintainer's reply as .ai/prompts/predict-reply.md describes"));
   });
   test("地基图：先往前走记一笔提交，再走交接（validate 起）；next 的 10 也一样，其余停下等你", { skip: skipUnless(FOUNDATION_GRAPH) }, () => {
@@ -182,8 +207,9 @@ describe("合并脚本里的审查核对", () => {
     assert.ok(gate > 0);
     const fn = text.slice(text.indexOf("review_gate_module() {"), text.indexOf("\n}\n", text.indexOf("review_gate_module() {")));
     assert.ok(fn.includes('review-record.mjs" verify') && !fn.includes("take_lock") && !fn.includes("lock-merge"));
-    const call = text.indexOf("\n    review_gate_module\n    land gate\n");
-    assert.ok(call > 0, "门禁路径先 review_gate_module 再 land gate");
+    // 审查在 agent 这边做完，再交给可信入口（trust_handoff，装了入口时整个转过去），最后才 land gate
+    const call = text.indexOf("\n    review_gate_module\n    trust_handoff\n    land gate\n");
+    assert.ok(call > 0, "门禁路径先 review_gate_module、再交给可信入口、再 land gate");
     const landAt = text.indexOf("\nland() {");
     assert.ok(landAt > 0 && text.slice(landAt, text.indexOf("\n}\n", landAt)).includes("take_lock"), "land 里才取锁");
     assert.ok(count(text, 'review-run.mjs" review "$pr" --detached') >= 2);
@@ -434,5 +460,60 @@ describe("人工介入分类（3.1c）", () => {
     // 3.5.4 的搁置清单云端、本地各一块：模板里两块都在，定型后只剩所选的一块。
     assert.equal(count(manual, '板块任务需要的地基修订、改护栏仍按"做不了"搁置；另开的这类 PR 由谁放行见 3.1c。'), manual.includes("<!--@cloud-->") ? 2 : 1);
     assert.equal(count(manual, "单独列出类别（3.1c）、事项、推荐方案和操作入口。"), 1);
+  });
+});
+
+// Cezar 0.20.0 提交时核对：图里每个环都要经过一个 loop 节点的 repeat 口（拒收时报 "the cycle through <节点> does not pass a loop node's repeat port"）。
+// 照这条规则：去掉所有 loop 节点的 repeat 边以后，图里不能有环。五张图都核对；节点两种写法（块式、行内 { id: …, type: … }）都认。
+const ALL_GRAPHS = [MODULE_GRAPH, FOUNDATION_GRAPH, ".ai/cezar/workflows/foundation-revision.yaml", ".ai/cezar/workflows/final-report.yaml", ".ai/cezar/workflows/smoke.yaml"];
+function graphOf(text) {
+  const types = new Map();
+  for (const m of text.matchAll(/^  - id: "?([A-Za-z0-9_]+)"?\n    type: "?([A-Za-z0-9_.-]+)"?/gm)) types.set(m[1], m[2]);
+  for (const m of text.matchAll(/^  - \{ id: "?([A-Za-z0-9_]+)"?, type: "?([A-Za-z0-9_.-]+)"?/gm)) types.set(m[1], m[2]);
+  const edges = [...text.matchAll(/^  - \{ from: "?([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?"?, to: "?([A-Za-z0-9_]+)"? \}/gm)].map((m) => ({ from: m[1], port: m[2] ?? null, to: m[3] }));
+  return { types, edges };
+}
+// 返回一个不经过 repeat 口的环（节点列表），没有就返回 null。
+function cycleWithoutRepeat({ types, edges }) {
+  const next = new Map();
+  for (const e of edges) if (!(types.get(e.from) === "loop" && e.port === "repeat")) next.set(e.from, [...(next.get(e.from) ?? []), e.to]);
+  const state = new Map();
+  const path = [];
+  const visit = (id) => {
+    state.set(id, 1);
+    path.push(id);
+    for (const to of next.get(id) ?? []) {
+      if (state.get(to) === 1) return [...path.slice(path.indexOf(to)), to];
+      if (!state.has(to)) {
+        const found = visit(to);
+        if (found) return found;
+      }
+    }
+    path.pop();
+    state.set(id, 2);
+    return null;
+  };
+  for (const id of new Set([...types.keys(), ...edges.map((e) => e.from)])) if (!state.has(id)) {
+    const found = visit(id);
+    if (found) return found;
+  }
+  return null;
+}
+
+describe("云端图：每个环都经过循环节点的 repeat 口（Cezar 0.20.0 的收图规则）", () => {
+  for (const file of ALL_GRAPHS) {
+    test(`${file}：去掉 loop 的 repeat 边以后没有环；每条边两头都是图里的节点`, { skip: skipUnless(file) }, () => {
+      const graph = graphOf(read(file));
+      assert.ok(graph.types.size >= 5 && graph.edges.length >= 5, "读到了节点和边");
+      for (const e of graph.edges) assert.ok(graph.types.has(e.from) && graph.types.has(e.to), `${e.from} → ${e.to}`);
+      const cycle = cycleWithoutRepeat(graph);
+      assert.equal(cycle, null, cycle ? "这个环不经过任何 repeat 口：" + cycle.join(" → ") : "");
+    });
+  }
+  test("规则本身：绕开循环节点的回路会被认出来，经过 repeat 口的不算", () => {
+    const bad = 'nodes:\n  - id: "a"\n    type: "check"\n  - { id: b, type: check }\n  - { id: l, type: loop, max: 2 }\nedges:\n  - { from: a.pass, to: b }\n  - { from: b.fail, to: l }\n  - { from: l.exhausted, to: a }\n';
+    assert.deepEqual(cycleWithoutRepeat(graphOf(bad)), ["a", "b", "l", "a"]);
+    const good = bad.replace("{ from: l.exhausted, to: a }", "{ from: l.repeat, to: a }");
+    assert.equal(cycleWithoutRepeat(graphOf(good)), null);
   });
 });

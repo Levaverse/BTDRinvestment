@@ -1,8 +1,10 @@
-// Usage: node .ai/bin/delivery-base.mjs [--json] [--required-checks]
+// Usage: node .ai/bin/delivery-base.mjs [--json] [--required-checks] [--main-synced]
 //   prints "main" (minimal tier, one layer) or "integration"; exit 1 when the tier cannot be read.
 //   --json            prints {"base","tier","mainSha"}
 //   --required-checks prints the delivery branch's required checks, comma separated (integration: verify,guard,e2e,Vercel;
 //                     main: the checks the main ruleset really requires, at least verify and guard); exit 1 when they cannot be read.
+//   --main-synced     does integration carry main's baseline (mainSyncedInto below)? exit 0 yes (the minimal tier has no integration: also 0),
+//                     1 no (prints the "main first" paths that differ and the --make-sync command), 2 usage or read error.
 // Reads the tier only from origin/main through M5 tier.mjs (from the copy this file lives in). Never falls back to a default:
 // an unreadable tier is an error, not "integration". The result only picks the working base; whether a PR may be merged
 // is decided by merge-pr.sh on the trusted copy (merge-gate.mjs).
@@ -12,6 +14,7 @@
 // Importing this file has no side effects; every external call goes through an injectable io.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { MAIN_FIRST_PATHS, isMainFirstPath } from "../../.github/scripts/change-classes.mjs";
 import { allowsDirectMain, gitShowRaw, readTier, requiredChecksFromRules } from "../../.github/scripts/tier.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -36,6 +39,37 @@ function defaultIo(root) {
     }).trim(),
     show: (spec) => gitShowRaw(spec, root),
   };
+}
+
+// Does integration carry main's baseline? main reaches integration only through `release-preview.mjs --make-sync` (a squash commit on
+// integration), and releases go the other way as merge commits, so main's commit stops being an ancestor of integration after the first
+// sync or release. The test is therefore: main's commit is an ancestor of integration, or the two share history and no "main first" path
+// (change-classes.mjs isMainFirstPath: .github/, .ai/, docs/ …, the same scope --make-sync copies) differs between them. A path Git could not
+// decode (U+FFFD) inside that scope counts as differing: it cannot be compared by name.
+// use.git(...args) returns stdout and throws on a non-zero exit, with `status` on the error. → { ok, how, differing }
+export function mainSyncedInto(use, mainSha, integrationSha) {
+  if (!SHA.test(mainSha ?? "") || !SHA.test(integrationSha ?? "")) throw new Error("mainSyncedInto needs two commit ids");
+  try {
+    use.git("merge-base", "--is-ancestor", mainSha, integrationSha);
+    return { ok: true, how: "ancestor", differing: [] };
+  } catch (error) {
+    if (error?.status !== 1) throw new Error("Could not compare main with integration");
+  }
+  try {
+    use.git("merge-base", mainSha, integrationSha);
+  } catch (error) {
+    if (error?.status === 1) return { ok: false, how: "unrelated", differing: [] };
+    throw new Error("Could not compare main with integration");
+  }
+  let out;
+  try {
+    out = String(use.git("diff", "--no-renames", "--no-ext-diff", "--name-only", "-z", integrationSha, mainSha));
+  } catch {
+    throw new Error("Could not compare main with integration");
+  }
+  const differing = out.split("\0").filter(Boolean)
+    .filter((path) => isMainFirstPath(path) || (path.includes("\uFFFD") && MAIN_FIRST_PATHS.some((pattern) => pattern.test(path))));
+  return { ok: differing.length === 0, how: "same-files", differing };
 }
 
 // → { base: "main" | "integration", tier, mainSha }
@@ -71,9 +105,9 @@ export async function readRequiredChecks(base, { io } = {}) {
 }
 
 export async function main(argv = process.argv.slice(2), { io, out = (text) => process.stdout.write(text), err = (text) => process.stderr.write(text), root } = {}) {
-  const known = new Set(["--json", "--required-checks"]);
-  if (argv.some((arg) => !known.has(arg)) || new Set(argv).size !== argv.length || (argv.includes("--json") && argv.includes("--required-checks"))) {
-    err("Usage: delivery-base.mjs [--json] [--required-checks]\n");
+  const known = new Set(["--json", "--required-checks", "--main-synced"]);
+  if (argv.some((arg) => !known.has(arg)) || new Set(argv).size !== argv.length || argv.length > 1) {
+    err("Usage: delivery-base.mjs [--json | --required-checks | --main-synced]\n");
     return 2;
   }
   let found;
@@ -81,6 +115,31 @@ export async function main(argv = process.argv.slice(2), { io, out = (text) => p
     found = await deliveryBase({ ...(root ? { root } : {}), ...(io ? { io } : {}) });
   } catch (error) {
     err(error.message + "\n");
+    // --main-synced: 1 means "not in sync"; a tier that cannot be read is a read error there.
+    return argv.includes("--main-synced") ? 2 : 1;
+  }
+  if (argv.includes("--main-synced")) {
+    if (found.base !== "integration") {
+      out("main (the minimal tier has no integration branch)\n");
+      return 0;
+    }
+    const use = io ?? defaultIo(root ?? process.cwd());
+    let result;
+    try {
+      use.git("fetch", "--no-tags", "origin", "+refs/heads/integration:refs/remotes/origin/integration");
+      const integrationSha = String(use.git("rev-parse", "--verify", "refs/remotes/origin/integration^{commit}")).trim();
+      result = mainSyncedInto(use, found.mainSha, integrationSha);
+    } catch (error) {
+      err((error?.message === "Could not compare main with integration" ? error.message : "origin/integration could not be read") + "\n");
+      return 2;
+    }
+    if (result.ok) {
+      out("in sync (" + (result.how === "ancestor" ? "main is an ancestor of integration" : "no main-first file differs") + ")\n");
+      return 0;
+    }
+    out(result.how === "unrelated" ? "not in sync: main and integration share no history\n"
+      : "not in sync: " + result.differing.length + " main-first file(s) differ: " + result.differing.slice(0, 10).join(", ") +
+        (result.differing.length > 10 ? ", …" : "") + "\nSync main into integration: node .github/scripts/release-preview.mjs --make-sync <n> (manual B.2)\n");
     return 1;
   }
   if (argv.includes("--required-checks")) {
