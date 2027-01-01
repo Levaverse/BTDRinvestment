@@ -1,9 +1,11 @@
 import Decimal from "decimal.js";
 import { datesIn, PERIOD, quarterEnd, quarterOf, quartersIn, validDate, withoutDates } from "./dates";
-import { defOf, FINANCING_HINT, isFinancingKey, MODEL_KEY_LIST, VETO_KEYS, type FactDraft, type KeyDef, type ModelKey } from "./keys";
+import { claimProblem } from "./claims";
+import { defOf, FINANCING_HINT, isFinancingKey, LARGE_OFFERING, MODEL_KEY_LIST, VETO_KEYS, type FactDraft, type KeyDef, type ModelKey } from "./keys";
 import { fold, scaleOf, sumMatches, type Doc, type Table, type TableRow } from "./text";
 
-// 核对模型的输出（plan 4.3）：引用逐字在原文里、看得出日期或行名、数值在引用里，两家一致才算"确认"；财务数字再和代码解析的表格核对。
+// 核对模型的输出（plan 4.3）：引用逐字在原文里、看得出日期或行名、数值（连符号）在引用里，引用说的是这个键的主体、期次，
+// 肯定地说出了这个值（claims.ts），两家一致才算"确认"；财务数字再和代码解析的表格核对。
 export type Entry = { key: ModelKey; value: string | null; unit: string | null; period: string | null; asOf: string | null; quote: string | null };
 export type Source = { doc: Doc; filedOn: string };
 type Checked = { key: ModelKey; period: string; value: string | null; asOf: string | null; quote: string | null; bad: string | null };
@@ -45,16 +47,24 @@ function normalValue(def: KeyDef, raw: string): string | null {
   if (def.unit === "date") return validDate(v) ? v : null;
   const n = v.replaceAll(",", "").replace(/%$/, "");
   if (!/^-?\d+(\.\d+)?$/.test(n)) return null;
-  const d = def.magnitude ? new Decimal(n).abs() : new Decimal(n);
+  const d = def.sign === "magnitude" ? new Decimal(n).abs() : new Decimal(n);
   if (INTEGER_UNITS.has(def.unit)) return d.isInteger() && d.gte(0) ? d.toFixed(0) : null;
   return def.unit === "pct" ? d.toFixed(Math.max(2, d.decimalPlaces())) : d.isInteger() ? d.toFixed(0) : d.toFixed(2);
 }
 
-/** 值在引用里：正文里按写明的量词算；表格里按表头的单位算，表头没写单位的美元数不认。 */
+/** 正文里表示"是流入、是盈利"的字眼：和 neg 的字眼同时出现时，说不清哪个数是哪个方向。 */
+const POSITIVE_WORDS = /\b(provided by|generated (by|from)|inflows?|positive)\b/i;
+
+/**
+ * 值在引用里：正文里按写明的量词算；表格里按表头的单位算，表头没写单位的美元数不认。
+ * 先把引用里的数解析成有符号数再比：括号、负号一律是负数；signed 的键再看 neg 里的字眼（"used in""loss"），
+ * 和流入的字眼同时出现的说不清方向，不认。magnitude 的键只比大小。大小对、符号不对的记 sign-mismatch。
+ */
 function valueInQuote(def: KeyDef, value: string, quote: string, at: { table: Table; row: TableRow } | null, endsOn: string | null): string | null {
   if (def.unit === "date") return datesIn(quote).includes(value) ? null : "value-not-in-quote";
   const want = new Decimal(value);
-  const same = (v: Decimal) => (def.magnitude ? v.abs().eq(want) : v.eq(want));
+  const magnitude = def.sign === "magnitude";
+  const same = (v: Decimal) => (magnitude ? v.abs().eq(want.abs()) : v.eq(want));
   if (at) {
     const scales = def.unit === "usd" ? [at.table.scale] : def.unit === "shares" ? [new Decimal(1), at.table.scale] : [new Decimal(1)];
     if (def.unit === "usd" && at.table.scale === null) return "scale-unknown";
@@ -64,13 +74,17 @@ function valueInQuote(def: KeyDef, value: string, quote: string, at: { table: Ta
     return at.table.dates && endsOn && !cols.some((c) => dateMatches(at.table, c, endsOn)) ? "period-mismatch" : null;
   }
   const found = numbersIn(quote).filter((n) => !(def.unit === "usd" && n.foreign));
-  const outflow = /\b(used in|outflow|loss|decrease|net (cash )?used)\b/i.test(quote) && !/\bprovided by\b/i.test(quote);
+  const words = withoutDates(quote);
+  const negWord = def.sign === "signed" && !!def.neg?.test(words);
+  const unclear = negWord && POSITIVE_WORDS.test(words);
+  const signed = (n: Num): Decimal | null => (n.negative ? n.value.neg() : negWord ? (unclear ? null : n.value.neg()) : n.value);
   const hit = found.some((n) => {
-    if (def.magnitude || want.isZero()) return n.value.eq(want.abs());
-    if (want.isNegative()) return n.value.eq(want.abs()) && (n.negative || outflow || /\bloss\b|\bused\b/i.test(quote));
-    return n.value.eq(want) && !/\bnet cash used in\b/i.test(quote);
+    if (magnitude) return n.value.eq(want.abs());
+    const v = signed(n);
+    return v !== null && v.eq(want);
   });
-  return hit ? null : "value-not-in-quote";
+  if (hit) return null;
+  return found.some((n) => n.value.eq(want.abs())) ? "sign-mismatch" : "value-not-in-quote";
 }
 
 const LONGER = /\b(six|nine|twelve) months\b|\b(fiscal )?year(s)? ended\b|\bfull[- ]year\b/i;
@@ -88,14 +102,11 @@ function periodProblem(key: ModelKey, def: KeyDef, endsOn: string, period: strin
   return key === "shares_outstanding" ? "quote-no-date" : null;
 }
 
-const NOT_YET = /\b(on track|expect(s|ed)?|scheduled|plan(s|ned)?|anticipat\w+|substantially complete|will be|to be delivered|target(s|ed)?)\b/i;
-const DELIVERED = /\b(delivered|accepted|handed over|commenced|energi[sz]ed|placed in(to)? service)\b/i;
 const FLOATING = /\b(SOFR|LIBOR|EURIBOR|NIBOR|floating|variable rate|benchmark)\b/i;
 const ALL_IN = /\b(all-in|initial(ly)?|currently|equal(s|ing)? to|equivalent to)\b/i;
 
-/** 是非与条款的写法核对（plan 2.3）："按计划推进""基本完工"不算交付；浮动利率没写出总利率的不用。 */
-function wordingProblem(key: ModelKey, value: string, quote: string): string | null {
-  if ((key === "phase1_delivered" || key === "phase2_delivered") && value === "true" && (!DELIVERED.test(quote) || NOT_YET.test(quote))) return "not-explicit";
+/** 条款的写法核对（plan 2.3）：浮动利率没写出总利率的不用。交付、增发这类是非在 claims.ts 里核对。 */
+function wordingProblem(key: ModelKey, quote: string): string | null {
   if (key === "financing_coupon_pct" && FLOATING.test(quote) && !ALL_IN.test(quote)) return "floating-rate";
   return null;
 }
@@ -119,7 +130,11 @@ export function checkEntry(e: Entry, src: Source): Checked | null {
   if (!hasContext(quote)) return fail("quote-no-context");
   if (def.kind !== "terms" && endsOn > src.filedOn) return fail("future-date");
   const at = rowOf(quote, src.doc);
-  const bad = periodProblem(e.key, def, endsOn, period, quote, at) ?? (def.unit === "bool" ? null : valueInQuote(def, value, quote, at, def.kind === "terms" ? null : endsOn)) ?? wordingProblem(e.key, value, quote);
+  const bad =
+    periodProblem(e.key, def, endsOn, period, quote, at) ??
+    (def.unit === "bool" ? null : valueInQuote(def, value, quote, at, def.kind === "terms" ? null : endsOn)) ??
+    claimProblem(def, value, quote, src.doc) ??
+    wordingProblem(e.key, quote);
   return bad ? fail(bad) : out;
 }
 
@@ -187,9 +202,10 @@ export function reconcile(claude: Entry[], codex: Entry[], src: Source, dropped:
       else out.push(draft(t.status, t.reason, "code+models"));
     }
   }
-  // 公司层面的可转债、增发招股书不是项目融资：全文没提 Tydal、挪威或项目融资的可转债，不拿它的条款算项目融资利率。
-  const convertible = /\bconvertible\b/i.test(src.doc.flat) && !/\b(tydal|norway|norwegian|project financing)\b/i.test(src.doc.flat);
-  for (const d of out) if (convertible && isFinancingKey(d.key) && d.status === "confirmed") Object.assign(d, { status: "void", reason: "not-project-financing", value: null, quote: null });
+  // 证据不足：放不下、没送读的段落里提到的键，已确认的"没有"降为待核实（没读到的部分可能正好有）；"有"是引文直接支持的，保留。
+  for (const d of out) {
+    if (dropped.has(d.key) && d.status === "confirmed" && d.unit === "bool" && d.value === "false") Object.assign(d, { status: "pending", reason: "text-too-long", value: null, quote: null, method: "models" });
+  }
   offeringRule(out);
   for (const key of VETO_KEYS) {
     if (dropped.has(key) && !out.some((d) => d.key === key)) out.push(unreadDraft(key, src, "text-too-long"));
@@ -197,10 +213,15 @@ export function reconcile(claude: Entry[], codex: Entry[], src: Source, dropped:
   return out;
 }
 
-/** 大额低价增发（plan 2.3）：公告了公开增发或可转债，或一季随市增发净筹超过 1 亿美元，就是"有"，不管模型另外怎么说。 */
+/**
+ * 大额低价增发（plan 2.3、2.4 R4）：公告了公开增发或可转债，或一季随市增发净筹超过 1 亿美元，就是"有"，不管模型另外怎么说。
+ * R3 的"其他增发"（other_offering）另记，它只在自己已确认的引文写明公开增发或可转债时才算这一类；普通股私募不算。
+ */
 const LARGE_ATM_USD = "100000000";
 function offeringRule(drafts: FactDraft[]): void {
-  const proof = drafts.find((d) => d.status === "confirmed" && ((d.key === "other_offering" && d.value === "true") || (d.key === "atm_quarter_net_usd" && new Decimal(d.value ?? 0).gt(LARGE_ATM_USD))));
+  const proof = drafts.find(
+    (d) => d.status === "confirmed" && ((d.key === "other_offering" && d.value === "true" && LARGE_OFFERING.test(d.quote ?? "")) || (d.key === "atm_quarter_net_usd" && new Decimal(d.value ?? 0).gt(LARGE_ATM_USD))),
+  );
   const unsure = drafts.find((d) => d.status !== "confirmed" && (d.key === "other_offering" || d.key === "atm_quarter_net_usd"));
   const source = proof ?? unsure;
   if (!source) return;

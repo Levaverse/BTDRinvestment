@@ -10,6 +10,7 @@ import type { JobContext, JsonValue } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 import { isDue } from "./extract";
 import { jobs } from "./jobs";
+import { persist } from "./store";
 
 // facts.extract 在 PGlite 上照锁定验收的场景跑（e2e/fixtures/scenarios/facts-*.json），两家模型都是 Mock。
 let db: TestDb;
@@ -255,5 +256,127 @@ describe("facts.extract", () => {
     expect((await play(s, "trading-full-chain", { step: "extract" })).reports[0]?.status).toBe("ok");
     const list = await facts(s);
     for (const [key, value] of [["phase1_delivered", "true"], ["financing_effective_rate_pct", "8.20"], ["large_low_offering", "false"]] as const) expect(confirmed(list, key, a).map((f) => f.value), key).toEqual([value]);
+  });
+});
+
+// 返修 r1：每一类确认路径在 PGlite 上经 facts.extract 跑一遍（两家都是 Mock，各自返回同样的输出，证明"两家一致"也越不过核对）。
+describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
+  type Field = { key: string; value: string | null; unit: null; period: string | null; asOf: string | null; quote: string };
+  type Doc = { accession: string; html: string; fields: Field[]; match?: string };
+  const field = (key: string, value: string, quote: string, period: string | null = null): Field => ({ key, value, unit: null, period, asOf: null, quote });
+  const p = (...lines: string[]) => `<html><body>${lines.map((l) => `<p>${l}.</p>`).join("")}</body></html>`;
+  const answer = (d: Doc) => JSON.stringify({ fields: d.fields });
+  const claudeOf = (docs: Doc[]) => ({ "POST /v1/messages": docs.map((d) => ({ ...(d.match ? { match: d.match } : {}), body: { stop_reason: "end_turn", content: [{ type: "text", text: answer(d) }], usage: { input_tokens: 4000, output_tokens: 300 } } })) });
+  const codexOf = (docs: Doc[]) => docs.map((d) => ({ ...(d.match ? { match: d.match } : {}), exitCode: 0, events: [{ type: "thread.started" }, { type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }], lastMessage: answer(d) }));
+
+  /** 预置几份读全的披露，两家 Mock 对每一份都回同一份输出，跑一轮 facts.extract。 */
+  async function extract(scope: string, docs: Doc[]) {
+    await db.as("test_migrator", (q) => insertSeed(q, scope, {
+      disclosures: docs.map((d) => ({ accession: d.accession, form: "6-K", filed_at: "2027-02-02T21:05:00.000Z", source_hash: "c".repeat(64), complete: true })),
+      disclosure_documents: docs.map((d) => ({ accession: d.accession, name: "x.htm", body: d.html, complete: true })),
+    }));
+    const r = await play(scope, "trading-full-chain", { step: "extract", mocks: (m) => ({ ...m, claude: claudeOf(docs), codex: codexOf(docs) }) as MockSpec });
+    expect(r.reports[0]?.status).toBe("ok");
+    return facts(scope);
+  }
+  const state = (list: Row[], key: string, accession: string) => pick(list, key, accession).map((f) => [f.status, f.reason, f.value]);
+
+  it("F1 肯否与期次：没交付、计划交付、另一期，两家都说 true 也不确认，先锋仓拿不到交付", async () => {
+    const lines = {
+      "0001899123-27-000401": "Phase 1 of the Tydal project has not been delivered",
+      "0001899123-27-000402": "Phase 1 of the Tydal project is expected to be delivered on March 1, 2027",
+      "0001899123-27-000403": "Phase 2 of the Tydal project has been delivered and accepted",
+      "0001899123-27-000404": "Phase 1 of the Tydal project has been delivered and accepted on February 1, 2027",
+    };
+    const docs = Object.entries(lines).map(([accession, line]) => ({ accession, html: p(line), match: line, fields: [field("phase1_delivered", "true", line)] }));
+    const list = await extract("e2e-facts-r1-polarity", docs);
+    expect(state(list, "phase1_delivered", "0001899123-27-000401")).toEqual([["void", "negated", null]]);
+    expect(state(list, "phase1_delivered", "0001899123-27-000402")).toEqual([["void", "not-yet", null]]);
+    expect(state(list, "phase1_delivered", "0001899123-27-000403")).toEqual([["void", "phase-mismatch", null]]);
+    expect(state(list, "phase1_delivered", "0001899123-27-000404")).toEqual([["confirmed", null, "true"]]);
+  });
+
+  it("F2 有符号金额：经营现金净流出按正数说的作废，现金流转正不成立；按负数说的确认", async () => {
+    const paren = "Operating cash flow was (US$5 million) for three months ended December 31, 2026";
+    const used = "Net cash used in operating activities for the three months ended December 31, 2026 was US$5.00 million";
+    const list = await extract("e2e-facts-r1-sign", [
+      { accession: "0001899123-27-000411", html: p(paren), match: "(US$5 million)", fields: [field("operating_cash_flow_usd", "5000000", paren, "2026-Q4")] },
+      { accession: "0001899123-27-000412", html: p(used), match: "Net cash used", fields: [field("operating_cash_flow_usd", "-5000000", used, "2026-Q4")] },
+    ]);
+    expect(state(list, "operating_cash_flow_usd", "0001899123-27-000411")).toEqual([["void", "sign-mismatch", null]]);
+    expect(confirmed(list, "cash_positive_or_runway", "0001899123-27-000411")).toEqual([]);
+    expect(state(list, "operating_cash_flow_usd", "0001899123-27-000412")).toEqual([["confirmed", null, "-5000000"]]);
+    expect(confirmed(list, "cash_positive_or_runway", "0001899123-27-000412").filter((f) => f.value === "true")).toEqual([]);
+  });
+
+  it("F3 证据不足：长披露里有增发段落没送读，'没有增发'降为待核实；有引文的交付照样确认", async () => {
+    const none = "No public offering was announced in the quarter";
+    const delivered = "Phase 1 of the Tydal project has been delivered and accepted on February 1, 2027";
+    const filler = Array.from({ length: 400 }, (_, i) => `Risk ${i}: a future public offering of our shares or a delay at the Tydal site could hurt existing holders`);
+    const a = "0001899123-27-000421";
+    const list = await extract("e2e-facts-r1-dropped", [{ accession: a, html: p(delivered, none, ...filler), fields: [field("large_low_offering", "false", none), field("phase1_delivered", "true", delivered)] }]);
+    expect(state(list, "large_low_offering", a)).toEqual([["pending", "text-too-long", null]]);
+    expect(state(list, "phase1_delivered", a)).toEqual([["confirmed", null, "true"]]);
+  });
+
+  it("F4 主体与债项：公司可转债的票面不算项目融资，算不出项目实际利率；写明 Tydal 项目融资的才算", async () => {
+    const corp = "Corporate convertible notes bear interest at 5.00% per annum, payable semi-annually";
+    const tydal = "The Tydal project financing bears interest at 6.00% per annum, payable semi-annually";
+    const list = await extract("e2e-facts-r1-subject", [
+      { accession: "0001899123-27-000431", html: p(corp, "Tydal began operations"), match: "Corporate convertible", fields: [field("financing_coupon_pct", "5.00", corp)] },
+      { accession: "0001899123-27-000432", html: p(tydal, "We also issued convertible notes"), match: "Tydal project financing bears", fields: [field("financing_coupon_pct", "6.00", tydal)] },
+    ]);
+    expect(state(list, "financing_coupon_pct", "0001899123-27-000431")).toEqual([["void", "not-project-financing", null]]);
+    expect(confirmed(list, "financing_effective_rate_pct", "0001899123-27-000431")).toEqual([]);
+    expect(confirmed(list, "financing_effective_rate_pct", "0001899123-27-000432").map((f) => f.value)).toEqual(["7.00"]);
+  });
+
+  it("F5 分类口径：普通股私募记作其他增发，不升级成大额低价增发；公开增发才升级", async () => {
+    const placement = "The company announced a private placement of ordinary shares";
+    const pub = "The company announced an underwritten public offering of ordinary shares";
+    const list = await extract("e2e-facts-r1-offering", [
+      { accession: "0001899123-27-000441", html: p(placement), match: "private placement", fields: [field("other_offering", "true", placement)] },
+      { accession: "0001899123-27-000442", html: p(pub), match: "underwritten public", fields: [field("other_offering", "true", pub)] },
+    ]);
+    expect(state(list, "other_offering", "0001899123-27-000441")).toEqual([["confirmed", null, "true"]]);
+    expect(pick(list, "large_low_offering", "0001899123-27-000441")).toEqual([]);
+    expect(state(list, "large_low_offering", "0001899123-27-000442")).toEqual([["confirmed", null, "true"]]);
+  });
+
+  it("F6 重算一致性：较新披露重算后不再用到的一年前股数，挂在较早披露上的那一行也作废", async () => {
+    const s = "e2e-facts-r1-stale";
+    await play(s, "facts-sample-report");
+    expect(confirmed(await facts(s), "shares_outstanding_prior_year", A4)).toHaveLength(1);
+    const [{ source_hash: hash }] = (await rows(s, "disclosures")).filter((d) => d.accession === A3) as [{ source_hash: string }];
+    const now = new Date("2026-11-21T17:00:00Z");
+    const ctx = { scope: s, now, clock: fixedClock(now.toISOString()), rules: loadRules(), db: (fn: Parameters<TestDb["as"]>[1], o?: { readOnly?: boolean }) => db.as("test_worker", fn, { viewer: "system", ...o }) } as unknown as JobContext;
+    await persist(ctx, { accession: A3, sourceHash: hash, drafts: [] });
+    const list = await facts(s);
+    expect(state(list, "shares_outstanding_prior_year", A4)).toEqual([["void", "input-gone", null]]);
+    expect(confirmed(list, "share_growth_yoy_pct")).toEqual([]);
+    expect(list.filter((f) => f.status === "confirmed" && f.accession === A3)).toEqual([]);
+  });
+
+  it("F7 复用：Codex 第 3 次才读成、Claude 限频；下一轮复用 Codex 的输出，不当作用满，Claude 读成后确认；原文换版不复用", async () => {
+    const s = "e2e-facts-r1-reuse";
+    const fail = { match: "230,000,000", exitCode: 1, events: [], lastMessage: null };
+    const first = await play(s, "facts-injection", { mocks: (m) => ({ ...m, codex: [fail, fail, ...(m.codex ?? [])], claude: { "POST /v1/messages": [{ http: 429, body: { type: "error", error: { type: "rate_limit_error", message: "slow" } } }] } }) as MockSpec });
+    expect(first.reports[0]).toMatchObject({ status: "deferred", reason: "rate-limited" });
+    const codexCalls = async () => (await rows(s, "model_calls")).filter((c) => c.provider === "codex").map((c) => c.status);
+    expect(await codexCalls()).toEqual(["failed", "failed", "ok"]);
+    const second = await play(s, "facts-injection", { attempt: 2 });
+    expect(second.reports[0]?.status).toBe("ok");
+    expect(second.log.codex).toEqual([]);
+    expect(second.log.requests).toHaveLength(1);
+    expect(await codexCalls()).toEqual(["failed", "failed", "ok"]);
+    expect(pick(await facts(s), "current_assets_usd").map((f) => f.status)).toEqual(["confirmed"]);
+    expect(confirmed(await facts(s), "current_ratio")).toHaveLength(1);
+    // 原文换了一版：旧版的输出不复用；Codex 这份披露的 3 次已用满，按没读成记待核实，不拿旧输出确认。
+    await sql("update disclosures set source_hash = repeat('f', 64) where scope = $1 and accession = $2", [s, A3]);
+    await sql("update disclosure_documents set sha256 = repeat('f', 64) where scope = $1 and accession = $2", [s, A3]);
+    const third = await play(s, "facts-injection", { attempt: 3 });
+    expect(third.log.codex).toEqual([]);
+    expect(pick(await facts(s), "current_assets_usd").map((f) => [f.status, f.reason])).toEqual([["pending", "unread"]]);
+    expect(confirmed(await facts(s), "current_ratio")).toEqual([]);
   });
 });

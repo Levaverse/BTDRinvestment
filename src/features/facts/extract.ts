@@ -12,6 +12,7 @@ import { joinDocuments, parseDocument } from "./text";
 
 // facts.extract（plan 1.4、4.3，W-06、W-07、W-17）：对读全、还没取过数的披露，新的在前：
 //   1. 两家模型各读一次（先 Codex 后 Claude：Codex 不按量计费，它读不成就不花 Claude 的额度）；
+//      一家读成、另一家这一轮没读成的，读成的输出按原文哈希留在 model_calls，下一轮复用，不重花次数；
 //   2. 核对引用、数值、期间、表格加总，两家一致才确认；3. 按 plan 2.3 算出规则要的事实；
 //   4. 事实和取数凭据一起提交；5. 超过 48 小时没解决的通知发起人一次。
 const SCAN_TIMES = ["08:00", "12:00", "16:30", "20:00"];
@@ -86,7 +87,7 @@ async function extractOne(ctx: JobContext, d: Todo, counts: { read: number; unre
   const prompt = buildPrompt(doc);
   const outputs = [];
   for (const provider of ["codex", "claude"] as const) {
-    const r = await readWith(ctx, provider, d.accession, prompt);
+    const r = await readWith(ctx, provider, d.accession, d.sourceHash, prompt);
     if (r.kind === "ok") {
       outputs.push(r.output.fields);
       continue;

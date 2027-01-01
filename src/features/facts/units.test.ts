@@ -58,7 +58,7 @@ describe("引用与数值", () => {
     expect(checkEntry(entry("operating_cash_flow_usd", "5000000", nine, { period: "2026-Q3" }), s)?.bad).toBe("not-quarterly");
     expect(checkEntry(entry("operating_cash_flow_usd", "5000000", three, { period: "2026-Q3" }), s)?.bad).toBeNull();
     expect(checkEntry(entry("operating_cash_flow_usd", "5000000", three, { period: "2026-Q2" }), s)?.bad).toBe("period-mismatch");
-    expect(checkEntry(entry("operating_cash_flow_usd", "-5000000", three, { period: "2026-Q3" }), s)?.bad).toBe("value-not-in-quote");
+    expect(checkEntry(entry("operating_cash_flow_usd", "-5000000", three, { period: "2026-Q3" }), s)?.bad).toBe("sign-mismatch");
     expect(checkEntry(entry("shares_outstanding", "230000000", shares, Q3), s)?.bad).toBe("quote-no-date");
     expect(checkEntry(entry("shares_outstanding", "230000000", `As of December 31, 2026, ${shares}`, { asOf: "2026-12-31" }), s)?.bad).toBe("future-date");
   });
@@ -67,7 +67,7 @@ describe("引用与数值", () => {
     const a = "Phase 1 of the Tydal project is substantially complete and expected to be delivered in January";
     const b = "The loan bears interest at SOFR plus 3.50% per annum";
     const s = src(`<p>${a}.</p><p>${b}.</p>`);
-    expect(checkEntry(entry("phase1_delivered", "true", a), s)?.bad).toBe("not-explicit");
+    expect(checkEntry(entry("phase1_delivered", "true", a), s)?.bad).toBe("not-yet");
     expect(checkEntry(entry("financing_coupon_pct", "3.50", b), s)?.bad).toBe("floating-rate");
   });
 
@@ -126,7 +126,10 @@ describe("提示词", () => {
     const long = parseDocument(risk);
     const q = buildPrompt(long);
     expect(bound(q)).toBeLessThanOrEqual(CLAUDE_MAX_PROMPT_TOKENS);
-    expect(reconcile([], [], { doc: long, filedOn: "2026-11-20" }, q.dropped)).toMatchObject([{ key: "large_low_offering", status: "pending", reason: "text-too-long" }]);
+    expect(reconcile([], [], { doc: long, filedOn: "2026-11-20" }, q.dropped)).toMatchObject([
+      { key: "large_low_offering", status: "pending", reason: "text-too-long" },
+      { key: "other_offering", status: "pending", reason: "text-too-long" },
+    ]);
   });
 });
 
@@ -209,5 +212,99 @@ describe("推算（plan 2.3）", () => {
     expect(run(share("p", "2025-08-30", "97000000"))).toEqual([["p", "2025-08-30", "97000000"]]);
     const growth = derive([share("d", "2026-09-30", "115000001"), share("p", "2025-09-30", "100000000")], [...filings, ...old], limits).find((x) => x.key === "share_growth_yoy_pct");
     expect(growth?.value).toBe("15.0001");
+  });
+});
+
+// 返修 r1：确认一条事实时的统一核对（主体、期次、肯否、有符号金额、证据不足、增发分类）。前五条是审查回执 F1–F5 的复现。
+describe("确认事实的统一核对", () => {
+  const doc = (flat: string): Source => ({ doc: { flat, blocks: [], tables: [] }, filedOn: "2026-11-20" });
+  const one = (key: Entry["key"], value: string, quote: string, more: Partial<Entry> = {}) => [entry(key, value, quote, more)];
+  const confirmedOf = (out: ReturnType<typeof reconcile>, key: string) => out.filter((d) => d.key === key && d.status === "confirmed");
+
+  it("F1 肯否与期次：没交付、计划交付、说的是另一期，两家都说 true 也不确认", () => {
+    const cases: Array<[string, string]> = [
+      ["Phase 1 of the Tydal project has not been delivered", "negated"],
+      ["Phase 1 of the Tydal project hasn't been delivered", "negated"],
+      ["Phase 1 of the Tydal project will be delivered on March 1, 2027", "not-yet"],
+      ["Phase 2 of the Tydal project has been delivered", "phase-mismatch"],
+      ["Phase 1 of the project has been delivered", "subject-unclear"],
+    ];
+    for (const [quote, reason] of cases) {
+      const f = one("phase1_delivered", "true", quote);
+      const out = reconcile(f, f, doc(quote));
+      expect(confirmedOf(out, "phase1_delivered"), quote).toEqual([]);
+      expect(out[0]?.reason, quote).toBe(reason);
+    }
+    // 五月的日期不是"may"；明确写了没交付的 false 可以确认。
+    const ok = "Phase 1 of the Tydal project has been delivered and accepted on May 1, 2027";
+    expect(confirmedOf(reconcile(one("phase1_delivered", "true", ok), one("phase1_delivered", "true", ok), doc(ok)), "phase1_delivered")).toHaveLength(1);
+    const no = "Phase 1 of the Tydal project has not been delivered";
+    expect(confirmedOf(reconcile(one("phase1_delivered", "false", no), one("phase1_delivered", "false", no), doc(no)), "phase1_delivered").map((d) => d.value)).toEqual(["false"]);
+  });
+
+  it("F2 有符号金额：括号、净流出、used in 都是负数，按正数说的不确认；流入流出两种字眼都有的说不清方向", () => {
+    const paren = "Operating cash flow was (US$5 million) for three months ended September 30, 2026";
+    const f = one("operating_cash_flow_usd", "5000000", paren, { period: "2026-Q3" });
+    expect(confirmedOf(reconcile(f, f, doc(paren)), "operating_cash_flow_usd")).toEqual([]);
+    expect(checkEntry(f[0] as Entry, doc(paren))?.bad).toBe("sign-mismatch");
+    expect(checkEntry({ ...(f[0] as Entry), value: "-5000000" }, doc(paren))?.bad).toBeNull();
+    const out = "Net cash outflows from operating activities for the three months ended September 30, 2026 were US$5.00 million";
+    expect(checkEntry(entry("operating_cash_flow_usd", "5000000", out, { period: "2026-Q3" }), doc(out))?.bad).toBe("sign-mismatch");
+    expect(checkEntry(entry("operating_cash_flow_usd", "-5000000", out, { period: "2026-Q3" }), doc(out))?.bad).toBeNull();
+    const both = "For the three months ended September 30, 2026, net cash provided by operating activities was US$5.00 million versus net cash used in investing of US$9.00 million";
+    expect(checkEntry(entry("operating_cash_flow_usd", "-5000000", both, { period: "2026-Q3" }), doc(both))?.bad).toBe("sign-mismatch");
+    const loss = "Gross loss for the three months ended September 30, 2026 was US$3.00 million";
+    expect(checkEntry(entry("gross_profit_usd", "3000000", loss, { period: "2026-Q3" }), doc(loss))?.bad).toBe("sign-mismatch");
+    expect(checkEntry(entry("gross_profit_usd", "-3000000", loss, { period: "2026-Q3" }), doc(loss))?.bad).toBeNull();
+    // 只比大小的（资本开支）不看符号；只认写出来的符号的（流动资产）不看字眼。
+    const capex = "Purchases of property and equipment for the three months ended September 30, 2026 were (US$7.00 million)";
+    expect(checkEntry(entry("capex_usd", "7000000", capex, { period: "2026-Q3" }), doc(capex))?.bad).toBeNull();
+    const assets = "As of September 30, 2026, total current assets were (US$1.00 million)";
+    expect(checkEntry(entry("current_assets_usd", "1000000", assets, { asOf: "2026-09-30" }), doc(assets))?.bad).toBe("sign-mismatch");
+    // 预期、指引不是实际数。
+    const guide = "Revenue for the three months ended December 31, 2026 is expected to be US$100.00 million";
+    expect(checkEntry(entry("revenue_usd", "100000000", guide, { period: "2026-Q4" }), { ...doc(guide), filedOn: "2027-02-20" })?.bad).toBe("not-actual");
+  });
+
+  it("F3 证据不足：相关段落没送读时，已确认的 false 降为待核实，有引文支持的 true 保留", () => {
+    const none = "No offering was announced";
+    const f = one("large_low_offering", "false", none);
+    const out = reconcile(f, f, doc(none), new Set([f[0]?.key ?? "large_low_offering"]));
+    expect(out.some((x) => x.status === "confirmed" && x.value === "false")).toBe(false);
+    expect(out.find((x) => x.key === "large_low_offering")).toMatchObject({ status: "pending", reason: "text-too-long", value: null });
+    const yes = "Phase 1 of the Tydal project has been delivered and accepted";
+    const d = one("phase1_delivered", "true", yes);
+    expect(confirmedOf(reconcile(d, d, doc(yes), new Set(["phase1_delivered"])), "phase1_delivered").map((x) => x.value)).toEqual(["true"]);
+    // 没送读、两家都没下结论的否决键：待核实，不当作"没有"。
+    expect(reconcile([], [], doc(yes), new Set(["atm_new_or_expanded"])).map((x) => [x.key, x.status])).toEqual([["atm_new_or_expanded", "pending"]]);
+  });
+
+  it("F4 主体与债项：公司可转债的票面不算项目融资利率，别处提到 Tydal 也不行；说不清是哪一笔债的不算", () => {
+    const quote = "Corporate convertible notes bear interest at 5.00% per annum";
+    const f = one("financing_coupon_pct", "5", quote);
+    const out = reconcile(f, f, doc(`${quote}. Tydal began operations.`));
+    expect(confirmedOf(out, "financing_coupon_pct")).toEqual([]);
+    expect(out[0]?.reason).toBe("not-project-financing");
+    const vague = "The notes bear interest at 5.00% per annum";
+    const g = one("financing_coupon_pct", "5", vague);
+    expect(reconcile(g, g, doc(`${vague}. We also issued convertible notes. Tydal began operations.`))[0]).toMatchObject({ status: "void", reason: "debt-unclear" });
+    const tydal = "The Tydal project financing bears interest at 6.00% per annum";
+    const h = one("financing_coupon_pct", "6", tydal);
+    expect(confirmedOf(reconcile(h, h, doc(`${tydal}. We also issued convertible notes.`)), "financing_coupon_pct")).toHaveLength(1);
+    const rent = "Rental income of US$2.00 million was recognised for the three months ended September 30, 2026";
+    expect(checkEntry(entry("tydal_rent_income_usd", "2000000", rent, { period: "2026-Q3" }), doc(rent))?.bad).toBe("subject-unclear");
+  });
+
+  it("F5 分类口径：普通股私募是其他增发，不升级成大额低价增发；公开增发才是", () => {
+    const quote = "The company announced a private placement of shares";
+    const f = one("other_offering", "true", quote);
+    const out = reconcile(f, f, doc(quote));
+    expect(out.some((x) => x.key === "large_low_offering" && x.status === "confirmed" && x.value === "true")).toBe(false);
+    expect(confirmedOf(out, "other_offering").map((x) => x.value)).toEqual(["true"]);
+    const both = [...f, ...one("large_low_offering", "true", quote)];
+    expect(reconcile(both, both, doc(quote)).find((x) => x.key === "large_low_offering")).toMatchObject({ status: "void", reason: "not-explicit" });
+    const pub = "The company announced an underwritten public offering of ordinary shares";
+    const p = one("other_offering", "true", pub);
+    expect(confirmedOf(reconcile(p, p, doc(pub)), "large_low_offering")).toMatchObject([{ value: "true", method: "code" }]);
   });
 });

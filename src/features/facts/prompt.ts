@@ -27,6 +27,7 @@ export const SYSTEM = [
   "period: calendar quarter like 2026-Q3 (three-month figures only, never six, nine or twelve months). asOf: YYYY-MM-DD for balances and share counts, else null.",
   "quote: copied character for character from the text, one contiguous passage under 200 characters, containing the value AND its own date or row name. A quote with only a number and unit is invalid. For table rows copy the whole row.",
   "financing_* keys: only the project financing of the Tydal (Norway) site, not corporate convertible notes.",
+  "The quote must itself name what it is about: Tydal keys name Tydal or Norway (and the phase for phase keys), financing_* quotes name the project financing, ATM keys name the at-the-market program. Keep parentheses and minus signs of negative amounts. Plans, expectations and negated statements are not facts.",
   "Keys:",
   ...MODEL_KEY_LIST.map((k) => `- ${k}: ${MODEL_KEYS[k].ask}`),
 ].join("\n");

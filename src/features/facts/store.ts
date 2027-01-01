@@ -7,19 +7,22 @@ import { enqueueAt } from "@/lib/notify/outbox";
 import type { JobContext } from "@/lib/runner/types";
 import { JOB } from "./calls";
 import { derive, type Filing, type StoredFact } from "./derive";
-import type { FactDraft } from "./keys";
+import { DERIVED_UNITS, type FactDraft } from "./keys";
 
 // 事实的读写：一份披露的原始事实、由它们算出的事实和取数凭据（W-07）在同一个事务里提交。
 export const OVERDUE_HOURS = 48;
 
-type Row = { fact_key: string; period: string; accession: string; value: string | null; unit: string | null; as_of: unknown; quote: string | null; method: string; status: string; reason: string | null };
+type Row = { fact_key: string; period: string; accession: string; value: string | null; unit: string | null; as_of: unknown; quote: string | null; method: string; status: string; reason: string | null; produced_by: string };
 const idOf = (f: { accession: string; key: string; period: string }) => `${f.accession}|${f.key}|${f.period}`;
 const contentOf = (f: StoredFact) => JSON.stringify([f.value, f.unit, f.asOf, f.quote, f.method, f.status, f.reason]);
 
-async function loadFacts(db: Queryable, scope: string): Promise<StoredFact[]> {
-  const rows = (await db.query<Row>("select fact_key, period, accession, value, unit, as_of::text as as_of, quote, method, status, reason from facts where scope = $1", [scope])).rows;
-  return rows.map((r) => ({ key: r.fact_key, period: r.period, accession: r.accession, value: r.value, unit: r.unit as StoredFact["unit"], asOf: day(r.as_of), quote: r.quote, method: r.method, status: r.status as StoredFact["status"], reason: r.reason }));
+/** 全部事实，另带每一行是谁写的（按 idOf）。 */
+async function loadFacts(db: Queryable, scope: string): Promise<{ facts: StoredFact[]; writer: Map<string, string> }> {
+  const rows = (await db.query<Row>("select fact_key, period, accession, value, unit, as_of::text as as_of, quote, method, status, reason, produced_by from facts where scope = $1", [scope])).rows;
+  const facts = rows.map((r): StoredFact => ({ key: r.fact_key, period: r.period, accession: r.accession, value: r.value, unit: r.unit as StoredFact["unit"], asOf: day(r.as_of), quote: r.quote, method: r.method, status: r.status as StoredFact["status"], reason: r.reason }));
+  return { facts, writer: new Map(rows.map((r) => [idOf({ accession: r.accession, key: r.fact_key, period: r.period }), r.produced_by])) };
 }
+const isDerived = (key: string): boolean => key in DERIVED_UNITS;
 
 async function upsert(db: Queryable, ctx: JobContext, f: StoredFact): Promise<void> {
   // 一直没解决的（待核实 → 待核实）保留首次出现的时刻，48 小时从那时算；别的变化重新计时。
@@ -41,7 +44,7 @@ export async function persist(ctx: JobContext, extracted: Extracted | null): Pro
   await ctx.db(async (db) => {
     // 两轮取数同时写时排队，推算值不会用到对方写了一半的输入。
     await db.query("select pg_advisory_xact_lock(hashtextextended('facts:write:' || $1, 0))", [ctx.scope]);
-    const stored = await loadFacts(db, ctx.scope);
+    const { facts: stored, writer } = await loadFacts(db, ctx.scope);
     const before = new Map(stored.map((f) => [idOf(f), f]));
     const fresh = (extracted?.drafts ?? []).map((d): StoredFact => ({ ...d, accession: extracted?.accession ?? "" }));
     const inputs = [...stored.filter((f) => f.accession !== extracted?.accession), ...fresh];
@@ -52,9 +55,15 @@ export async function persist(ctx: JobContext, extracted: Extracted | null): Pro
       const old = before.get(idOf(f));
       if (!old || contentOf(old) !== contentOf(f)) await upsert(db, ctx, f);
     }
+    // 同一个事务里核对本任务维护的全部推算行（不只这一份披露的）：这次没再算出来的，说明输入变了、失去了依据，作废，
+    // W-07 不再把旧值送出去。重读后不再出现的原始事实同样作废。场景预置的行（produced_by = fixture）不动。
+    for (const f of stored) {
+      if (f.status === "void" || next.has(idOf(f))) continue;
+      const reread = extracted !== null && f.accession === extracted.accession;
+      const stale = isDerived(f.key) && writer.get(idOf(f)) === JOB;
+      if (reread || stale) await upsert(db, ctx, { ...f, value: null, quote: null, status: "void", reason: reread && !stale ? "not-found-on-reread" : "input-gone" });
+    }
     if (!extracted) return;
-    // 重读后不再出现的旧记录作废，不留着旧结论。
-    for (const f of stored) if (f.accession === extracted.accession && f.status !== "void" && !next.has(idOf(f))) await upsert(db, ctx, { ...f, value: null, quote: null, status: "void", reason: "not-found-on-reread" });
     const saved = await recordCompletion(db, { scope: ctx.scope, stage: "extract", accession: extracted.accession, sourceHash: extracted.sourceHash, done: true, at: ctx.now, producedBy: JOB });
     // 读的那一版原文已经不是现在这一版：整个事务回滚，下一轮按新原文重读。
     if (!saved.recorded) throw new Error(`completion-${saved.reason}`);
