@@ -85,10 +85,15 @@ export const MISMATCH_TEXT: Record<string, string> = {
   unreadable: "金额或时间读不出",
 };
 
+// 补付单只记差额：原单上另有已到账而没核销的款时，照补付单金额再转就付了两次（C25）。放在这张单的任何付款步骤之前。
+const TOPUP_FIRST =
+  "这是补付单。转账前先核对原单、已有的补付单和还没厘清的转账（包括补付单生成之前就已到账的款）：这些款要先人工对账，不能当作这张补付单的凭证。" +
+  "确认仍然欠这个差额才按下面操作；查到的到账不止一笔、或还有没厘清的，暂停转账。";
 const CHECK_FIRST = "请先在区块浏览器逐笔核对可能付给这张单的转账：收款地址、链、USDC 合约、实到金额和转账时间。";
 // 金额不符（未核销）和上次凭证没通过的单共用这一条（C24）。
 const PAY_RULE =
-  "查到付给这张单的转账（包括只到账一部分的），就提交实际到账那一笔的交易编号；少付的等后台按实到金额核销、生成补付单，再按补付单付差额。" +
+  "如果查到给这张单的到账不止一笔，或还有没厘清的款项：先逐笔人工核对清楚，暂停转账，也不要任选一笔提交后就照补付单付款。" +
+  "只有一笔实到、其余都已核清的：查到付给这张单的转账（包括只到账一部分的），就提交实际到账那一笔的交易编号；少付的等后台按实到金额核销、生成补付单，再按补付单付差额（付之前先核对原单的到账记录）。" +
   "还有转账或金额没查清的，查清之前不要再转。只有确认此前每一笔可能付给这张单的转账都没有给这张单付到任何金额，才按当前付款单的金额补转，再填补转的交易编号。";
 
 export type PayoutState =
@@ -112,9 +117,9 @@ export type PayoutAction = "mark-paid" | "readdress" | "settle";
 /** pay：只有这一栏能付款；hold：现在不要付款（冻结、核对中）；history：已有结果。 */
 export type PayoutGroup = "pay" | "hold" | "history";
 
-export type ProofAttempt = Pick<CommandRecord, "kind" | "target" | "payload" | "verifyStatus" | "execStatus" | "reason">;
+export type ProofAttempt = Pick<CommandRecord, "id" | "kind" | "target" | "payload" | "verifyStatus" | "execStatus" | "reason">;
 export type PayoutFacts = {
-  payout: Pick<Payout, "id" | "status" | "mismatchReason" | "txHash" | "voidReason">;
+  payout: Pick<Payout, "id" | "status" | "mismatchReason" | "txHash" | "voidReason"> & { kind?: Payout["kind"] };
   /** 最近一次提交的付款凭证。 */
   last: ProofAttempt | null;
   /** 最近一次链上核对完的凭证（已核验、执行结果是 done）。执行失败的可能在查链之前就被拒，不算（审查 r6 F2）。 */
@@ -145,8 +150,14 @@ function proofLines(f: PayoutFacts): string {
   const lastTx = txOf(f.last);
   const checked = checkedTx ? `最近完成链上核对的凭证交易编号是 ${checkedTx}。` : "没有记录能确认链上核对的是哪一个交易编号：请把付这张单的每一笔转账在区块浏览器核对一遍。";
   const last = f.last;
-  if (!last || !lastTx || lastTx === checkedTx || reached(last)) return checked;
+  // 按指令认是不是同一次提交：同一个交易编号重交而没成的，两次的状态都要看得到（C25）。
+  if (!last || !lastTx || last.id === f.checked?.id || reached(last)) return checked;
   const why = last.verifyStatus !== "verified" ? `（${verifyGuide(last).text}）` : "";
+  if (lastTx === checkedTx) {
+    return checked + (neverChecked(last)
+      ? `之后用同一个交易编号又提交过一次${why || `（${last.reason ?? "没有记下原因"}）`}，这一次没有进入链上核对。`
+      : `之后用同一个交易编号又提交过一次，执行失败（${last.reason ?? "没有记下原因"}），无法确认这一次是否查过链。`);
+  }
   const newer = neverChecked(last)
     ? `最近一次提交的交易编号 ${lastTx}${why}没有进入链上核对，也要在区块浏览器核对这一笔。`
     : `最近一次提交的交易编号 ${lastTx} 执行失败（${last.reason ?? "没有记下原因"}），没有记录能确认它经过链上核对，先在区块浏览器核对这一笔。`;
@@ -162,7 +173,7 @@ const PLAIN_TX = "交易编号";
 export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
   payable: {
     label: "待付", detail: () => null, alert: false, group: "pay", addressLabel: PAYEE, txLabel: PLAIN_TX, actions: ["mark-paid"],
-    next: () => "还没转的：先在币安把收款地址加进提现白名单，按付款单提现转账，再回到这里填交易编号、输动态码提交付款凭证。已经转出的不要再转，直接填那一笔的交易编号。",
+    next: () => "还没转的：先在币安把收款地址加进提现白名单，按付款单提现转账，再回到这里填交易编号、输动态码提交付款凭证。已经转出的不要再转，直接填那一笔的交易编号；转过不止一笔的，先逐笔人工核对清楚，不要任选一笔提交后就照补付单付款。",
     forbid: [],
   },
   "payable-retry": {
@@ -210,7 +221,7 @@ export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
   },
   short: {
     label: text("payouts.mismatch"), detail: () => MISMATCH_TEXT.short ?? null, alert: false, group: "history", addressLabel: PAYEE, txLabel: APPLIED_TX, actions: [],
-    next: () => "这笔转账已按实到金额核销，差额另生成了一张补付单：到待付款单里处理补付单，这张不要再转。",
+    next: () => "这笔转账已按实到金额核销，差额另生成了一张补付单：先核对这张原单的到账记录（有没有别的款已经到了），确认仍欠再到待付款单里处理补付单；这张不要再转。",
     forbid: ["pay-steps"],
   },
   superseded: {
@@ -282,7 +293,9 @@ export function payoutState(p: PayoutFacts["payout"], ctx: PayoutContext): { sta
 export function payoutGuide(p: PayoutFacts["payout"], ctx: PayoutContext): PayoutGuide {
   const { state, facts } = payoutState(p, ctx);
   const e = PAYOUT_GUIDE[state];
-  return { state, label: e.label, detail: e.detail(facts), alert: e.alert, group: e.group, addressLabel: e.addressLabel, txLabel: e.txLabel, actions: e.actions, next: e.next(facts), forbid: e.forbid, facts };
+  const step = e.next(facts);
+  const next = p.kind === "topup" && e.group === "pay" ? `${TOPUP_FIRST}${step ?? ""}` : step;
+  return { state, label: e.label, detail: e.detail(facts), alert: e.alert, group: e.group, addressLabel: e.addressLabel, txLabel: e.txLabel, actions: e.actions, next, forbid: e.forbid, facts };
 }
 
 /**
@@ -298,7 +311,10 @@ export function payoutBoard<P extends PayoutFacts["payout"] & Pick<Payout, "prev
 
 /** 检查用：这张单上不能称作已核对凭证的编号（提交过、没进入链上核对的）。 */
 export const uncheckedTx = (f: PayoutFacts, commands: ReadonlyArray<ProofAttempt>): string[] =>
-  commands.filter((c) => c.kind === "payout-proof" && c.target === f.payout.id && !reached(c)).flatMap((c) => (txOf(c) ? [txOf(c) as string] : []));
+  commands
+    .filter((c) => c.kind === "payout-proof" && c.target === f.payout.id && !reached(c))
+    // 同一编号另有一次核对完的，仍可称作已核对凭证。
+    .flatMap((c) => (txOf(c) && !commands.some((d) => d.target === c.target && reached(d) && txOf(d) === txOf(c)) ? [txOf(c) as string] : []));
 
 // ---------- 订单结果（卖出确认交给 trading 之后） ----------
 /** 一条卖出建议的订单与成交（trading 写的 order_intents、fills，按 proposal_id 关联；plan 2.7）。 */
@@ -556,19 +572,31 @@ export function sellState(f: SellFacts, now: Date): SellState {
   return p.status === "later" ? "later" : "open";
 }
 
-/** 显示的有效期：确认还在等核验、已核验还作数（或已有结果）时取建议和确认两者较早的；确认没通过、已失效而建议还开着时取建议自己的。 */
-const shownUntil = (state: SellState, f: SellFacts): string =>
-  state === "confirm-submitted" || (f.command?.verifyStatus === "verified" && state !== "confirm-lapsed" && state !== "confirm-failed") ? until(f) : new Date(f.proposal.validUntil).toISOString();
+/** 这一状态是否按已提交的确认算期限：还在等核验、已核验还作数（或已有结果）的算；确认没通过、已失效而建议还开着的不算。 */
+const countsConfirmation = (state: SellState, f: SellFacts): boolean =>
+  state === "confirm-submitted" || (f.command?.verifyStatus === "verified" && state !== "confirm-lapsed" && state !== "confirm-failed");
+
+/** 显示的有效期和它的说明只从这里出（C25）：按确认算时取建议和确认两者较早的，否则是建议自己的。 */
+function sellTerm(state: SellState, f: SellFacts): { validUntil: string; term: string } {
+  if (countsConfirmation(state, f)) {
+    const validUntil = until(f);
+    return { validUntil, term: `你提交的确认到 ${easternMinute(validUntil)}（美东）为止：以建议和确认两者中较早的期限为准，建议先到期时确认同时失效。` };
+  }
+  return {
+    validUntil: new Date(f.proposal.validUntil).toISOString(),
+    term: "上面显示的是建议有效期。确认以建议有效期和提交之后下一个常规时段结束两者中较早的为准，建议先到期时确认同时失效。",
+  };
+}
 
 export type SellGuide = {
   state: SellState; label: string; detail: string | null; alert: boolean; result: StatusLine | null;
-  actions: ReadonlyArray<SellAction>; next: string | null; forbid: ReadonlyArray<Forbid>; validUntil: string;
+  actions: ReadonlyArray<SellAction>; next: string | null; forbid: ReadonlyArray<Forbid>; validUntil: string; term: string;
 };
 
 export function sellGuide(f: SellFacts, now: Date): SellGuide {
   const state = sellState(f, now);
   const e = SELL_GUIDE[state];
-  return { state, label: e.label(f), detail: e.detail(f), alert: e.alert, result: e.result(f), actions: e.actions, next: e.next(f), forbid: e.forbid, validUntil: shownUntil(state, f) };
+  return { state, label: e.label(f), detail: e.detail(f), alert: e.alert, result: e.result(f), actions: e.actions, next: e.next(f), forbid: e.forbid, ...sellTerm(state, f) };
 }
 
 /** 卖出页列表上待回答的建议的状态文字（只列 open、later，W-11 reminderCandidates）。 */

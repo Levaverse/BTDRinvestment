@@ -47,7 +47,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
           <dt className="text-muted-foreground">有效期</dt>
           <dd>到 {easternMinute(g.validUntil)}（美东）</dd>
         </dl>
-        <Muted>同意后只对这一条建议有效：按上面的股数和价格下限卖出，确认到提交之后的下一个常规时段结束为止。</Muted>
+        <Muted>同意后只对这一条建议有效：按上面的股数和价格下限卖出。{g.term}</Muted>
       </Panel>
       <Panel>
         <p className="flex flex-wrap gap-x-3">
