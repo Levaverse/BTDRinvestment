@@ -1,22 +1,7 @@
 {
   "version": 1,
-  "lastOp": "6f26c7ec-c34f-44e4-a59b-558ce64950f2",
-  "claims": [
-    {
-      "id": "c-9fee2fd4b860",
-      "ref": "session:rules-r3-fixture:foundation",
-      "module": "foundation",
-      "kind": "fix",
-      "branch": "fix/foundation-9",
-      "holder": "session:rules-r3-fixture",
-      "base": "1b8d654686d43711dc9924f8b1f38e9e8c2ae3a7",
-      "paths": [],
-      "startedAt": "2027-01-01T18:02:40.644Z",
-      "heartbeatAt": "2027-01-01T18:02:40.644Z",
-      "expiresAt": "2027-01-02T00:02:40.644Z",
-      "pr": null
-    }
-  ],
+  "lastOp": "0507d2bb-9e99-40ab-adc8-c2d135ce867e",
+  "claims": [],
   "released": [
     {
       "id": "c-acf2de7033b1",
@@ -193,6 +178,14 @@
       "holder": "cezar:btdrinvestment/f1b3",
       "releasedAt": "2027-01-01T18:13:00.310Z",
       "reason": "parked"
+    },
+    {
+      "id": "c-9fee2fd4b860",
+      "module": "foundation",
+      "branch": "fix/foundation-9",
+      "holder": "session:rules-r3-fixture",
+      "releasedAt": "2027-01-01T18:25:05.640Z",
+      "reason": "#99 已合入 integration"
     }
   ],
   "seq": {
