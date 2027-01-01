@@ -54,7 +54,8 @@ export function defaultIo(repo = process.cwd()) {
 }
 
 // -> { ok: true, evidence } | { ok: false, why, missing? }. why: not-merged, not-on-delivery, merge-shape, tree-differs, checks-missing, unreadable.
-export async function readMergeEvidence({ pr, mergeSha, base = "main", io = defaultIo() } = {}) {
+// guardExempt：子任务（fix/foundation-<n>，地基修订、勘误、类型同步）的 guard 按类别本来就红，合并入口按类别放行，这里就不再要 guard 绿。
+export async function readMergeEvidence({ pr, mergeSha, base = "main", io = defaultIo(), guardExempt = false } = {}) {
   try {
     if (!Number.isSafeInteger(pr) || pr < 1 || !fullSha.test(mergeSha ?? "")) return { ok: false, why: "unreadable" };
     const view = await io.readPr(pr);
@@ -75,11 +76,11 @@ export async function readMergeEvidence({ pr, mergeSha, base = "main", io = defa
     if (!merge.commit?.tree?.sha || headCommit?.commit?.tree?.sha !== merge.commit.tree.sha) return { ok: false, why: "tree-differs" };
     const names = await io.requiredChecks(base);
     if (!Array.isArray(names) || names.length === 0) return { ok: false, why: "unreadable" };
-    const checked = await io.checkEvidence({ id: "module" }, head, io, { requiredChecks: names, notAfter: mergedAt });
+    const checked = await io.checkEvidence(guardExempt ? { id: "child", guardExempt: true } : { id: "module" }, head, io, { requiredChecks: names, notAfter: mergedAt });
     if (!checked?.ok) return { ok: false, why: "checks-missing", missing: Array.isArray(checked?.missing) ? checked.missing : [] };
     return {
       ok: true,
-      evidence: { prNumber: pr, headSha: head, targetSha: target, mergeSha, checks: names, mergedAt, at: new Date().toISOString() },
+      evidence: { prNumber: pr, headSha: head, targetSha: target, mergeSha, checks: names, mergedAt, at: new Date().toISOString(), ...(guardExempt ? { guardExempt: true } : {}) },
     };
   } catch {
     return { ok: false, why: "unreadable" };

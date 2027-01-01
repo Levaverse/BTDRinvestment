@@ -36,17 +36,19 @@ function quantile(sorted, q) {
 // E1 收尾各步骤做到时，收尾部分算完成了多少
 const TAIL_STEPS = {
   verify: 0.15, reverify: 0.2, review: 0.4, review_changes: 0.5, judge_round: 0.5, round_move_on: 0.5, repro_check: 0.5, arbitrate: 0.5,
-  fix: 0.55, retry: 0.55, judge_next: 0.55, next_wait: 0.55, next_move_on: 0.55, judge_pause: 0.55,
+  fix: 0.55, retry: 0.55, review_round: 0.55, judge_next: 0.55, next_wait: 0.55, next_move_on: 0.55, judge_pause: 0.55, judge_retry: 0.55, judge_wait: 0.55,
   commit: 0.7, move_on_note: 0.7, validate: 0.75, disarm: 0.78, push: 0.82, land: 0.85, pr: 0.88, handoff: 0.93, reviewed: 0.94, submit_review: 0.96, notify: 0.99,
 };
 // F 里在跑的板块走到哪一步，算这个板块完成了多少
 const MODULE_STEPS = {
   scope: 0.05, setup: 0.1, implement: 0.4, verify: 0.55, commit: 0.6, sync: 0.6, reverify: 0.62, disarm: 0.63, push: 0.65, pr: 0.67,
   ci: 0.72, ci_red: 0.6, ci_quota: 0.7, ci_infra: 0.7, infra_wait: 0.7, review: 0.82, review_changes: 0.75, fix: 0.65, retry: 0.65,
-  repro_check: 0.82, arbitrate: 0.82, judge_round: 0.75, round_move_on: 0.75, judge_next: 0.65, next_wait: 0.65, judge_pause: 0.65,
+  repro_check: 0.82, arbitrate: 0.82, judge_round: 0.75, round_move_on: 0.75, judge_next: 0.65, next_wait: 0.65, judge_pause: 0.65, judge_retry: 0.65, judge_wait: 0.65,
+  next_defer: 0.65, next_ask: 0.65, park_infra: 0.65, park_deferred: 0.65, park_ask: 0.65, park_error: 0.65, park_other: 0.65,
   decisions: 0.8, decide: 0.8, merge: 0.95, needs_sync: 0.9, merge_wait: 0.95, wait_merged: 0.97,
 };
-const STATE_DONE = { merged: 1, skipped: 1, blocked: 1, reconcile: 0.9, parked: 0.5, pending: 0 };
+// 搁置的板块多半要重做（或先等一个前置修订再续做）：按还没做算剩余量，不按做了一半（实战里它让批次的完成度虚高）。
+export const STATE_DONE = Object.freeze({ merged: 1, skipped: 1, blocked: 1, reconcile: 0.9, parked: 0, pending: 0 });
 
 // E1 的地基段：从提交说明里认"地基 3/5：…"（也认"地基 ③：…"），取最大的段号和总段数。
 export function parseSegments(commits) {

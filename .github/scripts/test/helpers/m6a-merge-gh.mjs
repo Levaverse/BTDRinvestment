@@ -48,6 +48,7 @@ const bodyOf = (pr, names) => {
 export function handle(args, state, io) {
   const [a, b] = args;
   const failures = (state.failures ??= {});
+  if (a === "repo" && b === "view") return ok("o/r\n");
   if (a === "pr" && b === "view") {
     if (failures.prView > 0) { failures.prView -= 1; return fail("pr view failed"); }
     if (failures.viewAfterPut > 0 && state.putDone) { failures.viewAfterPut -= 1; return fail("pr view failed after the merge request"); }
@@ -57,6 +58,7 @@ export function handle(args, state, io) {
     const jq = fieldsOf(args, "--jq") ?? fieldsOf(args, "-q");
     if (names.length === 1 && names[0] === "title" && failures.titleRead) return fail("title unreadable");
     if (jq !== null) {
+      if (jq === ".baseRefName") return ok(pr.baseRefName + "\n");
       if (jq !== ".title") return fail("unsupported --jq " + jq);
       return ok(pr.title + "\n");
     }
@@ -116,6 +118,12 @@ export function handle(args, state, io) {
   if (a === "api") {
     const path = (args.slice(1).find((item, index, list) => !item.startsWith("-") && list[index - 1] !== "--method" && list[index - 1] !== "-f" && list[index - 1] !== "--field" && list[index - 1] !== "--jq") ?? "")
       .replace(/^repos\/\{owner\}\/\{repo\}\//, "");
+    // compare/<目标>...<头>：按裸仓库算出的改动文件，一行一个（调用方的 --jq 只取文件名）
+    const compare = /^compare\/([0-9a-f]{40})\.\.\.([0-9a-f]{40})$/.exec(path);
+    if (compare) {
+      if (failures.compare) return fail("compare failed");
+      return ok(io.git("diff", "--name-only", compare[1] + "..." + compare[2]) + "\n");
+    }
     const merge = /^pulls\/(\d+)\/merge$/.exec(path);
     if (merge && args.includes("PUT")) {
       const pr = state.prs?.[merge[1]];

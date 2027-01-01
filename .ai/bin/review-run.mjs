@@ -329,6 +329,60 @@ function readPrompt(io, name) {
   return text;
 }
 
+// ───────── 审查收敛：必修范围、问题类别、同类扫查 ─────────
+
+// 项目自定的必修范围：origin/main 上的 docs/review-scope.md（使用者的文件，不在就是没定，照清单原样审）。截到 3000 字。
+function readScope(io) {
+  const text = tryGit(io, ["show", `${mainRev(io)}:docs/review-scope.md`]);
+  return text === null || text.trim() === "" ? null : text.trim().slice(0, 3000);
+}
+
+const CATEGORY = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const categoryOf = (item) => {
+  const value = typeof item?.category === "string" ? item.category.trim().toLowerCase() : "";
+  return CATEGORY.test(value) ? value : null;
+};
+
+// 这一轮必修项的类别（审查者可选写的 category 字段；它不进回执，只写进这一轮目录的 categories.json）。
+export function mustCategories(findings) {
+  return (findings ?? []).filter((item) => item && typeof item === "object" && item.kind === "must")
+    .map((item) => ({ id: String(item.id ?? ""), severity: String(item.severity ?? ""), category: categoryOf(item) }));
+}
+
+// 本轮必修项里、之前某一轮的必修项也有过的类别（排好序，去重）。earlier：[[{ category }…]…]。
+export function repeatedCategories(current, earlier) {
+  const seen = new Set(earlier.flat().map((item) => item?.category).filter(Boolean));
+  return [...new Set(current.map((item) => item.category).filter((category) => category && seen.has(category)))].sort();
+}
+
+// 本任务轮次号小于 round、审的是当前头的祖先（priorRounds：redo 之后的旧分支不算）的各轮：必修类别与已要求扫查过的类别。
+// 算"第二次出现"时只看审别的提交的那几轮（同一提交重审，例如仲裁之后，不算作者又犯了一次）。
+function earlierRounds(io, task, round, head) {
+  const rounds = priorRounds(io, task, head).filter((item) => item.round < round);
+  const categories = rounds.filter((item) => item.receipt.headSha !== head)
+    .map((item) => readJson(join(item.dir, "categories.json"))?.musts ?? []);
+  const swept = [...new Set(rounds.flatMap((item) => readJson(join(item.dir, "sweep.json"))?.categories ?? []))].sort();
+  return { categories, swept };
+}
+
+// 提示词里的收敛一节：项目的必修范围；这个任务前几轮的必修类别；已要求按类别扫过的，这一轮只收新出现的 P1。
+export function convergenceSection({ scope, categories, swept }) {
+  const lines = [];
+  if (scope) {
+    lines.push("## 本项目的必修范围（origin/main 的 docs/review-scope.md）", "", scope, "",
+      "只有落在上面范围里的问题写成 must；范围之外的写成 suggest，gate 填 F2-testnet。");
+  }
+  const seen = [...new Set(categories.flat().map((item) => item?.category).filter(Boolean))].sort();
+  if (seen.length) {
+    lines.push("", "## 这个任务前几轮必修项的类别", "", seen.join("、"));
+  }
+  if (swept.length) {
+    lines.push("", "## 收敛规则：已按类别扫过 " + swept.join("、"),
+      "作者已经按这些类别把整个板块扫过一遍并一次修完。这些类别里新冒出来的 P2、P3 写成 suggest（gate F2-testnet）；P1 照常写成 must。前几轮的必修项还没修好的，照原样再写成 must（不因为收敛降级）。");
+  }
+  return lines.join("\n").trim();
+}
+
 // ───────── 取 PR、档位、类别 ─────────
 
 function tierIoOf(io) {
@@ -412,7 +466,11 @@ function prepareWorktree(io, target) {
   if (target.mode !== "pr") return;
   if (!target.detached) {
     const head = tryGit(io, ["rev-parse", "HEAD"])?.trim();
-    if (head !== target.headSha) throw new Stop(20, "worktree-mismatch", "HEAD 不是 PR 当前提交");
+    // 报错里给出两种接着做的办法：把这个工作树对到 PR 头，或者加 --detached 让脚本自己检出一个临时工作树来审（脚本驱动审查时用后者）。
+    if (head !== target.headSha) {
+      throw new Stop(20, "worktree-mismatch", "HEAD 不是 PR 当前提交 " + target.headSha.slice(0, 12) + "：在 " + target.headRef + " 的任务工作树里运行 git fetch origin " +
+        target.headRef + " && git merge --ff-only FETCH_HEAD 再重跑；或者在这条命令后加 --detached，脚本自己检出 PR 头到临时工作树来审");
+    }
     if ((tryGit(io, ["status", "--porcelain"]) ?? "x").trim() !== "") throw new Stop(20, "worktree-mismatch", "工作区不干净");
     const marker = tryGit(io, ["rev-parse", "--git-path", "cezar-ci-head"])?.trim();
     if (marker) {
@@ -573,10 +631,16 @@ function buildMaterials(io, target, dir) {
 
 const PROMPT_BODY = Object.freeze({ module: "module-review.md", foundation: "foundation-review.md" });
 
-function buildPrompt(io, target, { dir, dismissedSection = "", chunkSection = "" }) {
+function buildPrompt(io, target, { dir, dismissedSection = "", chunkSection = "", round = null }) {
   const bodyName = PROMPT_BODY[target.kind] ?? "maintainer-review.md";
   const parts = [readPrompt(io, bodyName).trimEnd()];
   if (target.checklist === "strict") parts.push(readPrompt(io, "strict-review.md").trimEnd());
+  // 板块审查（标准清单）：项目的必修范围与同类收敛规则。地基、维护者审查各有自己的范围；更严清单（改测试、CI、迁移这类）的 S1～S8 照旧都能挡合并，不套范围。
+  if (target.kind === "module" && target.checklist !== "strict") {
+    const earlier = round === null ? { categories: [], swept: [] } : earlierRounds(io, target.task, round, target.headSha);
+    const converge = convergenceSection({ scope: readScope(io), ...earlier });
+    if (converge) parts.push(converge);
+  }
   const subject = target.mode === "pr" ? `PR #${target.pr}，目标 \`${target.baseRef}\`` : "地基的本地提交（分支 stage-0，目标 `main`）";
   parts.push([
     `只审这个提交号：\`${target.headSha}\`（${subject}），只看它相对 \`${target.diffBase}\` 的改动。`,
@@ -745,6 +809,32 @@ function sessionOf(io, flags, task) {
 
 // ───────── 提交给签发工作流并核对 ─────────
 
+// 触发签发工作流。签发只认维护者或机器账号触发（review-record.mjs V4）：云端服务器上 agent 自己的登录是开发令牌，所以装了可信入口
+// （/usr/local/bin/cezar-trust，手册 D3 第 1 步）、而且入口给这个仓库存了机器账号令牌时，经 sudo 交给入口触发；没装（本地版、还没配的项目）就照旧用自己的登录。
+// 入口和它的系统用户可以用 CEZAR_TRUST_ENTRY、CEZAR_TRUST_USER 换位置和名字。返回形状同 io.gh。
+export function dispatchReceipt(io, payload, { manual = false } = {}) {
+  const input = JSON.stringify(payload);
+  // 手动回执只认维护者本人触发（review-record.mjs 的 manual-actor）：不经入口
+  if (manual) return io.gh(["workflow", "run", "independent-review.yml", "--ref", "main", "--json"], { input });
+  const entry = io.env.CEZAR_TRUST_ENTRY || "/usr/local/bin/cezar-trust";
+  const user = io.env.CEZAR_TRUST_USER || "cezar-trust";
+  if (io.platform !== "win32" && existsSync(entry)) {
+    const named = io.env.GITHUB_REPOSITORY;
+    const viewed = typeof named === "string" && /^[\w.-]+\/[\w.-]+$/.test(named) ? null : io.gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"]);
+    const repo = viewed === null ? named : viewed.status === 0 && /^[\w.-]+\/[\w.-]+$/.test(String(viewed.stdout).trim()) ? String(viewed.stdout).trim() : null;
+    // 入口回答"这个仓库没存令牌"（退出 3）才用自己的登录；sudo 要密码、入口坏了这类别的错直接停下说清楚，不悄悄换成会被签发拒收的开发令牌。
+    if (repo) {
+      const has = io.spawn("sudo", ["-n", "-u", user, entry, "has", repo], { timeoutMs: 30000 });
+      if (has.status === 0) return io.spawn("sudo", ["-n", "-u", user, entry, "dispatch-review", repo], { input, timeoutMs: 120000 });
+      if (has.status !== 3) {
+        throw new Stop(21, "trust-entry", "可信入口 " + entry + " 用不了（" + (String(has.stderr || has.error || "退出 " + has.status).trim().slice(0, 160)) +
+          "）：按手册 D3 第 1 步\"可信入口怎么装\"核对 sudo 规则，或者运行 sudo -n -u " + user + " " + entry + " check " + repo);
+      }
+    }
+  }
+  return io.gh(["workflow", "run", "independent-review.yml", "--ref", "main", "--json"], { input });
+}
+
 // arbitration 为真时提交的是仲裁记录：运行结论应是 success；它不写 independent-review 状态，所以不核对头提交上的最新状态（逐条裁决的状态由调用方核对）。
 async function dispatchAndVerify(io, { receipt, pr, dir, tag = "", exempt = false, arbitration = false }) {
   const file = join(dir, `dispatch${tag}.json`);
@@ -753,7 +843,7 @@ async function dispatchAndVerify(io, { receipt, pr, dir, tag = "", exempt = fals
   if (!fresh) {
     const nonce = io.randomHex(16);
     const payload = { pr: String(pr), nonce, receipt: Buffer.from(JSON.stringify(receipt), "utf8").toString("base64url") };
-    const result = io.gh(["workflow", "run", "independent-review.yml", "--ref", "main", "--json"], { input: JSON.stringify(payload) });
+    const result = dispatchReceipt(io, payload, { manual: receipt?.reviewerTool === "manual" });
     if (result.status !== 0) throw new Stop(21, "dispatch-failed", "触发 independent-review 失败：" + String(result.stderr).trim().slice(0, 200));
     record = { nonce, dispatchedAt: nowIso(io) };
     writeJson(file, record);
@@ -824,7 +914,7 @@ function alreadySigned(io, target) {
 function prepareRound(io, target, author, extra = {}) {
   const { round, dir } = newRound(io, target.task);
   writeFileSync(join(dir, "materials.md"), buildMaterials(io, target, dir));
-  const prompt = buildPrompt(io, target, { dir, dismissedSection: extra.dismissedSection ?? "" });
+  const prompt = buildPrompt(io, target, { dir, dismissedSection: extra.dismissedSection ?? "", round });
   writeFileSync(join(dir, "prompt.md"), prompt);
   writeJson(join(dir, "manifest.json"), {
     repo: io.env.GITHUB_REPOSITORY ?? null, pr: target.pr, headSha: target.headSha, baseRef: target.baseRef, baseSha: target.baseSha, diffBase: target.diffBase, kind: target.kind,
@@ -863,16 +953,24 @@ function summaryLines(receipt, extra = []) {
 }
 
 // 升级判定、提交与核对、写 latest.md、按结论退出（review 与续跑共用）。这一轮是分块审查时（dir 里有 chunks.json），升级按块算，latest.md 写每块一行和全部必修项。
+// 同一类问题第二次出现（本轮的必修类别在前几轮也有）：修之前先按类别把整个板块扫一遍，而不是只改这几处。
+export function sweepLines(categories) {
+  if (!categories?.length) return [];
+  return ["", "## 同类问题第二次出现：先按类别把整个板块扫一遍（" + categories.join("、") + "）",
+    "不要只改上面这几处：按这些类别把本板块可写路径里的每个入口都查一遍（列出检查过的文件和函数，写进决策文件的\"同类扫查\"一节），一次修完。之后的审查只收新出现的 P1。"];
+}
+
 async function finishReview(io, target, { receipt, dir, prior }) {
   const chunks = readJson(join(dir, "chunks.json"));
   const outcome = chunks ? chunkOutcome(prior, chunks.chunks, receipt) : null;
   const escalate = outcome ? outcome.escalate : escalates(prior, receipt);
+  const sweep = !chunks && receipt.verdict === "changes" ? readJson(join(dir, "sweep.json"))?.categories ?? [] : [];
   if (target.mode === "pr") {
     const runId = await dispatchAndVerify(io, { receipt, pr: target.pr, dir });
     writeJson(join(dir, "signed.json"), { runId, at: nowIso(io) });
   }
   writeLatest(io, target.task, outcome ? chunkSummaryLines(receipt, chunks, outcome.notes)
-    : summaryLines(receipt, escalate ? ["之前在两个不同的被审提交上都给过 changes，这一轮仍是 changes：修了两轮还没过，升级（退出 12）。"] : []));
+    : summaryLines(receipt, [...sweepLines(sweep), ...(escalate ? ["之前在两个不同的被审提交上都给过 changes，这一轮仍是 changes：修了两轮还没过，升级（退出 12）。"] : [])]));
   say(io, "VERDICT: " + receipt.verdict);
   return exitCodeOf(receipt.verdict, escalate);
 }
@@ -924,6 +1022,12 @@ async function reviewCommand(io, parsed) {
       const verdict = validateReceipt(fitted, validationContext(target));
       if (!verdict.ok) throw new Stop(20, "invalid", verdict.errors.join("、") + "（审查者的回复原文在 " + join(prepared.dir, "result.md") + "）");
       receipt = fitted;
+      if (target.kind === "module" && target.checklist !== "strict") {
+        const current = mustCategories(attempt.parsed.findings);
+        writeJson(join(prepared.dir, "categories.json"), { musts: current });
+        const repeated = repeatedCategories(current, earlierRounds(io, target.task, prepared.round, target.headSha).categories);
+        if (repeated.length && fitted.verdict === "changes") writeJson(join(prepared.dir, "sweep.json"), { round: prepared.round, categories: repeated });
+      }
       break;
     }
     if (!receipt) {

@@ -237,6 +237,16 @@ describe("digest：取数契约", () => {
     assert.equal(noPr.pr, null);
     assert.equal(noPr.ticket["推荐"], "先放行", "说明文件在分支上读得到时带出人工单");
   });
+  test("搁置后开了子任务、子任务还在做的板块：它的 [需要你决定] 草稿 PR 先不算决定项；子任务结束后照算", async () => {
+    const ledger = makeLedger({ deps: { cart: [] }, batch: "20261214-1" });
+    Object.assign(entryOf(ledger, "cart"), { status: "parked", parkedAt: NOW, prNumber: 9, parkCause: "contract-missing", handling: "child:child-1" });
+    ledger.repairs.push({ kind: "child", ref: "child-1", id: "foundation", childKind: "repair", cause: "contract-missing", parents: ["cart"], writablePaths: ["src/core/**"],
+      key: "k", expectedBranch: "fix/foundation-1", attempt: 1, history: [], status: "running", runId: "r", prNumber: null, headSha: null });
+    const world = makeWorld({ prs: [pr(9, { title: "[需要你决定] cart", headRefName: "module/cart" })] });
+    assert.deepEqual((await listPending({ executor: "cloud", ledger, io: world.io })).items.map((i) => i.id), []);
+    ledger.repairs[0].status = "blocked";
+    assert.deepEqual((await listPending({ executor: "cloud", ledger, io: world.io })).items.map((i) => i.id), ["pr-9-decision"]);
+  });
   test("同一个 PR 既是决定项又是合并项 → 两项 pr-<n>-decision 与 pr-<n>-merge，不合并", async () => {
     const head = hex("7");
     const world = makeWorld({

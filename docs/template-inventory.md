@@ -1,293 +1,329 @@
-# template-inventory.md：模板盘点
+# 模板盘点
 
-> 由 B1+ 按仓库里的实际文件生成（`git ls-files`、`cat .ai/executor`、读 `.ai/bin`、`.github/workflows`、`.github/scripts`、`docs/workflow-manual.md` 相关段落）。手册和实际文件不一致的地方，两边都写，汇总在第 6 节。
-> 说明：下文"谁调用"来自对仓库文件的字符串检索（不含 `.github/scripts/test/`、`prompts/`、手册）；"人"指你或 AI 会话手动运行，"Cezar 图"指 `.ai/cezar/workflows/*.yaml`。模板里没有 `package.json`、`src/`、`scripts/`、`e2e/`、`db/`，这些由地基（stage-0）带来，工作流里引用到的相关命令（`pnpm verify`、`pnpm secrets`、`pnpm e2e`、`scripts/d1-probe.mjs`、`e2e/support/check-delivered.ts`）此刻在仓库里还不存在。
+> 这份盘点随模板带来，B1+ 不用现场盘点。
+> 定开发方式（set-executor）时会自动只留下所选那一版的内容。
+> 模板文件改了之后，由维护模板的人按 `prompts/P-B1-inventory.md` 重新生成。
 
 ## 1. 执行器
 
-- `.ai/executor` 的内容：`cloud`（云服务器 + Cezar）。
+- `cloud`（云端版）：Cezar 在云服务器上按 `.ai/cezar/workflows/` 的工作流图执行。
 
 ## 2. 文件
 
-### 2.1 根目录
+### .ai/
 
-| 文件 | 用途 |
-|---|---|
-| `README.md` | 模板说明（自动生成，写明只改源仓库 `template/`）。 |
-| `.gitignore` | 忽略 `.env*`（`.env.example` 除外）、`*.local` 等。 |
-| `.gitattributes` | `* text=auto eol=lf`。 |
+- `.ai/executor`：记着所选的开发方式，定型时生成
+- `.ai/variants/pristine.json.gz`：模板原件包，切换开发方式时用，不要打开或改，定型时生成
+- `.ai/variants/README.md`：说明这个目录只给定型和切换命令用（定型后原件包也放在这里）
+- `.ai/bin/acceptance-lib.mjs`：锁定验收脚本的公用函数；`gen-labels`、`required-tests`、`spec-lint`、`contract-matrix`、`ref-verify` 导入
+- `.ai/bin/annotate-html.mjs`：把 README.md 这类 md 做成浏览器里的批注页，再把你的批注读出来给 AI 照着改（md 不改）；G2 定 README（不走 D～G 的项目是做完交付前）调用，导入 `questionnaire-html.mjs`、`open-file.mjs`
+- `.ai/bin/approvals.mjs`：把要你决定的事列成单子并批量决定；你在自己的终端运行
+- `.ai/bin/automerge.sh`：审查通过后按提交号合并 PR，或收回自动合并；执行器流程和 `merge-pr.sh` 调用
+- `.ai/bin/batch-cycle.mjs`：提交服务每一轮的派发逻辑；`submit-modules.mjs` 调用（仅云端版）
+- `.ai/bin/batch-evidence.mjs`：按运行和 PR 的证据判定板块状态；`batch-cycle.mjs`、`batch-finish.mjs` 调用（仅云端版）
+- `.ai/bin/batch-finish.mjs`：批次收尾和通知；`submit-modules.mjs`、`ledger.mjs` 调用（仅云端版）
+- `.ai/bin/batch-io.mjs`：读 GitHub 和事件记录的公用函数；`integration-head`、`real-chain` 等导入
+- `.ai/bin/batch-state.mjs`：台账和板块清单校验的公用函数；GitHub 守卫、`check-modules.mjs` 等导入
+- `.ai/bin/batch-watch.mjs`：长时间运行只提醒不停止的看门狗；`submit-modules.mjs` 调用（仅云端版）
+- `.ai/bin/check-modules.mjs`：核对 `docs/modules.json` 的格式和板块规模；C3 写计划时运行
+- `.ai/bin/ci-infra.sh`：判断失败是否属于基础设施类；执行器流程和 `infra-wait.sh` 调用
+- `.ai/bin/ci-red.sh`：判断 PR 是否真的检查失败；执行器流程调用
+- `.ai/bin/claim.mjs`：认领看板和合并锁；执行器流程、另开的会话、`merge-pr.sh` 调用
+- `.ai/bin/classify-failure.mjs`：把红的检查分类；`wait-checks.sh`、`infra-wait.sh` 和红灯评论工作流调用
+- `.ai/bin/config-schedule.mjs`：按接入清单预判配置断点；C5、E 结束、F1 第一轮后运行
+- `.ai/bin/contract-matrix.mjs`：核对锁定用例访问的页面和接口都有业主；E2 动作 8c 你在本机运行
+- `.ai/bin/debt.mjs`：审查遗留台账和 F2、G2 两道门；总报告、`merge-gate.mjs` 和你调用
+- `.ai/bin/delivery-base.mjs`：按档位给出交付分支和必过检查；各交付脚本调用
+- `.ai/bin/delivery.sh`：核对任务范围并执行交付步骤（地基返修分支对到 `origin/stage-0`、快进推回 `stage-0`、找回原来的地基草稿 PR）；执行器流程调用
+- `.ai/bin/estimate.mjs`：完成时间估算（最初估计、完成占比、实时估计和最晚时间，按估算记录修正）；`progress.mjs` 导入
+- `.ai/bin/failure-title.sh`：识别失败标题、生成成功标题；`delivery.sh`、`automerge.sh`、`merge-pr.sh` 调用
+- `.ai/bin/dotenv.mjs`：按 dotenv 的规则读 `.env.local`（多行、带引号的值整段取）；`env-value.mjs`、`real-chain.mjs` 导入
+- `.ai/bin/env-value.mjs`：把 `.env.local` 里一个值接给下一条命令（同步测试密钥到 Vercel、GitHub 时用；不在屏幕上打印，`--check` 只说有没有、几行）
+- `.ai/bin/file-perm.mjs`：核对或锁定只有你能读的文件；D1 配置时运行，`secret-paste.mjs` 导入
+- `.ai/bin/foundation-fix.mjs`：云端地基返修的后备路：平常的返修在驾驶舱里提交（每次新分支，`delivery.sh` 快进推回 `stage-0`），驾驶舱提交不了时由它在服务器上为 `stage-0` 另建返修工作树，按地基交付图走一遍（仅云端版）
+- `.ai/bin/gen-labels.mjs`：从计划的界面名称表生成冻结副本和代码；C3 自检、E1 地基、`pnpm acceptance` 调用
+- `.ai/bin/health-probe.mjs`：判红前探测测试预览和数据库是否健康；`wait-checks.sh` 调用
+- `.ai/bin/infra-wait.sh`：基础设施失败时等待后重跑那次检查；执行器流程调用
+- `.ai/bin/intake_md.py`：从接入清单 JSON 生成 `.md` 并核对是否过期；C4、C5、D1 调用
+- `.ai/bin/integration-head.mjs`：核对交付分支当前头的迁移和全量 e2e；E3、F1 开跑前和开批次时调用
+- `.ai/bin/integration-pr.sh`：读 PR 和退回草稿的公用函数；`automerge.sh`、`wait-merged.sh` 引入
+- `.ai/bin/judge.mjs`：等你决定时的判断：返修中每次审查要求修改之后按宏观视角判断还值不值得修，熔断之后、要停下等你之前判断下一步（新开会话、同一家 AI 的另一个型号）；两张交付图和目标文件调用
+- `.ai/bin/ledger.mjs`：查看和改批次账本（重做、收养、修正）；经 `ledger.sh` 运行（仅云端版）
+- `.ai/bin/ledger.sh`：拿提交服务的锁再运行 `ledger.mjs`；你在服务器上运行（仅云端版）
+- `.ai/bin/merge-evidence.mjs`：极简档下读合并时必过检查全绿的凭据；`batch-io.mjs` 导入
+- `.ai/bin/merge-pr.sh`：唯一合并入口，经可信副本判定后合并；执行器流程、另开的会话和你调用
+- `.ai/bin/open-file.mjs`：用系统默认程序打开要你读或填的文件，另带一个读 Windows“下载”文件夹真实位置的函数（给 `questionnaire-html.mjs` 用）；各阶段提示词调用
+- `.ai/bin/overlap.mjs`：判断落后的 PR 要不要合基线；`automerge.sh` 和另开的会话调用
+- `.ai/bin/pool.sh`：准备任务的依赖和环境，管理池位工作树；执行器流程和另开的会话调用
+- `.ai/bin/privacy_scan.py`：推送前扫描新增行里的隐私，只报位置；D1、D2 运行
+- `.ai/bin/progress.mjs`：开发进度快照（阶段、状况、地基分段、批次、预计完成时间），只写估算记录；你或电脑上的进度侧边栏插件运行；导入 `estimate.mjs`
+- `.ai/bin/questionnaire-html.mjs`：把问卷做成网页填写再写回 md；C1 和问卷环节调用
+- `.ai/bin/quiet-run.sh`：跑检查命令，完整输出写进日志文件，屏幕上只留失败的行和结尾（AI 会话每一轮都会重读屏幕输出）；两张交付图、目标文件和 `AGENTS.md` 的"省着读"用
+- `.ai/bin/real-chain.mjs`：在联调部署上跑最小真实链路；E3 你运行
+- `.ai/bin/ref-verify.mjs`：用参考实现在本机验证锁定用例；E1c 和用例勘误时运行
+- `.ai/bin/report-facts.sh`：写入并核对总报告的事实段；总报告流程调用
+- `.ai/bin/required-tests.mjs`：核对验收登记和用例状态；`pnpm acceptance`、E2 动作 8 调用
+- `.ai/bin/review-run.mjs`：调另一家 AI 命令行审查并提交回执，手写改动超过 60 个文件时自动分块审查（手册 3.2）；执行器流程和另开的会话调用
+- `.ai/bin/run-report.mjs`：从台账和 GitHub 生成总报告事实表；批次收尾时调用
+- `.ai/bin/session-prompt.mjs`：生成返修、地基修订、审查会话的提示词；你另开会话前运行
+- `.ai/bin/secret-paste.mjs`：密钥粘贴文件：要你填 API key 这类时开一个只要粘贴的文本文件，填完写进 `.env.local` 并锁成只有你能读，不打印值；导入 `file-perm.mjs`、`open-file.mjs`
+- `.ai/bin/set-executor.mjs`：定开发方式或切换版本；C2 动作 7 调用
+- `.ai/bin/set-agents.mjs`：云端版谁写代码、谁审查和代决，同时改 `.ai/cezar/agents.json` 和五张图；C2 定云端版、A2 时运行（仅云端版）
+- `.ai/bin/slim.mjs`：瘦身：计划定下不走模板 D～G 流程（小工具、脚本这类）时，删掉用不上的模板文件并在本地提交；按计划动手前运行一次，见 `docs/reply-style.md`
+- `.ai/bin/smoke.sh`：冒烟任务的分支核对和交付步骤；D3 冒烟流程调用
+- `.ai/bin/spec-lint.mjs`：静态核对锁定 spec 的写法；`pnpm acceptance` 调用
+- `.ai/bin/status.mjs`：输出一行批次状态；你和另开的会话运行
+- `.ai/bin/submit-modules.mjs`：提交服务本体，按依赖把板块提交给 Cezar；`submit-modules.sh` 调用（仅云端版）
+- `.ai/bin/submit-modules.sh`：拿项目锁并启动提交服务；systemd 服务或你运行（仅云端版）
+- `.ai/bin/park-policy.mjs`：读授权清单里的"搁置后自动处理"表，定子任务的种类和允许改的路径；提交服务和 `child-scope.mjs` 用（仅云端版）
+- `.ai/bin/child-scope.mjs`：子任务推送前核对改动只属于派发的那一种；子任务图调用（仅云端版）
+- `.ai/bin/trust-entry.sh`：服务器上的可信入口，装成 `/usr/local/bin/cezar-trust`，以单独的系统用户持有机器账号令牌，代 `review-run.mjs` 提交审查回执（仅云端版）
+- `.ai/bin/trusted-export.mjs`：从 `main` 固定提交导出可信脚本副本；`trusted-run.sh`、`review-run.mjs`、`wait-checks.sh` 调用
+- `.ai/bin/trusted-run.sh`：在可信副本里运行合并入口；`merge-pr.sh` 使用
+- `.ai/bin/validate_intake.py`：校验接入清单和 D1 门禁；C4、C5、D1 运行
+- `.ai/bin/wait-checks.sh`：等必过检查结果，失败时记录并分类；执行器流程调用
+- `.ai/bin/wait-merged.sh`：等 PR 按批准的提交号合并；执行器流程调用
+- `.ai/bin/waivers-check.mjs`：F1 开跑前核对未关闭的豁免；开批次时调用
+- `.ai/cezar/agents.json`：云端版的分工，默认 Claude Code 写代码、Codex 审查和代决；只用 `set-agents.mjs` 改，提交脚本按它提交任务（仅云端版）
+- `.ai/cezar/workflows/final-report.yaml`：总报告工作流图（仅云端版）
+- `.ai/cezar/workflows/foundation-delivery.yaml`：地基交付工作流图（仅云端版）
+- `.ai/cezar/workflows/foundation-revision.yaml`：子任务工作流图：搁置的板块等的地基修订、锁定用例勘误、类型同步，由提交服务按"搁置后自动处理"表派发（仅云端版）
+- `.ai/cezar/workflows/module-delivery.yaml`：板块和返修交付工作流图（仅云端版）
+- `.ai/cezar/workflows/smoke.yaml`：冒烟工作流图（仅云端版）
+- `.ai/prompts/child-task.md`：子任务（搁置后自动处理）的做法，子任务图的 `implement`、`fix` 节点用（仅云端版）
+- `.ai/prompts/final-report.md`：总报告撰写提示词
+- `.ai/prompts/foundation-review.md`：地基审查正文
+- `.ai/prompts/macro-view.md`：宏观视角（还值得在这里修吗），`judge.mjs` 用
+- `.ai/prompts/maintainer-review.md`：维护者类别改动的审查正文
+- `.ai/prompts/module-review.md`：板块审查正文
+- `.ai/prompts/must-human.md`："必须你"清单
+- `.ai/prompts/predict-reply.md`：预判你的回复（要停下等你之前先想你会怎么回），`judge.mjs`、`decide` 节点和目标文件第六节用
+- `.ai/prompts/review-arbitrate.md`：审查意见仲裁提示词
+- `.ai/prompts/review-output.md`：审查回执格式，`review-run.mjs` 附在提示词末尾
+- `.ai/prompts/session-foundation-fix.md`：地基修订会话模板，`session-prompt.mjs` 填写
+- `.ai/prompts/session-module-fix.md`：板块返修会话模板，`session-prompt.mjs` 填写
+- `.ai/prompts/session-reviewer.md`：审查会话模板，`session-prompt.mjs` 填写
+- `.ai/prompts/strict-review.md`：改护栏、锁定测试等的更严审查清单
+- `.ai/systemd/submit-modules@.service`：让提交服务常驻的 systemd 单元，一个项目一个实例 `submit-modules@<项目名>`（仅云端版）
 
-### 2.2 `.ai/`
+### .claude/
 
-| 文件 | 用途 |
-|---|---|
-| `.ai/executor` | 执行器标记，内容 `cloud`。 |
-| `.ai/cezar/workflows/smoke.yaml` | 冒烟工作流图：一行 README 改动走独立审查并合进 `smoke-base`。 |
-| `.ai/cezar/workflows/foundation-delivery.yaml` | 地基交付图：备好 stage-0，把审过的地基留在草稿 PR。 |
-| `.ai/cezar/workflows/module-delivery.yaml` | 板块/返修交付图：跑具名 CI 与独立审查。 |
-| `.ai/cezar/workflows/final-report.yaml` | 总报告图：读批次摘要，发布 `docs/run-report.md` 并在必过检查通过后合并。 |
-| `.ai/prompts/final-report.md` | 总报告撰写者提示词（只产出 `docs/run-report.md`）。 |
-| `.ai/prompts/foundation-review.md` | 地基审查正文（附录 B.1～B.7 逐项核对），供 `foundation-delivery`。 |
-| `.ai/prompts/module-review.md` | 普通板块审查正文（范围边界、设计边界等逐项）。 |
-| `.ai/prompts/maintainer-review.md` | 维护者类别（地基修订、装潢、类型同步、追加式地基迁移、main 同步、main 维护、发布、D1 清单）的审查正文。 |
-| `.ai/prompts/strict-review.md` | 更严清单（改守卫、CI、规则集、锁定测试、破坏性迁移、豁免文件等时附在审查提示词后）。 |
-| `.ai/prompts/review-arbitrate.md` | 审查意见仲裁提示词（必修意见无法复现时用）。 |
-| `.ai/prompts/review-output.md` | 审查回执格式，由 `review-run.mjs` 附在审查提示词末尾。 |
-| `.ai/prompts/must-human.md` | "必须你"清单（`decide` 节点依据）。 |
-| `.ai/prompts/session-foundation-fix.md` | 地基修订会话提示词模板（由 `session-prompt.mjs` 填充）。 |
-| `.ai/prompts/session-module-fix.md` | 板块返修会话提示词模板（同上）。 |
-| `.ai/prompts/session-reviewer.md` | 审查会话提示词模板（只读，同上）。 |
-| `.ai/systemd/submit-modules.service` | systemd 单元：在服务器上常驻运行 `submit-modules.sh`（Cezar 批量提交器）。 |
-| `.ai/bin/*` | 见 2.2.1，逐个单列。 |
+- `.claude/skills/cloud-progress/`：开发进度侧边栏（Claude Code 插件，两版都用）：信任项目文件夹后自动加载，每隔几分钟跑 `progress.mjs`，进入 E、F 阶段时自动打开，画地基分段或批次的流动进度条；云端版读 D3 写下的 `local/progress-target.json` 经 SSH 接上
 
-#### 2.2.1 `.ai/bin/` 逐个脚本（共 51 个）
+### .github/
 
-| 脚本 | 做什么 | 谁调用 |
-|---|---|---|
-| `acceptance-lib.mjs` | 锁定验收资产脚本的公用库：Markdown 表格解析、标题查找、路径安全。无副作用。 | `contract-matrix.mjs`、`gen-labels.mjs`、`ref-verify.mjs`、`required-tests.mjs`、`spec-lint.mjs` |
-| `approvals.mjs` | 预审摘要与批量决定：`digest` 列出要你决定的事、`decide` 在你的终端批量决定、`read-decision` 读决定。 | 人（你的终端）；`ledger.mjs`、`merge-pr.sh`、`status.mjs`、`submit-modules.mjs`、`.github/scripts/merge-gate.mjs`、`tier.mjs`、`.ai/prompts/must-human.md` 引用 |
-| `automerge.sh` | 对已审提交号开自动合并；`--disarm` 收起旧 PR / 转草稿。退出码 3 表示批准提交变了、有冲突或需同步。 | Cezar 图 `module-delivery.yaml`；`delivery.sh`、`merge-pr.sh`、`wait-checks.sh`、`review-run.mjs`、`overlap.mjs` 等引用 |
-| `batch-cycle.mjs` | 批量提交器的一轮循环：认领、处理合并、重试、台账条目状态转换。 | `submit-modules.mjs` |
-| `batch-evidence.mjs` | 批次里"采纳的外部 PR"与上游合并凭据的核对函数。 | `batch-cycle.mjs`、`batch-finish.mjs` |
-| `batch-finish.mjs` | 判批次是 `final` 还是 `quiet`（其余都在等人或派发窗口关了）。 | `batch-cycle.mjs`、`ledger.mjs`、`run-report.mjs`、`submit-modules.mjs` |
-| `batch-io.mjs` | 批次读写：同项目其他批次台账、携带（carryOver）候选对 GitHub 与交付分支的核对。 | `batch-finish.mjs`、`batch-state.mjs`、`claim.mjs`、`integration-head.mjs`、`ledger.mjs`、`real-chain.mjs`、`submit-modules.mjs` |
-| `batch-state.mjs` | 批次台账状态；导出 **`verifyModules`**（板块清单校验，守卫与 `check-modules.mjs` 共用）、`readPlan`（读 `origin/main` 固定提交上的 `docs/modules.json`）。 | `check-modules.mjs`、`config-schedule.mjs`、`session-prompt.mjs`、`status.mjs`、`ledger.mjs`、`run-report.mjs`、`approvals.mjs`、`merge-evidence.mjs`、`batch-*.mjs`、`submit-modules.mjs`、`.github/scripts/guard.mjs` |
-| `batch-watch.mjs` | 看门狗纯函数：运行满 90 分钟提醒，之后每 60 分钟一次，只提醒不停止。 | `batch-cycle.mjs`、`submit-modules.mjs` |
-| `check-modules.mjs` | 校验 `docs/modules.json`（`verifyModules` 加 `estimate` 规模核对）。 | 人（C3 自检，本机或会话）；仓库内无其他调用者 |
-| `ci-infra.sh` | `quota`：判当前提交失败是否被分类为 infra-quota；`wait`：基础设施类失败后的等待入口。 | Cezar 图 `module-delivery.yaml`；`infra-wait.sh` |
-| `ci-red.sh` | 仅当 `wait-checks.sh` 记录了真实失败才退出 0。 | Cezar 图 `module-delivery.yaml`；`wait-checks.sh` |
-| `claim.mjs` | 认领看板（GitHub `ops-board` 分支上的 `board.json`）：谁在写哪个板块、哪个分支、合并锁在谁手里；`claim --kind fix …` 领取 `fix/<板块>-<n>`。 | 人（返修会话）；`automerge.sh`、`merge-pr.sh`、`batch-cycle.mjs`、`ledger.mjs`、`session-prompt.mjs`、`status.mjs`、`submit-modules.mjs`、`docs/fix-entry.md`、`.ai/prompts/session-*-fix.md` |
-| `classify-failure.mjs` | 把红色具名检查归类为 infra-quota / infra-slot / infra-net / content / unknown，`--show` 读最近一条。 | `wait-checks.sh`、`health-probe.mjs`、`infra-wait.sh`、`batch-io.mjs`、`.github/scripts/failure-comment.mjs`、Cezar 图 `module-delivery.yaml` |
-| `config-schedule.mjs` | 读接入清单（schema v2）与板块表，预判 F1 的硬/软配置断点（`--at c5\|e-end\|f1-round1`）。不连网。 | 人（C5、E3、F2，`node`） |
-| `contract-matrix.mjs` | 契约完备性矩阵：把锁定用例访问的地址对到 `src/app` 页面/接口，找出没登记接线的缺口。 | 人（E2 动作 8c，本机可信副本，不进 CI） |
-| `debt.mjs` | 审查遗留（债务台账）：`render` 生成台账一节，`check --gate F2\|G2` 按 `docs/run-report.md` 判门。 | `merge-pr.sh`、`review-run.mjs`、`report-facts.sh`、`approvals.mjs`、`.github/scripts/merge-gate.mjs`、`review-record.mjs`、`.ai/prompts/maintainer-review.md` |
-| `delivery-base.mjs` | 打印交付分支（`main`＝极简档一层，`integration`＝其余）；`--json`、`--required-checks`。读不出档位退出 1。 | `wait-checks.sh`、`delivery.sh`、`integration-pr.sh`、`merge-evidence.mjs`、`claim.mjs`、`run-report.mjs`、`submit-modules.mjs`、`.github/scripts/guard.mjs`、`tier.mjs` |
-| `delivery.sh` | 交付操作确认入口（退出 0 确认，1 停止交付）。 | Cezar 图 `foundation-delivery.yaml`、`module-delivery.yaml`、`final-report.yaml`；`automerge.sh`、`pool.sh` |
-| `failure-title.sh` | `is-failure <title>` 判标题是否失败标题；`title-for <branch>` 给成功标题。 | `automerge.sh`、`delivery.sh`、`merge-pr.sh` |
-| `gen-labels.mjs` | 读计划"界面名称表"，生成/核对 `e2e/support/labels.md` 与 `labels.ts`（`--lint`/`--frozen`/`--check`）。 | 人（C3 `--lint`；E1 地基生成；勘误 `--frozen`）；`pnpm verify` 里 `--check`；`required-tests.mjs`、`spec-lint.mjs` |
-| `health-probe.mjs` | e2e 判红前的健康探针，输出 `ok`/`db_quota`/`db_unreachable`/`unavailable`，永远退出 0。 | `wait-checks.sh` |
-| `infra-wait.sh` | 基础设施类失败（slot/net）后等待 N 分钟、重查 PR、只重跑失败检查。 | `wait-checks.sh`、`classify-failure.mjs`、Cezar 图 `module-delivery.yaml` |
-| `intake_md.py` | 由 `docs/intake-checklist.json` 生成 `.md`；`--check` 核对漂移。`python3 -I` 运行。 | 人（C4、C5、D1） |
-| `integration-head.mjs` | 核对交付分支当前头：`integration-schema` 是否可信为绿、集成全量 e2e 是否绿；`--branch main` 只看 schema。 | 人（E3、F1 开跑前）；`submit-modules.mjs`、`real-chain.mjs` |
-| `integration-pr.sh` | 板块交付 PR 检查共用：任务目标必须是交付分支。 | `automerge.sh`、`wait-merged.sh` |
-| `ledger.mjs` | 批次账本修改（`status`、`redo`、`adopt`、`reopen`、`amend`）；写命令只经 `ledger.sh`。 | `ledger.sh` |
-| `ledger.sh` | 取提交服务那把锁后调用 `ledger.mjs`。退出 2＝用法/环境，4＝提交服务正持锁。 | 人；`approvals.mjs`、`batch-finish.mjs`、`batch-watch.mjs`、`status.mjs`、`submit-modules.mjs` 引用 |
-| `merge-evidence.mjs` | 极简档合并凭据：证明合并时必过检查全绿。输出一行 JSON，退出 0/1/2/3。 | `batch-io.mjs`、`batch-state.mjs` |
-| `merge-pr.sh` | **唯一合并入口**：始终从 `origin/main` 的可信导出运行；`--as-maintainer --sha <头>` 仅限你在自己终端。 | Cezar 图 `module-delivery.yaml`、`final-report.yaml`；`automerge.sh`、`approvals.mjs`、`session-prompt.mjs`、`.ai/prompts/session-*-fix.md`、`review-run.mjs` |
-| `overlap.mjs` | PR 落后于 `integration` 时，判要不要为"追赶"合基线（`sync-needed`）。只用 Git。 | `automerge.sh`、`.ai/prompts/session-module-fix.md` |
-| `pool.sh` | 池位与工作树：`prepare` 复制测试环境并按锁文件装依赖等。 | Cezar 图 `module-delivery.yaml`；`ledger.mjs`；`README.md` |
-| `privacy_scan.py` | 推送前隐私扫描：只扫相对 `--base`（默认 `origin/main`）新增的行，只报位置不报内容。`python3 -I` 运行。 | 人（D2、D1 推 `d1/` 分支前） |
-| `real-chain.mjs` | E3"最小真实链路"运行器（只读 GitHub，只对核验过的联调分支部署发 HTTP）。 | 人（你本机主副本，E3 动作 3） |
-| `ref-verify.mjs` | E1c 锁定前验证：在本机候选树里用参考实现跑锁定用例（`run`），及勘误证据（`erratum`）。 | 人（E1c、勘误 PR） |
-| `report-facts.sh` | `install` 写 `docs/run-report.md` 骨架加脚本生成的事实块；`check` 核对事实块逐字节未变。 | Cezar 图 `final-report.yaml`；`delivery.sh` |
-| `required-tests.mjs` | 锁定用例登记核对：`check`、`status`（三态）、`proofs`（地基 PR 的 e2e 报告证明）、`diff`（L1/L2 判别）。只读。 | 人（E2 动作 8a/8b/8d）；`pnpm verify`（`check`）；`.github/workflows/e2e.yml`、`review-run.mjs`、`.ai/prompts/strict-review.md` |
-| `review-run.mjs` | 审查执行器：备材料、只读调用另一家命令行、解析回执、提交给 main 上的 `independent-review` 工作流并核对签发。 | Cezar 图 `foundation-delivery.yaml`、`module-delivery.yaml`；`merge-pr.sh`、`.ai/prompts/session-*.md`、`.github/workflows/independent-review.yml` 与 `review-record.mjs` 引用 |
-| `run-report.mjs` | 从台账与 GitHub 确定性生成总报告的事实表（同输入逐字节同输出）。 | `batch-finish.mjs`；`report-facts.sh` 所在的 final-report 链路 |
-| `session-prompt.mjs` | 为人另开的 AI 会话生成提示词：`module-fix <板块ID>`、`foundation-fix`、reviewer。 | 人（交接时）；`.ai/prompts/session-*.md` |
-| `smoke.sh` | 冒烟步骤脚本：守卫、GitHub 操作或合并后检查失败即停（退出 1）。 | Cezar 图 `smoke.yaml` |
-| `spec-lint.mjs` | 锁定 spec 静态核对（名称写死、页面级歧义角色、拆字符串取控件、名称表缺键）。读 `e2e/acceptance/*.spec.ts`。 | `pnpm verify`（手册说法；仓库内无直接调用者） |
-| `status.mjs` | 一行状态：读台账、GitHub、认领看板和基础设施事件；`--json` 兼作交接快照。只读。 | 人；`approvals.mjs`、`.ai/prompts/session-*-fix.md` |
-| `submit-modules.mjs` | 批量提交器主程序：按 `origin/main:docs/modules.json` 把板块提交给 Cezar，维护台账。配置错误退出 78。 | `submit-modules.sh` |
-| `submit-modules.sh` | 提交器的 shell 外壳；拿锁，已有实例持锁时退出 0。 | `.ai/systemd/submit-modules.service`；人 |
-| `trusted-export.mjs` | 把 `main` 某固定提交上的 `.ai/bin` 与 `.github/scripts`（不含 `test/`）导出到 `<git 公共目录>/review-trusted/<提交号>/`。 | `trusted-run.sh`、`merge-pr.sh`、`automerge.sh`、`review-run.mjs`、`wait-checks.sh`、`health-probe.mjs` |
-| `trusted-run.sh` | 只允许 `merge-pr.sh`：拉取并固定 `origin/main` 后从可信导出运行。 | Cezar 图 `module-delivery.yaml`、`final-report.yaml`；`automerge.sh`、`merge-pr.sh` |
-| `validate_intake.py` | 校验 `docs/intake-checklist.json` 对 schema（含工作流引用核对、`--d1-gate`）。纯标准库，`python3 -I`。退出 0/1/2。 | 人（C4、C5、D1）；`intake_md.py`、`config-schedule.mjs`、`review-run.mjs` 引用 |
-| `wait-checks.sh` | 等 PR 的交付分支必过检查在当前已发布提交上通过；红时调 `health-probe.mjs`、`classify-failure.mjs`。 | Cezar 图 `module-delivery.yaml`、`final-report.yaml`；`ci-red.sh`、`review-run.mjs`、`batch-io.mjs` |
-| `wait-merged.sh` | 等 PR 以已批准提交号合并（退出 0）。 | Cezar 图 `module-delivery.yaml` |
-| `waivers-check.mjs` | `--gate f1`：读 `origin/main` 上 `docs/waivers.md`，查"F1 开跑前"到期且仍生效/待批准的豁免。 | `batch-cycle.mjs`、`batch-state.mjs`、`submit-modules.mjs` |
+- `.github/protected-paths.txt`：受保护路径清单，守卫按它拒绝越界改动
+- `.github/release-approvals.json`：地基修订的批准记录，模板里是空的
+- `.github/scripts/change-classes.mjs`：允许合并的变更类别表；守卫、预览证据、发布链共用
+- `.github/scripts/failure-comment.mjs`：在 PR 上写红灯原因评论；`failure-comment.yml` 调用
+- `.github/scripts/guard.mjs`：核对 PR 改动范围、开关和迁移；`guard.yml` 调用
+- `.github/scripts/local-permissions.sql`：迁移演练后核对跨 schema 权限；迁移工作流调用
+- `.github/scripts/local-roles.sql`：在演练用的本地数据库建角色和 schema；迁移工作流调用
+- `.github/scripts/merge-gate.mjs`：按档位判定 PR 能否合并，只读；`merge-pr.sh` 调用
+- `.github/scripts/migrate-schema.mjs`：执行迁移、体检和隔离核对；迁移和体检工作流调用
+- `.github/scripts/migration-sql.mjs`：迁移 SQL 的静态核对；类别表和迁移脚本导入
+- `.github/scripts/normalize-cli-types.mjs`：整理命令行生成的数据库类型以便比对；迁移工作流调用
+- `.github/scripts/package.json`：可信迁移脚本自己的依赖声明
+- `.github/scripts/path-pattern.mjs`：可写路径匹配规则，也可查某个路径归哪个板块；守卫和 C3 使用
+- `.github/scripts/pnpm-lock.yaml`：上述依赖的锁文件
+- `.github/scripts/preview-evidence.mjs`：核验测试预览部署和数据库状态；e2e 和守卫工作流调用
+- `.github/scripts/preview-slots-admin.sql`：预览 schema 槽位的一次性建库脚本，只由你用管理员角色执行
+- `.github/scripts/preview-slots-db.mjs`：预览槽位的数据库读写；`preview-slots-entry.mjs` 调用
+- `.github/scripts/preview-slots-entry.mjs`：预览槽位工作流入口；`preview-slots-apply.yml`、`preview-slots-reap.yml` 调用
+- `.github/scripts/preview-slots.mjs`：预览槽位生命周期的纯函数
+- `.github/scripts/release-preview.mjs`：合并前预演发布会认成哪一类、还缺什么；`guard.yml` 和你运行
+- `.github/scripts/review-record.mjs`：审查回执的校验和签发；`independent-review.yml`、`review-run.mjs` 使用
+- `.github/scripts/schema-types.mjs`：从数据库结构生成类型；`migrate-schema.mjs` 导入
+- `.github/scripts/test/`：模板自测，给维护模板的人用，不运行
+- `.github/scripts/tier.mjs`：从 `main` 读档位和授权上限；合并、发布和守卫脚本导入
+- `.github/scripts/trusted-release.mjs`：发布链的证据核对；迁移工作流调用
+- `.github/workflows/ci.yml`：PR 上跑 `verify` 和密钥扫描
+- `.github/workflows/db-advisors.yml`：测试库体检；迁移后调用，也可手动，并按定时运行
+- `.github/workflows/e2e-status.yml`：把 e2e 结果发成可信状态
+- `.github/workflows/e2e.yml`：测试预览部署成功后跑 e2e
+- `.github/workflows/failure-comment.yml`：检查失败后在 PR 上写原因
+- `.github/workflows/guard.yml`：可信守卫和发布预演
+- `.github/workflows/independent-review.yml`：核对审查回执并签发审查状态
+- `.github/workflows/integration-merged.yml`：交付分支有新合并时发信号，触发测试库迁移
+- `.github/workflows/migrate-integration.yml`：演练并把增量迁移应用到测试库
+- `.github/workflows/migrate.yml`：手动迁移（首次测试地基或生产）
+- `.github/workflows/preview-slots-apply.yml`：建预览 schema 槽位（开关打开才运行）
+- `.github/workflows/preview-slots-reap.yml`：定时回收预览槽位（开关打开才运行）
+- `.github/workflows/preview-slots-request.yml`：登记预览槽位请求（开关打开才运行）
+- `.github/workflows/prod-readonly.yml`：手动对生产站点做只读冒烟
 
-### 2.3 `.github/`
+### docs/
 
-| 文件 | 用途 |
-|---|---|
-| `.github/protected-paths.txt` | 受保护路径清单（一行一个正则，守卫与 `AGENTS.md` 以它为准）。 |
-| `.github/release-approvals.json` | 批准记录存放处，现为 `{"approvals": []}`。 |
-| `.github/workflows/ci.yml` | PR→`main`/`integration`：`pnpm install --frozen-lockfile`、`pnpm verify`、`pnpm secrets`。 |
-| `.github/workflows/guard.yml` | `pull_request_target`：运行 `release-preview.mjs`、`preview-evidence.mjs schema`、`guard.mjs`。 |
-| `.github/workflows/e2e.yml` | `deployment_status` 成功后核验 Vercel 部署来源，跑 `pnpm e2e` 与 `e2e/support/check-delivered.ts`。 |
-| `.github/workflows/e2e-status.yml` | 在 e2e 结束后发布可信预览状态（`preview-evidence.mjs publish`）。 |
-| `.github/workflows/independent-review.yml` | 手动触发，从 `main` 记录审查回执（`review-record.mjs record`）。 |
-| `.github/workflows/failure-comment.yml` | ci/guard/e2e 失败后在 PR 上写"红灯原因"评论。 |
-| `.github/workflows/integration-merged.yml` | `integration`/`main` 推送信号，驱动测试库增量迁移与 `integration-schema` 状态。 |
-| `.github/workflows/migrate-integration.yml` | `trusted-release.mjs integration`：本地 Postgres 重放、测试库迁移、类型生成核对。 |
-| `.github/workflows/migrate.yml` | 手动：`bootstrap-test` / `production` 迁移，用 Environment `db-admin` / `prod-db-admin`。 |
-| `.github/workflows/db-advisors.yml` | 手动/定时：`migrate-schema.mjs checkup test`，只读核对角色与 RLS。 |
-| `.github/workflows/preview-slots-request.yml` | 预览 schema 槽位请求（仅在 `PREVIEW_SCHEMA_MODE=slots` 时运行）。 |
-| `.github/workflows/preview-slots-apply.yml` | 槽位落地与 `preview-schema` 状态（同上开关）。 |
-| `.github/workflows/preview-slots-reap.yml` | 每两小时回收槽位（同上开关）。 |
-| `.github/workflows/prod-readonly.yml` | 手动：对生产站点的公开/私有路由做只读冒烟（G2）。 |
-| `.github/scripts/change-classes.mjs` | **变更类别表**与分类函数（守卫、预览证据、发布链共用）；`MIGRATIONS_DIR`、迁移文件名规则、`STRICT_*`、`MAIN_FIRST_PATHS`。 |
-| `.github/scripts/guard.mjs` | PR 守卫：按目标分支 `docs/modules.json` 核对板块、可写路径、交付开关、迁移名。 |
-| `.github/scripts/path-pattern.mjs` | `writablePaths` 的匹配规则（只有 `*`、`**` 通配）与共享入口 `sharedEntry`。 |
-| `.github/scripts/tier.mjs` | 读 `main` 上 `docs/tier.md` 的档位与授权上限。 |
-| `.github/scripts/merge-gate.mjs` | 按档位的合并入口判定（只读不合并）。 |
-| `.github/scripts/release-preview.mjs` | 合并前发布预演：回答"会被认成哪一类、还缺什么"。 |
-| `.github/scripts/review-record.mjs` | 审查回执的纯函数与记录。 |
-| `.github/scripts/failure-comment.mjs` | 红灯原因评论的生成。 |
-| `.github/scripts/trusted-release.mjs` | 发布链（`integration`/`manual`/`production-recheck`）。 |
-| `.github/scripts/migrate-schema.mjs` | 迁移执行与核对（`local`、`test`、`checkup`、生产），含破坏性迁移备份。 |
-| `.github/scripts/migration-sql.mjs` | 迁移 SQL 静态核对：规范化、破坏性迁移声明、追加式白名单。 |
-| `.github/scripts/schema-types.mjs`、`normalize-cli-types.mjs` | 由库结构生成类型 / 规范化 Supabase CLI 生成的类型以做比对。 |
-| `.github/scripts/preview-evidence.mjs` | 预览部署核验（Vercel 六项设置）与 `schema`/`slot`/`deployment`/`publish` 子命令。 |
-| `.github/scripts/preview-slots.mjs`、`preview-slots-db.mjs`、`preview-slots-entry.mjs` | 预览槽位：纯函数生命周期 / 数据库层 / 工作流入口（`apply`、`reap`）。 |
-| `.github/scripts/local-roles.sql`、`local-permissions.sql` | 隔离本地数据库的角色与权限（供 `migrate*.yml` 里 `psql` 执行）。 |
-| `.github/scripts/preview-slots-admin.sql` | 预览槽位一次性建库脚本，只有维护者手动 `psql` 执行。 |
-| `.github/scripts/package.json`、`pnpm-lock.yaml` | 可信迁移脚本的依赖（`pg`）。 |
-| `.github/scripts/test/` | 离线测试：`*-cases.mjs` 共 80 个用例文件（用 `node --test` 运行）和 `helpers/` 下 38 个夹具文件。按目录归并一行，不逐个列。 |
+- `docs/changes.md`：C3 定稿后的需求变更单
+- `docs/design-references/README.md`：按页面类型选设计参考
+- `docs/design-references/ant-design/DESIGN.md`：后台页设计参考
+- `docs/design-references/ant-design/LICENSE`：上面参考的许可
+- `docs/design-references/apple/DESIGN.md`：公开内容页设计参考
+- `docs/design-references/apple/LICENSE`：上面参考的许可
+- `docs/explain/executor.md`：云端版与本地版的讲解，你追问才看
+- `docs/explain/tier.md`：开发档位的讲解，你追问才看
+- `docs/field-notes.md`：项目里实测过的结果记录
+- `docs/fix-entry.md`：返修入口说明：你说问题到复验通过
+- `docs/intake-checklist.sample.json`：接入清单样例
+- `docs/intake-checklist.sample.md`：样例生成的可读表
+- `docs/intake-checklist.schema.json`：接入清单的 JSON Schema
+- `docs/intake-checklist.schema.md`：接入清单格式说明
+- `docs/ops/authorizations.md`：授权清单，只由你改
+- `docs/reply-style.md`：AI 回复你的规范
+- `docs/requirements.md`：你的需求原话
+- `docs/review-risks.md`：评审预警的风险登记
+- `docs/review-scope.md`：板块审查的必修范围（哪些问题挡合并）；`review-run.mjs` 从 `origin/main` 读
+- `docs/template-inventory.md`：本盘点
+- `docs/tier.md`：开发档位记录
+- `docs/waivers.md`：豁免登记
+- `docs/workflow-manual.md`：完整流程手册
 
-### 2.4 `docs/`
+### prompts/
 
-| 文件 | 用途 |
-|---|---|
-| `docs/workflow-manual.md` | 工作流手册（唯一权威源，项目内瘦身版）。 |
-| `docs/requirements.md` | 需求原话粘贴处（B1 填）。 |
-| `docs/changes.md` | 需求变更单（C3 定稿后计划正文冻结，改计划先登记于此）。 |
-| `docs/field-notes.md` | 实测记录。 |
-| `docs/fix-entry.md` | 返修入口：说一句问题到复验通过（F2）。 |
-| `docs/review-risks.md` | 评审预警的风险登记。 |
-| `docs/waivers.md` | 豁免登记（受保护路径）。 |
-| `docs/tier.md` | 开发档位（`tier:` 一行；现为"未选定"）。受保护路径。 |
-| `docs/ops/authorizations.md` | 授权清单（受保护路径）。 |
-| `docs/intake-checklist.schema.json` / `.schema.md` | 接入清单 JSON Schema 与格式说明。 |
-| `docs/intake-checklist.sample.json` / `.sample.md` | 接入清单样例。 |
-| `docs/design-references/README.md`、`ant-design/`、`apple/`（各含 `DESIGN.md`、`LICENSE`） | 设计参考原文。 |
-| `docs/template-inventory.md` | 本文件。 |
+- `prompts/P-B1-explore.md`：B1 先头脑风暴还是直接开始；头脑风暴时在对话里陪你聊开，收拢后写发散记录
+- `prompts/P-B1-inventory.md`：重新生成本盘点
+- `prompts/P-C1-ask.md`：C1 读需求后追问
+- `prompts/P-C1-check.md`：C1 你答完问卷后核对
+- `prompts/P-C1-tier.md`：C1 选开发档位，调档也用
+- `prompts/P-C2-adopt.md`：C2 采纳评审意见
+- `prompts/P-C2-contracts.md`：C2 核对外部服务的关键假设
+- `prompts/P-C2-draft.md`：C2 起草方案
+- `prompts/P-C2-executor.md`：C2 末尾定开发方式，定型后正文清空
+- `prompts/P-C2-review.md`：C2 换窗口审查方案
+- `prompts/P-C2-revise.md`：C2 修订方案
+- `prompts/P-C3-adopt.md`：C3 采纳评审意见
+- `prompts/P-C3-final.md`：C3 定稿计划和板块清单
+- `prompts/P-C3-review.md`：C3 换窗口审查计划
+- `prompts/P-C4-accept.md`：C4 生成验收脚本
+- `prompts/P-C4-intake.md`：C4 写接入清单
+- `prompts/P-C4-samples.md`：C4 补合成样例和契约冒烟
+- `prompts/P-C5-schedule.md`：C5 配置排程
+- `prompts/P-D1-config.md`：D1 逐项配凭据并冒烟
+- `prompts/P-D2-privacy.md`：D2 推送前人工复看隐私
+- `prompts/P-D3-write.md`：D3 动作 4 写工作流图、脚本和提示词
+- `prompts/P-E1b-gap.md`：E1b 只读审计地基契约缺口
+- `prompts/P-E1c-negative.md`：E1c 只读设计刻意错误的行为
+- `prompts/P-F2-fix.md`：F2 每条问题开一个返修分支
+- `prompts/P-F2-report.md`：F1 收尾写总报告，F2 你读
+- `prompts/P-G1-skin.md`：G1 试装皮肤
+- `prompts/P-G3-retro.md`：G3 复盘和回写草案
+- `prompts/P-hero-image.md`：生成首页主图
+- `prompts/README.md`：提示词索引
 
-### 2.5 `prompts/`
+### 根目录
 
-| 文件 | 用途 |
-|---|---|
-| `prompts/README.md` | 提示词索引。 |
-| `prompts/P-B1-inventory.md` | B1+ 模板盘点。 |
-| `prompts/P-C1-ask.md`、`P-C1-check.md`、`P-C1-tier.md` | C1：出问卷 / 核对 / 选档。 |
-| `prompts/P-C2-draft.md`、`P-C2-contracts.md`、`P-C2-review.md`、`P-C2-adopt.md`、`P-C2-revise.md` | C2：计划草案、契约、方向评审、采纳、修订。 |
-| `prompts/P-C3-review.md`、`P-C3-adopt.md`、`P-C3-final.md` | C3：细节评审、采纳、定稿。 |
-| `prompts/P-C4-intake.md`、`P-C4-samples.md`、`P-C4-accept.md` | C4：接入清单、样例、验收脚本。 |
-| `prompts/P-C5-schedule.md` | C5：配置排程。 |
-| `prompts/P-D1-config.md`、`P-D2-privacy.md`、`P-D3-write.md` | D1 配置、D2 隐私扫描、D3 写入工作流。 |
-| `prompts/P-E1b-gap.md`、`P-E1c-negative.md` | E1b 契约缺口审计、E1c 负例验证。 |
-| `prompts/P-F2-fix.md`、`P-F2-report.md` | F2 返修、读报告。 |
-| `prompts/P-G1-skin.md`、`P-G3-retro.md`、`P-hero-image.md` | G1 换皮肤、G3 复盘、首图。 |
+- `.gitattributes`：换行统一为 LF
+- `.gitignore`：忽略密钥文件、依赖、构建产物和 `local/`
+- `README.md`：模板说明；C3 计划定稿后 AI 把它换成本项目的介绍
 
-## 3. 约定（每条写出处）
+## 3. 约定
 
-### 3.1 `docs/modules.json`
+### 板块清单 `docs/modules.json`
 
-- 顶层是对象，板块数组在 **`modules`** 键下（`plan.modules`）。出处：`.ai/bin/check-modules.mjs`（`verifyModules(plan.modules)`）、`.ai/bin/batch-state.mjs` `readPlan`、`.github/scripts/guard.mjs`。
-- 校验器 `node .ai/bin/check-modules.mjs docs/modules.json` 和 GitHub 守卫用同一个函数 `verifyModules`（`.ai/bin/batch-state.mjs`；`guard.mjs` 从 `../../.ai/bin/batch-state.mjs` 引入）。它检查：
-  - `id`：小写英文、数字、短横线，`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`，不重复；
-  - `dependsOn`：数组，元素同样是合法 ID，引用的板块必须存在；
-  - `writablePaths`：非空数组，每项非空字符串，不含反斜杠和换行，不以 `/` 开头，不含 `..` 段；
-  - 必须有 `id` 为 `foundation` 且 `dependsOn` 为空的一项；不得有循环依赖。
-- `check-modules.mjs` 另外读 **`estimate`**：每个业务板块（`id` 非 `foundation`）必须有 `{"lockedTests": <整数>, "files": <整数>}`；`lockedTests > 30` 或 `files > 60` 视为超限，必须有 `oversizeReason`（去空白后至少 4 个字符），否则退出 1。出处：`.ai/bin/check-modules.mjs`（`MAX_LOCKED_TESTS=30`、`MAX_FILES=60`）。`oversizeReason` 只在这里被读。
-- 其他字段（包括未来要加的）`verifyModules` 不看，也不会带进它的返回值（只返回 `id`、`dependsOn`、`writablePaths`）。计划要加字段时必须写明谁读它。
-- `writablePaths` 写法：只有 `*` 与 `**` 是通配，其余字符按字面比较；以 `.` 开头的名字只被以字面 `.` 开头的模式段匹配。出处：`.github/scripts/path-pattern.mjs`。
-- `docs/decisions/<板块ID>.md`：校验器**不检查**它在不在 `writablePaths` 里；但守卫对越界文件一律拒绝（`guard.mjs`：`!inScope(path, allowed)` → "撤回越界文件"），所以每个业务板块的 `writablePaths` 必须自己列上它的 `docs/decisions/<板块ID>.md`，否则板块写决策文件的 PR 会被守卫拒。出处：`guard.mjs`；`change-classes.mjs` 的 `MAIN_FIRST_EXCLUDED` 把 `docs/decisions/` 排除在"只能先改 main"之外。
-- 共享入口 `src/app/page.tsx`、`src/app/maintain/page.tsx`、`src/features/<x>/jobs.ts`（`sharedEntry`）必须按**完整路径精确**写进 `writablePaths`，不走通配，并且只能被一个业务板块拥有。出处：`path-pattern.mjs`、`guard.mjs`。
-- `docs/modules.json` 本身在 `.github/protected-paths.txt` 里（`^docs/modules\.json$`）；提交脚本只读 `origin/main` 上的版本（`batch-state.mjs` `readPlan`）。
+- 格式是 `{"modules":[…]}`，每项有 `id`、`dependsOn`、`writablePaths`，业务板块另有 `estimate`。出处：`.ai/bin/batch-state.mjs`。
+- `id` 用小写英文、数字和短横线，字母开头，不重复。出处：`.ai/bin/batch-state.mjs`。
+- 必须有 `id` 为 `foundation`、`dependsOn` 为空的一项；依赖的板块要存在，不能循环。出处：`.ai/bin/batch-state.mjs`。
+- `writablePaths` 非空，用相对路径，不含 `..` 和反斜杠。出处：`.ai/bin/batch-state.mjs`。
+- 业务板块的可写路径要含它的 `docs/decisions/<板块ID>.md`。出处：`prompts/P-C3-final.md`。
+- `estimate` 是整数 `lockedTests`、`files`，业务板块上限 30 和 60；`foundation` 也要写，`files` 只算手写文件（不含机器生成的测试数据），上限 100，`lockedTests` 是它要写的锁定用例总数，不设上限；超限要写 `oversizeReason`。出处：`.ai/bin/check-modules.mjs`。
+- 通配只有 `*`（不跨 `/`）和 `**`，其余字符按字面比较；以点开头的名字要用以点开头的模式段匹配。出处：`.github/scripts/path-pattern.mjs`。
+- `src/app/page.tsx`、`src/app/maintain/page.tsx`、`src/features/*/jobs.ts` 是共享入口，只能写完整文件名归一个业务板块。出处：`.github/scripts/path-pattern.mjs`、`.github/scripts/guard.mjs`。
 
-### 3.2 数据库迁移
+### 数据库迁移
 
-- 迁移目录：`db/migrations/`（`MIGRATIONS_DIR`）。出处：`.github/scripts/change-classes.mjs`。
-- 文件名正则：`^(\d{14})_([a-z][a-z0-9]*(?:-[a-z0-9]+)*)_[a-z0-9][a-z0-9_]*\.sql$`，即 `<14 位 UTC 时间戳 YYYYMMDDHHMMSS>_<业主>_<名字>.sql`；时间戳必须是合法日期时间（`validTimestamp`），且在同一仓库内唯一。出处：`change-classes.mjs`（`migrationName`、`validTimestamp`）、`guard.mjs`。
-- 业主：板块迁移的业主＝板块 ID；地基迁移业主＝`foundation`。出处：`change-classes.mjs`、`guard.mjs`（`matched[2] !== owner` 则拒绝）。
-- 板块 PR：只能**新增**（状态 `A`、模式 `100644`）本板块业主的迁移，且路径必须在本板块 `writablePaths` 内（所以 `db/migrations/*_<板块ID>_*.sql` 之类的模式要写进 `writablePaths`）；不得含 `_destructive_` 文件。出处：`guard.mjs`、`change-classes.mjs`（`moduleRule`）。
-- 地基：`stage-0` 引导迁移名为 `<时间戳>_foundation_schema.sql`，只属于交接前的 stage-0；交接后的追加式地基迁移（类别 `foundation-migration`）是 `<时间戳>_foundation_<名>.sql`，不得叫 `foundation_schema`，走 `fix/foundation-<n>` 分支。出处：`change-classes.mjs`（`FOUNDATION_SCHEMA`、`migrationFileProblem`）。
-- 破坏性迁移（删表、删列、改列类型、清表）：文件名含 `_destructive_`（`<时间戳>_<业主>_destructive_<说明>.sql`），开头声明 `-- destructive: v1` 和 `-- destructive-object: …`；单独走类别 `destructive-migration`（分支 `fix/<板块ID>-<n>`，含 `fix/foundation-<n>`），按 strict 审查。出处：`change-classes.mjs`（`destructiveRule`、`STRICT_REVIEW_PATHS`）、`migration-sql.mjs`（`isDestructiveName`、`parseDestructiveDeclaration`）。
-- 样本数据 `db/seed.sql`、类型文件 `src/lib/database.types.ts` 都在受保护路径内（`^db/`、`^src/lib/database\.types\.ts$`）；类型文件的单文件修改走类别 `type-sync`。出处：`protected-paths.txt`、`change-classes.mjs`。
+- 目录是 `db/migrations/`。出处：`.github/scripts/change-classes.mjs`。
+- 文件名是 `<14 位 UTC 时间戳>_<板块ID>_<说明>.sql`，说明只用小写字母、数字、下划线。出处：`.github/scripts/change-classes.mjs`。
+- 板块只能新增自己名下、时间戳不重复的迁移，且可写路径要包含它。出处：`.github/scripts/guard.mjs`。
+- `<时间戳>_foundation_schema.sql` 只属于地基交接前的 `stage-0`。出处：`.github/scripts/change-classes.mjs`。
+- 删表、删列等写成 `_destructive_` 单独迁移、单独 PR，文件里带声明。出处：`.github/scripts/change-classes.mjs`、`.github/scripts/migration-sql.mjs`。
+- 种子文件是 `db/seed.sql`，类型文件是 `src/lib/database.types.ts`。出处：`.github/scripts/migrate-schema.mjs`。
 
-### 3.3 默认数据库栈
+### 默认数据库栈
 
-- 实际用到的命令与变量：
-  - 命令行：`psql`、`supabase gen types typescript --db-url … --schema business_test`（`supabase/setup-cli@v1`）、`node .github/scripts/migrate-schema.mjs`、`pg`（`.github/scripts/package.json` 依赖 `pg 8.23.1`）；本地重放用 `postgres:16.15` 服务容器。
-  - 变量/密钥：`LOCAL_DATABASE_URL`、`SCHEMA_DATABASE_URL`（secrets）、`TEST_MIGRATOR_DATABASE_URL`、`PREVIEW_MIGRATOR_DATABASE_URL`、`EXPECTED_DATABASE_HOST/NAME`、`EXPECTED_PRODUCTION_DATABASE_HOST/NAME`；Environment `db-admin`、`prod-db-admin`；预览相关 `TEST_VERCEL_*`、`VERCEL_AUTOMATION_BYPASS_SECRET`、`PREVIEW_SCHEMA_MODE`。
-  - schema 名：`business_test`（测试）、`business_test_backup`（备份）、`pr_slot_NN`（预览槽位）。
-  - 出处：`.github/workflows/migrate.yml`、`migrate-integration.yml`、`db-advisors.yml`、`preview-slots-*.yml`、`.github/scripts/migrate-schema.mjs`、`preview-slots-admin.sql`、`local-roles.sql`。
-- 结论：模板默认是**通用 PostgreSQL（连接串驱动）+ Vercel 预览部署 + Supabase CLI 生成类型**；脚本里没有 Neon API/CLI 调用。`Neon` 只出现在注释和提示里（`migrate-schema.mjs` 的"scale-to-zero 冷启动"、`preview-slots-admin.sql` 的"不要用 Neon 控制台 Roles 页建角色"），`migration-sql.mjs` 把 Supabase `anon`/`authenticated` 与 Neon Data API `anonymous`/`authenticated` 都列为服务商公开角色。手册则说默认是 Vercel + Neon（见第 6 节第 3 处）。
-- 计划若选别家（例如不用 Supabase CLI 生成类型，或换成非 Postgres 的库），要改的模板文件（只列，不改）：
-  - `.github/workflows/migrate.yml`、`.github/workflows/migrate-integration.yml`（`supabase/setup-cli`、`supabase gen types`、`postgres:16.15`、连接串变量）；
-  - `.github/workflows/db-advisors.yml`、`preview-slots-apply.yml`、`preview-slots-reap.yml`、`preview-slots-request.yml`（连接串变量与槽位开关）；
-  - `.github/workflows/e2e.yml`、`e2e-status.yml`（`TEST_VERCEL_*` 与预览部署核验，若换掉 Vercel）；
-  - `.github/scripts/migrate-schema.mjs`、`migration-sql.mjs`（`PROVIDER_PUBLIC_ROLES`）、`schema-types.mjs`、`normalize-cli-types.mjs`、`local-roles.sql`、`local-permissions.sql`、`preview-slots-admin.sql`、`preview-slots-db.mjs`、`preview-evidence.mjs`、`trusted-release.mjs`；
-  - 以上都在 `.github/**`，属受保护路径，改动走 `main` 维护类别。
+- Postgres：通用连接串加 `pg` 驱动；手册的建库步骤按 Neon 写。出处：`docs/workflow-manual.md`、`.github/scripts/package.json`。
+- 工作流用 `psql` 和 Supabase 命令行；后者只从连接串生成类型，不登录云服务。出处：`.github/workflows/migrate.yml`、`.github/workflows/migrate-integration.yml`。
+- schema 是 `business_test`、`business_prod`。出处：`.github/scripts/local-roles.sql`。
+- 密钥变量：`TEST_MIGRATOR_DATABASE_URL`、`SCHEMA_DATABASE_URL`、`PREVIEW_MIGRATOR_DATABASE_URL`。出处：`.github/workflows/`。
+- 仓库变量：`EXPECTED_DATABASE_HOST`、`EXPECTED_DATABASE_NAME`、`DATABASE_CA_CERT_BASE64`、`EXPECTED_PRODUCTION_DATABASE_HOST`、`EXPECTED_PRODUCTION_DATABASE_NAME`。出处：`.github/workflows/`。
+- 应用连接串用 `DATABASE_URL`，后台任务用 `WORKER_DATABASE_URL`。出处：`docs/workflow-manual.md` B.7。
+- 迁移连接必须直连（不用连接池主机名）、端口 5432、校验证书。出处：`.github/scripts/migrate-schema.mjs`。
+- 换成别家 Postgres：核对 `.github/scripts/migration-sql.mjs`（服务商公开角色名）、`.github/scripts/migrate-schema.mjs`（连接核对）、`.github/scripts/preview-slots-admin.sql`、`docs/intake-checklist.sample.json`、`docs/workflow-manual.md`。
+- 换成非 Postgres：还要改 `.github/scripts/` 下的迁移、类型、槽位脚本和 SQL，以及迁移、体检、槽位工作流。
 
-### 3.4 交付开关、受保护路径、分支类别
+### 密钥放哪里
 
-- 交付开关目录：`e2e/acceptance/delivered/`，每个板块一个 `<板块ID>.json`（含 `foundation.json`），内容只能是单键布尔 `{"delivered": true|false}`。地基提交时必须含计划里全部板块的开关且只有 `foundation.json` 为 `true`；交付后板块 PR 只能把自己的开关从 `false` 改为 `true`，且不得增删开关。出处：`change-classes.mjs`（`FLAG_DIR`、`parseFlag`、`isOwnerFlagFlip`）、`guard.mjs`。
-- 受保护路径清单：`.github/protected-paths.txt`，一行一个正则，共 51 行，含 `.github/`、`.ai/`、`.claude/`、`.codex/`、`.gemini/`、`AGENTS/CLAUDE/GEMINI/DESIGN.md`、`docs/modules.json`、`docs/waivers.md`、`docs/tier.md`、`docs/ops/authorizations.md`、`db/`、`src/lib/`、`e2e/acceptance/*.spec.ts`、`e2e/acceptance/delivered/`、`e2e/support/`、`e2e/fixtures/`、`scripts/`、`package.json`、`pnpm-lock.yaml`、`src/features/foundation/`、`src/features/<x>/jobs.ts` 等。出处：`.github/protected-paths.txt`。
-- 允许的分支类别（`CLASS_TABLE`，数组顺序即优先级；出处 `change-classes.mjs`）：
+- 本机 `.env.local`、服务器环境文件 `~/secrets/<项目名>.env.local`、Vercel Preview、GitHub Secrets。出处：`docs/workflow-manual.md` B.7。
+- 测试迁移连接串只放 GitHub Environment `db-admin`，生产的只放 `prod-db-admin`。出处：`.github/workflows/migrate.yml`。
 
-| 类别 id | 头分支 | 目标 | 守卫自动放行 |
-|---|---|---|---|
-| `report` | `report/<YYYY-MM-DD>` | 交付分支 | 是（只许改 `docs/run-report.md`） |
-| `bootstrap` | `stage-0` | `main` | 是（地基未交接时） |
-| `destructive-migration` | `fix/<板块ID或foundation>-<n>` | 交付分支 | 否（更严审查） |
-| `module` | `module/<板块ID>` 或 `fix/<板块ID>-<n>`（板块 ID 须登记在 `docs/modules.json`，非 `foundation`） | 交付分支 | 是 |
-| `skin` | `skin/<名>` | 交付分支 | 否 |
-| `type-sync` | `fix/foundation-<n>` | 交付分支 | 否 |
-| `locked-test-erratum` | `fix/foundation-<n>` | 交付分支 | 否（strict） |
-| `foundation-migration` | `fix/foundation-<n>` | 交付分支 | 否 |
-| `foundation-repair` | `fix/foundation-<n>` | 交付分支 | 否（strict，需批准记录） |
-| `main-sync` | `sync/main-<n>` | `integration` | 否 |
-| `trusted-mirror` | 无 PR | — | — |
-| `release` | `integration` | `main` | 否 |
-| `approval-record` | `approval/pr-<n>` | `main` | 否 |
-| `maintainer-config` | 任意（除 `d1/`、`approval/`、`stage-0`、`integration`） | `main` | 否（只改 `docs/tier.md`、`docs/ops/authorizations.md`） |
-| `main-maintenance` | 同上 | `main` | 否（strict） |
-| `d1-intake` | `d1/<小写字母数字短横线>` | `main` | 守卫单独判；只许改 `docs/intake-checklist.json`、`docs/intake-checklist.md` |
+### 执行与台账
 
-- "交付分支"由 `main` 上 `docs/tier.md` 的 `tier:` 行决定：`minimal` → `main`，其余及读不出 → `integration`（`.github/scripts/tier.mjs`、`delivery-base.mjs`）。当前 `docs/tier.md` 是"未选定"。
-- 守卫自动放行的只有 `report`、`bootstrap`、`module` 三类（`guard.mjs` 的 `GUARD_CLASSES`）；其余类别由 `release-preview` 与维护者审查判定。
+- 提交服务从 `origin/main` 读板块清单，台账在服务器 `~/cezar-state/<项目名>/`。出处：`.ai/bin/submit-modules.mjs`、`docs/workflow-manual.md`。
 
-## 4. 校验器（模板自带、本机能直接运行）
+### 交付开关、受保护路径、分支
 
-在仓库根运行。已在本机实际试跑：`check-modules.mjs`（对合格与缺 `estimate` 的临时样例分别得到 OK / 退出 1）、`node --test .github/scripts/test/classes-cases.mjs`（205 条全过）。其余按脚本头注释读出，没有逐条试跑。
+- 开关是 `e2e/acceptance/delivered/<板块ID>.json`，内容只有布尔 `delivered`，地基预建。出处：`.github/scripts/guard.mjs`。
+- 板块只能把自己的开关从 `false` 改成 `true`。出处：`.github/scripts/guard.mjs`。
+- 受保护路径主要有：`.github/`、`.ai/`、AI 规则文件、根配置与依赖文件、`db/`、`e2e/support/`、`e2e/fixtures/`、锁定 spec、`scripts/`、`src/lib/`、`src/components/ui/`、全局布局与样式、`docs/modules.json`、`docs/tier.md`、`docs/waivers.md`、`docs/ops/authorizations.md`。全表见 `.github/protected-paths.txt`。
+- 档位写在 `docs/tier.md` 的 `tier:` 一行（`minimal`、`standard`、`high`），只认 `main` 上的。出处：`.github/scripts/tier.mjs`。
+- 交付分支：极简档是 `main`，其余是 `integration`。出处：`.ai/bin/delivery-base.mjs`。
+- 分支类别：`stage-0`、`module/<板块ID>`、`fix/<板块ID>-<序号>`、`skin/<名称>`、`report/<YYYY-MM-DD>`。出处：`.github/scripts/change-classes.mjs`。
+- 维护类别：`fix/foundation-<序号>`、`sync/main-<序号>`、`approval/pr-<编号>`、`d1/<名称>`、`integration` 到 `main` 的发布。出处：`.github/scripts/change-classes.mjs`。
 
-| 命令 | 检查什么 | 在哪一步跑 |
-|---|---|---|
-| `node .ai/bin/check-modules.mjs docs/modules.json` | 板块清单格式（`id`/`dependsOn`/`writablePaths`、`foundation`、无环）与 `estimate` 规模上限 | C3 自检；定稿后重新生成时 |
-| `node .ai/bin/gen-labels.mjs --lint` | 计划里"界面名称表"的格式（只校验，不写文件） | C3 自检 |
-| `node .ai/bin/gen-labels.mjs --check` | 冻结的 `labels.md`/`labels.ts` 与计划一致（内存比较） | `pnpm verify`（地基带来后）、每个 PR |
-| `python3 -I .ai/bin/validate_intake.py docs/intake-checklist.json [--d1-gate]` | 接入清单对 schema 的合规、重复键、工作流引用核对 | C4、C5、D1 |
-| `python3 -I .ai/bin/intake_md.py --check` | `docs/intake-checklist.md` 与 JSON 是否漂移 | C4、C5、D1 |
-| `node .ai/bin/config-schedule.mjs --at c5\|e-end\|f1-round1 …` | 按接入清单与板块表预判 F1 配置断点（退出 1＝有硬断点） | C5、E3、F2 |
-| `node .ai/bin/spec-lint.mjs` | 锁定 spec 静态核对（需要 `e2e/acceptance/*.spec.ts`，地基带来后） | `pnpm verify` |
-| `node .ai/bin/required-tests.mjs check` | 验收登记与 spec、计划、变更单、接线表对得上 | `pnpm acceptance`/`pnpm verify`（CI） |
-| `node .ai/bin/required-tests.mjs status --trusted-ref <40 位>` | 每条锁定用例三态（本机，读 `local/ref/`） | E2 动作 8a、8d |
-| `node .ai/bin/required-tests.mjs proofs …` | 地基 PR 的 e2e 报告上证明用例两个视口都过且与候选提交绑定 | E2 动作 8b |
-| `node .ai/bin/contract-matrix.mjs [--all]` | 契约完备性矩阵（用例访问地址对到页面/接口、找缺口） | E2 动作 8c |
-| `node .ai/bin/ref-verify.mjs run --tree … --plan …` | 候选树里用参考实现跑锁定用例（正确通过、刻意写错失败） | E1c |
-| `python3 -I .ai/bin/privacy_scan.py [--base origin/main]` | 推送前新增行里的邮箱、长数字、IPv4、令牌形态、URL 里的密码 | D2；D1 推 `d1/` 分支前 |
-| `node .ai/bin/waivers-check.mjs --gate f1 …` | `origin/main` 上 `docs/waivers.md` 里"F1 开跑前"到期的生效/待批准豁免 | F1 开跑前（也被提交器自动调用） |
-| `node .ai/bin/integration-head.mjs [--branch main]` | 交付分支头的 `integration-schema` 与集成全量 e2e 是否绿（需 `gh` 登录） | E3、F1 开跑前 |
-| `node .ai/bin/status.mjs [--json]` | 批次一行状态与交接快照（只读，需 `gh`） | 日常盯批次、交接 |
-| `node .ai/bin/approvals.mjs digest` | 列出要你决定的事项 | F1、F2 |
-| `node .ai/bin/debt.mjs check --gate F2\|G2` | 审查遗留台账判 F2/G2 两道门 | F2、G2 |
-| `node .ai/bin/overlap.mjs <PR 头 40 位> [<基线>]` | PR 落后于 `integration` 时要不要合基线（只用 Git） | 自动合并前（也被 `automerge.sh` 调用） |
-| `node .github/scripts/guard.mjs <base> <head> <baseBranch> <headBranch>` | PR 文件集守卫（需 40 位提交号与 `origin/main` 引用） | PR 上由 `guard.yml` 自动跑；本机可复现 |
-| `node .github/scripts/release-preview.mjs pr <head> <base> <headBranch> <PR>` | 合并前预演：被认成哪一类、缺什么 | PR 上由 `guard.yml` 自动跑 |
-| `node --test .github/scripts/test/*-cases.mjs`（可只跑单个文件） | 模板脚本自身的离线回归测试 | 改过 `.ai/bin`、`.github/scripts` 之后；D3 核对模板时 |
+## 4. 校验器
 
-需要库、网络或凭据才能跑的（`migrate-schema.mjs`、`preview-slots-entry.mjs`、`trusted-release.mjs`、`real-chain.mjs`、`review-run.mjs`、`merge-pr.sh` 等）不属于"本机直接运行的检查"，不在此表。
+只列命令。盘点时不运行；`.github/scripts/test/` 下的模板自测不要运行。
 
-## 5. 计划写作约束（C2、C3 写计划和 D3 实例化必须沿用）
+- `node .ai/bin/check-modules.mjs docs/modules.json`：板块清单格式和规模；C3。
+- `node .github/scripts/path-pattern.mjs owners docs/modules.json <路径>...`：路径归哪个板块；C3。
+- `node .ai/bin/gen-labels.mjs --lint`：计划里的界面名称表格式；C3。
+- `node .ai/bin/gen-labels.mjs --check`：名称表和生成文件一致；`pnpm acceptance`。
+- `node .ai/bin/required-tests.mjs check`：验收登记和 spec、计划、接线表对得上；`pnpm acceptance`。
+- `node .ai/bin/spec-lint.mjs`：锁定 spec 的写法；`pnpm acceptance`。
+- `python3 -I .ai/bin/validate_intake.py docs/intake-checklist.json`：接入清单；C4、C5。
+- `python3 -I .ai/bin/validate_intake.py docs/intake-checklist.json --d1-gate`：D1 门禁；D1。
+- `python3 -I .ai/bin/intake_md.py docs/intake-checklist.json --check`：清单的 `.md` 没过期；C4、D1。
+- `node .ai/bin/config-schedule.mjs --at c5`：配置断点；C5，之后换 `--at e-end`、`--at f1-round1`。
+- `node .ai/bin/file-perm.mjs check <路径> --mode 600`：环境文件只有你能读；D1。
+- `python3 -I .ai/bin/privacy_scan.py`：新增内容里的隐私；D1、D2 推送前。
+- `node .ai/bin/ref-verify.mjs run --tree <树> --plan <ref-plan.json>`：参考实现能过、错误实现会败；E1c。
+- `node .ai/bin/contract-matrix.mjs`：契约缺口；E2 动作 8c。
+- `node .ai/bin/integration-head.mjs`：交付分支当前头是否可信为绿；E3、F1 开跑前。
+- `node .ai/bin/waivers-check.mjs --gate f1`：没有未关闭的开跑前豁免；F1 开跑前。
+- `node .ai/bin/debt.mjs check --gate F2 --full`：审查遗留是否阻断；F2（G2 换 `--gate G2`）。
+- `node .github/scripts/release-preview.mjs --pr <编号>`：PR 会认成哪一类、缺什么证据；合维护类 PR 前。
+- `node .github/scripts/merge-gate.mjs --self-check`：合并入口依赖的文件齐全；改过守卫脚本后。
 
-1. `docs/modules.json` 的顶层必须是 `{"modules": [...]}`，每项只靠 `id`、`dependsOn`、`writablePaths` 被校验器认；`id` 用小写英文加短横线，必须有 `id` 为 `foundation`、`dependsOn` 为空的一项，不得有环。
-2. 每个业务板块在 `docs/modules.json` 必须有 `"estimate": {"lockedTests": <整数>, "files": <整数>}`，超过 30 个用例或 60 个文件就拆板块，确实拆不开才写 `oversizeReason`（至少 4 个字符）；`estimate` 与 `oversizeReason` 只有 `check-modules.mjs` 读。
-3. 计划若要在 `docs/modules.json` 加其他字段，必须在计划里写明由谁读它——`verifyModules` 与守卫都不会读，也不会往下传。
-4. 每个业务板块的 `writablePaths` 必须列上自己的 `docs/decisions/<板块ID>.md`，并按 `path-pattern.mjs` 的写法（只有 `*`、`**` 通配、含 `[ ]`、`( )` 的目录照字面写）；校验器不查这一条，只有守卫在 PR 上查。
-5. 业务板块要追加迁移，`writablePaths` 必须覆盖 `db/migrations/<14 位时间戳>_<板块ID>_<名>.sql` 的路径模式；迁移文件名必须符合 `^\d{14}_<业主>_[a-z0-9][a-z0-9_]*\.sql$`，板块迁移业主＝板块 ID，地基迁移业主＝`foundation`，目录固定 `db/migrations/`，时间戳唯一。
-6. 删表、删列、改列类型、清表只能写成单独的 `<时间戳>_<业主>_destructive_<说明>.sql`（带 `-- destructive: v1` 声明），走 `fix/<板块ID或foundation>-<n>` 分支，不能夹在板块 PR 里。
-7. 交付开关固定为 `e2e/acceptance/delivered/<板块ID>.json`，内容只能是 `{"delivered": false}`（地基里只有 `foundation.json` 为 `true`），计划里的板块 ID 必须与开关文件名一一对应。
-8. 分支名只用模板认的：`stage-0`、`module/<板块ID>`、`fix/<板块ID>-<n>`、`fix/foundation-<n>`、`skin/<名>`、`report/<日期>`、`sync/main-<n>`、`approval/pr-<n>`、`d1/<名>`；计划与 D3 不得另起分支命名。
-9. 板块只能改自己 `writablePaths` 里的文件；`.github/protected-paths.txt` 里的路径（含 `docs/modules.json`、`db/`、`src/lib/`、`e2e/acceptance/`、`e2e/support/`、`scripts/`、`package.json`）板块不能碰，需要改的写进 PR 的"需要地基变更"一节。
-10. 数据库栈：沿用模板的"通用 PostgreSQL 连接串 + `business_test` schema + `psql`/Supabase CLI 生成类型 + Vercel 预览"；计划若换别家（包括手册说的 Neon 之外的任何方案），必须在 C2 技术问卷里提出，并列出 3.3 节的模板文件清单，不得在计划里悄悄另起一套。
-11. 交付分支由 `docs/tier.md` 的 `tier:` 行决定（`minimal`→`main`，其余→`integration`），计划不得自行假定分支结构；当前尚未选档。
-12. D3 与以后只核对、实例化模板已有的文件（2.2 到 2.5 节）：`.ai/cezar/workflows/` 四张图、`.ai/prompts/`、`.ai/bin/` 全部脚本、`.github/workflows/` 14 个文件、`.github/scripts/`，不从零重写，也不另写同功能脚本（如另一个合并脚本、校验脚本）。
-13. 板块清单与接入清单的校验必须用模板自带命令：`node .ai/bin/check-modules.mjs docs/modules.json`、`python3 -I .ai/bin/validate_intake.py`、`python3 -I .ai/bin/intake_md.py --check`，不得另写校验器。
-14. 工作流里已经引用、但模板没有带来的东西必须由地基交付并命名一致：`pnpm verify`、`pnpm secrets`、`pnpm e2e`、`scripts/d1-probe.mjs`、`e2e/support/check-delivered.ts`、`scripts/check-stage0.mjs`（`pool.sh prepare` 依赖，见手册 3.10）、`src/app/api/health/route.ts`。
+## 5. 计划写作约束
 
-## 6. 手册与实际文件不一致的地方（共 4 处）
+- 板块清单沿用 `id`、`dependsOn`、`writablePaths`、`estimate` 四个字段；要加字段就写明谁读它。
+- 地基单独成块，`id` 是 `foundation`，不依赖任何板块。
+- 每个业务板块不超过 30 个锁定用例、60 个文件，超了就拆。
+- 每个业务板块的可写路径含自己的决策文件，并在计划里写"规模"一行。
+- 可写路径只用 `*`、`**` 两种通配；共享入口写完整文件名，且只归一个板块。
+- 迁移放 `db/migrations/`，按既定文件名写，只追加；删数据的迁移单独开 PR。
+- 表归哪个板块要在计划里写明，该板块的可写路径要含自己的迁移文件名模式。
+- 数据库默认用 Postgres 和既有变量名；换别家要在计划里单列要改的模板文件。
+- 类型文件由迁移工作流核对，不手写。
+- 每个板块有一个交付开关，地基按板块清单预建，初始为 `false`。
+- 地基要提供 `package.json` 的 `verify`、`acceptance`、`e2e`、`secrets` 脚本和 `pnpm-lock.yaml`。
+- 地基要提供 `.env.example`、`scripts/check-stage0.mjs`、`scripts/d1-probe.mjs`、`e2e/support/check-delivered.ts`。
+- `tsconfig`、ESLint、Vitest、secretlint 都要排除 `local/`。
+- 有界面名称时，计划单列"界面名称表"一节，格式按 `prompts/P-C3-final.md`。
+- 板块不改受保护路径；公共改动走地基修订或 `main` 维护。
+- 分支名按第 3 项的类别起。
+- D3 只核对和实例化已有的脚本、提示词和工作流，不从零重写。
+- 执行器是 Cezar，沿用 `.ai/cezar/workflows/` 的五张图和提交服务。
+- 密钥落点按本机、服务器环境文件、Vercel Preview、GitHub Secrets 写。
+
+## 手册核对
+
+手册与实际文件不一致的地方：无（模板发布前已核对）
+
+## 附：本项目 B1 盘点时的记录
+
+> 本项目 B1（2026-12）时模板还没带这份盘点，当时按 `P-B1-inventory` 现场写了一份（全文见提交 904690f 的 `docs/template-inventory.md`；`docs/direction-review.md`、`docs/plan-review.md` 里说的"template-inventory 第 5 节"指那一版的"计划写作约束"）。上面的正文换成了模板新版自带的盘点（2027-01-01 同步到上游 5fba942）；下面只留当时记下的、手册与实际文件不一致的地方，是当时模板的情况，新版模板发布前已另行核对。
+
+### 手册与实际文件不一致的地方（共 4 处）
 
 1. **`docs/modules.json` 是否受保护。** 手册 3.10 总清单写"受保护：否"（理由是提交脚本只读 `origin/main`）。实际 `.github/protected-paths.txt` 含 `^docs/modules\.json$`，即它是受保护路径。以实际文件为准。
 2. **`check-modules.mjs` 检查哪些字段。** 手册 C3 完成标准（行 405）写"检查 `id`、`dependsOn`、`writablePaths` 三个字段"；同一手册的行 408、B1+ 提示词也说它读 `estimate`。实际 `check-modules.mjs` 在 `verifyModules` 之外还检查每个业务板块的 `estimate` 与 `oversizeReason`，缺 `estimate` 会退出 1（已试跑）。以实际文件为准：四个字段（`estimate` 只在 `check-modules.mjs` 里读，守卫不读）。

@@ -117,8 +117,8 @@ describe("carryOver：只承接最新一次尝试已合并、计划没变的板�
   test("BO-3 同一板块在两个批次（较早 merged、较晚第 2 次尝试 blocked）→ 取较晚的，不承接", () => {
     const first = oldLedger({ batch: "first" });
     const later = oldLedger({ batch: "later", startedAt: at(600), patch: (shop) => Object.assign(shop, { attempt: 2, status: "blocked", mergeSha: null, prNumber: null }) });
-    assert.deepEqual(carryOver([first, later], plan), { carried: [], skipped: [] });
-    assert.deepEqual(carryOver([later, first], plan), { carried: [], skipped: [] });
+    assert.deepEqual(carryOver([first, later], plan), { carried: [], skipped: [], resumable: [] });
+    assert.deepEqual(carryOver([later, first], plan), { carried: [], skipped: [], resumable: [] });
     // 只有较早的：承接，来源批次与计划提交取它自己的
     assert.deepEqual(carryOver([first], plan).carried, [{ id: "shop", mergeSha: sha("c"), prNumber: 7, fromBatch: "first", fromPlanSha: sha("a") }]);
   });
@@ -133,7 +133,7 @@ describe("carryOver：只承接最新一次尝试已合并、计划没变的板�
 
   test("BO-6 旧台账里 shop 已合并，但旧计划里它的 writablePaths 不同（或依赖不同）→ 不承接，skipped 里 why 是 plan-changed", () => {
     const old = oldLedger({ plan: planOf({ shop: { paths: ["src/shop", "src/extra"] }, cart: { deps: ["shop"] }, blog: {} }) });
-    assert.deepEqual(carryOver([old], plan), { carried: [], skipped: [{ id: "shop", why: "plan-changed" }] });
+    assert.deepEqual(carryOver([old], plan), { carried: [], skipped: [{ id: "shop", why: "plan-changed" }], resumable: [] });
     const deps = oldLedger({ plan: planOf({ shop: { deps: ["blog"] }, cart: { deps: ["shop"] }, blog: {} }) });
     assert.deepEqual(carryOver([deps], plan).skipped, [{ id: "shop", why: "plan-changed" }]);
     // 次序不同、内容相同：照样承接
@@ -147,11 +147,11 @@ describe("carryOver：只承接最新一次尝试已合并、计划没变的板�
       (shop) => { shop.mergeSha = "abc123"; },
       (shop) => { shop.prNumber = null; },
     ]) {
-      assert.deepEqual(carryOver([oldLedger({ patch })], plan), { carried: [], skipped: [] });
+      assert.deepEqual(carryOver([oldLedger({ patch })], plan), { carried: [], skipped: [], resumable: [] });
     }
-    assert.deepEqual(carryOver([oldLedger()], planOf({ cart: {}, blog: {} })), { carried: [], skipped: [] });
-    assert.deepEqual(carryOver([], plan), { carried: [], skipped: [] });
-    assert.deepEqual(carryOver(undefined, plan), { carried: [], skipped: [] });
+    assert.deepEqual(carryOver([oldLedger()], planOf({ cart: {}, blog: {} })), { carried: [], skipped: [], resumable: [] });
+    assert.deepEqual(carryOver([], plan), { carried: [], skipped: [], resumable: [] });
+    assert.deepEqual(carryOver(undefined, plan), { carried: [], skipped: [], resumable: [] });
   });
 
   test("BO-12 承接过来的条目（carried）可以再承接下去，来源取它原来的批次与计划提交；同一板块以更晚的台账为准", () => {

@@ -154,6 +154,42 @@ describe("integrationSchema：按状态编号（再按创建时间）选最新�
   });
 });
 
+describe("重跑：e2eRun 带运行编号、红的 schema 带它指向的运行、rerunFailed 只重跑本仓库这个工作流失败的运行", () => {
+  test("H-12 e2eRun 给出状态和编号；failure 状态带 failedRun", () => {
+    const got = forgeFor({ runs: [{ id: 11, head_branch: "integration", head_sha: T, event: "deployment_status", status: "completed" }], jobs: [{ name: "deploy", head_sha: T, conclusion: "failure" }] }).forge.e2eRun(T);
+    assert.deepEqual(got, { state: "deploy-failed", id: 11 });
+    assert.equal(schemaOf({ statuses: [status("failure", { description: "infrastructure: x" })] }).failedRun, 7);
+  });
+  function rerunWorld(run) {
+    const posts = [];
+    const invoke = (file, args) => {
+      const path = args.find((arg) => arg.startsWith("repos/"));
+      if (args.includes("POST")) { posts.push(path); return ""; }
+      if (path === "repos/{owner}/{repo}") return JSON.stringify({ full_name: "o/r" });
+      if (path === "repos/{owner}/{repo}/actions/runs/7") return JSON.stringify(run);
+      throw new Error("unexpected " + file + " " + args.join(" "));
+    };
+    return { forge: openForge("unused", invoke), posts };
+  }
+  const failedE2e = { repository: { full_name: "o/r" }, path: ".github/workflows/e2e.yml@refs/heads/main", event: "deployment_status", head_branch: "integration", status: "completed", conclusion: "failure" };
+  test("H-13 失败的 e2e 运行：发一次 rerun-failed-jobs，返回 true", () => {
+    const world = rerunWorld(failedE2e);
+    assert.equal(world.forge.rerunFailed(7, ".github/workflows/e2e.yml"), true);
+    assert.deepEqual(world.posts, ["repos/{owner}/{repo}/actions/runs/7/rerun-failed-jobs"]);
+  });
+  test("H-13b 成功的、还在跑的、别的工作流的、别的仓库的运行：不发请求，返回 false；别的工作流名、坏编号直接抛错", () => {
+    for (const run of [{ ...failedE2e, conclusion: "success" }, { ...failedE2e, status: "in_progress" },
+      { ...failedE2e, path: ".github/workflows/ci.yml@refs/heads/main" }, { ...failedE2e, repository: { full_name: "x/y" } },
+      { ...failedE2e, event: "push" }, { ...failedE2e, head_branch: "manual-test" }]) {
+      const world = rerunWorld(run);
+      assert.equal(world.forge.rerunFailed(7, ".github/workflows/e2e.yml"), false);
+      assert.deepEqual(world.posts, []);
+    }
+    assert.throws(() => rerunWorld(failedE2e).forge.rerunFailed(7, ".github/workflows/ci.yml"), /Invalid workflow/);
+    assert.throws(() => rerunWorld(failedE2e).forge.rerunFailed(0, ".github/workflows/e2e.yml"), /Invalid run id/);
+  });
+});
+
 describe("e2eRunState：部署触发的集成 e2e 运行", () => {
   const e2eRun = (extra) => ({ id: 11, head_branch: "integration", head_sha: T, event: "deployment_status", status: "completed", ...extra });
   const job = (conclusion, name = "deploy") => ({ name, head_sha: T, conclusion });
@@ -307,6 +343,17 @@ describe("main：命令行层", () => {
     assert.equal(json.e2eRun, "deploy-failed");
     assert.equal(json.fullE2e, null);
   });
+  test("M-5c 部署作业没等到 schema：输出里给出重跑那次 e2e 的命令；schema 拉不到镜像时给出重跑 schema 的命令；其余红不给", () => {
+    const deploy = fakeForge({ integrationProof: () => ({ tip: T, fullE2e: null, contains: [] }), e2eRun: () => ({ state: "deploy-failed", id: 41 }) });
+    assert.equal(JSON.parse(run([], deploy.forge).lines[0]).rerun, "gh run rerun 41 --failed");
+    const infra = { ...schemaOk, state: "failure", trusted: false, reason: "infrastructure: supabase image pull refused; rerun this workflow", failedRun: 7 };
+    const image = fakeForge({ integrationSchema: () => infra });
+    const json = JSON.parse(run([], image.forge).lines[0]);
+    assert.equal(json.code, 1);
+    assert.equal(json.rerun, "gh run rerun 7 --failed");
+    const other = fakeForge({ integrationSchema: () => ({ ...infra, reason: "Unrecognised integration merge" }) });
+    assert.equal(JSON.parse(run([], other.forge).lines[0]).rerun, null);
+  });
   test("M-5b 全量 e2e 属于别的头（proof.tip 不是 schema 的头）：当作没有，查 e2eRunState，退出 3", () => {
     const { forge, calls } = fakeForge({ integrationProof: () => ({ tip: OTHER, fullE2e: { sha: OTHER, outcome: "green", workflowRun: 1 }, contains: [] }) });
     const got = run([], forge);
@@ -339,11 +386,15 @@ describe("main：命令行层", () => {
 });
 
 describe("提交服务接线", { skip: !existsSync(new URL("../../../.ai/bin/submit-modules.mjs", import.meta.url)) }, () => {
-  test("S-1 startGate 在 includesFoundation 之后、newLedger 之前；安全报错清单含新报错原文；只在新建台账分支里", () => {
+  test("S-1 startGate 在 main 同步核对之后、newLedger 之前；安全报错清单含新报错原文；只在新建台账分支里", () => {
     const text = readFileSync(new URL("../../../.ai/bin/submit-modules.mjs", import.meta.url), "utf8");
     const message = "The integration head has no trusted integration-schema success";
     const gate = text.indexOf("startGate(");
-    assert.ok(gate > text.indexOf("includesFoundation("), "startGate 要在 includesFoundation 之后");
+    const synced = text.indexOf("forge.mainSync(plan.sha)");
+    assert.ok(synced > 0 && gate > synced, "startGate 要在 main 同步核对（forge.mainSync）之后");
+    assert.ok(text.slice(text.indexOf("const configurationErrors = new Set(["), text.indexOf("]);", text.indexOf("const configurationErrors")))
+      .includes("'Integration does not contain the main baseline for this batch'"), "没同步要按设置问题退出 78，不重启");
+    assert.match(text, /'Integration does not contain the main baseline for this batch: ' \+/, "报错带上两边不同的文件");
     assert.ok(gate < text.indexOf("newLedger("), "startGate 要在 newLedger( 之前");
     const configuration = text.slice(text.indexOf("const configurationErrors = new Set(["));
     assert.ok(configuration.slice(0, configuration.indexOf("]);")).includes("'" + message + "'"), "安全报错清单要含新报错");

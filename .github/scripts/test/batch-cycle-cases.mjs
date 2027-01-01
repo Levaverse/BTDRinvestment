@@ -5,11 +5,12 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { deliverModules, infraWindowMs } from "../../../.ai/bin/batch-cycle.mjs";
-import { dependencyGate } from "../../../.ai/bin/batch-evidence.mjs";
+import { deliverModules, infraWindowMs, nudgeEveryMs, nudgeIntegration, prepareResume } from "../../../.ai/bin/batch-cycle.mjs";
+import { classifyRunPr, dependencyGate, parseParkCause } from "../../../.ai/bin/batch-evidence.mjs";
 import { quiescence } from "../../../.ai/bin/batch-finish.mjs";
 import { infraSummary } from "../../../.ai/bin/batch-io.mjs";
-import { startAttempt } from "../../../.ai/bin/batch-state.mjs";
+import { carryOver, newLedger, resumeLimit, startAttempt } from "../../../.ai/bin/batch-state.mjs";
+import { verifyResumable } from "../../../.ai/bin/batch-io.mjs";
 import { emptyBoard, openBoardIo } from "../../../.ai/bin/claim.mjs";
 import { makeFakeBoard, noSleep } from "./helpers/m6a-board.mjs";
 import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
@@ -817,4 +818,278 @@ describe("启动时的档位（C-22）", () => {
     const result = start(world);
     assert.equal(result.status, 1, result.stderr);
   });
+});
+
+// 驾驶舱因为认不到登录拒收（HTTP 409）：运行没被收下，条目回到待提交、认领留着，本轮不再提交别的，通知一次；登录好了下一轮自动继续。
+// 别的说不清的错误照旧当作"可能已收下"，留在 submitting 等对账，只是把驾驶舱的原话记下来。
+describe("驾驶舱拒收时不连锁提交", () => {
+  const loginRefusal = () => Object.assign(new Error('Cezar returned HTTP 409 while submitting: {"error":"Claude Code credentials are unavailable"}'),
+    { cezarStatus: 409, cezarDetail: '{"error":"Claude Code credentials are unavailable"}' });
+  test("C-L1 409 登录不可用：shop 回到 pending（provider-login），blog 本轮不提交；通知一次、只点名命令行；暂停 10 分钟，之后两个都提交", async () => {
+    const ledger = makeLedger();
+    const refusing = fakeCezar({ submitError: loginRefusal() });
+    const first = await cycle(ledger, 1, { cezar: refusing });
+    const shop = entryOf(ledger, "shop");
+    const blog = entryOf(ledger, "blog");
+    assert.equal(shop.status, "pending");
+    assert.equal(shop.waitReason, "provider-login");
+    assert.equal(shop.submittedAt, undefined, "没被收下：不算提交过");
+    assert.match(shop.submitError, /credentials are unavailable/);
+    assert.equal(blog.status, "pending");
+    assert.equal(blog.waitReason, "provider-login", "同一轮不再拿别的板块去碰");
+    assert.equal(first.notices.length, 1);
+    assert.match(first.notices[0].text, /驾驶舱认不到 Claude Code 的登录（HTTP 409）.*3\.5\.1/);
+    assert.ok(!first.notices[0].text.includes("credentials"), "通知不带驾驶舱的原话");
+    const working = fakeCezar();
+    const again = await cycle(ledger, 5, { cezar: working });
+    assert.equal(working.submitted.length, 0, "暂停的 10 分钟里不提交");
+    assert.equal(again.notices.length, 0, "同一个小时只通知一次");
+    assert.equal(shop.waitReason, "provider-login");
+    await cycle(ledger, 12, { cezar: working });
+    assert.equal(working.submitted.length, 2);
+    assert.equal(ledger.loginPause, undefined);
+    assert.equal(shop.status, "running");
+    assert.equal(shop.submitError, undefined);
+    assert.equal(blog.status, "running");
+  });
+  test("C-L2 别的错误（可能已收下）：留在 submitting 等对账，记下原话", async () => {
+    const ledger = makeLedger();
+    const flaky = fakeCezar({ submitError: Object.assign(new Error("Cezar returned HTTP 502 while submitting: upstream"), { cezarStatus: 502, cezarDetail: "upstream" }) });
+    await cycle(ledger, 1, { cezar: flaky });
+    const shop = entryOf(ledger, "shop");
+    assert.equal(shop.status, "submitting");
+    assert.match(shop.submitError, /HTTP 502/);
+    assert.ok(!shop.waitReason);
+  });
+  test("C-L3 极简档（名额 1）：被拒的条目把认领交回去，不占着自己的名额；暂停过后重新认领、提交", async () => {
+    const ledger = makeLedger({ deps: { a: [], b: [] }, deliveryBase: "main" });
+    const { fake, io } = boardWith();
+    const extra = withBoard(io, { claimCap: 1 });
+    await cycle(ledger, 1, { cezar: fakeCezar({ submitError: loginRefusal() }), extra });
+    assert.equal(entryOf(ledger, "a").waitReason, "provider-login");
+    await cycle(ledger, 2, { cezar: fakeCezar(), extra });
+    assert.deepEqual(claimsOn(fake), [], "下一轮交回认领");
+    assert.equal(entryOf(ledger, "a").claimId, undefined);
+    const working = fakeCezar();
+    await cycle(ledger, 12, { cezar: working, extra });
+    assert.equal(working.submitted.length, 1, "极简档一次一个");
+    assert.equal(entryOf(ledger, "a").status, "running");
+    assert.deepEqual(claimsOn(fake).map((item) => item.module), ["a"]);
+  });
+});
+
+describe("C-R 集成头只差一次重跑的两种红：提交服务自己重跑，每次运行只一次", () => {
+  const tip = sha("9");
+  const schema = (extra = {}) => ({ branch: "integration", tip, state: "success", trusted: true, run: 5, reason: "", ...extra });
+  function world({ schemaState = schema(), run = { state: "deploy-failed", id: 41 }, answer = true } = {}) {
+    const reruns = [];
+    const forge = fakeForge({
+      integrationSchema: () => schemaState,
+      e2eRun: () => run,
+      rerunFailed: (id, path) => { reruns.push([id, path]); return answer; },
+    });
+    return { forge, reruns };
+  }
+
+  test("C-R1 schema 已可信、e2e 的 deploy 作业没等到它：重跑那次 e2e；再来一轮不重复", () => {
+    const { forge, reruns } = world();
+    const ledger = makeLedger();
+    const svc = services({ forge });
+    assert.equal(nudgeIntegration(ledger, svc).requested, true);
+    assert.equal(nudgeIntegration(ledger, svc), null);
+    assert.deepEqual(reruns, [[41, ".github/workflows/e2e.yml"]]);
+    assert.deepEqual(ledger.reruns["e2e-41"], { at: T0, sha: tip, requested: true, tries: 1 });
+  });
+
+  test("C-R2 schema 红、描述写着 infrastructure：重跑那次 schema 运行；别的红不碰", () => {
+    const infra = world({ schemaState: schema({ state: "failure", trusted: false, reason: "infrastructure: supabase image pull refused", failedRun: 7 }) });
+    nudgeIntegration(makeLedger(), services({ forge: infra.forge }));
+    assert.deepEqual(infra.reruns, [[7, ".github/workflows/migrate-integration.yml"]]);
+    const content = world({ schemaState: schema({ state: "failure", trusted: false, reason: "Unrecognised integration merge", failedRun: 7 }) });
+    assert.equal(nudgeIntegration(makeLedger(), services({ forge: content.forge })), null);
+    assert.deepEqual(content.reruns, []);
+  });
+
+  test("C-R3 e2e 还在跑、已经跑完、没有运行：不请求；GitHub 拒绝（运行还没结束等）：下次再试，最多 3 次", () => {
+    for (const state of ["running", "completed", "none"]) {
+      const { forge, reruns } = world({ run: { state, id: 41 } });
+      nudgeIntegration(makeLedger(), services({ forge }));
+      assert.deepEqual(reruns, [], state);
+    }
+    const refused = world({ answer: false });
+    const ledger = makeLedger();
+    for (let i = 0; i < 5; i++) nudgeIntegration(ledger, services({ forge: refused.forge }));
+    assert.equal(refused.reruns.length, 3);
+    assert.deepEqual(ledger.reruns["e2e-41"], { at: T0, sha: tip, requested: false, tries: 3 });
+  });
+
+  test("C-R3b 令牌没有 Actions 写权限（HTTP 403）：记一次尝试，发一次\"要你处理\"通知", () => {
+    const denied = fakeForge({
+      integrationSchema: () => schema(), e2eRun: () => ({ state: "deploy-failed", id: 41 }),
+      rerunFailed: () => { throw new Error("gh: Resource not accessible by personal access token (HTTP 403)"); },
+    });
+    const svc = services({ forge: denied });
+    const ledger = makeLedger();
+    nudgeIntegration(ledger, svc);
+    nudgeIntegration(ledger, svc);
+    assert.equal(svc.notices.filter((notice) => notice.event === "blocked" && /Actions 读写/.test(notice.text)).length, 1);
+    assert.equal(ledger.reruns["e2e-41"].tries, 2);
+  });
+
+  test("C-R4 一轮派发里最多每 5 分钟看一次；批次最后一次合并之后（没有待提交的）也照看", async () => {
+    const { forge, reruns } = world();
+    const ledger = makeLedger();
+    await deliverModules(ledger, services({ forge }));
+    await deliverModules(ledger, services({ forge, now: at(1) }));
+    assert.equal(reruns.length, 1);
+    assert.equal(ledger.nudgedAt, T0);
+    const last = world();
+    const done = makeLedger();
+    for (const entry of done.modules) entry.status = "skipped";
+    const later = new Date(Date.parse(T0) + nudgeEveryMs).toISOString();
+    await deliverModules(done, services({ forge: last.forge, now: later }));
+    assert.equal(done.nudgedAt, later);
+    assert.equal(last.reruns.length, 1);
+  });
+
+  test("C-R5 极简档（交付分支是 main）不看集成头", async () => {
+    const { forge, reruns } = world();
+    const ledger = makeLedger({ deliveryBase: "main" });
+    await deliverModules(ledger, services({ forge }));
+    assert.deepEqual(reruns, []);
+    assert.equal(ledger.nudgedAt, undefined);
+  });
+});
+
+describe("C-P 停因码：搁置时从草稿 PR 正文读出，写进台账 parkCause", () => {
+  test("C-P1 正文最后一条标记为准；版本不认识、码不在枚举里、没有标记都当 other", () => {
+    assert.equal(parseParkCause("x\n<!-- park-cause v1 code=infra -->\n<!-- park-cause v1 code=ai-deferred -->"), "ai-deferred");
+    assert.equal(parseParkCause("<!-- park-cause v2 code=infra -->"), "other");
+    assert.equal(parseParkCause("<!-- park-cause v1 code=bogus -->"), "other");
+    assert.equal(parseParkCause("<!-- park-cause v1 code=must-human:4 -->"), "must-human:4");
+    assert.equal(parseParkCause(undefined), "other");
+  });
+  test("C-P2 运行失败且 prepare_human 做完：parked 带 parkCause；PR 读不到正文也是 other", () => {
+    const ledger = makeLedger();
+    const entry = entryOf(ledger, "shop");
+    const run = { status: "failed", prRef: { number: 7 }, steps: [{ id: "prepare_human", status: "done" }] };
+    const pr = { number: 7, state: "OPEN", baseRefName: "integration", headRefName: entry.expectedBranch, isCrossRepository: false, body: "正文\n<!-- park-cause v1 code=contract-missing -->" };
+    assert.deepEqual(classifyRunPr(entry, run, pr, T0), { status: "parked", prNumber: 7, parkedAt: T0, parkCause: "contract-missing" });
+    assert.equal(classifyRunPr(entry, run, { ...pr, body: undefined }, T0).parkCause, "other");
+  });
+});
+
+describe("C-RS 续做：上一批推迟过来的板块在原分支、原 PR 上接着做", () => {
+  const head = sha("d");
+  const openPr = (extra = {}) => ({ number: 7, state: "OPEN", headRefOid: head, headRefName: "module/shop", baseRefName: "integration", isCrossRepository: false, ...extra });
+  function resumeForge({ prs = [openPr()], remote = head, local = null, holder = null, clean = true, ancestor = true } = {}) {
+    const calls = [];
+    const forge = fakeForge({
+      listPrsForBranch: () => prs,
+      fetchBranch: (branch) => { calls.push(["fetchBranch", branch]); },
+      remoteBranchHead: () => remote,
+      localBranchHead: () => local,
+      isAncestorOf: () => ancestor,
+      worktreeHolding: () => holder,
+      removeCleanWorktree: (path) => { calls.push(["removeCleanWorktree", path]); if (clean) holder = null; return clean; },
+      deleteLocalBranchAt: (branch, at) => { calls.push(["deleteLocalBranchAt", branch, at]); local = null; },
+    });
+    return { forge, calls };
+  }
+  const resumed = () => {
+    const ledger = makeLedger();
+    Object.assign(entryOf(ledger, "shop"), { resumeOf: { pr: 7, head: sha("c"), branch: "module/shop" }, resumes: 1 });
+    return ledger;
+  };
+
+  test("C-RS1 上一批 ai-deferred、PR 开着的进 resumable；新台账记 resumeOf 和续做次数；续做够 2 次的不再续做", async () => {
+    const old = makeLedger({ batch: "b1" });
+    Object.assign(entryOf(old, "shop"), { status: "parked", parkCause: "ai-deferred", prNumber: 7, parkedAt: T0 });
+    Object.assign(entryOf(old, "blog"), { status: "parked", parkCause: "contract-missing", prNumber: 8, parkedAt: T0 });
+    const plan = { sha: sha("a"), modules: old.modules.map(({ id, dependsOn, writablePaths }) => ({ id, dependsOn, writablePaths })).concat([{ id: "foundation", dependsOn: [], writablePaths: ["src/core"] }]) };
+    const proposed = carryOver([old], plan);
+    assert.deepEqual(proposed.resumable, [{ id: "shop", prNumber: 7, resumes: 0, fromBatch: "b1" }], "只有推迟到下一批的才续做");
+    const { resumable } = await verifyResumable(proposed.resumable, fakeForge({ readPr: () => openPr() }), "integration");
+    const ledger = newLedger({ project: "p", batch: "b2", plan, now: T0, resumable });
+    assert.deepEqual(entryOf(ledger, "shop").resumeOf, { pr: 7, head, branch: "module/shop" });
+    assert.equal(entryOf(ledger, "shop").resumes, 1);
+    entryOf(old, "shop").resumes = resumeLimit;
+    assert.deepEqual(carryOver([old], plan).resumable, []);
+  });
+
+  test("C-RS2b verifyResumable：读不到 PR 就抛错（服务重启后再试），不悄悄放弃续做", async () => {
+    await assert.rejects(() => verifyResumable([{ id: "shop", prNumber: 7, resumes: 0 }], fakeForge({ readPr: () => { throw new Error("502"); } }), "integration"));
+  });
+  test("C-RS2 verifyResumable：PR 关了、来自别的仓库、目标或分支不对的不续做", async () => {
+    for (const bad of [{ state: "CLOSED" }, { isCrossRepository: true }, { baseRefName: "main" }, { headRefName: "module/other" }]) {
+      const got = await verifyResumable([{ id: "shop", prNumber: 7, resumes: 0 }], fakeForge({ readPr: () => openPr(bad) }), "integration");
+      assert.deepEqual([got.resumable.length, got.rejected[0]?.why], [0, "pr-not-resumable"], JSON.stringify(bad));
+    }
+  });
+
+  test("C-RS3 prepareResume：PR 还是唯一开着的那个、远端头就是 PR 头；旧的本地分支已推送的让出来（干净的旧工作树先移除）；头记成现在的", () => {
+    const ledger = resumed();
+    const { forge, calls } = resumeForge({ local: sha("c"), holder: "/wt/old" });
+    assert.equal(prepareResume(entryOf(ledger, "shop"), forge), null);
+    assert.deepEqual(calls.map((item) => item[0]), ["fetchBranch", "removeCleanWorktree", "deleteLocalBranchAt"]);
+    assert.equal(entryOf(ledger, "shop").resumeOf.head, head);
+  });
+
+  test("C-RS4 prepareResume 的拒绝：别的 PR 也开着、PR 关了、远端头和 PR 头不符、本地有没推送的提交、旧工作树有改动", () => {
+    const cases = [
+      [{ prs: [openPr(), openPr({ number: 9 })] }, /no longer the only open PR/],
+      [{ prs: [] }, /no longer the only open PR/],
+      [{ remote: sha("e") }, /differs from its PR/],
+      [{ local: sha("e"), ancestor: false }, /never pushed/],
+      [{ local: sha("c"), holder: "/wt/old", clean: false }, /old worktree with changes/],
+    ];
+    for (const [setup, why] of cases) {
+      const { forge } = resumeForge(setup);
+      assert.match(prepareResume(entryOf(resumed(), "shop"), forge), why);
+    }
+  });
+
+  test("C-RS5 派发：续做的条目在分支已有开着的 PR 时照常提交（不转待对账），任务卡带续做说明；核对不过的转待对账", async () => {
+    const ledger = resumed();
+    const { forge } = resumeForge();
+    const cezar = fakeCezar();
+    await deliverModules(ledger, services({ forge, cezar }));
+    const shop = entryOf(ledger, "shop");
+    assert.equal(shop.status, "running", JSON.stringify(shop));
+    const task = cezar.submitted.find((item) => item.task.includes("Module ID: shop")).task;
+    assert.match(task, /Resume: module\/shop already carries an earlier attempt and its draft PR #7/);
+    const bad = resumed();
+    await deliverModules(bad, services({ forge: resumeForge({ remote: sha("e") }).forge, cezar: fakeCezar() }));
+    assert.equal(entryOf(bad, "shop").status, "reconcile");
+  });
+
+  test("C-RS6 提交之后、Cezar 还没记下 PR 的这段时间：分支上唯一开着的就是续做的 PR，按它算，不转待对账；之后一直这样", async () => {
+    const ledger = resumed();
+    const { forge } = resumeForge();
+    forge.listOpenPrs = () => [openPr()];
+    forge.readPr = () => openPr();
+    const cezar = fakeCezar();
+    await deliverModules(ledger, services({ forge, cezar }));
+    const shop = entryOf(ledger, "shop");
+    assert.equal(shop.status, "running");
+    for (const minutes of [1, 2]) {
+      await deliverModules(ledger, services({ forge, cezar, now: at(minutes) }));
+      assert.equal(entryOf(ledger, "shop").status, "running", JSON.stringify(entryOf(ledger, "shop")));
+      assert.equal(entryOf(ledger, "shop").prNumber, 7);
+    }
+  });
+
+  test("C-RS7 提交前核对一时出错（读 GitHub 失败）、别的运行还在这个分支上：留在待提交，下一轮再试，不转待对账", async () => {
+    const flaky = resumed();
+    const broken = resumeForge().forge;
+    broken.listPrsForBranch = () => { throw new Error("gh: HTTP 502"); };
+    await deliverModules(flaky, services({ forge: broken, cezar: fakeCezar() }));
+    assert.deepEqual([entryOf(flaky, "shop").status, entryOf(flaky, "shop").waitReason], ["pending", "resume-retry"]);
+    const busy = resumed();
+    const cezar = fakeCezar();
+    cezar.runs.push({ id: "old", workflow: "module-delivery", task: "p b1 shop\nTask branch: module/shop\n", status: "running" });
+    await deliverModules(busy, services({ forge: resumeForge().forge, cezar }));
+    assert.deepEqual([entryOf(busy, "shop").status, entryOf(busy, "shop").waitReason], ["pending", "resume-retry"]);
+  });
+
 });

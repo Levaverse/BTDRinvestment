@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { lintSource } from "../../../.ai/bin/spec-lint.mjs";
+import { lintSource, selectorNestsMain } from "../../../.ai/bin/spec-lint.mjs";
 import { writeProject } from "./helpers/m4b-fixtures.mjs";
 import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
 
@@ -31,6 +31,27 @@ describe("spec-lint 规则", () => {
   test("SL-4 先限定区域、或带有效名称：没有 page-wide-role", () => {
     assert.deepEqual(lint(spec('await page.locator("main").getByRole("alert").click();')), []);
     assert.deepEqual(rules(lint(spec('await page.getByRole("alert", { name: labels["x.y"].name.zh }).click();'))), []);
+  });
+  test("SL-11 在别的区块里找 main（任何正常页面都过不了）：nested-main；先 main 再往里找、main 之内的选择器不报", () => {
+    assert.deepEqual(rules(lint(spec('await page.locator("section main").click();'))), ["nested-main"]);
+    assert.deepEqual(rules(lint(spec('await page.locator("[role=region] > main").click();'))), ["nested-main"]);
+    assert.deepEqual(rules(lint(spec('await page.locator("section").getByRole("main").click();'))), ["nested-main"]);
+    assert.deepEqual(rules(lint(spec('await page.locator("article").locator("main").click();'))), ["nested-main"]);
+    assert.deepEqual(lint(spec('await page.locator("main").getByRole("alert").click();')), []);
+    assert.deepEqual(lint(spec('await page.locator("main section .total").click();')), []);
+    assert.deepEqual(lint(spec('await page.locator(".main-panel").click();')), []);
+    assert.equal(selectorNestsMain("article > main, footer"), true);
+    assert.equal(selectorNestsMain("main > .x"), false);
+    assert.equal(selectorNestsMain("body > main"), false, "body、html 里的 main 就是顶层的");
+    assert.equal(selectorNestsMain("html body main .total"), false);
+    assert.equal(selectorNestsMain("body section main"), true);
+    for (const fine of ["header + main", "nav ~ main", "#root main", "body > div > main", "body:has(> main)", '[title="go main"]']) {
+      assert.equal(selectorNestsMain(fine), false, fine);
+    }
+    assert.deepEqual(lint(spec('await page.frameLocator("iframe").locator("main").click();\nawait (await popup).getByRole("main").click();\nawait page.locator("#list").locator("main").click();')), [],
+      "框架、弹窗、普通包装层里的 main 仍是那一页的顶层 main");
+    assert.deepEqual(rules(lint(spec('await page.getByRole("region", { name: labels["x.y"].name.zh }).locator("main").click();'))), ["nested-main"]);
+    assert.equal(selectorNestsMain("mainland"), false);
   });
   test("SL-5 辅助代码里按 \" / \" 拆名称：split-label", () => {
     const found = lintSource("e2e/support/acceptance.ts", 'export const parts = (label: string) => label.split(" / ");\n', { labelKeys: KEYS, hasLabels: true });
