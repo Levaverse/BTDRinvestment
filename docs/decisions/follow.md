@@ -68,6 +68,7 @@
 - 通过的测试：`src/features/follow/scenarios.test.ts`（approve、claim-once、lock 的任务部分、moved-in、move-in 提醒、redeem-cash、passive、settlement、payout-sheet、payout-verify）、`src/features/follow/web.test.ts`（redeem-sign、redeem-once、claim 三个变体与指定归属、approved-view、receive-page、switch-off）、`src/lib/testing/follow-share-view.test.ts`；typecheck、lint 通过。
 - 返修第 1 轮（按类别）：新增 `src/features/follow/repair-r1.test.ts`（F1–F8、F10、F13–F15 的回归），原有测试照旧通过。
 - 接下来：由工作流跑全量 `pnpm verify` 与 CI 的 e2e；`e2e/acceptance/delivered/follow.json` 仍是 `false`，见"卡点"。
+- 续做（attempt 2，2027-01-01）：分支已带上交付分支的新提交（到 `1b8d654`）；typecheck 和本板块测试（`src/features/follow`、`src/lib/testing/follow-share-view.test.ts`）通过。板块内没有新的代码改动可做。接下来等地基修订 8（PR #92）合入并同步进 `integration`，再接 F9、F11、F12；`rules.decide` 交付后由 CI 跑完整锁定验收。
 
 ## 卡点
 
@@ -137,11 +138,12 @@
 
 ## 人工单
 
-- 类别：B 类 `foundation-repair`（带批准记录的地基修订，高保障档审查通过后由你放行）
-- 待决定事项：是否安排独立地基修订，补上 F9 零头折现的原子过账（`holder-ledger.ts`）、F11 本次操作二次认证（共享 Privy 会话）、F12 登记与关闭的事务门禁，然后再恢复 follow 交付；也可以推迟跟投交付
-- 推荐：安排修订，三项合成一个 `foundation-repair` PR，经另一模型家族用更严清单审查通过后，由你签发批准记录并放行
-- 证据：`local/review/follow/latest.md`（PR #90 第 1 轮，被审提交 3a1a184，结论 human）；本文件"需要地基变更"表；`classify-failure.mjs --show 90` 没有 infra 事件
-- 最迟决定时间：2027-01-15（研报买点在 2027 年一季度以后，跟投要在第一次先锋仓决策之前就绪）
-- 暂缓时继续项：返修会话在本板块内修 F1–F8、F10、F13–F15、F17（最多 2 轮）；不依赖 follow 的板块照常推进；`trading` 等依赖 follow 的板块继续等待
-- 恢复条件：修订 PR 合入 `main`，并经 `main` 同步进 `integration`，`node .ai/bin/overlap.mjs <头提交号>` 报 `sync-needed` 后 follow 同步、返修；`rules.decide` 交付后，由 CI 在两个视口跑完整锁定验收
-- 撤销办法：这张单只是排程建议，不改代码；修订发布之后按它自己那个 PR 的回退流程撤回；如果选推迟交付，关闭这张单，`delivered/follow.json` 保持 `false`
+- 类别：B 类 `foundation-repair`（带批准记录的地基修订，由你放行）
+- 现状（2027-01-01 续做时读回）：安排修订这件事已经定了（PR #90 的维护者决定评论）。修订是 PR #92（`fix/foundation-8`，提交 `d51a7a3`），仍开着，没进 `integration` 和 `main`。红的检查：`independent-review`（`human r1`）、`preview-schema` 与 `release-preview`（`approval-record-missing`）、`guard`、`e2e`、`deploy`、`publish`、`decide`
+- 待决定事项：PR #92 由谁接着处理到合入（看它的第 1 轮审查结论、修 `e2e` 红、签批准记录）
+- 推荐：安排一个会话先处理 #92 的审查项和红灯，审查通过后由你签批准记录并放行；合入后再续做 follow。只签批准记录不够，它的审查结论和 `e2e` 也没过
+- 证据：`gh pr checks 92`；`git merge-base --is-ancestor d51a7a3 origin/integration` 不成立；`origin/integration` 的 `src/features/rules/jobs.ts` 仍是空任务列表
+- 最迟决定时间：2027-01-15
+- 暂缓时继续项：follow 板块内的返修（F1–F8、F10、F13–F15、F17）已完成，没有别的可做项；不依赖 follow 的板块照常推进
+- 恢复条件：#92 合入并经同步进 `integration`，follow 同步后接上 F9、F11、F12；`rules.decide` 交付后由 CI 在两个视口跑完整锁定验收，通过后才把 `delivered/follow.json` 改为 `true`
+- 撤销办法：这张单不改代码；选推迟跟投交付时关掉它，`delivered/follow.json` 保持 `false`
