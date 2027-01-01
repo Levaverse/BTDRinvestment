@@ -65,6 +65,15 @@ esac
 pr_head=${pr_head:-$branch}
 
 mode_file=$(git rev-parse --git-path cezar-delivery-mode)
+# Why a module stopped for a person (park-cause): one fixed code, written by the graph node that leads into prepare_human (or by the decide
+# node for its own must_human), copied into the draft's body as <!-- park-cause v1 code=<code> --> so the submit service can read it.
+cause_file=$(git rev-parse --git-path cezar-park-cause)
+park_cause_valid() {
+  case "${1:-}" in
+    contract-missing|schema-change|spec-suspect|type-sync|infra|ai-deferred|judge-ask|judge-error|other|must-human:[1-7]) return 0 ;;
+  esac
+  return 1
+}
 mode() {
   local value=${1:-}
   if [[ -z "$value" && -f "$mode_file" ]]; then value=$(cat "$mode_file"); fi
@@ -122,9 +131,58 @@ foundation_scope() {
   done <<< "$busy"
 }
 
+# 续做（手册 3.5.3"续做"）：板块分支在远端已经有、而且正好有一个开着的、目标是交付分支的 PR 时，这一次运行接着那个分支做：
+# 这个新开的分支还没有自己的提交，就对到远端的头，再合进交付分支的新提交（冲突就停下）；之后推送是快进，Cezar 开 PR 时接过那个 PR。
+# 提交服务只在台账记了续做时才会在分支已有开着的 PR 时提交任务（batch-cycle.mjs prepareResume），否则先转待对账。
+module_resume() {
+  local remote open current carry part original
+  [[ "$phase" == module && "$branch" == module/* ]] || return 0
+  # Cezar 发现同名分支时给新分支加 -<8 位> 后缀；原分支还有开着的 PR 时，这样的运行接不上它，会从交付分支头整个重写：停下。
+  if [[ "$branch" =~ ^(module/[a-z0-9-]+)-[0-9a-f]{8}$ ]]; then
+    original=${BASH_REMATCH[1]}
+    open=$(timeout 20s gh pr list --head "$original" --base "$base" --state open --limit 3 --json number --jq 'length' 2>/dev/null) ||
+      fail 'Could not look up the open pull requests of the module branch.'
+    [[ "$open" == 0 ]] || fail "This run got the branch $branch while $original has an open pull request: it would rewrite the earlier work."
+  fi
+  remote=$(timeout 30s git ls-remote origin "refs/heads/$branch" 2>/dev/null | cut -f1) || fail 'Could not read the remote module branch.'
+  [[ -n "$remote" ]] || return 0
+  open=$(timeout 20s gh pr list --head "$branch" --base "$base" --state open --limit 3 --json number --jq 'length' 2>/dev/null) ||
+    fail 'Could not look up the open pull requests of the module branch.'
+  [[ "$open" == 0 ]] && return 0
+  [[ "$open" == 1 ]] || fail "More than one open pull request comes from $branch."
+  timeout 60s git fetch -q --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null 2>&1 ||
+    fail 'Could not fetch the module branch to resume it.'
+  current=$(git rev-parse HEAD)
+  # 已经包含远端头（本地版在自己的分支上接着做、多了还没推送的提交）：不动，只合交付分支
+  if ! git merge-base --is-ancestor "refs/remotes/origin/$branch" HEAD; then
+    [[ -z "$(git status --porcelain --untracked-files=no)" ]] || fail 'The worktree has changes before the resume.'
+    [[ "$(git rev-list --count "refs/remotes/origin/$base..HEAD")" == 0 ]] || fail 'This run already has commits that are not on the resumed branch.'
+    git reset -q --hard "refs/remotes/origin/$branch" || fail 'Could not move the run onto the resumed branch.'
+    printf 'Resumed %s at %s (its open pull request is reused).\n' "$branch" "$(git rev-parse --short HEAD)" >&2
+    # 提交服务移除旧工作树前存下的审查与判断记录（<公共 git 目录>/resume-carry/<板块>/），拷回这个工作树的 local/：轮次和判断次数接着算
+    carry="$(git rev-parse --git-common-dir)/resume-carry/$item"
+    if [[ -d "$carry" ]]; then
+      mkdir -p local
+      for part in review judge; do
+        if [[ -d "$carry/$part" ]]; then mkdir -p "local/$part" && cp -R "$carry/$part/." "local/$part/"; fi
+      done
+      rm -rf -- "$carry"
+      printf 'Restored the review and judgement records of the earlier attempt.\n' >&2
+    fi
+  fi
+  if ! git merge-base --is-ancestor "refs/remotes/origin/$base" HEAD; then
+    if ! git merge -q --no-edit "refs/remotes/origin/$base" >/dev/null 2>&1; then
+      git merge --abort >/dev/null 2>&1 || true
+      fail "New commits on $base conflict with the resumed $branch: resolve them on that branch, then submit the module again."
+    fi
+    printf 'Merged the new commits of %s into %s.\n' "$base" "$branch" >&2
+  fi
+}
+
 case "$action" in
   scope)
     if [[ "$phase" == foundation ]]; then foundation_scope; fi
+    module_resume
     git merge-base --is-ancestor "refs/remotes/origin/$base" HEAD ||
       fail 'The delivery branch does not include its base.'
     ;;
@@ -161,6 +219,13 @@ case "$action" in
     fi
     [[ "$number" =~ ^[1-9][0-9]*$ ]] || fail 'Expected one open foundation pull request.'
     printf '%s' "$number"
+    ;;
+  park-cause)
+    [[ "$phase" == module ]] || fail 'Only module deliveries record a park cause.'
+    park_cause_valid "${3:-}" || fail 'Unknown park cause.'
+    # The branch goes with the code: a local session reuses one worktree for many modules, and an old code must not follow the next one.
+    printf '%s %s\n' "$branch" "$3" > "$cause_file"
+    printf '%s\n' "$3"
     ;;
   mode)
     value=$(mode "${3:-}") || exit 1
@@ -243,6 +308,14 @@ case "$action" in
       else
         printf '\n## 人工单\n\n说明文件里没有人工单，见 %s。\n' "$note" >> "$body"
       fi
+    fi
+    if [[ "$value" == needs-human && "$phase" == module ]]; then
+      cause=other
+      if [[ -f "$cause_file" ]]; then
+        read -r recorded_branch recorded _ < "$cause_file" || true
+        if [[ "${recorded_branch:-}" == "$branch" ]] && park_cause_valid "${recorded:-}"; then cause=$recorded; fi
+      fi
+      printf '\n<!-- park-cause v1 code=%s -->\n' "$cause" >> "$body"
     fi
     timeout 20s gh pr edit "$number" --title "$title" --body-file "$body" >/dev/null 2>&1 ||
       fail 'Could not update the delivery draft.'

@@ -402,6 +402,7 @@ export const AGENT_FILES = Object.freeze([
   ".ai/cezar/agents.json",
   ".ai/cezar/workflows/final-report.yaml",
   ".ai/cezar/workflows/foundation-delivery.yaml",
+  ".ai/cezar/workflows/foundation-revision.yaml",
   ".ai/cezar/workflows/module-delivery.yaml",
   ".ai/cezar/workflows/smoke.yaml",
 ]);

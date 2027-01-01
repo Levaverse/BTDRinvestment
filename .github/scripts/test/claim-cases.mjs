@@ -71,7 +71,7 @@ describe("CL 命令行：原子占号、并发、上限", () => {
     assert.equal(w.fake.state.board.seq["fix/shop"], 3);
   });
 
-  test("CL-4 写入者上限：3 条没释放的认领（1 条过期也算）→ 第 4 条 cap；CLAIM_MAX_WRITERS 只能调低；极简档第 2 条就 cap", async () => {
+  test("CL-4 写入者上限：3 条没释放的认领（1 条过期也算）→ 第 4 条 cap；CLAIM_MAX_WRITERS 可在 1 到 5 之间调（默认 3）；极简档第 2 条就 cap", async () => {
     const claims = [{ module: "a" }, { module: "b", expiresAt: at(-10) }, { module: "c" }];
     const full = world({ board: boardWith(claims) });
     const fourth = await full.cli(claimArgs("d", "session:z"));
@@ -82,9 +82,11 @@ describe("CL 命令行：原子占号、并发、上限", () => {
     const lowered = world({ board: boardWith(claims.slice(0, 2)) });
     assert.equal((await lowered.cli(claimArgs("d", "session:z"), { env: { CLAIM_MAX_WRITERS: "2" } })).code, 3, "CLAIM_MAX_WRITERS=2 时第 3 条就 cap");
     const raised = world({ board: boardWith(claims.slice(0, 2)) });
-    assert.equal((await raised.cli(claimArgs("d", "session:z"), { env: { CLAIM_MAX_WRITERS: "5" } })).code, 0, "设成 5 仍按 3：第 3 条放行");
+    assert.equal((await raised.cli(claimArgs("d", "session:z"), { env: { CLAIM_MAX_WRITERS: "5" } })).code, 0, "设成 5：第 3 条放行");
     const raisedFull = world({ board: boardWith(claims) });
-    assert.equal((await raisedFull.cli(claimArgs("d", "session:z"), { env: { CLAIM_MAX_WRITERS: "5" } })).code, 3, "设成 5 仍按 3：第 4 条 cap");
+    assert.equal((await raisedFull.cli(claimArgs("d", "session:z"), { env: { CLAIM_MAX_WRITERS: "5" } })).code, 0, "设成 5：第 4 条放行");
+    const five = world({ board: boardWith([...claims, { module: "e" }, { module: "f" }]) });
+    assert.equal((await five.cli(claimArgs("d", "session:z"), { env: { CLAIM_MAX_WRITERS: "9" } })).code, 3, "设成 9 也只到 5：第 6 条 cap");
 
     const minimal = world({ tier: "minimal", board: boardWith([{ module: "a" }]) });
     const second = await minimal.cli(claimArgs("b", "session:z"));
@@ -445,10 +447,10 @@ describe("纯函数", () => {
     assert.equal(countWriters(board, T0, { project: "p", cezarActive: 1, cap: 1 }).cap, 1);
   });
 
-  test("effectiveCap：极简档 1；其余 3，环境变量只能在 1 到 3 之间调低", () => {
+  test("effectiveCap：极简档 1；其余默认 3，环境变量可在 1 到 5 之间调，超过 5 按 5", () => {
     assert.equal(effectiveCap("minimal", {}), 1);
     assert.equal(effectiveCap("minimal", { CLAIM_MAX_WRITERS: "3" }), 1);
-    for (const [value, want] of [[undefined, 3], ["1", 1], ["2", 2], ["3", 3], ["4", 3], ["0", 3], ["x", 3], ["2.5", 3], ["", 3], ["-1", 3]]) {
+    for (const [value, want] of [[undefined, 3], ["1", 1], ["2", 2], ["3", 3], ["4", 4], ["5", 5], ["9", 5], ["0", 3], ["x", 3], ["2.5", 3], ["", 3], ["-1", 3]]) {
       assert.equal(effectiveCap("standard", { CLAIM_MAX_WRITERS: value }), want, String(value));
     }
     assert.equal(effectiveCap("high", {}), 3);

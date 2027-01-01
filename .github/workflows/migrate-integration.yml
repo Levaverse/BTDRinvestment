@@ -51,6 +51,8 @@ jobs:
     if: needs.verify.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      infra: ${{ steps.types.outputs.infra }}
     services:
       postgres:
         image: postgres:16.15
@@ -75,28 +77,46 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: verified-integration-input
-      - env:
+      - id: types
+        env:
           SUPABASE_TELEMETRY_DISABLED: '1'
-          # supabase gen types 拉 postgres-meta 镜像：默认 public.ecr.aws 对匿名下载有流量限额（实测 Data limit exceeded），改从 GitHub 的 ghcr.io 拉。
           SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
           LOCAL_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
         run: |
           psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/local-roles.sql
           node .github/scripts/migrate-schema.mjs local verified-releases.json expected.ts '' expected
           psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/local-permissions.sql
-          supabase gen types typescript --db-url "$LOCAL_DATABASE_URL" --schema business_test > generated-local.ts
+          # The CLI runs a Docker image: pulled from ghcr.io (SUPABASE_INTERNAL_IMAGE_REGISTRY), not public.ecr.aws, whose anonymous data limit
+          # refused pulls; three tries, and a registry refusal after the last one is reported as an infrastructure failure (rerun later).
+          gen_types() {
+            local out=$1 attempt; shift
+            for attempt in 1 2 3; do
+              if supabase gen types typescript "$@" > "$out" 2> "$RUNNER_TEMP/gen-types.err"; then return 0; fi
+              cat "$RUNNER_TEMP/gen-types.err" >&2
+              if (( attempt < 3 )); then sleep $(( attempt * 30 )); fi
+            done
+            if grep -Eqi 'data limit exceeded|toomanyrequests|pull rate limit|error pulling image|failed to pull image|pull access denied|manifest unknown' "$RUNNER_TEMP/gen-types.err"; then
+              echo "::error::supabase gen types could not pull its Docker image after 3 tries: an infrastructure failure, rerun this workflow later"
+              echo "infra=image-pull" >> "$GITHUB_OUTPUT"
+            fi
+            return 1
+          }
+          gen_types generated-local.ts --db-url "$LOCAL_DATABASE_URL" --schema business_test
           node .github/scripts/normalize-cli-types.mjs generated-local.ts business_test expected/cli.ts
       - uses: actions/upload-artifact@v4
         with:
           name: trusted-rehearsal-types
           path: expected/
           if-no-files-found: error
+          overwrite: true
   migrate:
     needs: [verify, rehearse]
     if: github.ref == 'refs/heads/main' && needs.verify.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: db-admin
+    outputs:
+      infra: ${{ steps.types.outputs.infra }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -118,9 +138,9 @@ jobs:
         with:
           name: trusted-rehearsal-types
           path: expected
-      - env:
+      - id: types
+        env:
           SUPABASE_TELEMETRY_DISABLED: '1'
-          # supabase gen types 拉 postgres-meta 镜像：默认 public.ecr.aws 对匿名下载有流量限额（实测 Data limit exceeded），改从 GitHub 的 ghcr.io 拉。
           SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
           SCHEMA_DATABASE_URL: ${{ secrets.TEST_MIGRATOR_DATABASE_URL }}
           EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
@@ -134,7 +154,22 @@ jobs:
             export NODE_EXTRA_CA_CERTS="$certificate" PGSSLROOTCERT="$certificate"
           fi
           node .github/scripts/migrate-schema.mjs test verified-releases.json database.types.ts dir:expected verified-types
-          supabase gen types typescript --db-url "$SCHEMA_DATABASE_URL" --schema business_test > generated-remote.ts
+          # The CLI runs a Docker image: pulled from ghcr.io (SUPABASE_INTERNAL_IMAGE_REGISTRY), not public.ecr.aws, whose anonymous data limit
+          # refused pulls; three tries, and a registry refusal after the last one is reported as an infrastructure failure (rerun later).
+          gen_types() {
+            local out=$1 attempt; shift
+            for attempt in 1 2 3; do
+              if supabase gen types typescript "$@" > "$out" 2> "$RUNNER_TEMP/gen-types.err"; then return 0; fi
+              cat "$RUNNER_TEMP/gen-types.err" >&2
+              if (( attempt < 3 )); then sleep $(( attempt * 30 )); fi
+            done
+            if grep -Eqi 'data limit exceeded|toomanyrequests|pull rate limit|error pulling image|failed to pull image|pull access denied|manifest unknown' "$RUNNER_TEMP/gen-types.err"; then
+              echo "::error::supabase gen types could not pull its Docker image after 3 tries: an infrastructure failure, rerun this workflow later"
+              echo "infra=image-pull" >> "$GITHUB_OUTPUT"
+            fi
+            return 1
+          }
+          gen_types generated-remote.ts --db-url "$SCHEMA_DATABASE_URL" --schema business_test
           node .github/scripts/normalize-cli-types.mjs generated-remote.ts business_test verified-cli.ts
           cmp expected/cli.ts verified-cli.ts
       - uses: actions/upload-artifact@v4
@@ -145,13 +180,14 @@ jobs:
             database.types.ts.manifest.json
             verified-cli.ts
           if-no-files-found: error
+          overwrite: true
   advisors:
     needs: migrate
     uses: ./.github/workflows/db-advisors.yml
     secrets: inherit
   publish:
     if: ${{ always() && !cancelled() && needs.verify.outputs.signal_verified == 'true' && needs.verify.outputs.skip != 'true' }}
-    needs: [verify, migrate, advisors]
+    needs: [verify, rehearse, migrate, advisors]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -167,6 +203,7 @@ jobs:
           OUTCOME: ${{ needs.migrate.result == 'success' && needs.advisors.result == 'success' }}
           SIGNAL_SHA: ${{ needs.verify.outputs.signal_sha }}
           REASON: ${{ needs.verify.outputs.reason }}
+          INFRA: ${{ needs.rehearse.outputs.infra || needs.migrate.outputs.infra }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           [[ "$SIGNAL_SHA" =~ ^[a-f0-9]{40}$ ]]
@@ -184,6 +221,9 @@ jobs:
             [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
             if [[ "$state" == failure && "$sha" != "$SIGNAL_SHA" ]]; then continue; fi
             if gh api "repos/$GITHUB_REPOSITORY/commits/$sha/statuses" | jq -e 'first(.[] | select(.context == "integration-schema")) | .state == "success" and .creator.login == "github-actions[bot]"' >/dev/null; then continue; fi
-            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f state="$state" -f context=integration-schema -f target_url="$url"
+            # An image the types check could not pull is an infrastructure failure: the description says so, so nobody rewrites the schema for it.
+            extra=()
+            if [[ "$state" == failure && "$INFRA" == image-pull ]]; then extra=(-f description="infrastructure: supabase image pull refused; rerun this workflow"); fi
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f state="$state" -f context=integration-schema -f target_url="$url" "${extra[@]}"
           done < shas.txt
           test "$state" = success

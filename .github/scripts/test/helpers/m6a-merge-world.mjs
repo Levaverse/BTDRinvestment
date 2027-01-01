@@ -338,6 +338,8 @@ export function world(name, { tier = "standard", shimGit = false } = {}) {
       Object.assign(env, {
         HOME: homeDir, USERPROFILE: homeDir, MP_STATE: state, FAKE_GATE_DIR: gateDir, GIT_TERMINAL_PROMPT: "0",
         MERGE_PR_POLL_SECONDS: "0", MERGE_PR_READBACK_SECONDS: "0", MERGE_HOLDER: "tester-1",
+        // 可信入口默认指向不存在的路径：装了入口的服务器上跑测试也不会转给它（要测转交的用例自己给）
+        CEZAR_TRUST_ENTRY: posix(join(state, "no-trust-entry")),
         GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.invalid", GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.invalid",
         GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.autocrlf", GIT_CONFIG_VALUE_0: "false",
         ...(cwdKind === "task" ? w.taskEnv : {}),

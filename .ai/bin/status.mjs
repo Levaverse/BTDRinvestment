@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "n
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readLedger } from "./batch-state.mjs";
+import { readLedger, workingParents } from "./batch-state.mjs";
 import { allowsDirectMain, readTier } from "../../.github/scripts/tier.mjs";
 
 export const CLOUD_STATUS = Object.freeze({
@@ -28,6 +28,11 @@ const SHA = /^[a-f0-9]{40}$/;
 const clip = (text, length) => String(text ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim().slice(0, length);
 const isTime = (value) => typeof value === "string" && Number.isFinite(Date.parse(value));
 
+// 停因码：云端在台账的 parkCause，本地在备注里的 park=<码>；不认识的一律当 other。ai-deferred 是"AI 已决定先往后放，不用你回"。
+const PARK_CAUSE = /^(?:contract-missing|schema-change|spec-suspect|type-sync|infra|ai-deferred|judge-ask|judge-error|other|must-human:[1-7])$/;
+export const parkCauseOf = (value) => (typeof value === "string" && PARK_CAUSE.test(value) ? value : "other");
+export const waitsForYou = (row) => row?.cls === "parked" && row.cause !== "ai-deferred";
+
 // ───────── 台账读取 → 统一的行 ─────────
 
 function reconcileInfo(ref, attempt, text, localEvidence) {
@@ -43,9 +48,12 @@ function reconcileInfo(ref, attempt, text, localEvidence) {
 
 // 云端：batch-state.mjs 的 readLedger（v1 自动升级、校验）。返回 { batch, planSha, startedAt, rows }。
 export function rowsFromCloud(ledger) {
+  const working = workingParents(ledger);
   const rows = [...ledger.modules, ...(ledger.repairs ?? [])].map((entry) => {
-    const kind = ["module", "carried", "repair", "event"].includes(entry.kind) ? entry.kind : "unknown";
-    const cls = CLOUD_STATUS[entry.status] ?? "unknown";
+    const kind = ["module", "carried", "repair", "child", "event"].includes(entry.kind) ? entry.kind : "unknown";
+    // 搁置后开了子任务的板块（handling child:<子任务>）：AI 还在处理，按"在跑"显示，备注写子任务。
+    const child = working.has(entry.ref) ? entry.handling.slice("child:".length) : null;
+    const cls = child ? "running" : CLOUD_STATUS[entry.status] ?? "unknown";
     const attempt = Number.isSafeInteger(entry.attempt) ? entry.attempt : null;
     const row = {
       ref: String(entry.ref ?? entry.id ?? ""), kind, cls, rawStatus: String(entry.status ?? ""), attempt,
@@ -53,7 +61,9 @@ export function rowsFromCloud(ledger) {
       branch: typeof entry.expectedBranch === "string" ? entry.expectedBranch : null,
       since: (cls === "parked" ? entry.parkedAt : cls === "reconcile" ? entry.reconcileSince : null) ?? null,
       attemptStartedAt: [...(entry.history ?? [])].reverse().map((item) => item?.endedAt).find(isTime) ?? ledger.startedAt ?? null,
-      reconcile: null, note: clip(entry.reason ?? entry.waitReason ?? "", 80),
+      reconcile: null, note: clip(child ? "子任务 " + child + " 在做（搁置后自动处理）" : entry.reason ?? entry.waitReason ?? "", 80),
+      cause: cls === "parked" ? parkCauseOf(entry.parkCause) : null,
+      child,
     };
     if (cls === "reconcile") row.reconcile = reconcileInfo(row.ref, attempt ?? 1, entry.reconcileReason, false);
     return row;
@@ -97,6 +107,7 @@ export function rowsFromLocal(text, batch) {
       branch: get("分支") || null,
       since: isTime(waitSince) && (cls === "parked" || cls === "reconcile") ? waitSince : null,
       attemptStartedAt: startedAt, reconcile: null, note: clip(note, 80),
+      cause: cls === "parked" ? parkCauseOf(/(?:^|[\s；;，,])park=([a-z0-9:-]+)/.exec(note)?.[1]) : null,
     };
     if (cls === "reconcile") row.reconcile = reconcileInfo(ref, attempt, note, true);
     rows.push(row);
@@ -128,10 +139,10 @@ export function summarize({ rows = [], prs = { open: [] }, claims = null, events
   const counts = {
     merged: boards.filter(merged).length, total: boards.length,
     carried: rows.filter((row) => row.kind === "carried").length,
-    repairs: rows.filter((row) => row.kind === "repair").length, repairsMerged: rows.filter((row) => row.kind === "repair" && merged(row)).length,
-    pending: rows.filter((row) => (row.kind === "module" || row.kind === "repair") && row.cls === "pending" && !merged(row)).length,
+    repairs: rows.filter((row) => row.kind === "repair" || row.kind === "child").length, repairsMerged: rows.filter((row) => (row.kind === "repair" || row.kind === "child") && merged(row)).length,
+    pending: rows.filter((row) => ["module", "repair", "child"].includes(row.kind) && row.cls === "pending" && !merged(row)).length,
     // 台账说在跑、GitHub 上当前尝试的 PR 已合并的行，算已合并（并计入 outside-merged），不再算在跑。
-    running: rows.filter((row) => (row.kind === "module" || row.kind === "repair") && row.cls === "running" && !merged(row)).length,
+    running: rows.filter((row) => ["module", "repair", "child"].includes(row.kind) && row.cls === "running" && !merged(row)).length,
     parked: rows.filter((row) => row.cls === "parked").length,
     blocked: rows.filter((row) => row.kind !== "event" && row.cls === "blocked").length,
     skipped: rows.filter((row) => row.kind !== "event" && row.cls === "skipped").length,
@@ -226,11 +237,11 @@ function newestFile(dir, pattern) {
 // 找台账文件：cloud 取 ~/cezar-state/<项目>/ 下最新的（或 --batch 指定的），local 取 local/batch/ 下最新的 *-ledger.md。approvals.mjs 也用它。
 export function findLedger({ io, options, executor }) {
   if (executor === "cloud") {
+    // 项目名：参数、环境变量，否则是副本目录名（服务器上 ~/projects/<项目名>，手册 3.5.3"提交服务的设置"）。不读别处的设置文件：一台服务器
+    // 上有几个项目时，那可能是另一个项目的。
     let project = options.project ?? io.env.CEZAR_PROJECT_NAME ?? null;
     const state = join(io.home, "cezar-state");
-    if (project === null && existsSync(join(state, "submit-modules.env"))) {
-      project = /^CEZAR_PROJECT_NAME=(.+)$/m.exec(readFileSync(join(state, "submit-modules.env"), "utf8"))?.[1]?.trim().replace(/^["']|["']$/g, "") ?? null;
-    }
+    if (project === null && SLUG.test(basename(io.root)) && existsSync(join(state, basename(io.root)))) project = basename(io.root);
     if (project === null || !SLUG.test(project)) return null;
     const dir = join(state, project);
     const name = options.batch !== null ? options.batch + ".json" : newestFileNotSummary(dir);
@@ -373,7 +384,7 @@ export function main(argv = process.argv.slice(2), { io = null, out = (text) => 
       sources: { ledger: ledger?.file ?? null, claims: claims !== null ? "ops-board" : null, prsAt: github.errors === 0 ? now : null },
       generatedAt: now, line,
       // 每个条目一行（仪表盘逐行画；progress.mjs 原样转出）：只放名字、类别、编号和时间，不放备注原文
-      rows: rows.map((r) => ({ ref: r.ref, kind: r.kind, cls: r.cls, rawStatus: r.rawStatus, attempt: r.attempt, prNumber: r.prNumber, since: r.since })),
+      rows: rows.map((r) => ({ ref: r.ref, kind: r.kind, cls: r.cls, rawStatus: r.rawStatus, attempt: r.attempt, prNumber: r.prNumber, since: r.since, cause: r.cause ?? null })),
     }, null, 2) + "\n");
   } else {
     out(line + "\n");

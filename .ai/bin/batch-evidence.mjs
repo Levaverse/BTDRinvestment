@@ -4,6 +4,14 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const waitingStates = new Set(['queued', 'running', 'waiting']);
 const blockedStates = new Set(['blocked', 'skipped']);
 
+// 停因码（delivery.sh 写进搁置草稿 PR 正文的一行 <!-- park-cause v1 code=<码> -->）。读不到、版本不认识、码不在枚举里都算 other（宁可找人）。
+export const PARK_CAUSES = Object.freeze(['contract-missing', 'schema-change', 'spec-suspect', 'type-sync', 'infra', 'ai-deferred',
+  'judge-ask', 'judge-error', 'other', ...[1, 2, 3, 4, 5, 6, 7].map(n => 'must-human:' + n)]);
+export function parseParkCause(body) {
+  const found = [...String(body ?? '').matchAll(/<!-- park-cause v(\d+) code=([a-z0-9:-]{1,40}) -->/g)].at(-1);
+  return found && found[1] === '1' && PARK_CAUSES.includes(found[2]) ? found[2] : 'other';
+}
+
 export function runPrNumber(run) {
   const number = run.prRef?.number;
   if (Number.isSafeInteger(number) && number > 0) return number;
@@ -40,7 +48,7 @@ export function classifyRunPr(entry, run, pr, now, deliveryBase = 'integration')
   if (waitingStates.has(run.status)) return { status: 'running', prNumber: number };
   if (run.status === 'failed' || run.status === 'cancelled') {
     const human = run.steps?.some(step => step.id === 'prepare_human' && step.status === 'done');
-    return human ? { status: 'parked', prNumber: number, parkedAt: now } : { status: 'blocked', prNumber: number };
+    return human ? { status: 'parked', prNumber: number, parkedAt: now, parkCause: parseParkCause(pr?.body) } : { status: 'blocked', prNumber: number };
   }
   return disagreement('The run finished without a verified merge');
 }

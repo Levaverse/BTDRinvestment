@@ -94,10 +94,48 @@ describe("提交服务启动", () => {
     }
   });
 
+  test("submit-modules.mjs：先核对 GitHub 账号再读 GitHub；账号不对、驾驶舱认不到登录都按设置问题退出 78", () => {
+    const text = fs.readFileSync(join(bin, "bin", "submit-modules.mjs"), "utf8");
+    const check = text.indexOf("checkGithubLogin(process.env.CEZAR_GITHUB_LOGIN, repo);");
+    assert.ok(check > 0 && check < text.indexOf("readDeliveryBase({ root: repo })") && check < text.indexOf("openForge("), "在读交付分支、开 forge 之前");
+    assert.ok(text.includes("error.message.startsWith(LOGIN_PROBLEM) || error.message.startsWith(GITHUB_LOGIN_PROBLEM)"));
+    assert.ok(text.includes("process.exitCode = 78;"));
+    const logins = text.indexOf("await cezar.agentLogins([worker, reviewer]);");
+    assert.ok(logins > text.indexOf("await cezar.verifyWorkflows();"), "驾驶舱的登录在核对图之后、开跑之前读");
+  });
   test("服务单元：Restart=on-failure 之后有 RestartPreventExitStatus=78", () => {
-    const text = fs.readFileSync(join(bin, "systemd", "submit-modules.service"), "utf8");
+    const text = fs.readFileSync(join(bin, "systemd", "submit-modules@.service"), "utf8");
     const lines = text.split("\n");
     assert.equal(lines.filter((line) => line === "RestartPreventExitStatus=78").length, 1);
     assert.equal(lines.indexOf("RestartPreventExitStatus=78"), lines.indexOf("Restart=on-failure") + 1);
+  });
+  test("服务单元按项目分实例（submit-modules@<项目名>）：设置文件、令牌文件都在这个项目自己的目录，脚本从项目副本运行", () => {
+    assert.ok(!fs.existsSync(join(bin, "systemd", "submit-modules.service")), "旧的全机一份的单元不再随模板带");
+    const lines = fs.readFileSync(join(bin, "systemd", "submit-modules@.service"), "utf8").split("\n");
+    for (const line of ["EnvironmentFile=%h/cezar-state/%i/submit-modules.env", "EnvironmentFile=-%h/cezar-state/%i/github.env",
+      "Environment=CEZAR_UNIT_PROJECT=%i", "ExecStart=/usr/bin/bash ${CEZAR_PROJECT_ROOT}/.ai/bin/submit-modules.sh ${CEZAR_BATCH}"]) {
+      assert.equal(lines.filter((item) => item === line).length, 1, line);
+    }
+    assert.ok(!lines.some((line) => line.includes("cezar-state/submit-modules.env") || line.includes("cezar-bin/submit-modules.sh")));
+  });
+  test("submit-modules.sh：实例名和设置文件里的项目对不上就退出 78（不会拿着别的项目的设置跑）；对得上才往下走，并且在项目副本里运行", () => {
+    const text = fs.readFileSync(join(bin, "bin", "submit-modules.sh"), "utf8");
+    assert.ok(text.indexOf('cd "$root"') > text.indexOf("flock -n 9") && text.indexOf('cd "$root"') < text.indexOf("exec node"), "拿到锁之后、启动 node 之前进副本");
+    let hasBash = false;
+    try {
+      hasBash = /GNU bash/.test(execFileSync("bash", ["--version"], { encoding: "utf8" }));
+    } catch {
+      hasBash = false;
+    }
+    if (!hasBash) return;
+    const dir = makeFixtureDir("submit-unit");
+    try {
+      const env = { ...process.env, HOME: dir, CEZAR_PROJECT_NAME: "shop", CEZAR_PROJECT_ROOT: dir.replace(/^([A-Za-z]):/, (_, d) => "/" + d.toLowerCase()).replace(/\\/g, "/"), CEZAR_UNIT_PROJECT: "blog" };
+      const result = spawnSync("bash", [join(bin, "bin", "submit-modules.sh"), "b1"], { env, encoding: "utf8" });
+      assert.equal(result.status, 78, result.stderr);
+      assert.match(result.stderr, /unit is for project blog but its settings name shop/);
+    } finally {
+      removeFixtureDir(dir);
+    }
   });
 });
