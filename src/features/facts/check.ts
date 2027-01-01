@@ -1,9 +1,9 @@
 import Decimal from "decimal.js";
-import { boolProblem, CLASS_A_AND_V, clauseProblem, clausesOf, debtIds, percentProblem, ruleOf, unitProblem, type Clause, type Rule } from "./confirm";
-import { datesIn, PERIOD, quarterEnd, quarterOf, quartersIn, validDate, withoutDates } from "./dates";
-import { defOf, FINANCING_HINT, isFinancingKey, MODEL_KEY_LIST, VETO_KEYS, type FactDraft, type KeyDef, type ModelKey } from "./keys";
+import { boolProblem, CLASS_A_AND_V, clauseProblem, clausesOf, debtIds, debtProblem, NEGATION, percentProblem, ruleOf, unitProblem, type Clause, type Rule } from "./confirm";
+import { datesAt, datesIn, PERIOD, quarterEnd, quarterOf, quartersIn, validDate, withoutDates } from "./dates";
+import { defOf, FINANCING_EVENT_KEY, FINANCING_HINT, isFinancingKey, MODEL_KEY_LIST, needsFinancingEvent, VETO_KEYS, type FactDraft, type KeyDef, type ModelKey } from "./keys";
 import { fold, scaleOf, sumMatches, type Doc, type Table, type TableRow } from "./text";
-import { locateSentence } from "./unit";
+import { allSentences, locateSentence } from "./unit";
 
 // 核对模型的输出（plan 4.3）。每家模型的每一条先过引文完整性：引文逐字在原文里、看得出日期或行名、数值在引文里，
 // 过不了的作废（void）。再过 confirm.ts 的白名单：主体、事件、数值形态、来源位置、期间长度、否定范围，
@@ -223,7 +223,7 @@ export function checkEntry(e: Entry, src: Source): Checked | null {
     if (!loc.ok) return fail(loc.reason);
     unit = loc.sentence;
   }
-  const bad =
+  const found =
     (rule.form === "bool"
       ? (boolProblem(e.key, value, unit, src.doc) ?? unitProblem(e.key, value, unit))
       : at
@@ -231,7 +231,24 @@ export function checkEntry(e: Entry, src: Source): Checked | null {
         : paragraphValue(e.key, def, rule, value, quote) ?? paragraphProblem(e.key, def, rule, value, unit, src.doc) ?? unitProblem(e.key, value, unit) ?? (multipleValues(rule, unit) ? "values-in-unit" : null)) ??
     periodProblem(e.key, rule, endsOn, period, at ? quote : unit, at) ??
     (rule.place === "cash-flow-operating" ? cashFlowProblem(def, value, endsOn, src.doc) : null);
-  return bad ? fail(bad) : out;
+  if (found) return fail(found);
+  if (!def.statedQuarter) return out;
+  // 地基修订 10（W-07）：期间是这一句证明的那一季，不是发布那一季；认不出的待核实，期间仍记发布那一季。
+  const stated = statedQuarter(unit, src.filedOn);
+  return stated ? { ...out, period: stated, asOf: quarterEnd(stated) } : fail("period-unknown");
+}
+
+/**
+ * 一句话证明的是哪一季（地基修订 10，rent_full_quarters）：写明的季末日期（June 30, 2027）或季度（second quarter of 2027、Q2 2027），
+ * 只有一季、不晚于发布日才认。写了不是季末的日期（July 15, 2027）的不认：说不清截至哪一季已满。认不出返回 null。
+ */
+export function statedQuarter(sentence: string, filedOn: string): string | null {
+  const dates = datesIn(sentence);
+  if (dates.some((d) => quarterEnd(quarterOf(d)) !== d)) return null;
+  const quarters = new Set([...dates.map(quarterOf), ...quartersIn(sentence)]);
+  if (quarters.size !== 1) return null;
+  const [q] = [...quarters];
+  return q && quarterEnd(q) <= filedOn ? q : null;
 }
 
 /** 数要写在引文本身里（引文完整性，作废）：引文的哪个分句都没有这个数（不论符号）。 */
@@ -321,7 +338,63 @@ export function reconcile(claude: Entry[], codex: Entry[], src: Source, dropped:
   for (const key of VETO_KEYS) {
     if (dropped.has(key) && !out.some((d) => d.key === key)) out.push(unreadDraft(key, src, "text-too-long"));
   }
-  return out;
+  return withFinancingEvent(out, src);
+}
+
+// ---- 融资事件身份（地基修订 10，W-07；rules 第 9 轮审查 F1）----
+/** 第一档：签约、定价。一笔融资的身份优先按它定。 */
+const FIN_AGREED = /\b(entered into|signed|executed|priced)\b/i;
+/** 第二档：发行、交割、提款。没有签约或定价日期时才用。 */
+const FIN_DONE = /\b(issued|closed|completed|drew down|drawn down|borrowed|obtained)\b/i;
+/** 还没发生、拿不准的说法：不当作事件。 */
+const FIN_NOT_DONE = /\b(will|shall|expect\w*|intend\w*|plan(s|ned)?|propos\w*|may|might|could|would|anticipat\w*|if|unless|subject to|potential(ly)?|rumou?r\w*|reportedly|alleg\w*|speculat\w*)\b/i;
+/** 日期前面是这些说法的不是事件日期：到期、还款、截止、报告期、披露日期。 */
+const NOT_EVENT_DATE = /\b(matur\w*|due|until|through|expir\w*|repa(y|id)\w*|amorti[sz]\w*|ending|ended|as of|commenc\w*|beginning|from|after|before|by|between|filed|furnished|reported|published)\b[^.;,]{0,15}$/i;
+
+type Found = { date: string; ids: Set<string>; sentence: string };
+
+/** 一句里的融资事件日期（不晚于发布日，前面不是到期、截止这类说法的）。 */
+function eventDates(sentence: string, filedOn: string): string[] {
+  return datesAt(sentence).filter(({ date, index }) => date <= filedOn && !NOT_EVENT_DATE.test(sentence.slice(Math.max(0, index - 40), index))).map((x) => x.date);
+}
+
+/**
+ * 这份披露说的是哪一笔融资：原文里说 Tydal 项目融资（主体按 confirm.ts#debtProblem 核，和利率条款同一口径）签约、定价的那一句的日期，
+ * 没有签约、定价日期的再看发行、交割、提款；再加上点名的债项（Notes A、term loan）。日期只有一个才认；
+ * 没有日期（只写了到期日、只写了月份）的待核实（financing-event-unknown），两个以上日期或两笔以上债项的待核实（financing-event-unclear）。
+ * 同一笔融资的重述、更正照样写签约日期，得到同一个身份；两笔利率相同的融资日期不同，身份不同。
+ */
+export function financingEvent(src: Source): { ok: true; value: string; date: string; quote: string } | { ok: false; reason: "financing-event-unknown" | "financing-event-unclear" } {
+  const tiers: [Found[], Found[]] = [[], []];
+  for (const sentence of allSentences(src.doc)) {
+    if (debtProblem(sentence, src.doc) !== null) continue;
+    const words = withoutDates(sentence);
+    // 写了 Tydal 的句子 debtProblem 不要求写债项；这里还要说的是融资本身（签租约、签交付协议的日期不是融资日期）。
+    if (!FINANCING_HINT.test(words) || NEGATION.test(words) || FIN_NOT_DONE.test(words)) continue;
+    const tier = FIN_AGREED.test(words) ? 0 : FIN_DONE.test(words) ? 1 : -1;
+    if (tier < 0) continue;
+    const into = tier === 0 ? tiers[0] : tiers[1];
+    for (const date of eventDates(sentence, src.filedOn)) into.push({ date, ids: debtIds(sentence), sentence });
+  }
+  const list = tiers[0].length ? tiers[0] : tiers[1];
+  const first = list[0];
+  if (!first) return { ok: false, reason: "financing-event-unknown" };
+  if (new Set(list.map((x) => x.date)).size > 1) return { ok: false, reason: "financing-event-unclear" };
+  const named = new Set(list.flatMap((x) => [...x.ids]));
+  const all = debtIds(src.doc.flat);
+  if (named.size > 1 || (!named.size && all.size > 1)) return { ok: false, reason: "financing-event-unclear" };
+  const [id] = named.size ? [...named] : [...all];
+  const value = id ? `fin:${first.date}:${id.toLowerCase().replace(/\s+/g, "-")}` : `fin:${first.date}`;
+  return { ok: true, value, date: first.date, quote: first.sentence };
+}
+
+/** 有融资条款（任何状态）的披露补一条融资事件身份；不问模型，方法记 code。 */
+function withFinancingEvent(drafts: FactDraft[], src: Source): FactDraft[] {
+  if (!drafts.some((d) => needsFinancingEvent(d.key))) return drafts;
+  const e = financingEvent(src);
+  const base = { key: FINANCING_EVENT_KEY, period: quarterOf(src.filedOn), unit: "event", method: "code" } as const;
+  const event: FactDraft = e.ok ? { ...base, value: e.value, asOf: e.date, quote: e.quote, status: "confirmed", reason: null } : { ...base, value: null, asOf: null, quote: null, status: "pending", reason: e.reason };
+  return [...drafts, event];
 }
 
 /**
@@ -372,5 +445,5 @@ const unreadDraft = (key: ModelKey, src: Source, reason: string): FactDraft => {
 /** 用满次数仍没读成：原文里提到的键都记"待核实"；另外两个否决键一律记，读不成的披露不能当作"没有增发、没改条款"。 */
 export function unreadFacts(src: Source): FactDraft[] {
   const lines = src.doc.blocks.map((b) => b.text);
-  return MODEL_KEY_LIST.filter((k) => (VETO_KEYS as readonly string[]).includes(k) || lines.some((l) => defOf(k).hint.test(l) && (!isFinancingKey(k) || FINANCING_HINT.test(src.doc.flat)))).map((k) => unreadDraft(k, src, "unread"));
+  return withFinancingEvent(MODEL_KEY_LIST.filter((k) => (VETO_KEYS as readonly string[]).includes(k) || lines.some((l) => defOf(k).hint.test(l) && (!isFinancingKey(k) || FINANCING_HINT.test(src.doc.flat)))).map((k) => unreadDraft(k, src, "unread")), src);
 }

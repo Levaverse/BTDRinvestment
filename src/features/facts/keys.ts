@@ -2,7 +2,7 @@
 // 线索词两个用处：原文太长时挑出要送读的段落；模型读不成时，把原文里明显提到的键记成"待核实"，不让读不成的披露悄悄变成"没提到"。
 // 什么样的引文才能确认这个键（主体、事件、数值形态、来源位置、期间长度、否定范围）不在这里，只在 confirm.ts 的 CONFIRM 表里。
 
-export type Unit = "bool" | "pct" | "usd" | "ratio" | "date" | "days" | "quarters" | "shares";
+export type Unit = "bool" | "pct" | "usd" | "ratio" | "date" | "days" | "quarters" | "shares" | "event";
 /** flow：一个季度的发生额；instant：某一天的余额；terms：条款与是非，一份披露每个键只有一个，期间写发布那一季。 */
 export type Kind = "flow" | "instant" | "terms";
 
@@ -22,6 +22,11 @@ export type KeyDef = {
   sign?: Sign;
   /** sign 为 signed 时，正文里表示"负数"的字眼（经营现金"used in"、毛利"loss"）。 */
   neg?: RegExp;
+  /**
+   * 地基修订 10（W-07）：条款键的期间不写发布那一季，写引文所在那一句证明的那一季（写明的季末日期或季度，不晚于发布日）；
+   * 认不出的待核实（period-unknown），期间仍记发布那一季。asOf 记这一季的季末。
+   */
+  statedQuarter?: true;
 };
 
 const OFFERING = /\b(public offering|registered direct|private placement|convertible|at-the-market|ATM program|sales agreement|prospectus supplement)\b/i;
@@ -35,7 +40,7 @@ export const MODEL_KEYS = {
   phase2_delivered: { unit: "bool", kind: "terms", ask: "same rule for phase 2 of the Tydal project", hint: /\bphase (2|two|ii)\b/i },
   phase1_delay_days: { unit: "days", kind: "terms", ask: "days of delay the company announced for Tydal phase 1", hint: /\bdelay(ed|s)?\b/i },
   lc_effective: { unit: "bool", kind: "terms", ask: "true only if the letter of credit for the Tydal lease is stated to be effective or issued", hint: /\bletters? of credit\b/i },
-  rent_full_quarters: { unit: "quarters", kind: "terms", ask: "number of full quarters of Tydal rent recognised so far", hint: /\btydal\b.*\b(rent|lease)|\b(rent|lease)\b.*\btydal\b/i },
+  rent_full_quarters: { unit: "quarters", kind: "terms", ask: "number of full quarters of Tydal rent recognised so far", statedQuarter: true, hint: /\btydal\b.*\b(rent|lease)|\b(rent|lease)\b.*\btydal\b/i },
   tydal_rent_income_usd: { unit: "usd", kind: "flow", ask: "Tydal rental income recognised in the quarter", hint: /\b(rental|lease) (income|revenue)\b/i },
   tydal_rent_received: { unit: "bool", kind: "terms", ask: "true only if the text says Tydal rent was received in cash", hint: /\brent\b.*\b(received|collected)\b/i },
   tydal_rent_receivable_increase_usd: { unit: "usd", kind: "flow", ask: "increase in Tydal rent receivable in the quarter", hint: /\brent(al)? receivables?\b/i, sign: "signed", neg: CHANGE_NEG },
@@ -96,6 +101,11 @@ export type DerivedKey = keyof typeof DERIVED_UNITS;
 export const VETO_KEYS = ["large_low_offering", "financing_terms_changed", "other_offering", "atm_new_or_expanded"] as const satisfies readonly ModelKey[];
 export const isFinancingKey = (key: string): boolean => key.startsWith("financing_") && key !== "financing_terms_changed";
 export const FINANCING_HINT = FINANCING;
+
+/** 地基修订 10（W-07）：融资事件身份的键，契约见 src/lib/contracts/fact.ts#financingEvents；由 check.ts#financingEvent 认出。 */
+export { FINANCING_EVENT_KEY } from "@/lib/contracts/fact";
+/** 有这些键的披露要带融资事件身份（R2 看的三个数和算实际利率用的条款）。 */
+export const needsFinancingEvent = (key: string): boolean => isFinancingKey(key) || key === "year10_unpaid_pct";
 
 export type FactStatus = "confirmed" | "pending" | "void";
 /** 要写进 facts 的一行（不含披露编号、范围与写入者）。 */

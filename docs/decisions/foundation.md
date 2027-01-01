@@ -411,3 +411,41 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - `e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only` 各补四条事实（首日与 `day-2` 各两条 `operating_cash_flow_usd`、`deferred_revenue_change_usd`，差值等于原派生值）。原有派生事实和全部断言不动。
 - 理由：计划 2.4 要求现金流量表缺递延收入变动时只通知、不触发；原夹具只给了派生值，迫使 rules 保留直接值退路。补上原始值后 rules 删掉该退路。
 - 撤回：合并后另开 PR 用 `git revert`，不涉及数据库。
+
+## 地基修订 10：W-07 融资事件身份与起租季数的报告期（rules 第 9 轮审查 F1、F2，均 P1，2027-01-01，可撤回）
+
+需求见 `origin/module/rules:docs/decisions/rules.md`"需要地基变更"的 W-07 一节。计划依据：`docs/plan.md` 2.4 的 R2、R3 行，4.3"拿不准按待核实"。业务口径和锁定断言都没动，没有迁移（用现有的 `facts` 列：新键一行一份披露，`period`、`as_of` 照原意用）。
+
+### 接口字段（W-07，`src/lib/contracts/fact.ts`）
+
+- **新键 `financing_event`**（单位 `event`，常量 `FINANCING_EVENT_KEY`）：`facts.extract` 给每份有融资条款的披露（任何状态的 `financing_*`、`year10_unpaid_pct`，不含 `financing_terms_changed`）写一行，期间写发布那一季，方法 `code`。不问模型，由代码从原文认出（`src/features/facts/check.ts#financingEvent`）：
+  - 认的句子：主体按 `confirm.ts#debtProblem` 核（Tydal 项目融资，不是公司可转债、不是别的项目，和利率条款同一口径），句子里说的是融资本身（financing、notes、loan、facility 这类，Tydal 租约的签约日期不算）；有签约、定价的说法（entered into、signed、executed、priced）；没有否定、将来时、拿不准的说法（will、expects、may、reportedly……）。没有签约、定价日期的才看发行、交割、提款（issued、closed、completed、drew down、borrowed、obtained）。
+  - 事件日期：这些句子里写全的日期，不晚于发布日，前面不是到期、还款、截止、报告期、披露日期的说法（matures on、due、until、quarter ended、as of、furnished on……）。
+  - 已确认：值 `fin:<事件日期>`，原文点名了一笔债项的加上债项（`fin:2027-03-03:note-a`、`fin:2027-03-03:tranche-a`）；`asOf` 是事件日期，`quote` 是原文那一句。
+  - 待核实：没认出日期（只有到期日、只写了月份、将来时）为 `financing-event-unknown`；两个以上事件日期、或点名两笔以上债项为 `financing-event-unclear`。值、引用为空。
+- **`financing_effective_rate_pct` 的 `asOf`**：同一份披露的 `financing_event` 已确认时写事件日期，否则为空。值、期间、方法不变（`facts:rate` 不受影响）。
+- **`rent_full_quarters` 的期间**：不再写发布那一季，写引文所在那一句证明的那一季（`check.ts#statedQuarter`：写明的季末日期或季度，只有一季、季末不晚于发布日），`asOf` 写这一季的季末。写了不是季末的日期（As of July 15）、两季、没写期间的，待核实（`period-unknown`），期间仍记发布那一季——这时期间**不是**报告期。`tydal_rent_collected` 改为读同一份披露自己的起租季数（不再按发布那一季找）。
+- **两个纯函数**（输入是 `factsForRules` 读出的列表；`confirmedFacts`、`factsForRules` 的签名和返回形状不变）：
+  - `financingEvents(facts, key)`：某个 R2 键的事实按披露发布先后（同时刻按编号）排好，每条带 `event`（身份，身份没确认时为 null）、`identity`（`confirmed`、`pending`：有身份行但待核实或作废、`absent`：这份披露没有身份行）、`relation`（只对已确认、身份已确认的给：`new` 这笔融资第一次出现这个键；`restatement` 同一笔、同一个数；`correction` 同一笔、数变了）。
+  - `rentQuarter(fact)`：可以拿来定 R3 季度的期间。已确认、`asOf` 是期间季末的返回期间；不是 `facts.extract` 写的（场景预置）且 `asOf` 为空的按原期间；其余（待核实、作废、`facts.extract` 写的却没有季末日期）返回 null。
+
+### rules 应怎样读（由 rules 板块在原 PR 上接，`src/features/rules/**` 本次没动）
+
+- **R2 融资分组**：`KEYS` 加上 `financing_event`。`red-flags.ts#financings` 改为按 `financingEvents(list, key)` 分组，不再按利率、编号、日期猜：
+  - `identity = confirmed`：同一个 `event` 是同一笔融资；事件编号建议写 `financing-rate:<event>`（`year10`、`payment` 同理），在这笔第一次出现时定下。`relation = new` 是新事件；`restatement` 不是新事件、不换依据、不再停买；`correction` 归原事件，以后一条为准（仍越线的不换依据，不越线的事件消失）。两笔越线融资各停一次。
+  - `identity = pending`：按待核实，不并进别的融资、不触发，发一条"R2 融资身份待核实"通知（键例如 `rules.unknown:r2-event:<披露编号>`）。
+  - `identity = absent`：只会是场景预置的事实（`facts.extract` 现在每份有融资条款的披露都写身份行），沿用现有的分组写法，锁定场景 `rules-red-flags` 的 `R2` 等结果不变。
+- **R3 季度（`r3Quarter`）**：起租季数只用 `rentQuarter(f) !== null` 的，季度取 `rentQuarter(f)`；`R3_PERIOD_KEYS` 里定"最新适用季度"时，`rentQuarter` 为 null 的 `rent_full_quarters`（待核实、`period-unknown`）不算"这一季报了"，免得发布那一季顶替报告期。7 月发布的二季报确认二季度已满两个完整季度时，`r3Quarter` 得到二季度，按二季度的经营现金流、递延收入变动、利息、随市增发判断（#99 的同季原始数据照用）。预置的事实 `asOf` 为空，按原期间，锁定场景不变。
+
+### 回归（`src/features/facts/facts.test.ts`"地基修订 10"，都走 `facts.extract`，PGlite、两家 Mock）
+
+- 场景 `facts-financing-events`（新）：六份 6-K。第一笔 2027-03-03 签约 10.00%、重述一次、更正为 10.50%；第二笔 2027-05-10 签约，利率同为 10.00%，换一种写法（agreement dated … was signed）重述一次；最后一份只写 12.00%、没写日期。核对身份依次为 `fin:2027-03-03` 新、重述、更正，`fin:2027-05-10` 新、重述，最后一份身份待核实（`financing-event-unknown`）、不并进别的；越线的新事件恰好两个；实际利率的 `asOf` 是事件日期；重跑不调模型、事实不变。
+- 场景 `facts-rent-period`（新）：2027-07-20 发布的二季报写"As of June 30, 2027 … 2 full quarters"，起租季数为 `2027-Q2`、`asOf` 2027-06-30，`rentQuarter` 为二季度，租金实收照样确认；没写期间的、写了 July 15 的待核实（`period-unknown`），`rentQuarter` 为 null。
+- 纯函数边界：`statedQuarter`、`financingEvent`（到期日、报告期、将来时、拿不准、否定、晚于发布日、两个日期、两笔债、定价优先于交割、租约签约日期不算、公司可转债）、`financingEvents` 的 `absent`/`pending`、`rentQuarter` 的预置与待核实。原有单测跟着改了三处：白名单正例里的起租季数引文补上"As of September 30, 2026"；债项归集两条和"同一家两个值"一条把新增的身份行排除或列入期望。
+
+### 限度（可撤回的小决定）
+
+- 同一笔融资的重述只写了交割日、原披露只写了定价日时，身份不同，会多停一次（偏保守）；只写月份的认不出，按待核实。两份披露各写一笔同一天、都没点名债项的融资，会被当成同一笔（没见过这种写法，见到再加债项以外的区分）。
+- 本修订之前 `facts.extract` 已写的行不会自动重取（取数凭据按原文哈希）：旧的 `rent_full_quarters`（`asOf` 为空）`rentQuarter` 返回 null；旧的融资条款没有身份行（`absent`）。测试环境按需重取；生产上有没有这类旧行本次没有核实，上线前由 rules 接入时一并确认。
+- `docs/wiring.md`"事实键"表要补 `financing_event`（单位 `event`）一行、`rent_full_quarters` 的期间含义，不在本次可写范围，待 `main` 同步时补写。
+- 撤回：`git revert` 本次提交，不涉及迁移；已写进库的 `financing_event` 行没人读，下次重读同一份披露时按"重读后不再出现"作废。

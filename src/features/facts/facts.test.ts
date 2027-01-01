@@ -2,16 +2,18 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAdapters, type MockLog, type MockSpec } from "@/lib/adapters";
 import { fixedClock } from "@/lib/adapters/clock";
 import { checkCompletion, readCompletions } from "@/lib/contracts/completion";
-import { factsForRules } from "@/lib/contracts/fact";
+import { factsForRules, financingEvents, rentQuarter } from "@/lib/contracts/fact";
 import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues } from "@/lib/debug/scenario";
 import { insertSeed } from "@/lib/debug/seed";
 import { loadRules } from "@/lib/policy/rules";
 import { runCycle } from "@/lib/runner/run-cycle";
 import type { JobContext, JsonValue } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
+import { financingEvent, statedQuarter } from "./check";
 import { isDue } from "./extract";
 import { jobs } from "./jobs";
 import { persist } from "./store";
+import { parseDocument } from "./text";
 
 // facts.extract 在 PGlite 上照锁定验收的场景跑（e2e/fixtures/scenarios/facts-*.json），两家模型都是 Mock。
 let db: TestDb;
@@ -404,5 +406,101 @@ describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
     expect(second.log.requests).toEqual([]);
     expect(pick(await facts(s), "current_assets_usd").map((f) => [f.status, f.reason])).toEqual([["pending", "unread"]]);
     expect(confirmed(await facts(s), "current_ratio")).toEqual([]);
+  });
+});
+
+// 地基修订 10（rules 第 9 轮审查 F1、F2）：W-07 的融资事件身份和起租季数的报告期，都用 facts.extract 的取数产物核对（PGlite、两家 Mock）。
+describe("地基修订 10：W-07 融资事件身份与起租报告期", () => {
+  const forRules = (scope: string) => db.as("test_worker", (q) => factsForRules(q, scope), { viewer: "system" });
+
+  it("F1 两笔越线融资身份不同、各只新出现一次；同一笔的重述只算一次，更正仍归原事件；认不出的待核实，不并进别的融资", async () => {
+    const s = "e2e-facts-w07-financing";
+    const run = await play(s, "facts-financing-events");
+    expect(run.reports.map((r) => r.status)).toEqual(["ok"]);
+    const list = await forRules(s);
+    expect(list.filter((f) => f.key === "financing_event" || f.key === "financing_effective_rate_pct").every((f) => f.producedBy === "facts.extract")).toBe(true);
+    const entries = financingEvents(list, "financing_effective_rate_pct");
+    const expected = (loadScenario("facts-financing-events").data as { expected: Record<string, { event: string | null; relation: string | null }> }).expected;
+    expect(Object.fromEntries(entries.map((e) => [e.fact.accession, { event: e.event, relation: e.relation }]))).toEqual(expected);
+    // 利率都已确认（取数照旧），第一笔和第二笔的利率一样（10.00%），按利率归组会把它们合成一笔。
+    expect(entries.map((e) => [e.fact.status, e.fact.value])).toEqual([["confirmed", "10.00"], ["confirmed", "10.00"], ["confirmed", "10.50"], ["confirmed", "10.00"], ["confirmed", "10.00"], ["confirmed", "12.00"]]);
+    // 越线（不低于 9.5%）的融资各新出现一次：两个事件；重述、更正都不是新事件。
+    expect(entries.filter((e) => e.relation === "new" && Number(e.fact.value) >= 9.5).map((e) => e.event)).toEqual(["fin:2027-03-03", "fin:2027-05-10"]);
+    // 实际利率的 asOf 写事件日期；认不出身份的为空，身份那一行待核实、原因写明。
+    expect(entries.map((e) => e.fact.asOf)).toEqual(["2027-03-03", "2027-03-03", "2027-03-03", "2027-05-10", "2027-05-10", null]);
+    const unknown = list.filter((f) => f.key === "financing_event" && f.accession === "0001899123-27-000606");
+    expect(unknown.map((f) => [f.status, f.reason, f.value])).toEqual([["pending", "financing-event-unknown", null]]);
+    expect(entries.at(-1)).toMatchObject({ identity: "pending", event: null, relation: null });
+    // 身份行只由代码从原文认出，引用逐字是原文那一句。
+    const first = list.find((f) => f.key === "financing_event" && f.accession === "0001899123-27-000601");
+    expect(first).toMatchObject({ status: "confirmed", value: "fin:2027-03-03", asOf: "2027-03-03", method: "code", unit: "event" });
+    expect(first?.quote).toBe("On March 3, 2027, Bitdeer Tydal AS entered into the Tydal project financing agreement, which matures on March 3, 2037.");
+    // 重跑不再调用模型、不改事实。
+    const again = await play(s, "facts-financing-events", { attempt: 2 });
+    expect(again.log.requests).toEqual([]);
+    expect(await forRules(s)).toEqual(list);
+  });
+
+  it("F1 没有身份行的（场景预置）标为 absent，交给 rules 按原来的办法；身份行作废的按待核实", () => {
+    const base = { scope: "e2e-x", unit: "pct", period: "2027-Q1", asOf: null, quote: "q", method: "code", producedBy: "fixture", filedAt: "2027-01-06T13:00:00.000Z", reason: null } as const;
+    const rate = (accession: string, value: string) => ({ ...base, key: "financing_effective_rate_pct", value, accession, status: "confirmed" as const });
+    const id = (accession: string, status: "confirmed" | "void") => ({ ...base, key: "financing_event", unit: "event", value: status === "confirmed" ? "fin:2027-01-05" : null, accession, status });
+    const got = financingEvents([rate("a", "9.80"), rate("b", "9.90"), id("b", "void"), rate("c", "9.80"), id("c", "confirmed")], "financing_effective_rate_pct");
+    expect(got.map((e) => [e.fact.accession, e.identity, e.event, e.relation])).toEqual([["a", "absent", null, null], ["b", "pending", null, null], ["c", "confirmed", "fin:2027-01-05", "new"]]);
+  });
+
+  it("F2 7 月发布的二季报确认截至二季度已满两个完整起租季度：报告期是二季度；报告期认不出的待核实", async () => {
+    const s = "e2e-facts-w07-rent";
+    const run = await play(s, "facts-rent-period");
+    expect(run.reports.map((r) => r.status)).toEqual(["ok"]);
+    const list = await forRules(s);
+    const rents = list.filter((f) => f.key === "rent_full_quarters");
+    const expected = (loadScenario("facts-rent-period").data as { expected: Record<string, { period: string; asOf?: string; reason?: string }> }).expected;
+    expect(Object.fromEntries(rents.map((f) => [f.accession, f.status === "confirmed" ? { period: f.period, asOf: f.asOf } : { period: f.period, reason: f.reason }]))).toEqual(expected);
+    const q2 = rents.find((f) => f.accession === "0001899123-27-000611");
+    expect(q2).toMatchObject({ status: "confirmed", value: "2", period: "2027-Q2", asOf: "2027-06-30", producedBy: "facts.extract" });
+    // 发布在 7 月（三季度）：以前按发布那一季记成 2027-Q3。rules 拿 rentQuarter 定 R3 的季度，得到二季度；待核实的不拿来定季度。
+    expect(q2?.filedAt?.slice(0, 7)).toBe("2027-07");
+    expect(rents.map((f) => [f.accession, rentQuarter(f)])).toEqual([["0001899123-27-000611", "2027-Q2"], ["0001899123-27-000612", null], ["0001899123-27-000613", null]]);
+    // Tydal 租金实收按这份披露自己的起租季数算，不因期间改成二季度而丢掉。
+    expect(list.filter((f) => f.key === "tydal_rent_collected").map((f) => [f.accession, f.status, f.value, f.period])).toEqual([["0001899123-27-000611", "confirmed", "true", "2027-Q2"]]);
+  });
+
+  it("F2 rentQuarter：场景预置（asOf 为空）按原期间；facts.extract 写的没有季末日期、或 asOf 不是期间的季末，都不认", () => {
+    const base = { scope: "e2e-x", key: "rent_full_quarters", value: "2", unit: "quarters", period: "2026-Q4", accession: "a", quote: "q", method: "models", status: "confirmed" as const };
+    expect(rentQuarter({ ...base, asOf: null, producedBy: "fixture" })).toBe("2026-Q4");
+    expect(rentQuarter({ ...base, asOf: null, producedBy: "facts.extract" })).toBeNull();
+    expect(rentQuarter({ ...base, asOf: "2026-12-31", producedBy: "facts.extract" })).toBe("2026-Q4");
+    expect(rentQuarter({ ...base, asOf: "2026-11-30", producedBy: "facts.extract" })).toBeNull();
+    expect(rentQuarter({ ...base, asOf: "2026-12-31", producedBy: "facts.extract", status: "pending" })).toBeNull();
+  });
+
+  it("statedQuarter：季末日期或写明的季度才认；不是季末的日期、两季、晚于发布日、没写期间的都认不出", () => {
+    expect(statedQuarter("As of June 30, 2027, the Tydal lease had completed 2 full quarters of rent", "2027-07-20")).toBe("2027-Q2");
+    expect(statedQuarter("In the second quarter of 2027, the Tydal lease completed its 2nd full quarter of rent", "2027-07-20")).toBe("2027-Q2");
+    expect(statedQuarter("Through Q2 2027 the Tydal lease has completed 2 full quarters of rent", "2027-07-20")).toBe("2027-Q2");
+    expect(statedQuarter("As of July 15, 2027, the Tydal lease had completed 2 full quarters of rent", "2027-07-20")).toBeNull();
+    expect(statedQuarter("As of June 30, 2027 and March 31, 2027, the Tydal lease had completed 2 full quarters of rent", "2027-07-20")).toBeNull();
+    expect(statedQuarter("As of September 30, 2027, the Tydal lease will have completed 2 full quarters of rent", "2027-07-20")).toBeNull();
+    expect(statedQuarter("The Tydal lease has completed 2 full quarters of rent", "2027-07-20")).toBeNull();
+  });
+
+  it("financingEvent：只有到期日、报告期、将来时、否定的都认不出；两个事件日期或两笔债说不清；写了债项的带上债项", () => {
+    const ev = (html: string, filedOn = "2027-03-10") => financingEvent({ doc: parseDocument(html), filedOn });
+    expect(ev("<p>The Tydal project financing matures on March 3, 2037.</p>")).toEqual({ ok: false, reason: "financing-event-unknown" });
+    expect(ev("<p>During the quarter ended December 31, 2026, Bitdeer Tydal AS entered into the Tydal project financing.</p>")).toEqual({ ok: false, reason: "financing-event-unknown" });
+    expect(ev("<p>On March 8, 2027, Bitdeer Tydal AS may have signed the Tydal project financing.</p>")).toEqual({ ok: false, reason: "financing-event-unknown" });
+    expect(ev("<p>On March 3, 2027, Bitdeer Tydal AS reportedly entered into the Tydal project financing.</p>")).toEqual({ ok: false, reason: "financing-event-unknown" });
+    expect(ev("<p>As of March 3, 2027, Bitdeer Tydal AS has not entered into the Tydal project financing.</p>")).toEqual({ ok: false, reason: "financing-event-unknown" });
+    expect(ev("<p>On March 20, 2027, Bitdeer Tydal AS signed the Tydal project financing.</p>")).toEqual({ ok: false, reason: "financing-event-unknown" });
+    expect(ev("<p>On March 3, 2027, Bitdeer Tydal AS entered into the Tydal project financing.</p><p>On March 6, 2027, Bitdeer Tydal AS signed an amendment to the Tydal project financing.</p>")).toEqual({ ok: false, reason: "financing-event-unclear" });
+    // 签约日期优先于交割日期：定价和交割写在两句里，按定价那天。
+    expect(ev("<p>On March 3, 2027, the Tydal Notes A were priced.</p><p>On March 6, 2027, the offering of the Tydal Notes A closed.</p>")).toMatchObject({ ok: true, value: "fin:2027-03-03:note-a", date: "2027-03-03" });
+    expect(ev("<p>On March 3, 2027, the Tydal Tranche A loan was signed.</p><p>On March 3, 2027, the Tydal Tranche B loan was signed.</p>")).toEqual({ ok: false, reason: "financing-event-unclear" });
+    expect(ev("<p>On March 3, 2027, the Tydal Tranche A loan was signed.</p>")).toMatchObject({ ok: true, value: "fin:2027-03-03:tranche-a" });
+    // Tydal 的别的协议（租约）签约日期不是融资日期。
+    expect(ev("<p>On February 1, 2027, Bitdeer Tydal AS signed the lease amendment with the customer.</p><p>On March 3, 2027, Bitdeer Tydal AS entered into the Tydal project financing.</p>")).toMatchObject({ ok: true, value: "fin:2027-03-03" });
+    // 别的项目、公司可转债不是 Tydal 项目融资。
+    expect(ev("<p>On March 3, 2027, the company priced its convertible senior notes.</p>")).toEqual({ ok: false, reason: "financing-event-unknown" });
   });
 });
