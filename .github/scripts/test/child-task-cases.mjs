@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { matchesPathPattern } from "../path-pattern.mjs";
 import { deliverModules } from "../../../.ai/bin/batch-cycle.mjs";
 import { quiescence } from "../../../.ai/bin/batch-finish.mjs";
-import { validateLedger } from "../../../.ai/bin/batch-state.mjs";
+import { resumeLimit, validateLedger } from "../../../.ai/bin/batch-state.mjs";
 import { checkChildScope } from "../../../.ai/bin/child-scope.mjs";
 import { emptyBoard, openBoardIo } from "../../../.ai/bin/claim.mjs";
 import { KINDS, changeShape, childPaths, foundationPathsOf, parseParkPolicy, policyFor } from "../../../.ai/bin/park-policy.mjs";
@@ -135,6 +135,7 @@ function childForge(overrides = {}) {
     fetchBranch: () => {},
     remoteBranchHead: () => sha("d"),
     localBranchHead: () => null,
+    dropTrackingRef: () => {},
     ...overrides,
   });
   forge.cards = cards;
@@ -229,10 +230,10 @@ describe("CT 提交服务派子任务、收尾", () => {
     }
   });
 
-  test("CT-10 上限：同一个板块开过 2 个、续做满 2 次、没有草稿 PR、这个码这一批到上限、地基可写路径读不到 → to-human 并说明", async () => {
+  test("CT-10 上限：同一个板块开过 2 个、续做满上限、没有草稿 PR、这个码这一批到上限、地基可写路径读不到 → to-human 并说明", async () => {
     const cases = [
       ["已经为它开过 2 个子任务", { autoChildren: 2 }, childOn()],
-      ["续做过 2 次", { resumes: 2 }, childOn()],
+      [`续做过 ${resumeLimit} 次`, { resumes: resumeLimit }, childOn()],
       ["没有草稿 PR", { prNumber: null }, childOn()],
       ["没有 foundation 的可写路径", {}, childOn({ parkFiles: async () => ({ "docs/ops/authorizations.md": AUTH, "docs/modules.json": "{}" }) })],
     ];

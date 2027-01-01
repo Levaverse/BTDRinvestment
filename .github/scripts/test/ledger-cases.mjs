@@ -1,4 +1,5 @@
 // ledger.mjs（2.5）：redo、adopt、reopen、amend 的计划与执行。L-1 到 L-17。io 与 store 全部注入，记录每次读、写调用。
+import { resumeLimit } from "../../../.ai/bin/batch-state.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -438,14 +439,14 @@ describe("redo --keep-branch（续做）", () => {
     assert.equal(w.state.heads["module/shop"], A, "远端分支还在");
     assert.equal(w.state.prs[5], "OPEN", "PR 还开着");
   });
-  test("L-KB2 拒绝：分支上没有本条目开着的 PR、远端没有分支、本地有没推送的提交、已经续做过 2 次", () => {
+  test("L-KB2 拒绝：分支上没有本条目开着的 PR、远端没有分支、本地有没推送的提交、已经续做到上限", () => {
     const w = world();
     assert.match(redo(w, { keepBranch: true }, { branchPrs: [] }).error, /正好一个开着的、本条目的 PR/);
     assert.match(redo(w, { keepBranch: true }, { remoteHead: null }).error, /远端没有分支/);
     assert.match(redo(w, { keepBranch: true }, { localHead: B, localCovered: false }).error, /没推送的提交/);
     assert.equal(redo(w, { keepBranch: true }, { localHead: B, localCovered: true }).ok, true, "本地头已在远端头里：可以");
-    entryOf(w.state.ledger, "shop").resumes = 2;
-    assert.match(redo(w, { keepBranch: true }).error, /已经续做过 2 次/);
+    entryOf(w.state.ledger, "shop").resumes = resumeLimit;
+    assert.match(redo(w, { keepBranch: true }).error, new RegExp("已经续做过 " + resumeLimit + " 次"));
   });
   test("L-KB3 普通 redo 清掉续做记录（resumeOf 是尝试字段）、续做次数重新算；续做过来的 PR（还没进尝试历史）也算本条目的", async () => {
     const w = world({ prs: { 7: "OPEN" } });
