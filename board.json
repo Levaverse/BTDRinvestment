@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastOp": "456152ee-3eb3-4bb2-8245-26869a3ffe54",
+  "lastOp": "24849ab9-5ee8-4712-bd8f-cccac9e267bb",
   "claims": [
     {
       "id": "c-24a85d330aca",
@@ -22,6 +22,20 @@
       "startedAt": "2027-01-01T18:02:28.128Z",
       "heartbeatAt": "2027-01-01T18:02:28.128Z",
       "expiresAt": "2027-01-02T00:02:28.128Z",
+      "pr": null
+    },
+    {
+      "id": "c-9fee2fd4b860",
+      "ref": "session:rules-r3-fixture:foundation",
+      "module": "foundation",
+      "kind": "fix",
+      "branch": "fix/foundation-9",
+      "holder": "session:rules-r3-fixture",
+      "base": "1b8d654686d43711dc9924f8b1f38e9e8c2ae3a7",
+      "paths": [],
+      "startedAt": "2027-01-01T18:02:40.644Z",
+      "heartbeatAt": "2027-01-01T18:02:40.644Z",
+      "expiresAt": "2027-01-02T00:02:40.644Z",
       "pr": null
     }
   ],
@@ -196,7 +210,7 @@
     }
   ],
   "seq": {
-    "fix/foundation": 3
+    "fix/foundation": 9
   },
   "mergeLocks": {
     "integration": null,
