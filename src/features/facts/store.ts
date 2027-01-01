@@ -1,5 +1,5 @@
 import { readComplete } from "@/lib/contracts/disclosure";
-import { recordCompletion } from "@/lib/contracts/completion";
+import { readCompletions, recordCompletion } from "@/lib/contracts/completion";
 import { day } from "@/lib/contracts/common";
 import { easternDate } from "@/lib/calendar";
 import type { Queryable } from "@/lib/db/types";
@@ -38,8 +38,12 @@ async function upsert(db: Queryable, ctx: JobContext, f: StoredFact): Promise<vo
 
 export type Extracted = { accession: string; sourceHash: string; drafts: FactDraft[] };
 
-/** 写一份披露的事实并重算全部推算值。内容没变的行不动，重跑不会让已有的判断凭据失效。 */
-export async function persist(ctx: JobContext, extracted: Extracted | null): Promise<void> {
+/**
+ * 写一份披露的事实并重算全部推算值。内容没变的行不动，重跑不会让已有的判断凭据失效。
+ * revoke（返修 r3 F6）：原文可能换了版的披露。在同一个事务里再核一次：它现在的原文哈希没有"取完"凭据（读的是旧版，或现在没有可用的哈希）的，
+ * 本任务写的已确认原始事实撤成待核实（source-changed），依赖它们的推算值随之重算——不论这一轮后来是读成、延后还是没读。
+ */
+export async function persist(ctx: JobContext, extracted: Extracted | null, revoke: readonly string[] = []): Promise<void> {
   const t = ctx.rules.thresholds;
   await ctx.db(async (db) => {
     // 两轮取数同时写时排队，推算值不会用到对方写了一半的输入。
@@ -47,10 +51,16 @@ export async function persist(ctx: JobContext, extracted: Extracted | null): Pro
     const { facts: stored, writer } = await loadFacts(db, ctx.scope);
     const before = new Map(stored.map((f) => [idOf(f), f]));
     const fresh = (extracted?.drafts ?? []).map((d): StoredFact => ({ ...d, accession: extracted?.accession ?? "" }));
-    const inputs = [...stored.filter((f) => f.accession !== extracted?.accession), ...fresh];
-    const filings: Filing[] = (await readComplete(db, ctx.scope)).flatMap((d) => (d.filedAt ? [{ accession: d.accession, form: d.form, filedOn: easternDate(d.filedAt) }] : []));
-    const derived = derive(extracted ? inputs : stored, filings, { couponPlusPct: String(t.couponPlusFallbackPct), cashFloorUsd: String(t.operatingCashFloorUsd), shareLookbackDays: Number(t.shareCountLookbackMaxDays) });
-    const next = new Map([...fresh, ...derived].map((f) => [idOf(f), f]));
+    const complete = await readComplete(db, ctx.scope);
+    const stale = await staleOf(db, ctx.scope, revoke.filter((a) => a !== extracted?.accession), complete);
+    const revoked = stored.flatMap((f): StoredFact[] =>
+      stale.has(f.accession) && f.status === "confirmed" && !isDerived(f.key) && writer.get(idOf(f)) === JOB ? [{ ...f, value: null, quote: null, status: "pending", reason: "source-changed" }] : [],
+    );
+    const changed = new Map(revoked.map((f) => [idOf(f), f]));
+    const inputs = [...stored.filter((f) => f.accession !== extracted?.accession).map((f) => changed.get(idOf(f)) ?? f), ...fresh];
+    const filings: Filing[] = complete.flatMap((d) => (d.filedAt ? [{ accession: d.accession, form: d.form, filedOn: easternDate(d.filedAt) }] : []));
+    const derived = derive(inputs, filings, { couponPlusPct: String(t.couponPlusFallbackPct), cashFloorUsd: String(t.operatingCashFloorUsd), shareLookbackDays: Number(t.shareCountLookbackMaxDays) });
+    const next = new Map([...revoked, ...fresh, ...derived].map((f) => [idOf(f), f]));
     for (const f of next.values()) {
       const old = before.get(idOf(f));
       if (!old || contentOf(old) !== contentOf(f)) await upsert(db, ctx, f);
@@ -68,6 +78,14 @@ export async function persist(ctx: JobContext, extracted: Extracted | null): Pro
     // 读的那一版原文已经不是现在这一版：整个事务回滚，下一轮按新原文重读。
     if (!saved.recorded) throw new Error(`completion-${saved.reason}`);
   });
+}
+
+/** 这几份里，现在的原文哈希没有"取完"凭据的（读过的那一版已经不是现在这一版，或者现在没有可用的哈希）。 */
+async function staleOf(db: Queryable, scope: string, accessions: string[], complete: Array<{ accession: string; sourceHash: string | null }>): Promise<Set<string>> {
+  if (!accessions.length) return new Set();
+  const current = new Map(complete.map((d) => [d.accession, d.sourceHash]));
+  const done = new Map((await readCompletions(db, scope, accessions)).filter((c) => c.stage === "extract" && c.done).map((c) => [c.accession, c.sourceHash]));
+  return new Set(accessions.filter((a) => { const hash = current.get(a) ?? null; return hash === null || done.get(a) !== hash; }));
 }
 
 /** 超过 48 小时还"待核实"的：每份披露通知发起人一次（plan 4.3、4.7"超过 48 小时没解决的问题"）。 */

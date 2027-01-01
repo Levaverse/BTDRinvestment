@@ -1,12 +1,15 @@
 import Decimal from "decimal.js";
-import { boolProblem, affirmsLargeOffering, CLASS_A_AND_V, clauseProblem, clausesOf, percentProblem, ruleOf, type Clause, type Rule } from "./confirm";
+import { boolProblem, CLASS_A_AND_V, clauseProblem, clausesOf, debtIds, percentProblem, ruleOf, unitProblem, type Clause, type Rule } from "./confirm";
 import { datesIn, PERIOD, quarterEnd, quarterOf, quartersIn, validDate, withoutDates } from "./dates";
 import { defOf, FINANCING_HINT, isFinancingKey, MODEL_KEY_LIST, VETO_KEYS, type FactDraft, type KeyDef, type ModelKey } from "./keys";
 import { fold, scaleOf, sumMatches, type Doc, type Table, type TableRow } from "./text";
+import { locateSentence } from "./unit";
 
 // 核对模型的输出（plan 4.3）。每家模型的每一条先过引文完整性：引文逐字在原文里、看得出日期或行名、数值在引文里，
 // 过不了的作废（void）。再过 confirm.ts 的白名单：主体、事件、数值形态、来源位置、期间长度、否定范围，
 // 任何一条不满足就待核实（pending，条件按不满足）。两家都过、值一样才确认；财务数字再和代码解析的表格核对。
+// 返修 r3：白名单核对的是引文在原文里所在的完整单元（正文的那一句、表格的整行加表头），不是引文本身；定位不到一句之内、
+// 或者这一句不单义（unitProblem、multipleValues）的，都待核实。引文本身只用来核对"逐字在原文里""数在引文里"（作废的两条）。
 export type Entry = { key: ModelKey; value: string | null; unit: string | null; period: string | null; asOf: string | null; quote: string | null };
 export type Source = { doc: Doc; filedOn: string };
 type Checked = { key: ModelKey; period: string; value: string | null; asOf: string | null; quote: string | null; bad: string | null };
@@ -74,7 +77,7 @@ function normalValue(def: KeyDef, raw: string): string | null {
 /** 正文里表示"是流入、是盈利"的字眼：和 neg 的字眼同时出现时，说不清哪个数是哪个方向。 */
 const POSITIVE_WORDS = /\b(provided by|generated (by|from)|inflows?|positive)\b/i;
 /** 原因的先后：越靠后越说明"数对上了、卡在白名单的哪一条"，报告时取最靠后的那个。 */
-const DEPTH = ["value-not-in-quote", "sign-mismatch", "floating-rate", "not-stated", "not-total-shares", "subject-unclear", "other-project", "not-project-financing", "debt-unclear", "phase-mismatch", "negated", "not-final", "not-actual"];
+const DEPTH = ["value-not-in-quote", "sign-mismatch", "floating-rate", "not-stated", "not-total-shares", "subject-unclear", "other-project", "not-project-financing", "debt-unclear", "multiple-debts", "phase-mismatch", "negated", "not-final", "not-actual"];
 const deepest = (reasons: string[]): string => reasons.reduce((a, b) => (DEPTH.indexOf(b) > DEPTH.indexOf(a) ? b : a), "value-not-in-quote");
 
 /** 正文分句里有没有这个数（数值形态：美元要写美元符号，百分数要写成百分数，有符号的按字眼定方向）。 */
@@ -94,6 +97,17 @@ function numberInClause(key: ModelKey, def: KeyDef, rule: Rule, value: string, c
   });
   if (hit) return null;
   return found.some((n) => n.value.eq(want.abs())) ? "sign-mismatch" : "value-not-in-quote";
+}
+
+/** 数值：这个单元里按这个键的数值形态写出的数不止一个（两个季度、两类股数、两笔债的价格……），说不清是哪一个。 */
+const NOT_VALUES = /\bphase \d+\b|\b(?:notes|series|tranche|facility|loan|class)\s+(?:[A-Z]|\d{1,2})\b|\byear 10\b|\b10th\b/gi;
+const PERCENTS = /(?<![\w.])(\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b)/gi;
+function multipleValues(rule: Rule, unit: string): boolean {
+  const text = withoutDates(unit).replace(NOT_VALUES, " ");
+  if (rule.form === "percent") return new Set([...text.matchAll(PERCENTS)].map((m) => String(Number(m[1])))).size > 1;
+  if (rule.form !== "amount" && rule.form !== "shares" && rule.form !== "count") return false;
+  const found = numbersIn(text).filter((n) => (rule.form === "amount" ? n.usd : !n.foreign && !n.usd));
+  return new Set(found.map((n) => n.value.toString())).size > 1;
 }
 
 /** 正文引文：要有一个分句同时满足数值形态和这个键的白名单。 */
@@ -130,6 +144,9 @@ function tableProblem(def: KeyDef, rule: Rule, value: string, quote: string, at:
     if (!table.months) return "period-length-unknown";
     if (!cols.some((i) => table.months?.[i] === 3)) return "not-quarterly";
   }
+  // 单义（r3）：这一行有几列、表头却对不上各列的日期的，说不清这个数是哪一期；表头写了几个日期而列对不上的也一样。
+  if (row.values.length > 1 && !table.dates) return "column-unclear";
+  if (!table.dates && new Set(table.headDates).size > 1) return "multiple-periods";
   const c: Clause = { text: row.label, words: withoutDates(row.label), sentence: withoutDates(row.label) };
   const said = def.row ? (def.row.test(row.label) ? null : "") : row.label;
   if (said === "") return "not-stated";
@@ -142,7 +159,7 @@ const LONGER = /\b(six|nine|twelve) months\b|\b(fiscal )?years? ended\b|\bfull[-
 const QUARTERLY = /\bthree months\b|\bquarter(ly)?\b|\bQ[1-4]\b/i;
 
 /**
- * 期间（白名单的"期间长度"）：季度发生额的正文引文要写明三个月或季度，不能同时写着更长的期间；看得出的日期或季度要和说的期间对得上；
+ * 期间（白名单的"期间长度"），quote 是正文那一句（表格是引文本身，期间按表头）：季度发生额的正文要写明三个月或季度，不能同时写着更长的期间；看得出的日期或季度要和说的期间对得上；
  * 股数一定要看得出是哪一天的（plan 2.3"事实里记下股数的实际日期"）。表格引文的期间长度按列核对（tableProblem）。
  */
 function periodProblem(key: ModelKey, rule: Rule, endsOn: string, period: string, quote: string, at: { table: Table } | null): string | null {
@@ -156,7 +173,8 @@ function periodProblem(key: ModelKey, rule: Rule, endsOn: string, period: string
   if (seen.length) return seen.includes(endsOn) ? null : "period-mismatch";
   const quarters = quartersIn(quote);
   if (key !== "shares_outstanding" && quarters.length) return quarters.includes(period) ? null : "period-mismatch";
-  return key === "shares_outstanding" ? "quote-no-date" : null;
+  // 返修 r3：季度数和余额的单元里要看得出是哪一期；看不出的不拿模型说的期间顶替。
+  return "quote-no-date";
 }
 
 /** 现金流量表经营部分的这一行（plan 2.3"客户预付款"）：认得出是现金流量表、在投资和筹资部分之前、三个月的列里有这个数。 */
@@ -198,15 +216,28 @@ export function checkEntry(e: Entry, src: Source): Checked | null {
   if (!hasContext(quote)) return fail("quote-no-context");
   if (def.kind !== "terms" && endsOn > src.filedOn) return fail("future-date");
   const at = rowOf(quote, src.doc);
+  // 完整单元：表格是整行（白名单按行名、列按表头）；正文是引文所在的那一句，定位不到一句之内的待核实。
+  let unit = at?.row.text ?? "";
+  if (!at) {
+    const loc = locateSentence(quote, src.doc);
+    if (!loc.ok) return fail(loc.reason);
+    unit = loc.sentence;
+  }
   const bad =
     (rule.form === "bool"
-      ? boolProblem(e.key, value, quote, src.doc)
+      ? (boolProblem(e.key, value, unit, src.doc) ?? unitProblem(e.key, value, unit))
       : at
         ? tableProblem(def, rule, value, quote, at, def.kind === "terms" ? null : endsOn, src.doc)
-        : paragraphProblem(e.key, def, rule, value, quote, src.doc)) ??
-    periodProblem(e.key, rule, endsOn, period, quote, at) ??
+        : paragraphValue(e.key, def, rule, value, quote) ?? paragraphProblem(e.key, def, rule, value, unit, src.doc) ?? unitProblem(e.key, value, unit) ?? (multipleValues(rule, unit) ? "values-in-unit" : null)) ??
+    periodProblem(e.key, rule, endsOn, period, at ? quote : unit, at) ??
     (rule.place === "cash-flow-operating" ? cashFlowProblem(def, value, endsOn, src.doc) : null);
   return bad ? fail(bad) : out;
+}
+
+/** 数要写在引文本身里（引文完整性，作废）：引文的哪个分句都没有这个数（不论符号）。 */
+function paragraphValue(key: ModelKey, def: KeyDef, rule: Rule, value: string, quote: string): string | null {
+  const reasons = clausesOf(quote).map((c) => numberInClause(key, def, rule, value, c));
+  return reasons.length && reasons.every((r) => r === "value-not-in-quote") ? "value-not-in-quote" : null;
 }
 
 const same = (a: string | null, b: string | null): boolean => a === b || (a !== null && b !== null && /^-?[\d.]+$/.test(a) && /^-?[\d.]+$/.test(b) && new Decimal(a).eq(b));
@@ -285,7 +316,8 @@ export function reconcile(claude: Entry[], codex: Entry[], src: Source, dropped:
   for (const d of out) {
     if (dropped.has(d.key) && d.status === "confirmed" && d.unit === "bool" && d.value === "false") Object.assign(d, { status: "pending", reason: "text-too-long", value: null, quote: null, method: "models" });
   }
-  offeringRule(out, src.doc);
+  debtGroup(out, src.doc);
+  offeringRule(out, src);
   for (const key of VETO_KEYS) {
     if (dropped.has(key) && !out.some((d) => d.key === key)) out.push(unreadDraft(key, src, "text-too-long"));
   }
@@ -298,9 +330,11 @@ export function reconcile(claude: Entry[], codex: Entry[], src: Source, dropped:
  * 才算这一类；普通股私募不算。
  */
 const LARGE_ATM_USD = "100000000";
-function offeringRule(drafts: FactDraft[], doc: Doc): void {
+/** 这条引文按 large_low_offering 的白名单（同一套完整单元、单义核对）肯定地说出了公开增发或可转债。 */
+const affirmsLarge = (quote: string, src: Source): boolean => checkEntry({ key: "large_low_offering", value: "true", unit: null, period: null, asOf: null, quote }, src)?.bad === null;
+function offeringRule(drafts: FactDraft[], src: Source): void {
   const proof = drafts.find(
-    (d) => d.status === "confirmed" && ((d.key === "other_offering" && d.value === "true" && affirmsLargeOffering(d.quote ?? "", doc)) || (d.key === "atm_quarter_net_usd" && new Decimal(d.value ?? 0).gt(LARGE_ATM_USD))),
+    (d) => d.status === "confirmed" && ((d.key === "other_offering" && d.value === "true" && affirmsLarge(d.quote ?? "", src)) || (d.key === "atm_quarter_net_usd" && new Decimal(d.value ?? 0).gt(LARGE_ATM_USD))),
   );
   const unsure = drafts.find((d) => d.status !== "confirmed" && (d.key === "other_offering" || d.key === "atm_quarter_net_usd"));
   const source = proof ?? unsure;
@@ -311,6 +345,22 @@ function offeringRule(drafts: FactDraft[], doc: Doc): void {
   const next: FactDraft = { ...source, key: "large_low_offering", unit: "bool", period: stated?.period ?? source.period, value: proof ? "true" : null, method: "code" };
   if (at >= 0) drafts[at] = next;
   else drafts.push(next);
+}
+
+/**
+ * 债项归集（r3 F2，plan 2.3 实际利率）：同一份披露里已确认的融资条款要是同一笔债。各条款所在的单元点名了不同的债项
+ * （Tranche A 的票面配 Tranche B 的发行价）时，说不清，这份披露的融资条款全部降为待核实，利率随之待核实，不跨债项混算。
+ */
+function debtGroup(drafts: FactDraft[], doc: Doc): void {
+  const terms = drafts.filter((d) => d.status === "confirmed" && isFinancingKey(d.key));
+  const ids = new Set<string>();
+  for (const d of terms) {
+    const at = rowOf(d.quote ?? "", doc);
+    const loc = at ? null : locateSentence(d.quote ?? "", doc);
+    for (const id of debtIds(at ? at.row.text : loc?.ok ? loc.sentence : "")) ids.add(id);
+  }
+  if (ids.size <= 1) return;
+  for (const d of terms) Object.assign(d, { status: "pending", reason: "debt-mixed", value: null, quote: null, method: "models" });
 }
 
 const unreadDraft = (key: ModelKey, src: Source, reason: string): FactDraft => {

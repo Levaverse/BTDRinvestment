@@ -5,6 +5,7 @@ import type { JobContext } from "@/lib/runner/types";
 import { readWith } from "./calls";
 import { reconcile, type Entry, type Source } from "./check";
 import { CONFIRM } from "./confirm";
+import { derive } from "./derive";
 import { MODEL_KEY_LIST, MODEL_KEYS, type ModelKey } from "./keys";
 import { parseDocument } from "./text";
 
@@ -36,7 +37,7 @@ const POSITIVE: Case[] = [
   { key: "tydal_rent_received", value: "true", quote: "Tydal rent for the quarter was received in cash" },
   { key: "tydal_rent_receivable_increase_usd", value: "500000", quote: "The Tydal rent receivable increased by US$0.50 million in the three months ended September 30, 2026", ...Q3 },
   { key: "financing_disclosed_rate_pct", value: "8.20", quote: "The Tydal project financing has an effective interest rate of 8.20%" },
-  { key: "financing_coupon_pct", value: "5", quote: "The Tydal financing bears interest at SOFR plus 1%, currently 5%" },
+  { key: "financing_coupon_pct", value: "5", quote: "The Tydal financing bears interest at 5.00% per annum, payable semi-annually" },
   { key: "financing_issue_price_pct", value: "99.00", quote: "The Tydal notes were issued at 99.00% of principal" },
   { key: "financing_fees_usd", value: "1000000", quote: "Fees and expenses of the Tydal project financing were US$1.00 million" },
   { key: "financing_principal_usd", value: "100000000", quote: "The Tydal project notes have an aggregate principal amount of US$100.00 million" },
@@ -106,6 +107,35 @@ const NEGATIVE: Array<Case & { id: string; reason: string; status?: "pending" | 
   { id: "r2-F8 余额当变动", key: "deferred_revenue_change_usd", value: "200000000", quote: "Deferred revenue balance at September 30, 2026 was $200 million.", ...Q3, filedOn: "2026-11-21", reason: "not-stated" },
   { id: "r2-F8 近邻：说了变动但现金流量表里没有这一行", key: "deferred_revenue_change_usd", value: "263837000", quote: "Change in deferred revenue for the three months ended September 30, 2026 was US$263.837 million", ...Q3, reason: "no-cash-flow-row" },
   { id: "r2-F9 只有 A 类股", key: "shares_outstanding", value: "100000000", quote: "As of September 30, 2026, 100 million Class A ordinary shares were outstanding.", ...AT, reason: "not-total-shares" },
+
+  // 返修 r3：引文截在原文的一句之内，核对的是整句；整句要单义。reason 是整句卡住的那一条。
+  { id: "r3-F1 截掉否定语境", key: "phase1_delivered", value: "true", quote: "Tydal Phase 1 was delivered", html: "<p>The statement that Tydal Phase 1 was delivered is incorrect.</p>", reason: "hedged" },
+  { id: "r3-F1 近邻：截掉 it is not true that", key: "phase1_delivered", value: "true", quote: "Tydal Phase 1 was delivered", html: "<p>It is not true that Tydal Phase 1 was delivered.</p>", reason: "negated" },
+  { id: "r3-F1 二期验收归一期", key: "phase1_delivered", value: "true", quote: "Tydal Phase 2 was accepted and Tydal Phase 1 remains under construction.", reason: "multiple-phases" },
+  { id: "r3-F1 近邻：一期的 false 和二期并列", key: "phase1_delivered", value: "false", quote: "Tydal Phase 1 has not been delivered, and Phase 2 was handed over to the customer", reason: "multiple-phases" },
+  { id: "r3-F3 只否定私募", key: "large_low_offering", value: "false", quote: "No private offering of securities was announced.", html: "<p>No private offering of securities was announced. We announced a public offering.</p>", reason: "not-denied" },
+  { id: "r3-F3 近邻：否定了类别，别处却有公告", key: "large_low_offering", value: "false", quote: "No public offering or convertible notes were announced", html: "<p>No public offering or convertible notes were announced. On November 2, 2026 we announced an underwritten public offering of ordinary shares.</p>", reason: "contradicted" },
+  { id: "r3-F3 近邻：别处只在风险提示里提到", key: "large_low_offering", value: "false", quote: "No public offering or convertible notes were announced", html: "<p>No public offering or convertible notes were announced. A future public offering could dilute holders.</p>", reason: "doc-mentions" },
+  { id: "r3-F3 近邻：公开发行可转债（一项两类）", key: "large_low_offering", value: "false", quote: "No public offering of convertible notes was announced", reason: "not-denied" },
+  { id: "r3-F3 近邻：带金额的否定", key: "other_offering", value: "false", quote: "No offering of more than US$10 million was announced", reason: "not-denied" },
+  {
+    id: "r3-F4 跨季度日期（引文跨两句）", key: "operating_cash_flow_usd", value: "15000000", ...Q3,
+    quote: "For the quarter ended June 30, 2026, operating cash flow was $15 million. For the quarter ended September 30, 2026, revenue was $100 million.", reason: "multi-sentence",
+  },
+  {
+    id: "r3-F4 近邻：只引前一句的数，说成第三季", key: "operating_cash_flow_usd", value: "15000000", ...Q3, quote: "operating cash flow was $15 million",
+    html: "<p>For the quarter ended June 30, 2026, operating cash flow was $15 million. For the quarter ended September 30, 2026, revenue was $100 million.</p>", reason: "period-mismatch",
+  },
+  { id: "r3-F4 近邻：一句里两个季度", key: "operating_cash_flow_usd", value: "15000000", ...Q3, quote: "Operating cash flow was $15 million for the quarter ended September 30, 2026, compared with $9 million for the quarter ended June 30, 2026", reason: "multiple-periods" },
+  { id: "r3-F5 两类各自股数当总股本", key: "shares_outstanding", value: "100000000", ...AT, quote: "As of September 30, 2026, Class A and Class V shares outstanding were 100 million and 15 million, respectively.", reason: "respectively" },
+  { id: "r3-F5 近邻：两类各写一个数", key: "shares_outstanding", value: "100000000", ...AT, quote: "As of September 30, 2026, Class A shares outstanding were 100 million and Class V shares outstanding were 15 million", reason: "values-in-unit" },
+  { id: "r3-F7 开票与押金同句", key: "tydal_rent_received", value: "true", quote: "Tydal rent was invoiced and only a security deposit was received.", reason: "not-explicit" },
+  { id: "r3-F7 近邻：收了租金又提押金", key: "tydal_rent_received", value: "true", quote: "Tydal rent was received and the security deposit was invoiced", reason: "mixed-events" },
+  { id: "r3 近邻：浮动利率一句两个百分数", key: "financing_coupon_pct", value: "5", quote: "The Tydal financing bears interest at SOFR plus 1%, currently 5%", reason: "values-in-unit" },
+  { id: "r3 近邻：一句两笔债", key: "financing_issue_price_pct", value: "90.00", quote: "Tydal Tranche A notes were issued at 90.00% of principal and Tranche B notes at par", reason: "multiple-debts" },
+  { id: "r3 近邻：引文跨两个段落", key: "revenue_usd", value: "170000000", ...Q3, quote: "Total revenue for the three months ended September 30, 2026 was US$170.00 million. Gross profit", html: "<p>Total revenue for the three months ended September 30, 2026 was US$170.00 million.</p><p>Gross profit rose.</p>", reason: "multi-sentence" },
+  { id: "r3 近邻：同一片段落在两句里", key: "revenue_usd", value: "170000000", ...Q3, quote: "was US$170.00 million", html: "<p>Total revenue for the three months ended September 30, 2026 was US$170.00 million.</p><p>Backlog at September 30, 2026 was US$170.00 million.</p>", reason: "unit-ambiguous" },
+  { id: "r3 近邻：表格两列却没有各列日期", key: "current_assets_usd", value: "1200000000", ...AT, quote: "Total current assets\t1,200\t700", html: "<table><caption>US$ in millions, September 30, 2026</caption><tr><td>Total current assets</td><td>1,200</td><td>700</td></tr></table>", reason: "column-unclear" },
 ];
 
 describe("确认条件的白名单（返修 r2）", () => {
@@ -152,6 +182,47 @@ describe("确认条件的白名单（返修 r2）", () => {
     expect(stateOf({ key: "large_low_offering", value: "false", quote: "No public offering, convertible notes or at-the-market program expansion was announced", html: chain })).toMatchObject({ status: "confirmed", value: "false" });
     // 全文提到别的项目时，只写"项目融资"的说不清是哪个项目。
     expect(stateOf({ key: "financing_disclosed_rate_pct", value: "8.20", quote: "The project financing bears an effective interest rate of 8.20% per annum", html: `${chain}<p>The Rockdale site is operating.</p>` })).toMatchObject({ status: "pending", reason: "debt-unclear" });
+  });
+});
+
+// 返修 r3 F2：利率、发行价、票面按同一笔债归集。两家都一致地拿 Tranche A 的票面配 Tranche B 的发行价，也不确认、不算利率。
+describe("债项归集（返修 r3 F2）", () => {
+  const html = [
+    "Tydal Tranche A notes bear interest at 8.00% per annum, payable semi-annually.",
+    "Tydal Tranche A notes were issued at 90.00% of principal.",
+    "Tydal Tranche B notes were issued at 105.00% of principal.",
+    "Tydal Tranche A notes will mature on November 20, 2031.",
+    "Tydal Tranche B notes will mature on November 20, 2031.",
+  ].map((l) => `<p>${l}</p>`).join("");
+  const src: Source = { doc: parseDocument(html), filedOn: "2026-11-20" };
+  const f = (key: ModelKey, value: string, quote: string): Entry => ({ key, value, unit: null, period: null, asOf: null, quote });
+  const coupon = f("financing_coupon_pct", "8.00", "Tydal Tranche A notes bear interest at 8.00% per annum, payable semi-annually");
+  const maturity = f("financing_maturity", "2031-11-20", "Tydal Tranche A notes will mature on November 20, 2031");
+  const rateOf = (fields: Entry[]) => {
+    const drafts = reconcile(fields, fields, src);
+    const rate = derive(drafts.map((d) => ({ ...d, accession: "x" })), [{ accession: "x", form: "6-K", filedOn: "2026-11-20" }], { couponPlusPct: "1", cashFloorUsd: "-50000000", shareLookbackDays: 31 }).find((d) => d.key === "financing_effective_rate_pct");
+    return { drafts, rate };
+  };
+
+  it("A 期的票面配 B 期的发行价：条款全部待核实（debt-mixed），没有确认的实际利率", () => {
+    const { drafts, rate } = rateOf([coupon, maturity, f("financing_issue_price_pct", "105.00", "Tydal Tranche B notes were issued at 105.00% of principal")]);
+    expect(drafts.filter((d) => d.key.startsWith("financing_")).map((d) => [d.key, d.status, d.reason])).toEqual([
+      ["financing_coupon_pct", "pending", "debt-mixed"], ["financing_maturity", "pending", "debt-mixed"], ["financing_issue_price_pct", "pending", "debt-mixed"],
+    ]);
+    expect(rate).toMatchObject({ status: "pending", value: null });
+  });
+
+  it("对照：同一笔（A 期）的票面、发行价、到期日照样确认，算出 A 期的实际利率，高于 9.5%", () => {
+    const { drafts, rate } = rateOf([coupon, maturity, f("financing_issue_price_pct", "90.00", "Tydal Tranche A notes were issued at 90.00% of principal")]);
+    expect(drafts.every((d) => d.status === "confirmed")).toBe(true);
+    expect(rate?.status).toBe("confirmed");
+    expect(Number(rate?.value)).toBeGreaterThan(9.5);
+  });
+
+  it("没写是哪一期的条款：整份有两笔时待核实", () => {
+    const vague = f("financing_issue_price_pct", "90.00", "Tydal Tranche A notes were issued at 90.00% of principal".replace("Tranche A notes", "notes"));
+    const doc = parseDocument(`${html}<p>The Tydal notes were issued at 90.00% of principal.</p>`);
+    expect(reconcile([vague], [vague], { doc, filedOn: "2026-11-20" })[0]).toMatchObject({ status: "pending", reason: "debt-unclear" });
   });
 });
 

@@ -1,6 +1,7 @@
-import { withoutDates } from "./dates";
+import { datesIn, quarterOf, quartersIn, withoutDates } from "./dates";
 import type { ModelKey } from "./keys";
-import type { Doc } from "./text";
+import { fold, type Doc } from "./text";
+import { allSentences } from "./unit";
 
 // 确认条件的白名单（plan 2.2–2.4、4.3，docs/wiring.md"事实键"）：每个事实键必须同时满足的几条写在下面的 CONFIRM 表里，
 // 这是唯一的数据源。check.ts 按它核对每一家模型的每一条引文；任何一条不满足就"待核实"（条件按不满足），两家一样也不能越过。
@@ -9,6 +10,10 @@ import type { Doc } from "./text";
 //
 // 分句：先按句号、分号分句，再在", and"", but"", while"这类带逗号的连接处切开。
 // 主体、期次、事件、数值和它的说法都要落在同一个分句里；Tydal 可以写在同一句的别的分句里，前提是这一句没提别的项目。
+//
+// 返修 r3：核对的对象不是模型给的引文，而是引文在原文里所在的完整句子（unit.ts#locateSentence；表格是整行加表头）。
+// 这一句还要"单义"（unitProblem）：只有一个期次、一个债项、一个发行类别、一个期间、一个数；有拿不准的字眼（不实、传言、
+// respectively）也不算。否定（false）要否定的对象和键的对象完全一致（deniedCats），全文别处也不能有相反的证据。
 
 export type Subject =
   /** Tydal（挪威）项目：分句里写 Tydal 或挪威，或同一句写了、且这一句没提别的项目。 */
@@ -52,10 +57,18 @@ export type Rule = {
   announcement?: true;
   /**
    * 是非键为 false：直接否定这个事件本身。by 是这个键自己的否定句式；没有 by 的用 DENY 的三种句式（"no … was announced"
-   * "did not announce …""there were no …"）。covers：被否定的对象要覆盖的类别，任一组的每一项都出现才算；"any-offering"是泛指的增发。
+   * "did not announce …""there were no …"），被否定的对象按并列的各项拆开（deniedCats），每一项只能是一个发行类别或泛指的增发，
+   * 各项合起来要覆盖 need 的每一个类别；generic 为 true 时泛指的增发（"no offering of securities"）也算覆盖。
    */
-  deny?: { by?: RegExp; covers: Array<Array<RegExp | "any-offering">> };
+  deny?: { by?: RegExp; need?: Cat[]; generic?: boolean };
+  /** 单元里只许出现这些发行类别（是非键为 false 时不看，否定的对象另按 deny 核对）。 */
+  categories?: Cat[];
+  /** 单元里有它就说不清是哪件事（开票、押金和收款并列）。 */
+  mixed?: RegExp;
 };
+
+/** 发行类别。atm-new 是新设或扩大的随市增发（只在否定的对象里用）。 */
+export type Cat = "public" | "convertible" | "placement" | "atm" | "atm-new";
 
 const TYDAL = /\b(tydal|norway|norwegian)\b/i;
 /** 别的项目、场地：首字母大写的名字加 project/site/data center/campus，或已知的别处场地。只用来排除，不用来确认。 */
@@ -103,35 +116,75 @@ const DENY = [
   new RegExp(`\\b(?:did not|didn['’]t|has not|hasn['’]t|have not|haven['’]t|had not)\\s+(?:${DENY_VERBS})\\s+(?<obj>[^;]{0,120})`, "i"),
   new RegExp(`\\bthere (?:was|were|has been|have been|had been) no\\b(?<obj>[^;]{0,120})`, "i"),
 ];
-/** 泛指的增发（"没有任何增发""no offering"）：去掉写明的类别后还剩 offering、issuance、securities。 */
-const GENERIC_OFFER = /\b(offerings?|issuances?|securities|equity financings?)\b/i;
-const NAMED_OFFER = /\b(public offering|underwritten offering|registered direct offering|private placement|at-the-market (offering|program)|ATM (offering|program))s?\b/gi;
-const PUBLIC = /\b(public offering|underwritten|registered direct)\b/i;
-const CONVERTIBLE = /\b(convertible|exchangeable)\b/i;
-const PLACEMENT = /\b(private placement|PIPE)\b/i;
+
+// ---- 否定的对象：按并列的各项拆开，每一项只能由这些词组成，且只是一个发行类别（或泛指的增发）----
+const CATS: Array<[Exclude<Cat, "atm-new">, RegExp]> = [
+  ["public", /\b(public offerings?|underwritten|registered direct)\b/i],
+  ["convertible", /\b(convertible|exchangeable)\b/i],
+  ["placement", /\b(private placements?|private offerings?|PIPE)\b/i],
+  ["atm", /\b(at-the-market|ATM)\b/i],
+];
+/** 一段文字里提到的发行类别。 */
+export const categoriesIn = (text: string): Set<Cat> => new Set(CATS.filter(([, r]) => r.test(text)).map(([c]) => c));
+const NEWER = /\b(new|increas\w*|expan\w*|upsiz\w*|additional|larger)\b/i;
+const ITEM_WORDS = new Set(
+  ("offering offerings notes note bonds bond debentures debenture shares share ordinary securities equity debt issuance issuances issue issues " +
+    "program programs programme programmes expansion expansions agreement agreements sales sale facility public underwritten registered direct " +
+    "private placement placements pipe convertible exchangeable senior at-the-market atm new increased increase expanded upsized additional larger " +
+    "of other further existing amendment amendments to its our the a an any").split(" "),
+);
+/** 泛指的增发：没有限定类别的"offering""offering of securities""equity offering"。 */
+const GENERIC_ITEM = /^(?:(?:other|further|new) )?(?:(?:equity|debt|securities|share) )?(?:offerings?|issuances?)(?: of (?:(?:equity|debt|ordinary|new) )?(?:securities|shares))?$/i;
+const TRAILING_TIME = /\s+(?:during|in|for|since|through|as of|by the company|by us)\b.*$/i;
+
+/**
+ * 被否定的对象覆盖了哪些类别；拆不成"每项一个类别"的（"public offering of convertible notes"、"private offering of securities"
+ * 以外带限定词的、夹着金额或别的字眼的）返回 null，不算否定了这个键的对象。
+ */
+export function deniedCats(obj: string): Set<Cat | "generic"> | null {
+  const items = obj.replace(TRAILING_TIME, "").split(/\s*,\s*|\s+(?:or|nor|and)\s+/).map((x) => x.trim().replace(/^(?:a|an|the|any|its|our)\s+/i, "")).filter(Boolean);
+  if (!items.length) return null;
+  const out = new Set<Cat | "generic">();
+  for (const item of items) {
+    const words = item.toLowerCase().match(/[a-z0-9][a-z0-9$.,-]*/g) ?? [];
+    if (!words.length || words.some((w) => !ITEM_WORDS.has(w))) return null;
+    if (GENERIC_ITEM.test(item)) {
+      out.add("generic");
+      continue;
+    }
+    const cats = [...categoriesIn(item)];
+    if (cats.length !== 1) return null;
+    out.add(cats[0] === "atm" && NEWER.test(item) ? "atm-new" : (cats[0] as Cat));
+  }
+  return out;
+}
 
 const NEG_STATE = (words: string) => new RegExp(`\\b(?:has|have|had) not (?:yet )?been (?:${words})\\b|\\b(?:was|were|is|are) not (?:yet )?(?:${words})\\b|\\bnot yet (?:been )?(?:${words})\\b`, "i");
 
 const CHANGE = /\b(change[sd]?|increase[sd]?|decrease[sd]?|\(increase\)|\(decrease\))\b/i;
+/** 收到租金：收款动词直接落在租金（或租赁付款）上——"rent … was received""received the rent"。 */
+const RENT_PAID = /\b(rent|rental payments?|lease payments?)\b(?:\s+[\w-]+){0,4}?\s+(?:was|were|has been|have been|had been)\s+(?:received|collected)\b|\b(?:received|collected)\s+(?:the\s+|all\s+|full\s+)?(?:[\w-]+\s+){0,2}?(?:rent|rental payments?|lease payments?)\b/i;
+/** 开票、押金、应收、预收和收款写在同一句：说不清收到的是不是租金。 */
+const RENT_MIXED = /\b(deposits?|invoic\w*|bill(ed|ing|s)?|accru\w*|receivables?|prepa\w*|advances?)\b/i;
 
 /**
  * 每个事实键的确认条件。数值键的 says 要和数落在同一个分句里；是非键的 yes、object 要和主体、期次落在同一个分句里。
  * period 由 span 定：three-months 只认写明三个月、单季的引文或表格列；as-of 要有日期。
  */
 export const CONFIRM = {
-  phase1_delivered: { subject: "tydal", phase: 1, form: "bool", span: "terms", yes: DELIVERED, except: NOT_DELIVERY, deny: { by: NEG_STATE("delivered|handed over|accepted"), covers: [] } },
-  phase2_delivered: { subject: "tydal", phase: 2, form: "bool", span: "terms", yes: DELIVERED, except: NOT_DELIVERY, deny: { by: NEG_STATE("delivered|handed over|accepted"), covers: [] } },
+  phase1_delivered: { subject: "tydal", phase: 1, form: "bool", span: "terms", yes: DELIVERED, except: NOT_DELIVERY, deny: { by: NEG_STATE("delivered|handed over|accepted") } },
+  phase2_delivered: { subject: "tydal", phase: 2, form: "bool", span: "terms", yes: DELIVERED, except: NOT_DELIVERY, deny: { by: NEG_STATE("delivered|handed over|accepted") } },
   phase1_delay_days: { subject: "tydal", phase: 1, form: "count", span: "terms", says: [/\bdelay\w*\b/i, /\bdays?\b/i] },
   lc_effective: {
     subject: "tydal", form: "bool", span: "terms", object: /\bletters? of credit\b/i,
     yes: /\b(became|become|becomes|is|was|has been|have been|are|were|now)\b[^.;]{0,15}\b(effective|issued|in effect|in place)\b/i,
-    deny: { by: NEG_STATE("issued|effective|in effect"), covers: [] },
+    deny: { by: NEG_STATE("issued|effective|in effect") },
   },
   rent_full_quarters: { subject: "tydal", form: "count", span: "terms", says: [/\b(full|complete) (fiscal )?quarters?\b/i, /\b(rent|rental|lease)\b/i] },
   tydal_rent_income_usd: { subject: "tydal", form: "amount", span: "three-months", says: [/\b(rental|lease|rent) (income|revenues?)\b/i] },
   tydal_rent_received: {
-    subject: "tydal", form: "bool", span: "terms", object: /\b(rent|rental|lease payments?)\b/i, yes: /\b(received|collected)\b/i,
-    deny: { by: NEG_STATE("received|collected"), covers: [] },
+    subject: "tydal", form: "bool", span: "terms", object: /\b(rent|rental|lease payments?)\b/i, yes: RENT_PAID, mixed: RENT_MIXED,
+    deny: { by: NEG_STATE("received|collected") },
   },
   tydal_rent_receivable_increase_usd: { subject: "tydal", form: "amount", span: "three-months", says: [/\brent(al)? receivables?\b/i, CHANGE], notSays: /\bbalances?\b/i },
   financing_disclosed_rate_pct: { subject: "project-debt", form: "percent", span: "terms", says: [/\beffective (annual )?(interest )?(rate|cost|yield)\b/i] },
@@ -146,23 +199,23 @@ export const CONFIRM = {
   financing_terms_changed: {
     subject: "project-debt", form: "bool", span: "terms",
     yes: /\b(terminat\w*|withdr[ae]wn?|amend\w*|modif\w*|changed|revised|cancel\w*|repriced)\b/i,
-    deny: { by: /\b(remain(s|ed)?|are|were|is|was)\s+unchanged\b|\b(has|have|had) not been (amended|modified|changed|terminated|withdrawn|revised|cancel\w*)\b|\b(was|were) not (amended|modified|changed|terminated|withdrawn|revised|cancel\w*)\b|\bthere (were|was|have been|has been) no (amendments?|changes?|modifications?)\b/i, covers: [] },
+    deny: { by: /\b(remain(s|ed)?|are|were|is|was)\s+unchanged\b|\b(has|have|had) not been (amended|modified|changed|terminated|withdrawn|revised|cancel\w*)\b|\b(was|were) not (amended|modified|changed|terminated|withdrawn|revised|cancel\w*)\b|\bthere (were|was|have been|has been) no (amendments?|changes?|modifications?)\b/i },
   },
   large_low_offering: {
     subject: "company", form: "bool", span: "terms", yes: OFFER_EVENT, object: OFFER_LARGE, announcement: true,
-    deny: { covers: [["any-offering"], [PUBLIC, CONVERTIBLE]] },
+    categories: ["public", "convertible"], deny: { need: ["public", "convertible"], generic: true },
   },
   other_offering: {
     subject: "company", form: "bool", span: "terms", yes: OFFER_EVENT, object: OFFER_OTHER, orObject: OFFER_GENERIC, announcement: true,
-    deny: { covers: [["any-offering"], [PUBLIC, CONVERTIBLE, PLACEMENT]] },
+    categories: ["public", "convertible", "placement"], deny: { need: ["public", "convertible", "placement"], generic: true },
   },
-  offering_announced_on: { subject: "company", form: "date", span: "terms", says: [/\b(announc\w*|launch\w*|priced|pricing)\b/i, OFFER_OTHER] },
-  atm_quarter_net_usd: { subject: "atm", form: "amount", span: "three-months", says: [/\b(net proceeds|raised)\b/i] },
-  atm_existing_program_usd: { subject: "atm", form: "amount", span: "terms", says: [/\b(aggregate|up to|program|sales agreement)\b/i] },
+  offering_announced_on: { subject: "company", form: "date", span: "terms", says: [/\b(announc\w*|launch\w*|priced|pricing)\b/i, OFFER_OTHER], categories: ["public", "convertible", "placement"] },
+  atm_quarter_net_usd: { subject: "atm", form: "amount", span: "three-months", says: [/\b(net proceeds|raised)\b/i], categories: ["atm"] },
+  atm_existing_program_usd: { subject: "atm", form: "amount", span: "terms", says: [/\b(aggregate|up to|program|sales agreement)\b/i], categories: ["atm"] },
   atm_new_or_expanded: {
     subject: "atm", form: "bool", span: "terms",
     yes: /\b(entered into|filed|announced|established|launched|increased|expanded|upsized|amended)\b/i, object: /\b(new|increas\w*|expan\w*|upsiz\w*|additional|larger)\b/i,
-    deny: { covers: [[ATM, /\b(new|expan\w*|increas\w*|upsiz\w*|additional)\b/i]] },
+    categories: ["atm"], deny: { need: ["atm-new"] },
   },
   current_assets_usd: { subject: "company", form: "amount", span: "as-of", says: [/\btotal current assets\b/i] },
   current_liabilities_usd: { subject: "company", form: "amount", span: "as-of", says: [/\btotal current liabilities\b/i] },
@@ -200,17 +253,30 @@ function tydalBound(c: Clause): boolean {
  *   3. 写明"项目融资"（project financing、project loan）的，算：它不会是公司层面的可转债。
  *   4. 只写了债项（Notes A、the notes）的，整份披露还不能提到公司债、不能有两笔以上带编号的债，才算这一笔。
  * 第 4 条没有要求全文写出 Tydal：锁定场景 facts-rates 的披露只写"Notes A: …"，计划 4.3 要求它得出预期利率（见决策记录）。
+ * 返修 r3（债项归集）：一句里写了两笔债（Tranche A 和 Tranche B）的，说不清；整份披露有两笔以上可区分的债（debtIds）时，
+ * 这一句要写明是哪一笔，写了 Tydal 也一样。同一份披露里用来算利率的各条款是不是同一笔，由 check.ts#debtGroup 再核。
  */
 const PROJECT_DEBT = /\bproject[- ](financ\w*|loans?|facilit(y|ies)|debt|notes?|bonds?)\b/i;
+const ORDINAL_DEBT = /\b(first|second|third|initial|additional|term|bridge|revolving|construction|mezzanine|junior|subordinated)\s+(tranches?|series|notes?|loans?|facilit(?:y|ies)|bonds?)\b/gi;
+const debtNoun = (w: string) => w.toLowerCase().replace(/ies$/, "y").replace(/(?<!serie)s$/, "");
+/** 一段文字里点名的债项：带编号的（Notes A、Tranche 2）和带限定词的（term loan、second tranche）。 */
+export function debtIds(text: string): Set<string> {
+  return new Set([
+    ...[...text.matchAll(LABELLED_DEBT)].map((m) => `${debtNoun(m[1] ?? "")} ${m[2] ?? ""}`),
+    ...[...text.matchAll(ORDINAL_DEBT)].map((m) => `${(m[1] ?? "").toLowerCase()} ${debtNoun(m[2] ?? "")}`),
+  ]);
+}
 export function debtProblem(sentence: string, doc: Doc): string | null {
   if (CORPORATE_DEBT.test(sentence)) return "not-project-financing";
   if (namesOtherSite(sentence)) return "other-project";
-  if (TYDAL.test(sentence)) return null;
+  const mine = debtIds(sentence);
+  const all = debtIds(doc.flat);
+  if (mine.size > 1) return "multiple-debts";
+  if (TYDAL.test(sentence)) return all.size > 1 && mine.size === 0 ? "debt-unclear" : null;
   if (!DEBT_ITEM.test(sentence) || namesOtherSite(doc.flat)) return "debt-unclear";
+  if (all.size > 1) return "debt-unclear";
   if (PROJECT_DEBT.test(sentence)) return null;
-  if (CORPORATE_DEBT.test(doc.flat)) return "debt-unclear";
-  const labels = new Set([...doc.flat.matchAll(LABELLED_DEBT)].map((m) => `${(m[1] ?? "").toLowerCase()} ${m[2] ?? ""}`));
-  return labels.size > 1 ? "debt-unclear" : null;
+  return CORPORATE_DEBT.test(doc.flat) ? "debt-unclear" : null;
 }
 export function subjectProblem(rule: Rule, c: Clause, doc: Doc): string | null {
   switch (rule.subject) {
@@ -256,41 +322,86 @@ function affirmProblem(rule: Rule, c: Clause, doc: Doc): string | null {
   if ((rule.announcement ? OFFER_NOT_YET : NOT_YET).test(c.words)) return "not-yet";
   return null;
 }
-const STEPS = ["not-explicit", "subject-unclear", "other-project", "not-project-financing", "debt-unclear", "phase-mismatch", "negated", "not-yet"];
+const STEPS = ["not-explicit", "subject-unclear", "other-project", "not-project-financing", "debt-unclear", "multiple-debts", "phase-mismatch", "negated", "not-yet"];
 
-/** 被否定的对象覆盖了要求的类别：covers 里任一组的每一项都出现（"any-offering"：去掉写明的类别后还泛指增发）。 */
-function covers(rule: Rule, obj: string): boolean {
-  const groups = rule.deny?.covers ?? [];
-  if (!groups.length) return true;
-  const rest = obj.replace(NAMED_OFFER, " ").replace(/\b(convertible|exchangeable)( senior)?( notes?| bonds?)?/gi, " ");
-  return groups.some((g) => g.every((r) => (r === "any-offering" ? GENERIC_OFFER.test(rest) : r.test(obj))));
+/** 否定的对象与键的对象完全一致：各项都是单一类别或泛指的增发，合起来覆盖 need 的每一个类别（r3 F3）。 */
+function coversKey(rule: Rule, obj: string): boolean {
+  const need = rule.deny?.need ?? [];
+  if (!need.length) return true;
+  const cats = deniedCats(obj);
+  if (!cats) return false;
+  return (!!rule.deny?.generic && cats.has("generic")) || need.every((c) => cats.has(c));
 }
 function denies(rule: Rule, c: Clause, doc: Doc): boolean {
   const deny = rule.deny;
   if (!deny) return false;
   if (deny.by) {
-    if (!deny.by.test(c.words) || !covers(rule, c.words)) return false;
+    if (!deny.by.test(c.words)) return false;
     // 自己的否定句式（没交付、没收到）：否定的对象（信用证、租金）也要在这个分句里。
     if (rule.object && !rule.object.test(c.words)) return false;
-  } else if (!DENY.some((d) => { const m = d.exec(c.words); return !!m && covers(rule, m.groups?.obj ?? ""); })) return false;
+  } else if (!DENY.some((d) => { const m = d.exec(c.words); return !!m && coversKey(rule, m.groups?.obj ?? ""); })) return false;
   return !(subjectProblem(rule, c, doc) ?? phaseProblem(rule, c));
 }
 
-/** 是非键：true 要有一个分句肯定地说出这件事；false 要有一个分句直接否定这件事本身，且引文里没有肯定它的分句。 */
-export function boolProblem(key: ModelKey, value: string, quote: string, doc: Doc): string | null {
+/** 否决键在全文别处被提到（哪怕只是风险提示）：只凭一句"没有"不能确认 false（r3 F3"核对原披露是否有相反证据"）。 */
+const CHANGED = /\b(terminat\w*|withdr[ae]wn?|amend\w*|modif\w*|changed|revised|cancel\w*|repriced)\b/i;
+const MENTIONS: Partial<Record<ModelKey, (s: string) => boolean>> = {
+  large_low_offering: (s) => OFFER_LARGE.test(s),
+  other_offering: (s) => OFFER_OTHER.test(s.replace(ATM_PHRASES, " ")),
+  atm_new_or_expanded: (s) => ATM.test(s) && (NEWER.test(s) || /\bamend\w*/i.test(s)),
+  financing_terms_changed: (s) => DEBT_ITEM.test(s) && CHANGED.test(s),
+};
+
+/**
+ * 是非键（text 是引文所在的完整句子）：true 要有一个分句肯定地说出这件事；false 要有一个分句直接否定这件事本身，
+ * 这一句里没有肯定它的分句，全文别的句子也没有肯定它（contradicted），否决键在别处也没被提到（doc-mentions）。
+ */
+export function boolProblem(key: ModelKey, value: string, text: string, doc: Doc): string | null {
   const rule = ruleOf(key);
-  const cs = clausesOf(quote);
+  const cs = clausesOf(text);
   const reasons = cs.map((c) => affirmProblem(rule, c, doc));
   if (value === "true") {
     if (reasons.includes(null)) return null;
     return reasons.reduce<string>((best, r) => (STEPS.indexOf(r ?? "") > STEPS.indexOf(best) ? (r ?? best) : best), "not-explicit");
   }
   if (reasons.includes(null)) return "contradicted";
-  return cs.some((c) => denies(rule, c, doc)) ? null : "not-denied";
+  if (!cs.some((c) => denies(rule, c, doc))) return "not-denied";
+  const unit = fold(text);
+  const others = allSentences(doc).filter((x) => fold(x) !== unit);
+  if (others.some((x) => clausesOf(x).some((c) => affirmProblem(rule, c, doc) === null))) return "contradicted";
+  return others.some((x) => MENTIONS[key]?.(x)) ? "doc-mentions" : null;
 }
 
-/** 增发的"有"：这条引文按 large_low_offering 的白名单肯定地说出了公开增发或可转债（other_offering 顺带升级时用）。 */
-export const affirmsLargeOffering = (quote: string, doc: Doc): boolean => boolProblem("large_low_offering", "true", quote, doc) === null;
+// ---- 单义（r3）：一个完整单元只说一件事 ----
+/** 拿不准的说法：转述、传言、更正、否认、是否、分别（respectively）。 */
+const HEDGE = /\b(incorrect(ly)?|inaccurate(ly)?|untrue|false(ly)?|erroneous(ly)?|mistaken(ly)?|rumou?rs?|rumou?red|speculat\w*|alleg\w*|purported(ly)?|reportedly|whether|den(y|ies|ied)|contrary|retract\w*|correct(ed|ion|ions)|(statement|report|claim|suggestion|assertion)s? that|(reported|claimed|stated|suggested) that|is (not )?true that)\b/i;
+const LENGTHS = /\b(three|six|nine|twelve) months\b|\bquarters? ended\b|\b(?:fiscal )?years? ended\b|\bfull[- ]year\b|\byear[- ]to[- ]date\b/gi;
+const lengthOf = (m: RegExpMatchArray): string => (m[1] ? m[1].toLowerCase().replace("three", "3").replace("six", "6").replace("nine", "9").replace("twelve", "12") : /quarter/i.test(m[0]) ? "3" : /date/i.test(m[0]) ? "ytd" : "12");
+const PHASES = [PHASE[1], PHASE[2], /\b(phase (3|three|iii)|third phase)\b/i];
+
+/**
+ * 完整单元（正文的一句）里的歧义，任何一条都待核实：拿不准的说法；两个以上的日期、季度或期间长度；Tydal 的键提到两个以上的期次；
+ * 项目融资的键点名两笔以上的债；发行类别超出这个键的（false 的否定对象另核）；开票、押金和收款并列。
+ * 数值键"一个单元只有一个数"在 check.ts 里核（要用它的数值解析）。
+ */
+export function unitProblem(key: ModelKey, value: string, unit: string): string | null {
+  const rule = ruleOf(key);
+  const words = withoutDates(unit);
+  if (/\brespectively\b/i.test(unit)) return "respectively";
+  if (HEDGE.test(unit)) return "hedged";
+  const dates = new Set(datesIn(unit));
+  const periods = new Set([...[...dates].map(quarterOf), ...quartersIn(unit)]);
+  const lengths = new Set([...unit.matchAll(LENGTHS)].map(lengthOf));
+  if (dates.size > 1 || periods.size > 1 || lengths.size > 1) return "multiple-periods";
+  if (rule.subject === "tydal" && PHASES.filter((r) => r.test(words)).length > 1) return "multiple-phases";
+  if (rule.subject === "project-debt" && debtIds(unit).size > 1) return "multiple-debts";
+  if (rule.categories && !(rule.form === "bool" && value === "false")) {
+    const allowed = rule.categories;
+    if ([...categoriesIn(unit)].some((c) => !allowed.includes(c))) return "mixed-categories";
+  }
+  if (rule.mixed?.test(words)) return "mixed-events";
+  return null;
+}
 
 // ---- 数值的写法 ----
 const FLOATING = /\b(SOFR|LIBOR|EURIBOR|NIBOR|floating|variable rate|benchmark|base rate|prime rate)\b/i;

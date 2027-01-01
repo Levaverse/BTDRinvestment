@@ -54,13 +54,14 @@ describe("引用与数值", () => {
     const nine = "Net cash provided by operating activities for the nine months ended September 30, 2026 was US$5.00 million";
     const three = nine.replace("nine", "three");
     const shares = "There were 230,000,000 Class A and Class V ordinary shares outstanding";
-    const s = src(`<p>${nine}.</p><p>${three}.</p><p>${shares}.</p><p>As of December 31, 2026, ${shares}.</p>`);
+    const later = `As of December 31, 2026, ${shares.replace("There", "there")}`;
+    const s = src(`<p>${nine}.</p><p>${three}.</p><p>${shares}.</p><p>${later}.</p>`);
     expect(checkEntry(entry("operating_cash_flow_usd", "5000000", nine, { period: "2026-Q3" }), s)?.bad).toBe("not-quarterly");
     expect(checkEntry(entry("operating_cash_flow_usd", "5000000", three, { period: "2026-Q3" }), s)?.bad).toBeNull();
     expect(checkEntry(entry("operating_cash_flow_usd", "5000000", three, { period: "2026-Q2" }), s)?.bad).toBe("period-mismatch");
     expect(checkEntry(entry("operating_cash_flow_usd", "-5000000", three, { period: "2026-Q3" }), s)?.bad).toBe("sign-mismatch");
     expect(checkEntry(entry("shares_outstanding", "230000000", shares, Q3), s)?.bad).toBe("quote-no-date");
-    expect(checkEntry(entry("shares_outstanding", "230000000", `As of December 31, 2026, ${shares}`, { asOf: "2026-12-31" }), s)?.bad).toBe("future-date");
+    expect(checkEntry(entry("shares_outstanding", "230000000", later, { asOf: "2026-12-31" }), s)?.bad).toBe("future-date");
   });
 
   it("按计划推进、基本完工不算交付；只写了基准加点的浮动利率不算", () => {

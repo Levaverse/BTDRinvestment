@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAdapters, type MockLog, type MockSpec } from "@/lib/adapters";
 import { fixedClock } from "@/lib/adapters/clock";
 import { checkCompletion, readCompletions } from "@/lib/contracts/completion";
+import { factsForRules } from "@/lib/contracts/fact";
 import { applyVariant, deepMerge, loadScenario, mergeMocks, resolveValues } from "@/lib/debug/scenario";
 import { insertSeed } from "@/lib/debug/seed";
 import { loadRules } from "@/lib/policy/rules";
@@ -316,7 +317,8 @@ describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
     const filler = Array.from({ length: 400 }, (_, i) => `Risk ${i}: a future public offering of our shares or a delay at the Tydal site could hurt existing holders`);
     const a = "0001899123-27-000421";
     const list = await extract("e2e-facts-r1-dropped", [{ accession: a, html: p(delivered, none, ...filler), fields: [field("large_low_offering", "false", none), field("phase1_delivered", "true", delivered)] }]);
-    expect(state(list, "large_low_offering", a)).toEqual([["pending", "text-too-long", null]]);
+    // 返修 r3：没送读的段落里提到了公开增发，"没有"在核对全文时就已经待核实（doc-mentions），不必等到裁剪标记。
+    expect(state(list, "large_low_offering", a)).toEqual([["pending", "doc-mentions", null]]);
     expect(state(list, "phase1_delivered", a)).toEqual([["confirmed", null, "true"]]);
   });
 
@@ -356,6 +358,30 @@ describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
     expect(state(list, "shares_outstanding_prior_year", A4)).toEqual([["void", "input-gone", null]]);
     expect(confirmed(list, "share_growth_yoy_pct")).toEqual([]);
     expect(list.filter((f) => f.status === "confirmed" && f.accession === A3)).toEqual([]);
+  });
+
+  it("r3-F6 原文换版：新版因额度不够延后，旧版上的确认撤成待核实，依赖它的推算值随之重算，规则拿不到旧版的交付", async () => {
+    const s = "e2e-facts-r3-version";
+    const a = "0001899123-27-000451";
+    const delivered = "Phase 1 of the Tydal project has been delivered and accepted on February 1, 2027";
+    const list = await extract(s, [{ accession: a, html: p(delivered), fields: [field("phase1_delivered", "true", delivered)] }]);
+    expect(state(list, "phase1_delivered", a)).toEqual([["confirmed", null, "true"]]);
+    // 换成明确没交付的版 B，Claude 本月已占 9.95 美元（再预留一次就超 10 美元）。
+    await sql("update disclosures set source_hash = $3 where scope = $1 and accession = $2", [s, a, "e".repeat(64)]);
+    await sql("update disclosure_documents set body = $3 where scope = $1 and accession = $2", [s, a, p("Phase 1 of the Tydal project has not been delivered")]);
+    await db.as("test_migrator", (q) => insertSeed(q, s, { model_calls: [{ accession: "0001899123-27-000999", provider: "claude", attempt: 1, status: "ok", model: "claude-opus-5-6", reserve_usd: "9.95", cost_usd: "9.95", started_at: "2027-02-02T12:00:00.000Z", finished_at: "2027-02-02T12:00:00.000Z" }] }));
+    const r = await play(s, "trading-full-chain", { step: "extract", attempt: 2 });
+    expect(r.reports[0]).toMatchObject({ status: "deferred", reason: "budget-reached" });
+    expect(r.log.requests).toEqual([]);
+    const after = await facts(s);
+    expect(state(after, "phase1_delivered", a)).toEqual([["pending", "source-changed", null]]);
+    expect(after.filter((f) => f.status === "confirmed" && f.accession === a)).toEqual([]);
+    const forRules = await db.as("test_worker", (q) => factsForRules(q, s), { viewer: "system" });
+    expect(forRules.filter((f) => f.accession === a && f.status === "confirmed")).toEqual([]);
+    // 下一轮额度够了（换到下个月），按新版重读：没交付就不确认。
+    const next = await play(s, "trading-full-chain", { step: "extract", attempt: 3, clock: "2027-03-02T13:00:00Z", mocks: (m) => ({ ...m, claude: claudeOf([{ accession: a, html: "", fields: [field("phase1_delivered", "true", "Phase 1 of the Tydal project has not been delivered")] }]), codex: codexOf([{ accession: a, html: "", fields: [field("phase1_delivered", "true", "Phase 1 of the Tydal project has not been delivered")] }]) }) as MockSpec });
+    expect(next.reports[0]?.status).toBe("ok");
+    expect(state(await facts(s), "phase1_delivered", a)).toEqual([["pending", "negated", null]]);
   });
 
   it("F7/r2-F11 不复用：usage 只记用量；Codex 第 3 次才读成、Claude 限频，下一轮 Codex 次数已满，按没读成记待核实", async () => {

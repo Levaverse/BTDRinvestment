@@ -61,9 +61,34 @@
 25. **"已验收"算不算交付**（need_decision，先按计划做）：返修任务卡举例说"机械完工、验收不算"。计划 2.3"一期正式交付"写的是"已交付、已验收或已起租"，`docs/wiring.md` 的用处写"一期交付并验收"。按计划保留"已验收"，但只认正式验收的写法（was accepted、has been delivered and accepted、final/customer acceptance was achieved）；验收测试、临时验收、为测试而接收不算。要改成"验收一律不算"，删掉 `confirm.ts` 里 `DELIVERED` 的 accepted 一支即可。这属于推翻计划答案，需要你定。
 26. **总股本的"两类各自核实后代码合计"没有做**：白名单只认在同一分句写明 A 类与 V 类合计的引文，单列一类的一律待核实。分两类合计要新增事实键（A 类、V 类各一个）和提示词，改动面大，本轮没做。提示词已要求引文写两类合计。结果是：只分类披露的股数，股本同比按不满足（保守）。
 
+返修 r3（审查回执 F1–F8、F10，把"确认"门槛收到极窄，宁可多出待核实）：
+
+27. **只看完整单元**（`src/features/facts/unit.ts#locateSentence`，`check.ts#checkEntry` 调用）。正文引文要在原文的某一段里定位到它所在的那一句，白名单核对的是这一句，不是引文片段；表格引文的单元是整行加表头。引文本身只再用来核对两条引文完整性：逐字在原文里、数在引文里（这两条仍是 `void`，锁定场景 `facts:quote-missing` 要求作废）。定位不了的待核实：
+    - `multi-sentence`：跨了两句，或跨了段落；
+    - `unit-ambiguous`：同样的片段落在几个不同的句子里；
+    - `unit-not-found`：在正文段落里找不到（例如只在表格的数据行之间）。
+    - 句子按句末标点加空格再加大写字母或数字切开；Inc.、Ltd.、U.S.、单个大写字母加句号（Notes A.）不当句末。切少了只会让单元更大、更容易待核实，不会把否定语境切掉。分号不切句，留在同一个单元里。
+    - 撤回：`checkEntry` 里改回对引文核对（把 `unit` 换成 `quote`）。
+28. **单义**（`confirm.ts#unitProblem`，数值另有 `check.ts#multipleValues`）。一个被用来确认的单元，出现下面任何一种就待核实：
+    - `respectively`，或拿不准的说法（不实、不准确、传言、据报道、否认、是否、更正，以及"the statement / report / claim that"这类转述），原因 `hedged`。r3 F1 的"The statement that Tydal Phase 1 was delivered is incorrect"由此挡住。
+    - 两个以上的日期，或落在不同季度的日期与季度，或两种期间长度（三个月与九个月），原因 `multiple-periods`。r3 F4 的两个季度日期由此挡住。季度数和余额的单元里看不出期间的，不再拿模型说的期间顶替（`quote-no-date`）。
+    - Tydal 的键提到两个以上的期次（`multiple-phases`，r3 F1 的"二期已验收、一期仍在建"）；项目融资的键点名两笔以上的债（`multiple-debts`）。
+    - 发行类别超出这个键的：large_low_offering 只许公开增发、可转债；other_offering、offering_announced_on 再加私募；随市增发的键只许随市增发（`mixed-categories`）。是非键为 false 时不看这一条，否定的对象按第 29 条核。
+    - 租金实收：收款动词要直接落在租金上（"rent … was received""received the rent"）；同一句里有开票、押金、应收、预收的，说不清（`mixed-events`）。r3 F7 由此挡住。
+    - 数值键在这一句里按自己的数值形态写出两个以上不同的数（美元金额、百分数、股数、天数；期次编号、债项编号、Class A 不算数），原因 `values-in-unit`。r3 F5 的 A 类、V 类各自股数，以及一句里的比较期数字由此挡住。浮动利率"SOFR plus 1%, currently 5%"也因此不再确认（第 22 条原来认 currently 后面的总利率）；只写一个总利率的句子照样确认。
+    - 表格：一行有几列、表头却对不上各列日期的（`column-unclear`），表头写了几个日期而对不上列的（`multiple-periods`）。
+    - 总股本的合计口径不变（第 26 条）：只认同一句写明 A 类与 V 类合计的一个数；代码分别核实两类再加总没有做。
+29. **否定只在对象完全一致时成立**（`confirm.ts#deniedCats`、`coversKey`，r3 F3）。被否定的对象按逗号、or、nor、and 拆成并列的各项，每一项只能由发行用语组成（不能带金额、别的限定词），而且只能是一个发行类别，或者泛指的增发（"offering""offering of securities""equity offering"）。各项合起来要覆盖这个键的每一个类别：large_low_offering 要公开增发和可转债，或者泛指；other_offering 要公开、可转债、私募，或者泛指；atm_new_or_expanded 要"新设或扩大的随市增发"。所以"No private offering of securities"不覆盖公开增发（`not-denied`）；"public offering of convertible notes"一项里有两类，也不算。多否定了别的类别不影响（full-chain 的"no public offering, convertible notes or at-the-market program expansion"照样确认）。再看全文：
+    - 别的句子肯定了这件事的，`contradicted`；
+    - 否决键（第 6 条的四个）在别的句子里被提到（哪怕只是风险提示里"将来的公开增发可能摊薄"），`doc-mentions`。长披露里没送读的段落提到增发时，由此就已待核实（PGlite 用例 r1 F3 的原因从 `text-too-long` 变成 `doc-mentions`）。
+30. **债项归集**（`confirm.ts#debtIds`、`debtProblem`，`check.ts#debtGroup`，r3 F2）。债项按编号（Notes A、Tranche B、Facility 2）和限定词（term loan、bridge loan、second tranche）区分。一句里点名两笔的，`multiple-debts`。整份披露点名两笔以上时，每一句都要写明是哪一笔，写了 Tydal 也一样，否则 `debt-unclear`。同一份披露里已确认的融资条款，所在的句子点名了不同的债项的（A 期的票面配 B 期的发行价），这份披露的融资条款全部降为待核实（`debt-mixed`），实际利率随之待核实，不跨债项混算。只有一笔债的（锁定场景 `facts-rates` 的 Notes A…H、full-chain 的 project financing）不受影响。
+31. **原文换版撤回旧确认**（`store.ts#persist` 的 `revoke`，`extract.ts#runExtract`，r3 F6）。每一轮开读之前，现在这一版原文还没取完数的披露（含没有可用哈希、已确认却不在"读全"清单里的），在同一把写锁、同一个事务里再核一次：现在的原文哈希没有 `done` 凭据的，本任务写的已确认原始事实撤成待核实（`source-changed`），推算值（含别的披露上依赖它的，如一年前股数、实际利率）随之重算。之后不论这一轮读成、因额度延后、限频还是没读成，W-07 都拿不到旧版上的确认。新版读成后按新版重写。场景预置的行（`produced_by = fixture`）不动。撤回：去掉 `runExtract` 开头那次 `persist(ctx, null, stale)`。
+32. **锁定正例照过，其余保守**：`e2e/acceptance/facts.spec.ts` 与夹具要求确认的写法逐条对过——样例财报的流动资产、流动负债、两类合计股数、经营现金流、递延收入变动（各一句、一个日期、一个数），`facts-rates` 八份披露各自只有一笔 Notes，`facts-injection` 干净与夹带两份结果一致，`trading-full-chain` 的交付、利率、没有增发。`facts.test.ts` 在 PGlite 上重放这些场景，全部照旧确认。其余写法一律按本节从严。
+33. **回归**：`confirm.test.ts` 的反例表在 r1、r2 的 24 条之后加了 r3 的 22 条（每个 r3 反例原样一条，外加近邻写法），另有"债项归集"三条（混算待核实、同一笔照样算、没写是哪一笔待核实）；`facts.test.ts` 加了 r3-F6 的 PGlite 用例（旧版确认、换版、额度不够延后、撤回、下个月按新版重读）。r1 F6、F7 与 r2 F10、F11 的用例保留。提示词要求模型引整句、只用单义的句子（`prompt.ts`）。
+
 ## 需要地基变更
 
-- **（r1 F8、r2 F10）W-17 的失败结果保留已知用量**：`src/lib/adapters/llm/parse.ts#parseClaudeMessage` 在 `stop_reason` 不是 `end_turn`、拒答、格式不符时，响应里其实有 `usage`，但 `LlmResult` 的失败分支不带它。请地基给失败分支加 `usage: Usage | null`（只在 HTTP 200 且能读出用量时有值）。之后 `facts` 的 `calls.ts#settlement` 对有用量的失败按 `claudeCostUsd(usage)` 结算，用量不明的照旧保留最坏预留。例：HTTP 200、`stop_reason: max_tokens`、输入 4000、输出 300，应结算 0.027500 美元；现在 `cost_usd` 为空，占着 0.150000 美元。审查回执 r2 F10 的复现命令在本提交上仍失败，原因就是这一条。在这之前 `facts` 照第 21 条保守处理，`confirm.test.ts` 有一条用例守住"不按 0 结算"。
+- **（r1 F8、r2 F10、r3 F8）W-17 的失败结果保留已知用量**：`src/lib/adapters/llm/parse.ts#parseClaudeMessage` 在 `stop_reason` 不是 `end_turn`、拒答、格式不符时，响应里其实有 `usage`，但 `LlmResult` 的失败分支不带它。请地基给失败分支加 `usage: Usage | null`（只在 HTTP 200 且能读出用量时有值）。之后 `facts` 的 `calls.ts#settlement` 对有用量的失败按 `claudeCostUsd(usage)` 结算，用量不明的照旧保留最坏预留。例：HTTP 200、`stop_reason: max_tokens`、输入 4000、输出 300，应结算 0.027500 美元；现在 `cost_usd` 为空，占着 0.150000 美元。审查回执 r2 F10、r3 F8 的复现在本提交上仍失败，原因就是这一条。返修 r3 照旧：用量未知就保留预留，板块内不改 `src/lib/**`，`confirm.test.ts` 有一条用例守住"不按 0 结算"。需要你批准单独修订 W-17 后，地基改 `parse.ts`，本板块再按已知用量结算。
 - **（r1 F7、r2 F11）只限后台角色读的输出存储**：请地基加一张按原文哈希存读成输出的表（或给 `model_calls` 加 `source_hash text`、`output jsonb`，再把 `output` 对网页的数据库角色收回读权限），开行级权限，策略看 `scope` 与 `current_user`，只让 runner 角色读写。之后 `facts` 在那里恢复第 20 条撤回的跨轮复用：同一哈希复用、重新核对。`usage` 仍只记用量。迁移在 `db/`，是受保护路径，本板块不加。
 - `docs/wiring.md`"事实键"补登记第 7 条的键，并注明确认口径以 `src/features/facts/confirm.ts` 的 `CONFIRM` 表为准（第 22 条）。
 - 已解决（不再是卡点）：r13-F2 要求的 `ci.yml` 点名 `src/features/facts/budget.test.ts`，已由 `main` 的 8af160a 加上，经 #81（31fbc21）同步进 `integration`，本分支在 42a8787 同步。
@@ -72,12 +97,13 @@
 
 - **r13-F2 已解决**：`ci.yml` 的点名已经从 `main` 同步进来（见上节"已解决"），不再需要维护者决定，也不要按旧的恢复条件去跑 `ledger.sh redo`。
 - **并发用例的实跑记录**：PR #78 头提交 42a8787 上 CI 的 `verify` 作业为 SUCCESS（审查材料第 2 节，运行 53102893606、作业 164439612141）。这个作业里"权限测试与双连接并发测试（PostgreSQL 服务容器）"一步设了 `TEST_POSTGRES_URL` 并点名 `budget.test.ts`；它的 `describe.skipIf(!URL)` 在设了地址时不跳过，"第二个等第一个提交、随后被拒"与"去掉锁两个都预留成功"两条都得通过，作业才绿。本机 `gh` 没有登录，没有逐条读那一步的日志；本机没有 PostgreSQL，这两条照旧跳过。
-- **返修 r1、r2 之后**：这两轮只改 `src/features/facts/**` 和本文件；新提交的 CI 结果以 PR 上的检查为准。
+- **返修 r1、r2、r3 之后**：这三轮只改 `src/features/facts/**` 和本文件；新提交的 CI 结果以 PR 上的检查为准。
+- **（r3 F10）双连接用例的逐条实跑记录**：审查要求归档当前头提交 `verify` 作业里那两条的逐条结果。本机 `gh` 没有登录（读不了 Actions 日志），本机也没有 PostgreSQL，所以本会话没有归档，写在 PR 描述的"卡点"里；推送后由工作流或你从新头提交的 `verify` 作业日志里取"权限测试与双连接并发测试"那一步的两条结果。
 - **结论交你决定的只剩地基那两条**（上节 r2 F10、F11，审查 r2 的结论就是因为 F10 交你决定）。另有第 25 条"已验收算不算交付"一条 need_decision。预算并发的 CI 点名（r13-F2）已经解决，不再是待决定事项（r2 F13）。
 
-## 返修 r1、r2：按类别检查过的确认路径
+## 返修 r1、r2、r3：按类别检查过的确认路径
 
-"确认"只有下面几条路能写出 `status = confirmed`。r1 逐条对过第 15–21 条，r2 改成第 22 条的白名单后又对了一遍（结论列里标"r2"的是这一轮的改动）：
+"确认"只有下面几条路能写出 `status = confirmed`。r1 逐条对过第 15–21 条，r2 改成第 22 条的白名单后又对了一遍（结论列里标"r2"的是这一轮的改动）。r3 在 `checkEntry` 前面加了完整单元与单义（第 27、28 条），所有路径都先经过它；另加了否定的对象核对（第 29 条）、债项归集（第 30 条）、换版撤回（第 31 条）：
 
 | 路径 | 写出的键 | 核对 | 结论 |
 |---|---|---|---|
@@ -86,7 +112,8 @@
 | `check.ts#offeringRule` | `large_low_offering` | 只认已确认的季度随市增发净筹超过 1 亿美元，或已确认、引文也过得了 `large_low_offering` 白名单（公告了公开增发或可转债）的 `other_offering`；其他增发或随市增发净筹没确认时，"没有"降为待核实 | r1 F5：普通股私募不再升级。r2：升级的判断改用白名单本身（`affirmsLargeOffering`），不再单看类别字眼 |
 | `check.ts#unreadFacts` | 提到的键与四个否决键 | 只写 `pending` | 不会确认；否决键扩到四个 |
 | `derive.ts`（流动比率、剔除预付款、现金流改善、现金够一年、营收或毛利率、AI 云两季、租金实收、股本同比、一年前股数、实际利率） | 推算键 | 输入都得是已确认的行；有一个待核实就待核实、有一个作废就作废、缺就不写；利率只用同一份披露里都已确认、都过了项目融资主体核对的条款 | 规则不变；输入已经过第 15–18 条，所以推算不会用到错主体、错符号的数 |
-| `store.ts#persist` | 推算键 | 同一事务、同一把写锁里重算，本任务写过、这次没再算出的推算行作废 | 已改（F6）：原来只作废这份披露自己的行；PGlite 回归 F6 |
+| `check.ts#debtGroup` | 融资条款 | 已确认的条款点名了不同债项时全部降为待核实 | r3 F2 新增 |
+| `store.ts#persist` | 推算键 | 同一事务、同一把写锁里重算，本任务写过、这次没再算出的推算行作废；原文换了版的，旧版上的确认撤成待核实再重算 | 已改（r1 F6）：原来只作废这份披露自己的行；r3 F6：换版撤回；PGlite 回归各一条 |
 | `calls.ts#readWith` | 不直接写事实 | 每次都重新读，读成的输出只进这一轮的 `reconcile` | r2 F11：复用撤掉，`usage` 只写用量（第 20 条）；PGlite 用例"F7/r2-F11 不复用" |
 | `calls.ts#settlement` | 不写事实，管额度 | 失败时用量不明，保留最坏预留 | 保守，不改（r1 F8、r2 F10），地基变更见上 |
 
@@ -99,18 +126,21 @@
 - 长财报的引用较多，2000 token 的输出上限可能不够；F2 用真实披露核对，不够就改 `parse.ts` 的常量。
 - 白名单（第 22 条）只会让确认更少，真实披露的写法比表里多。下面这些情形里，本该确认的事实会待核实，条件按不满足：引文没在同一句写 Tydal；利率写成"bearing interest of"这类表里没有的说法；股数分两类写；现金流量表没有标题，也没有经营活动的行；季度表头把期间长度写在两行里，读不出来。F2 用真实披露看待核实的原因分布；放宽只改 `CONFIRM` 表的那一行，要另经审查，并补正例。提示词已要求引文写出主体、两类合计、三个月的数、保留负号。
 - 待核实比以前多（r1 的很多 `void` 现在是 `pending`），48 小时没解决的每份披露通知你一次（第 12 条）。
+- 返修 r3 之后更多：真实业绩稿常在一句里写本期和比较期（"US$X million, compared with US$Y million"）、在风险提示里提到将来的增发、把浮动利率写成"SOFR plus x%, currently y%"，这些都会待核实，相关条件按不满足——"没有大额低价增发"在有风险提示的披露里基本确认不了，先锋仓和升级仓会更难满足。这是本轮的取向（宁可多出待核实）。F2 用真实披露看原因分布；放宽要改 `unitProblem` 或 `deniedCats`，另经审查并补正例。原文换版时旧确认立即撤回，新版没读成之前相关条件按不满足。
 - 单份披露每家最多 3 次是按编号算的，不按原文版本：原文换版时如果这一家已用满 3 次，新版本读不成，按"没读成"记待核实。这是 plan 4.3 的上限本身，本轮不改。撤回复用以后（第 20 条），一家读成、另一家限频的情形更容易用满次数。
 
 ## 进度
 
 - 返修 r1（2027-01-01）：F1–F8 按类别改完，F10 更新；F9 是测试报告的建议，不在本板块可写范围。
+- 返修 r3（2027-01-01）：确认门槛收到完整单元与单义（第 27–33 条）。F1（截掉否定语境、二期归一期）、F3、F4、F5、F7 在单元核对里挡住；F2 由债项归集挡住；F6 由换版撤回做到；F8 仍属地基，照旧保留预留（"需要地基变更"）；F10 更新了本文件的 PR 描述一节，CI 逐条记录写进卡点。F9 是审查归档的建议（截图与 axe 明细），不在本板块可写范围。
 - 返修 r2（2027-01-01）：改成白名单（第 22–26 条）。F1–F9 在白名单里挡住；F11 在板块内做到（`usage` 只写用量），存储部分写进"需要地基变更"；F10 板块内不放宽，地基部分写进"需要地基变更"；F13 见"交付判定"。F12 是审查归档的建议（本地预览归档的绑定文件），不在本板块可写范围。
 
 - 第 1 阶段（已完成）：任务、取数、核对、推算和额度；`facts.test.ts` 在 PGlite 上重放 9 条锁定场景，另有限频、跳过、重读、`trading-full-chain` 取数一步。
 - 第 2 阶段（已完成）：边界单测 `units.test.ts`、额度单测 `budget.test.ts`；验收开关。
 - 已通过：`typecheck`、`acceptance`、`build`、facts 全部单测，以及 `src/lib/debug`、`runner`、`testing`、`contracts`、`src/runner`、`e2e/support` 的单测；`lint` 和密钥扫描只跑了本板块的文件。
 - 第 3 阶段：r13-F2 已经解决（见"交付判定"）。
-- 返修 r2 的本地检查（2027-01-01，本提交）：`corepack pnpm install --frozen-lockfile` 通过；`corepack pnpm verify` 全绿，其中 typecheck、lint、acceptance 通过，测试 1875 条通过、10 条跳过，记录在 `local/logs/verify.log`；`corepack pnpm secrets` 通过。跳过的包括 `budget.test.ts` 的两条 PostgreSQL 并发用例（本机没有 PostgreSQL，CI 会跑）。
+- 返修 r3 的本地检查（2027-01-01，本提交）：`corepack pnpm install --frozen-lockfile` 通过；`corepack pnpm verify` 全绿，其中 typecheck、lint、acceptance 通过，测试 1900 条通过、10 条跳过，记录在 `local/logs/verify.log`；`corepack pnpm secrets` 通过。跳过的仍包括 `budget.test.ts` 的两条 PostgreSQL 并发用例（本机没有 PostgreSQL，CI 会跑）。锁定 e2e 由 CI 在桌面、手机两个视口跑，本地没有跑。
+- 返修 r2 的本地检查（2027-01-01，8eaff4c）：`corepack pnpm install --frozen-lockfile` 通过；`corepack pnpm verify` 全绿，其中 typecheck、lint、acceptance 通过，测试 1875 条通过、10 条跳过，记录在 `local/logs/verify.log`；`corepack pnpm secrets` 通过。跳过的包括 `budget.test.ts` 的两条 PostgreSQL 并发用例（本机没有 PostgreSQL，CI 会跑）。
 - 之后：工作流跑全量 `verify`；锁定 e2e 由 CI 在桌面、手机两个视口跑，本地没有跑。
 - 没有实跑：`budget.test.ts` 里两条连接的并发与对照（本机没有 PostgreSQL，已跳过）。
 
@@ -118,10 +148,9 @@
 
 没有未结的人工单。r13-F2 那一张（把 `budget.test.ts` 点名进 `ci.yml`）已由 `main` 的 8af160a 解决并同步进来，原文在 Git 历史里（889ade4 及更早的本文件）。它的恢复条件（`ledger.sh redo facts`）已经不适用，不要再跑。
 
-## PR #78 描述（r2 F13：供更新 PR 描述用，本会话不写 GitHub）
+## PR #78 描述（r2 F13、r3 F10：供更新 PR 描述用，本会话不写 GitHub）
 
-- **完成内容**：facts 板块返修 r2。确认事实的核对改成白名单：`src/features/facts/confirm.ts` 的 `CONFIRM` 表，每个事实键写明主体绑定、事件用语、数值形态、来源位置、期间长度、否定范围，任何一条不满足就待核实。`confirm.test.ts` 给每个键写了正例，审查 r1、r2 的每个反例各一条。`model_calls.usage` 只写用量。本地 `verify` 全绿（见"进度"）。
-- **决策**：本文件第 20、22–26 条。
-- **需要地基变更**：W-17 失败结果保留已知用量（r2 F10）；只限后台角色读的输出存储（r2 F11）；`docs/wiring.md` 登记。见"需要地基变更"。预算并发的 CI 点名已经解决，不再列为待决定事项。
-- **卡点**：第 25 条"已验收算不算交付"待你定（现在按计划 2.3 保留正式验收）。地基两条批准之前，F10 的复现照旧失败，复用照旧关闭。
-
+- **完成内容**：facts 板块返修 r3。确认门槛收到极窄：白名单只核对引文在原文里所在的完整句子（表格是整行加表头），定位不到一句之内的待核实；这一句还要单义（一个期次、一个债项、一个发行类别、一个期间、一个数，没有转述、更正、respectively）。否定只在对象与键的对象完全一致、全文没有相反证据时成立；融资条款按同一笔债归集；原文换版时撤回旧版上的确认并重算推算值。锁定验收要求确认的正例照旧确认。r1、r2、r3 审查的每个反例各有一条回归。本地 `verify` 结果见"进度"。
+- **决策**：本文件第 20、22–33 条。
+- **需要地基变更**：W-17 失败结果保留已知用量（r1 F8、r2 F10、r3 F8，本轮照旧保留预留）；只限后台角色读的输出存储（r2 F11）；`docs/wiring.md` 登记。见"需要地基变更"。预算并发测试的 CI 接线（r13-F2）已由 `main` 的 8af160a 解决并同步进来，不再是待决定事项，也不要再按旧的恢复条件跑 `ledger.sh redo`。
+- **卡点**：第 25 条"已验收算不算交付"待你定（现在按计划 2.3 保留正式验收）。地基 W-17 批准之前，r3 F8 的复现照旧失败。双连接并发用例的逐条实跑记录本机取不到（`gh` 未登录、没有 PostgreSQL），要从推送后新头提交的 `verify` 作业日志里取（r3 F10）。

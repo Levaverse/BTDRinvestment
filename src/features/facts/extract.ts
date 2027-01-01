@@ -15,6 +15,7 @@ import { joinDocuments, parseDocument } from "./text";
 //      一家读成、另一家这一轮没读成的，读成的输出按原文哈希留在 model_calls，下一轮复用，不重花次数；
 //   2. 核对引用、数值、期间、表格加总，两家一致才确认；3. 按 plan 2.3 算出规则要的事实；
 //   4. 事实和取数凭据一起提交；5. 超过 48 小时没解决的通知发起人一次。
+//   开读之前，原文换了版的披露先撤回旧版上的确认（返修 r3 F6）。
 const SCAN_TIMES = ["08:00", "12:00", "16:30", "20:00"];
 /** 一轮里开始读新的一份最多到这么久：不让积压的披露占住 runner，剩下的下一轮接着读。 */
 export const TIME_LIMIT_MS = 10 * 60_000;
@@ -44,7 +45,7 @@ const named = (ctx: JobContext): string[] | null => {
   return Array.isArray(v) ? v.map(String) : null;
 };
 
-async function pendingDisclosures(ctx: JobContext): Promise<{ read: Todo[]; skip: Todo[]; noHash: number }> {
+async function pendingDisclosures(ctx: JobContext): Promise<{ read: Todo[]; skip: Todo[]; noHash: number; stale: string[] }> {
   const only = named(ctx);
   return ctx.db(async (db) => {
     const done = new Map((await readCompletions(db, ctx.scope)).filter((c) => c.stage === "extract" && c.done).map((c) => [c.accession, c.sourceHash]));
@@ -55,7 +56,12 @@ async function pendingDisclosures(ctx: JobContext): Promise<{ read: Todo[]; skip
     const skip = open.filter((d) => NO_FACT_FORMS.test(d.form) || (d.filedAt !== null && Date.parse(d.filedAt) < oldest));
     const key = (d: Todo) => d.filedAt ?? "9999";
     const read = open.filter((d) => !skip.includes(d)).sort((a, b) => (key(a) === key(b) ? (a.accession < b.accession ? 1 : -1) : key(a) < key(b) ? 1 : -1));
-    return { read, skip, noHash: all.length - usable.length };
+    // 现在这一版原文还没取完数的（含没有可用哈希的）：以前按旧版确认的事实先撤回（store.ts#persist 的 revoke）。
+    // 已确认事实所在、现在却不在"读全"清单里的（正在重取新版）也算。
+    const listed = new Set((await readComplete(db, ctx.scope)).map((d) => d.accession));
+    const held = (await db.query<{ accession: string }>("select distinct accession from facts where scope = $1 and produced_by = $2 and status = 'confirmed'", [ctx.scope, JOB])).rows.map((r) => r.accession).filter((a) => !listed.has(a));
+    const stale = [...new Set([...open.map((d) => d.accession), ...all.filter((d) => !usable.includes(d as Todo)).map((d) => d.accession), ...held])];
+    return { read, skip, noHash: all.length - usable.length, stale };
   }, { readOnly: true });
 }
 
@@ -114,7 +120,9 @@ async function extractOne(ctx: JobContext, d: Todo, counts: { read: number; unre
 
 export async function runExtract(ctx: JobContext): Promise<JobResult> {
   const started = ctx.clock.now().getTime();
-  const { read, skip, noHash } = await pendingDisclosures(ctx);
+  const { read, skip, noHash, stale } = await pendingDisclosures(ctx);
+  // 返修 r3 F6：原文换了版，旧版上的确认先撤成待核实、推算值重算；之后不论读成、延后还是没读，规则都拿不到旧版的确认。
+  if (stale.length) await persist(ctx, null, stale);
   // 太早的、和不含公司事实的申报：没有规则要用的数，直接记取完，不送模型。
   if (skip.length) await ctx.db(async (db) => {
     for (const d of skip) await recordCompletion(db, { scope: ctx.scope, stage: "extract", accession: d.accession, sourceHash: d.sourceHash, done: true, at: ctx.now, producedBy: JOB });
