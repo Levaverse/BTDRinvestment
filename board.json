@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastOp": "ae56c468-253b-4108-b9f9-f9abbb3eda9f",
+  "lastOp": "ca43138d-187e-4840-a689-e555cb659136",
   "claims": [
     {
       "id": "c-b3fc7dd72a44",
@@ -15,6 +15,25 @@
         "src/features/facts/jobs.ts",
         "e2e/features/facts/**",
         "docs/decisions/facts.md"
+      ],
+      "startedAt": "2027-01-01T06:00:05.354Z",
+      "heartbeatAt": "2027-01-01T06:00:05.354Z",
+      "expiresAt": "2027-01-01T12:00:05.354Z",
+      "pr": null
+    },
+    {
+      "id": "c-608136da99e4",
+      "ref": "cezar:btdrinvestment/f1b2:rules:attempt-1",
+      "module": "rules",
+      "kind": "module",
+      "branch": "module/rules",
+      "holder": "cezar:btdrinvestment/f1b2",
+      "base": null,
+      "paths": [
+        "src/features/rules/**",
+        "src/features/rules/jobs.ts",
+        "e2e/features/rules/**",
+        "docs/decisions/rules.md"
       ],
       "startedAt": "2027-01-01T06:00:05.354Z",
       "heartbeatAt": "2027-01-01T06:00:05.354Z",
