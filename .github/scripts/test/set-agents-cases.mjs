@@ -1,5 +1,5 @@
-// set-agents.mjs：云端版谁开发、谁审查。模板默认 Claude Code 开发、Codex 审查和代决；换成 Codex 开发时四张图的 runner 和审查命令的
-// --author 一起改，别的字不动；提交脚本读同一份 agents.json。在夹具目录里复制模板的四张图来改，不碰模板本身。
+// set-agents.mjs：云端版谁开发、谁审查。模板默认 Claude Code 开发、Codex 审查和代决；换成 Codex 开发时五张图的 runner 和审查命令的
+// --author 一起改，别的字不动；提交脚本读同一份 agents.json。在夹具目录里复制模板的五张图来改，不碰模板本身。
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,7 +27,7 @@ function project(name) {
 }
 
 describe("模板默认", () => {
-  test("SA-01 模板自带的分工是 Claude Code 开发、Codex 审查和代决，四张图对得上", () => {
+  test("SA-01 模板自带的分工是 Claude Code 开发、Codex 审查和代决，五张图对得上", () => {
     assert.deepEqual(readAgents(ROOT), { worker: "claude", reviewer: "codex" });
     assert.deepEqual(check(ROOT), []);
     const module = describeGraph(read(ROOT, ".ai/cezar/workflows/module-delivery.yaml"));
@@ -63,11 +63,11 @@ describe("改写", () => {
     }
   });
 
-  test("SA-04 setAgents：写 agents.json 和四张图，再跑一次没有改动；核对能抓到手改的 runner；参数不对退出码 2", () => {
+  test("SA-04 setAgents：写 agents.json 和五张图，再跑一次没有改动；核对能抓到手改的 runner；参数不对退出码 2", () => {
     const root = project("flip");
     let r = setAgents(root, "codex");
     assert.equal(r.code, 0, r.message);
-    assert.equal(r.message, "已改 5 个文件。开发 codex（Codex），审查和代决 claude（Claude Code）");
+    assert.equal(r.message, "已改 6 个文件。开发 codex（Codex），审查和代决 claude（Claude Code）");
     assert.deepEqual(readAgents(root), { worker: "codex", reviewer: "claude" });
     assert.match(read(root, ".ai/cezar/workflows/module-delivery.yaml"), /review-run\.mjs review '\{\{nodes\.pr\.number\}\}' --author openai"/);
     for (const graph of ["module-delivery.yaml", "foundation-delivery.yaml"]) {
@@ -108,7 +108,7 @@ describe("改写", () => {
     const cli = (...args) => spawnSync(process.execPath, [join(root, ".ai/bin/set-agents.mjs"), ...args], { cwd: root, encoding: "utf8" });
     let r = cli();
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /^开发 claude（Claude Code），审查和代决 codex（Codex）；四张图对得上。/);
+    assert.match(r.stdout, /^开发 claude（Claude Code），审查和代决 codex（Codex）；五张图对得上。/);
     r = cli("codex");
     assert.equal(r.status, 0, r.stderr);
     r = cli("--check");

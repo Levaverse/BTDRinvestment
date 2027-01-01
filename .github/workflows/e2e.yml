@@ -45,6 +45,8 @@ jobs:
           name: deployment-evidence
           path: deployment-evidence.json
           if-no-files-found: error
+          # A rerun of this job (the submit service reruns it when integration-schema turned green late) uploads the same name again.
+          overwrite: true
       - if: steps.deploy.outputs.integration == 'true'
         env:
           GH_TOKEN: ${{ github.token }}

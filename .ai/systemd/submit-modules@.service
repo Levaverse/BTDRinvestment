@@ -1,0 +1,23 @@
+# One instance per project: submit-modules@<project>.service (manual 3.5.3 "提交服务的设置"). Several projects on one server each
+# have their own instance, settings file and lock. The settings file names the project, its checkout and the batch; github.env holds
+# the development token (GH_TOKEN), never the machine account's merge token.
+[Unit]
+Description=Cezar batch submitter for %i
+Wants=cezar.service
+After=cezar.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=%h/cezar-state/%i/submit-modules.env
+EnvironmentFile=-%h/cezar-state/%i/github.env
+Environment=CEZAR_UNIT_PROJECT=%i
+ExecStart=/usr/bin/bash ${CEZAR_PROJECT_ROOT}/.ai/bin/submit-modules.sh ${CEZAR_BATCH}
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=15s
+UMask=0077
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target

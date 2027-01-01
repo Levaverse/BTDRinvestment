@@ -276,6 +276,22 @@ notify() {   # notify <事件名> <一行文字>
   fi
 }
 
+# 可信入口（云端版服务器，手册 D3 第 1 步"可信入口怎么装"）：判定允许、门禁路径正要合并时，装了入口、入口给这个仓库存了机器账号令牌，
+# 就把这个 PR 整个交给入口：它在自己的副本里停在 origin/main，照常重新判定一次再合并。机器账号在越过名单里（守卫为红的修订、进 main 的
+# 批准记录、极简档的板块、发布都要它），agent 的开发令牌做不了。审查、检查这些前置留在这边做完；已经在入口里（CEZAR_TRUST_INSIDE）、
+# 没装入口（本地版）不转，入口回答"没存令牌"（退出 3）就照旧自己合。
+trust_handoff() {
+  local entry=${CEZAR_TRUST_ENTRY:-/usr/local/bin/cezar-trust} user=${CEZAR_TRUST_USER:-cezar-trust} repo rc=0
+  [[ -z ${CEZAR_TRUST_INSIDE:-} && -f $entry ]] && command -v sudo >/dev/null 2>&1 || return 0
+  repo=$(timeout 20s gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null | tr -d '\r') || repo=''
+  [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || return 0
+  sudo -n -u "$user" "$entry" has "$repo" >/dev/null 2>&1 || rc=$?
+  if [[ $rc -eq 0 ]]; then exec sudo -n -u "$user" "$entry" merge "$repo" "$pr"; fi
+  if [[ $rc -ne 3 ]]; then
+    finish 1 refused trust-entry "可信入口 $entry 用不了（sudo 要密码，或入口坏了）：按手册 D3 第 1 步\"可信入口怎么装\"核对，再原样重跑。"
+  fi
+}
+
 # 取合并锁：退出 3 是别人拿着（5 lock-busy），其余失败都是看板读写故障（5 board-unavailable：看板故障只让合并等待，不算失败）。
 take_lock() {   # take_lock <目标分支> <头>
   local rc=0 token=''
@@ -413,7 +429,7 @@ approval_issue() {
     local url='' pushed=false name email
     name=$(git config user.name 2>/dev/null || printf merge-pr); email=$(git config user.email 2>/dev/null || printf 'merge-pr@localhost')
     if ( cd "$wt" &&
-         git switch -q -c "$branch" &&
+         git switch -q -C "$branch" &&
          node -e 'const fs = require("fs"); const f = ".github/release-approvals.json"; const data = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : { approvals: [] }; data.approvals.push(JSON.parse(fs.readFileSync(process.argv[1], "utf8"))); fs.writeFileSync(f, JSON.stringify(data, null, 2) + "\n")' "$rec" &&
          git add .github/release-approvals.json &&
          git -c "user.name=$name" -c "user.email=$email" commit -q -m "chore(release): 批准记录 PR #$pr" &&
@@ -500,6 +516,17 @@ land() {
     local_head=$(git rev-parse HEAD 2>/dev/null) || local_head=''
     if [[ $local_head != "$head" || $ci_head != "$head" ]]; then
       finish 3 sync head-changed '任务工作树里的提交或已审提交与判定的头不一致：先同步任务分支、重新等检查，再重跑。'
+    fi
+  fi
+  # 3a. 在可信入口里（CEZAR_TRUST_INSIDE）：改护栏文件的 PR 不经入口合并，交给你。钉在判定的目标与头上核对（入口开头那次按 PR 当时的文件
+  #   列表，拦不住之后又推上来的提交）：入口运行的就是 main 上的这些代码，main 上的它们只能由你改。进 main 的批准记录那一个文件除外。
+  if [[ -n ${CEZAR_TRUST_INSIDE:-} ]]; then
+    local changed guarded
+    changed=$(timeout 60s gh api "repos/{owner}/{repo}/compare/$target...$head" --jq 'if (.files | length) >= 300 then error("too many files") else .files[].filename end' 2>/dev/null) || {
+      release_lock; finish 6 maintainer guardrail-unverifiable '可信入口核对不了这个 PR 改了哪些文件（读不到，或超过 300 个）：交给你合并。'; }
+    guarded=$(grep -E '^(\.github/|\.ai/|\.claude/|\.codex/|\.gemini/)|^(AGENTS|CLAUDE|GEMINI)\.md$|^docs/(tier\.md|ops/authorizations\.md|review-scope\.md)$' <<< "$changed" || true)
+    if [[ -n $guarded && $guarded != .github/release-approvals.json ]]; then
+      release_lock; finish 6 maintainer guardrail-change '这个 PR 改了护栏文件（.ai/、.github/、AGENTS.md、档位、授权或审查范围）：可信入口不合，交给你合并。'
     fi
   fi
   # 4. 极简档目标 main：PR 分支要先合进 main 的最新头
@@ -755,6 +782,7 @@ evaluate() {
   # 13
   if [[ $decision == allow ]]; then
     review_gate_module
+    trust_handoff
     land gate
     return 0
   fi

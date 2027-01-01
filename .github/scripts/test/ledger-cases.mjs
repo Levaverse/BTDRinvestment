@@ -1,9 +1,9 @@
 // ledger.mjs（2.5）：redo、adopt、reopen、amend 的计划与执行。L-1 到 L-17。io 与 store 全部注入，记录每次读、写调用。
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { gatherFacts, main, parseArgs, planAdopt, planAmend, planRedo, planReopen, runPlan, statusReport } from "../../../.ai/bin/ledger.mjs";
@@ -420,6 +420,57 @@ describe("redo", () => {
   });
 });
 
+describe("redo --keep-branch（续做）", () => {
+  test("L-KB1 不关 PR、不删远端分支；远端头照旧归档，只让出本地分支；台账记续做（原 PR、原分支头），续做次数 1", async () => {
+    const w = world();
+    const plan = redo(w, { keepBranch: true });
+    assert.equal(plan.ok, true, plan.error);
+    assert.deepEqual(plan.closePrs, []);
+    assert.match(plan.steps[3].text, /留着不关/);
+    const result = await runPlan(plan, w.io, w.store);
+    assert.equal(result.ok, true, result.error);
+    assert.deepEqual(writeNames(w), ["createTag", "deleteLocalBranchAt"]);
+    const shop = entryOf(w.state.ledger, "shop");
+    assert.equal(shop.attempt, 2);
+    assert.equal(shop.status, "pending");
+    assert.deepEqual(shop.resumeOf, { pr: 5, head: A, branch: "module/shop" });
+    assert.equal(shop.resumes, 1);
+    assert.equal(w.state.heads["module/shop"], A, "远端分支还在");
+    assert.equal(w.state.prs[5], "OPEN", "PR 还开着");
+  });
+  test("L-KB2 拒绝：分支上没有本条目开着的 PR、远端没有分支、本地有没推送的提交、已经续做过 2 次", () => {
+    const w = world();
+    assert.match(redo(w, { keepBranch: true }, { branchPrs: [] }).error, /正好一个开着的、本条目的 PR/);
+    assert.match(redo(w, { keepBranch: true }, { remoteHead: null }).error, /远端没有分支/);
+    assert.match(redo(w, { keepBranch: true }, { localHead: B, localCovered: false }).error, /没推送的提交/);
+    assert.equal(redo(w, { keepBranch: true }, { localHead: B, localCovered: true }).ok, true, "本地头已在远端头里：可以");
+    entryOf(w.state.ledger, "shop").resumes = 2;
+    assert.match(redo(w, { keepBranch: true }).error, /已经续做过 2 次/);
+  });
+  test("L-KB3 普通 redo 清掉续做记录（resumeOf 是尝试字段）、续做次数重新算；续做过来的 PR（还没进尝试历史）也算本条目的", async () => {
+    const w = world({ prs: { 7: "OPEN" } });
+    Object.assign(entryOf(w.state.ledger, "shop"), { prNumber: null, resumeOf: { pr: 7, head: A, branch: "module/shop" }, resumes: 1 });
+    const plan = redo(w, {}, { branchPrs: [{ number: 7, state: "OPEN" }] });
+    assert.equal(plan.ok, true, plan.error);
+    assert.deepEqual(plan.closePrs, [7]);
+    const result = await runPlan(plan, w.io, w.store);
+    assert.equal(result.ok, true, result.error);
+    const shop = entryOf(w.state.ledger, "shop");
+    assert.equal(shop.resumeOf, undefined);
+    assert.equal(shop.resumes, undefined);
+  });
+  test("L-KB4 上一次的 redo 停在中途：重跑要用同一种（带不带 --keep-branch），否则拒绝", async () => {
+    const w = world({ fail: { deleteLocalBranchAt: 1 } });
+    const first = await runPlan(redo(w, { keepBranch: true }), w.io, w.store);
+    assert.equal(first.ok, false);
+    assert.equal(w.state.ledger.pendingOp.keepBranch, true);
+    assert.match(redo(w).error, /带 --keep-branch：原样重跑同一条命令/);
+    const again = await runPlan(redo(w, { keepBranch: true }), w.io, w.store);
+    assert.equal(again.ok, true, again.error);
+    assert.equal(w.state.prs[5], "OPEN");
+  });
+});
+
 describe("adopt", () => {
   const prView = (state, extra = {}) => ({ number: 7, state, baseRefName: "integration", headRefName: "module/shop", isCrossRepository: false, headRefOid: B, mergeCommit: state === "MERGED" ? { oid: C } : null, ...extra });
   const adopt = (ledger, facts, opts, ref = "shop") => planAdopt(ledger, ref, { now: NOW, ...facts }, { reason: "t", pr: 7, ...opts });
@@ -607,6 +658,15 @@ describe("命令行", () => {
     assert.deepEqual(fs.readFileSync(ledgerFile(dir)), before);
   });
 
+  test("status：驾驶舱拒收的原话进 note：认不到登录在等的、说不清已收下没有在对账的", () => {
+    const ledger = makeLedger();
+    Object.assign(entryOf(ledger, "shop"), { waitReason: "provider-login", submitError: "Cezar returned HTTP 409 while submitting: Claude Code credentials are unavailable" });
+    Object.assign(entryOf(ledger, "blog"), { status: "reconcile", reconcileReason: "Cannot identify one accepted run", submitError: "Cezar returned HTTP 502 while submitting: upstream", runId: null });
+    const report = statusReport(ledger, NOW);
+    assert.match(report.entries.find((entry) => entry.ref === "shop").note, /^驾驶舱认不到 AI 登录，暂停提交：.*credentials are unavailable.*3\.5\.1/);
+    assert.match(report.entries.find((entry) => entry.ref === "blog").note, /^待对账：blog .*Cannot identify one accepted run.*；提交时驾驶舱回：.*HTTP 502/);
+  });
+
   test("status：待核对与外部处理中带 note，字段固定；--json 与文本都能跑", async () => {
     const ledger = parkedLedger({ deliveryBase: "main" });
     Object.assign(entryOf(ledger, "shop"), { status: "reconcile", reconcileReason: "merge-evidence: checks-missing: guard", prNumber: 7 });
@@ -693,6 +753,54 @@ describe("命令行", () => {
     const log = fs.readFileSync(calls, "utf8");
     assert.match(log, /pr list/);
     assert.doesNotMatch(log, /POST|close|push|delete|edit|merge/);
+  });
+
+  // ledger.sh 自己读这个项目的设置文件 ~/cezar-state/<项目名>/submit-modules.env（手册 3.5.3"提交服务的设置"）：不用先 source，也不读全机共用的那份。
+  // 直接给出的变量优先；三个都凑不齐时退出 2，提示写进哪个文件。status 不拿锁，Windows 的 Git Bash 上也能跑。
+  const templateDir = join(import.meta.dirname, "..", "..", "..");
+  const bashPathOf = (path) => (process.platform === "win32" ? path.replace(/^([A-Za-z]):/, (_, d) => "/" + d.toLowerCase()).replace(/\\/g, "/") : path);
+  const hasBash = (() => {
+    try {
+      return /GNU bash/.test(execFileSync("bash", ["--version"], { encoding: "utf8" }));
+    } catch {
+      return false;
+    }
+  })();
+  test("ledger.sh：项目自己的设置文件补齐没给的变量，给了的优先；按 systemd 的写法读（引号、空格），不当 shell 跑；github.env 给 GH_TOKEN；共享的那份不读；文件写的是别的项目、或凑不齐时退出 2", { skip: hasBash ? false : "没有 bash" }, () => {
+    const dir = setup("settings");
+    // 假的项目副本：ledger.sh 从 $CEZAR_PROJECT_ROOT/.ai/bin/ledger.mjs 启动，这个替身只回报它拿到了什么
+    const fakeRoot = join(dir, "repo");
+    fs.mkdirSync(join(fakeRoot, ".ai", "bin"), { recursive: true });
+    fs.writeFileSync(join(fakeRoot, ".ai", "bin", "ledger.mjs"), "const e = process.env; console.log(JSON.stringify({ project: e.CEZAR_PROJECT_NAME, batch: e.CEZAR_BATCH, only: e.CEZAR_BATCH_ONLY, token: e.GH_TOKEN ?? null, args: process.argv.slice(2) }));\n");
+    const sh = join(templateDir, ".ai", "bin", "ledger.sh");
+    const state = join(dir, "home", "cezar-state", "p");
+    const env = { ...baseEnv(dir) };
+    delete env.CEZAR_PROJECT_ROOT;
+    delete env.CEZAR_BATCH;
+    delete env.GH_TOKEN;
+    fs.writeFileSync(join(dir, "home", "cezar-state", "submit-modules.env"), "CEZAR_PROJECT_NAME=other\nCEZAR_BATCH=zz\n");
+    const missing = spawnSync("bash", [sh, "status", "--json"], { env, encoding: "utf8" });
+    assert.equal(missing.status, 2);
+    assert.match(missing.stderr, /~\/cezar-state\/p\/submit-modules\.env/);
+    fs.writeFileSync(join(state, "submit-modules.env"),
+      "# 设置\nCEZAR_PROJECT_NAME=p\nCEZAR_PROJECT_ROOT=" + bashPathOf(fakeRoot) + "\r\nCEZAR_BATCH=nosuch\nCEZAR_BATCH_ONLY=\"a, b\"\nX=$(touch " + bashPathOf(join(dir, "ran")) + ")\n");
+    fs.writeFileSync(join(state, "github.env"), "GH_TOKEN=dev-token\n");
+    const run = (extra) => spawnSync("bash", [sh, "status", "--json"], { env: { ...env, ...extra }, encoding: "utf8" });
+    const given = run({ CEZAR_BATCH: "b" });
+    assert.equal(given.status, 0, given.stderr);
+    assert.deepEqual(JSON.parse(given.stdout), { project: "p", batch: "b", only: "a, b", token: "dev-token", args: ["status", "--json"] }, "给了的 CEZAR_BATCH 优先；带引号带空格的值整段取；令牌从 github.env 来");
+    assert.equal(fs.existsSync(join(dir, "ran")), false, "设置文件不当 shell 跑");
+    assert.equal(JSON.parse(run({ GH_TOKEN: "mine" }).stdout).token, "mine", "已经设了的令牌不换");
+    // 没给项目名时用副本目录名找设置文件；那份文件写的是别的项目（从别处抄来的）就停下，不去改别人的账本
+    const checkout = basename(fs.realpathSync(templateDir));
+    if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(checkout)) {
+      fs.mkdirSync(join(dir, "home", "cezar-state", checkout), { recursive: true });
+      fs.writeFileSync(join(dir, "home", "cezar-state", checkout, "submit-modules.env"), "CEZAR_PROJECT_NAME=other\nCEZAR_PROJECT_ROOT=" + bashPathOf(fakeRoot) + "\nCEZAR_BATCH=b\n");
+      const copied = spawnSync("bash", [sh, "status"], { env: { ...env, CEZAR_PROJECT_NAME: "" }, encoding: "utf8" });
+      assert.equal(copied.status, 2);
+      assert.match(copied.stderr, new RegExp("写的项目是 other，不是 " + checkout));
+      assert.equal(copied.stdout, "");
+    }
   });
 
   const hasFlock = (() => {
