@@ -34,5 +34,6 @@
 
 - 第 1 阶段（已完成）：任务、取数、核对、推算和额度；`facts.test.ts` 在 PGlite 上重放 9 条锁定场景，另有限频、跳过、重读、`trading-full-chain` 取数一步。
 - 第 2 阶段（已完成）：边界单测 `units.test.ts`、额度单测 `budget.test.ts`；验收开关。
+- 已通过：`typecheck`、`acceptance`、`build`、facts 全部单测，以及 `src/lib/debug`、`runner`、`testing`、`contracts`、`src/runner`、`e2e/support` 的单测；`lint` 和密钥扫描只跑了本板块的文件。
 - 下一步：工作流跑全量 `verify`；锁定 e2e 由 CI 在桌面、手机两个视口跑，本地没有跑。
 - 没有实跑：`budget.test.ts` 里两条连接的并发与对照（本机没有 PostgreSQL，已跳过）。
