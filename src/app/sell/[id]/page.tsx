@@ -8,6 +8,7 @@ import { easternMinute } from "@/features/console/time";
 import { CommandStatus } from "@/features/console/ui/command-list";
 import { amountText, plainNumber } from "@/features/console/ui/format";
 import { ApproveSellForm, NoCodeButton } from "@/features/console/ui/forms";
+import { isInFlight } from "@/features/console/tx-use";
 import { readAsOwner } from "@/features/console/web";
 import { pageGuard, requireOwner } from "@/lib/auth/session";
 import { Uuid } from "@/lib/contracts/common";
@@ -26,7 +27,8 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
   const p = view.proposal;
   if (!p) notFound();
   const latestSell = view.commands.find((c) => c.kind === "sell") ?? null;
-  const waiting = latestSell !== null && latestSell.verifyStatus === "pending";
+  // 还没处理完的确认（待核验，或已核验、等后台落实到建议上）：不再给确认按钮（审查 r3 按类别：指令待后台处理时如实说明）。过了有效期的不算。
+  const waiting = latestSell !== null && !view.sellLapsed && isInFlight(latestSell);
   const confirmed = p.status === "confirmed";
   const pendingOther = view.commands.find((c) => (c.kind === "later" || c.kind === "reject") && c.execStatus === "pending" && c.verifyStatus !== "failed") ?? null;
   const canAct = !view.invalid && !confirmed && !waiting && (p.status === "open" || p.status === "later");

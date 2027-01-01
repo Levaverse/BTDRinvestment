@@ -19,6 +19,21 @@ const keyOf = (chainId: number, tx: string): string => `${chainId}:${tx.toLowerC
 export const acceptsProof = (p: Pick<Payout, "status" | "mismatchReason" | "txHash">): boolean =>
   p.status === "pending" || (p.status === "mismatch" && p.mismatchReason !== null && p.mismatchReason !== "short" && p.txHash === null);
 
+const WAITING: ReadonlyArray<Payout["status"]> = ["pending", "frozen", "awaiting_chain"];
+export type PayoutSplit = { open: Payout[]; history: Payout[]; proofOpen: Set<string> };
+
+/**
+ * 付款单页从同一份付款单记录（payoutHistory 的全部版本）划分待付与历史（审查 r3 F1）：一张单只会落在一边。
+ * 待付：待付、冻结、等待链上核对，和凭证没核销、没被换版的"金额不符"（应付还在，可以更正凭证）；其余进历史。
+ * proofOpen：收不收付款凭证，与提交时的校验同一口径（submit.ts#payoutOpenFor：acceptsProof，且没被新版本取代）。
+ */
+export function splitPayouts(payouts: ReadonlyArray<Payout>): PayoutSplit {
+  const replaced = new Set(payouts.flatMap((p) => (p.previousId ? [p.previousId] : [])));
+  const proofOpen = new Set(payouts.filter((p) => acceptsProof(p) && !replaced.has(p.id)).map((p) => p.id));
+  const isOpen = (p: Payout) => WAITING.includes(p.status) || (p.status === "mismatch" && proofOpen.has(p.id));
+  return { open: payouts.filter(isOpen), history: payouts.filter((p) => !isOpen(p)), proofOpen };
+}
+
 /** 还没处理完的指令：待核验，或已核验、等后台执行。 */
 export const isInFlight = (c: Pick<Command, "verifyStatus" | "execStatus">): boolean => c.verifyStatus === "pending" || (c.verifyStatus === "verified" && c.execStatus === "pending");
 

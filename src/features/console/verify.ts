@@ -3,11 +3,18 @@ import { enqueue } from "@/lib/notify/outbox";
 import type { JobContext } from "@/lib/runner/types";
 import { CommandKind, markCommandExecuted } from "@/lib/contracts/command";
 import { needsCode } from "./kinds";
+import { SnapshotUnstable } from "./snapshot";
 import { payoutCommandStale } from "./submit";
 import { checkCode } from "./totp";
 
 // 指令核验（plan 4.6）。每条指令一个事务：占用这个周期（totp_uses 唯一约束）、更新连错次数、改指令状态、删掉存下的码。
-// 中断就整体回滚，重跑结果一样。同一范围的核验按范围取事务级咨询锁串行，两轮同时跑也只有一条能占到同一个周期。
+// 中断就整体回滚，重跑结果一样。
+//
+// 锁的次序（审查 r3 F3）：runner 里 console 的路径——核验（verifyOne）、清码（cleanupCodes）、执行（execute.ts#executeOne）——
+// 都先取同一个范围级事务锁（lockConsoleScope，pg_advisory_xact_lock，写法同 submit.ts 的限速锁）；同时碰指令和动态码的核验、清码再按固定次序锁行：
+//   ① 范围锁 → ② commands（多行时按 id 升序）→ ③ command_secrets → ④ totp_locks → ⑤ totp_uses。
+// 同一范围的这几条路径因此完全串行：两轮同时处理同一条过期记录时，后到的一方在①等前一方提交，再读到它提交后的状态（已过期、码已删），
+// 不会互等成死锁，也不会重复记过期或重复执行。原来清码先删码（锁码行）再改指令、核验先锁指令再删码，次序相反会死锁。
 export const JOB = "console.commands";
 export const MAX_FAILURES = 5;
 export const LOCK_MS = 60 * 60 * 1000;
@@ -16,7 +23,13 @@ export const CODE_TTL_MS = 2 * 60 * 60 * 1000;
 const CODE_CLEANED = "code-cleaned-up";
 const codeCutoff = (now: Date): string => new Date(now.getTime() - CODE_TTL_MS).toISOString();
 
-export type VerifyOutcome = "verified" | "failed" | "expired" | "locked" | "gone" | "no-secret";
+/** unstable：付款单复核的依据几次重读都没稳定下来（snapshot.ts），什么都不写，留到下一轮。 */
+export type VerifyOutcome = "verified" | "failed" | "expired" | "locked" | "gone" | "no-secret" | "unstable";
+
+/** ① 范围级事务锁：核验、清码、执行共用，事务结束自动释放。 */
+export async function lockConsoleScope(db: Queryable, scope: string): Promise<void> {
+  await db.query("select pg_advisory_xact_lock(hashtextextended('console-commands:' || $1, 0))", [scope]);
+}
 
 type CommandRow = { id: string; kind: string; target: string | null; payload: unknown; submitted_at: Date | string };
 type LockRow = { failures: number; locked_until: Date | string | null };
@@ -32,7 +45,8 @@ export async function pendingCommandIds(db: Queryable, scope: string): Promise<s
 /** 核验一条指令；在调用方给的事务里做，ctx.fault 在写完、提交前给中断点。 */
 export async function verifyOne(db: Queryable, ctx: Pick<JobContext, "scope" | "now" | "fault" | "totpSecret">, id: string): Promise<VerifyOutcome> {
   const scope = ctx.scope;
-  await db.query("select pg_advisory_xact_lock(hashtextextended('console-commands:' || $1, 0))", [scope]);
+  await lockConsoleScope(db, scope);
+  // ② 指令行。
   const cmd = (await db.query<CommandRow>("select id, kind, target, payload, submitted_at from commands where scope = $1 and id = $2 and verify_status = 'pending' for update", [scope, id])).rows[0];
   if (!cmd) return "gone";
   const kind = CommandKind.safeParse(cmd.kind);
@@ -41,6 +55,7 @@ export async function verifyOne(db: Queryable, ctx: Pick<JobContext, "scope" | "
   // 码的存放期限（plan 4.6"超过 2 小时的码删掉"，审查 r2 F2）：先判，再看别的。runner 停跑超过两小时后恢复，积压的指令要在这一条的事务里
   // 原子地删码、记过期、跳过执行，不能先核验放行、再由清理任务删码。期限与 cleanupCodes 同一口径（码的 created_at 早于 now − 2 小时）。
   // 没到期限的照旧按提交时刻验码（下面 checkCode 用 submitted_at），runner 晚一点处理不影响提交时正确的码。
+  // ③ 码行。
   const aged = await db.query("delete from command_secrets where scope = $1 and command_id = $2 and created_at < $3 returning id", [scope, id, codeCutoff(ctx.now)]);
   if (aged.rows.length > 0) {
     await db.query("update commands set verify_status = 'expired', verified_at = null, reason = $3 where scope = $1 and id = $2", [scope, id, CODE_CLEANED]);
@@ -50,8 +65,15 @@ export async function verifyOne(db: Queryable, ctx: Pick<JobContext, "scope" | "
   }
 
   // 付款单指令在核验时按这一刻的付款单再复核一次（审查 r1 F1，submit.ts#payoutCommandStale）：提交之后付款单变了（作废换版、状态改了）的，
-  // 不放行、不交给执行方；码不比、不占周期、不算连错，码照样删。
-  const stale = kind.success ? await payoutCommandStale(db, scope, kind.data, cmd.target, cmd.payload) : null;
+  // 付款凭证的交易编号提交之后已被别的付款单核销、或被先到的凭证占着的（审查 r3 F2），都不放行、不交给执行方；码不比、不占周期、不算连错，码照样删。
+  // 复核依据几次重读都没稳定下来：这时还什么都没写，原样留到下一轮。
+  let stale: string | null = null;
+  try {
+    stale = kind.success ? await payoutCommandStale(db, scope, { id, kind: kind.data, target: cmd.target, payload: cmd.payload, submittedAt: new Date(cmd.submitted_at) }) : null;
+  } catch (error) {
+    if (error instanceof SnapshotUnstable) return "unstable";
+    throw error;
+  }
   if (stale !== null) {
     await db.query("update commands set verify_status = 'failed', verified_at = null, reason = $3 where scope = $1 and id = $2", [scope, id, stale]);
     await markCommandExecuted(db, { scope, commandId: id, status: "skipped", reason: stale, at: ctx.now });
@@ -141,9 +163,17 @@ export async function verifyOne(db: Queryable, ctx: Pick<JobContext, "scope" | "
   return status;
 }
 
-/** 删掉超过 2 小时的码（plan 4.6）；对应的指令还没核验的，记"过期"，不会再被核验。 */
+/**
+ * 删掉超过 2 小时的码（plan 4.6）；对应的指令还没核验的，记"过期"，不会再被核验。
+ * 锁次序同 verifyOne（审查 r3 F3）：① 范围锁 → ② 对应的指令行（按 id 升序）→ ③ 删码 → 改指令状态。
+ */
 export async function cleanupCodes(db: Queryable, scope: string, now: Date): Promise<number> {
-  const old = await db.query<{ command_id: string }>("delete from command_secrets where scope = $1 and created_at < $2 returning command_id", [scope, codeCutoff(now)]);
+  const cutoff = codeCutoff(now);
+  await lockConsoleScope(db, scope);
+  const agedIds = (await db.query<{ command_id: string }>("select command_id from command_secrets where scope = $1 and created_at < $2 order by command_id", [scope, cutoff])).rows.map((r) => r.command_id);
+  if (agedIds.length === 0) return 0;
+  await db.query("select id from commands where scope = $1 and id = any($2::uuid[]) order by id for update", [scope, agedIds]);
+  const old = await db.query<{ command_id: string }>("delete from command_secrets where scope = $1 and command_id = any($2::uuid[]) and created_at < $3 returning command_id", [scope, agedIds, cutoff]);
   const ids = old.rows.map((r) => r.command_id);
   if (ids.length > 0) {
     const expired = await db.query<{ id: string }>(

@@ -14,7 +14,7 @@ const commandsJob: JobDefinition = {
   async run(ctx): Promise<JobResult> {
     const ids = await ctx.db((db) => pendingCommandIds(db, ctx.scope), { readOnly: true });
     ctx.fault(`${COMMANDS_JOB}.after-claim`);
-    const counts: Record<VerifyOutcome, number> = { verified: 0, failed: 0, expired: 0, locked: 0, gone: 0, "no-secret": 0 };
+    const counts: Record<VerifyOutcome, number> = { verified: 0, failed: 0, expired: 0, locked: 0, gone: 0, "no-secret": 0, unstable: 0 };
     for (const id of ids) counts[await ctx.db((db) => verifyOne(db, ctx, id))] += 1;
     const executed = { done: 0, confirmed: 0, failed: 0, skipped: 0 };
     const commands = await ctx.db((db) => consoleCommands(db, ctx.scope, ctx.now), { readOnly: true });

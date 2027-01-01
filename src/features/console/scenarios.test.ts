@@ -6,7 +6,7 @@ import { pauseSnapshot } from "./pause-snapshot";
 import { readControls, readFollowers, readPayouts, readSellPage, readStatus } from "./read";
 import { insertCommand, type SubmitInput } from "./submit";
 import { amountText } from "./ui/format";
-import { txUse } from "./tx-use";
+import { splitPayouts, txUse } from "./tx-use";
 
 // 锁定场景（e2e/fixtures/scenarios/console-*.json）经调试入口同一个请求路径在 PGlite 上预置，网页一侧读出来、写指令，
 // 再由场景步骤跑 console.commands；按 e2e/acceptance/console.spec.ts 的断言核对（浏览器验收由 CI 跑）。
@@ -97,11 +97,12 @@ describe("console 锁定场景（PGlite）", () => {
     const run = await newRun("payouts");
     await run.scenario("console-payouts");
     const data = await run.web(readPayouts);
-    expect(data.open.filter((p) => p.status === "pending").map((p) => amountText(p.amount))).toContain("619.00");
-    expect(data.open.filter((p) => p.status === "frozen").map((p) => amountText(p.amount))).toEqual(["120.00"]);
+    const { open, history } = splitPayouts(data.payouts);
+    expect(open.filter((p) => p.status === "pending").map((p) => amountText(p.amount))).toContain("619.00");
+    expect(open.filter((p) => p.status === "frozen").map((p) => amountText(p.amount))).toEqual(["120.00"]);
     expect(txUse(8453, "0x" + "c1".repeat(32), data.occupied)).toBe("used");
     expect(txUse(8453, "0x" + "d9".repeat(32), data.occupied)).toBe("free");
-    const over = data.history.find((p) => p.status === "overpaid")!;
+    const over = history.find((p) => p.status === "overpaid")!;
     const id = await run.submit({ kind: "settle-manually", target: over.id, payload: { payoutId: over.id, reason: "合成原因 含空格" }, code: totp.generate() });
     expect((await run.web(readPayouts)).inFlight.map((c) => c.id)).toEqual([id]);
     await run.scenario("console-payouts", { attempt: 2 });

@@ -8,9 +8,9 @@ import { openProposal } from "@/lib/contracts/sell-proposal";
 import { payoutHistory, type Payout } from "@/lib/contracts/payout";
 import { webSubmittedAt } from "@/lib/contracts/web-clock";
 import type { Queryable } from "@/lib/db/types";
-import { readSystemState } from "@/lib/state/system-state";
 import { needsCode, type Kind } from "./kinds";
-import { latestPauseAt, pauseSnapshot } from "./pause-snapshot";
+import { latestPauseAt, pauseSnapshot, readPauseSnapshot } from "./pause-snapshot";
+import { consistentRead, SnapshotUnstable, type Watch } from "./snapshot";
 import { nextSessionEnd } from "./time";
 import { amountText } from "./ui/format";
 import { acceptsProof, occupiedTx, txUse } from "./tx-use";
@@ -76,14 +76,48 @@ export function payoutOpenFor(payouts: ReadonlyArray<Payout>, kind: PayoutKind, 
   return { ok: true, payout };
 }
 
-/** runner 核验时的复核：付款单指令按这一刻的付款单再查一次；不是付款单指令返回 null。 */
-export async function payoutCommandStale(db: Queryable, scope: string, kind: string, target: string | null, payload: unknown): Promise<string | null> {
+const REVOKE_WATCH: ReadonlyArray<Watch> = [{ table: "followers" }, { table: "follow_claims" }, { table: "follow_deposits" }];
+
+/** 付款凭证查重依据的两样（付款历史、在途的付款凭证指令）核对成同一份（审查 r3 F2）。 */
+const PROOF_WATCH: ReadonlyArray<Watch> = [{ table: "payouts" }, { table: "commands", kinds: ["payout-proof"] }];
+
+async function proofBasis(db: Queryable, scope: string): Promise<{ payouts: Payout[]; inFlight: Command[] }> {
+  return consistentRead(db, scope, PROOF_WATCH, async () => ({ payouts: await payoutHistory(db, scope), inFlight: await inFlightCommands(db, scope, ["payout-proof"]) }));
+}
+
+/** 这条指令之前占着编号的在途凭证：已核验、等执行的，和比它先提交、还在待核验的（同时待核验时先提交的先放行）。 */
+function aheadOf(self: { id: string; submittedAt: Date }) {
+  const at = self.submittedAt.getTime();
+  return (c: Command): boolean => {
+    if (c.id === self.id) return false;
+    if (c.verifyStatus === "verified") return true;
+    const t = new Date(c.submittedAt).getTime();
+    return t < at || (t === at && c.id < self.id);
+  };
+}
+
+/**
+ * runner 核验时的复核（审查 r1 F1、r3 F2）：付款单指令按这一刻的付款单再查一次；付款凭证还要按这一刻再查一次交易编号，
+ * 提交之后被别的付款单核销了（付款历史里已占用）、或被另一条先到的凭证占着，都不放行。付款历史与在途凭证核对成同一份。
+ * 不是付款单指令返回 null；两次重读都不稳定时抛 SnapshotUnstable（调用方留待下一轮）。
+ */
+export async function payoutCommandStale(db: Queryable, scope: string, self: { id: string; kind: string; target: string | null; payload: unknown; submittedAt: Date }): Promise<string | null> {
+  const { kind } = self;
   if (!isPayoutKind(kind)) return null;
-  const p = objectOf(payload);
-  const id = target ?? str(p.payoutId);
+  const p = objectOf(self.payload);
+  const id = self.target ?? str(p.payoutId);
   if (!id) return "payout-required";
-  const check = payoutOpenFor(await payoutHistory(db, scope), kind, id, str(p.payoutVersion));
-  return check.ok ? null : check.reason;
+  if (kind !== "payout-proof") {
+    const check = payoutOpenFor(await payoutHistory(db, scope), kind, id, str(p.payoutVersion));
+    return check.ok ? null : check.reason;
+  }
+  const { payouts, inFlight } = await proofBasis(db, scope);
+  const check = payoutOpenFor(payouts, kind, id, str(p.payoutVersion));
+  if (!check.ok) return check.reason;
+  const tx = str(p.txHash);
+  if (!tx || !TxHash.safeParse(tx).success) return "tx-required";
+  const use = txUse(check.payout.chainId, tx, occupiedTx(payouts, inFlight.filter(aheadOf(self))));
+  return use === "free" ? null : use === "used" ? "tx-already-used" : "tx-in-flight";
 }
 
 /** 这一分钟里提交的指令是不是已经到上限；按范围取事务级咨询锁，同时来的请求不会一起越过上限。 */
@@ -173,9 +207,12 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
     }
     case "resume": {
       // 只恢复发起人看过的那些原因和红线：页面带来的指纹要和这一刻的状态一致，变了就拒绝、请他重新看过（plan 1.5、4.6）。
-      // 指纹写进指令，后台执行前再比一次（execute.ts）；pauseSeenAt 照 W-10 写最新一条原因的时刻。
-      const now = await readSystemState(db, scope);
-      if (!now.found) return reject("no-state-row", 409);
+      // 指纹写进指令，后台执行时由 W-03 transition 再比一次（地基修订 5）；pauseSeenAt 照 W-10 写最新一条原因的时刻。
+      // 系统状态与"有没有未处理的暂停指令"同一条语句读（readPauseSnapshot，审查 r3）：暂停指令已生效、后台还没落账时不收恢复，
+      // 落账后原因会变，按旧原因提交的恢复本来也会被 W-03 transition 拒掉；页面此时也不给恢复表单。
+      const now = await readPauseSnapshot(db, scope);
+      if (now.state === null) return reject("no-state-row", 409);
+      if (now.pendingPause) return reject("pause-pending", 409);
       const snapshot = pauseSnapshot(now.state);
       if (str(payload.pauseSnapshot) !== snapshot) return reject("pause-changed", 409);
       const seenAt = latestPauseAt(now.state);
@@ -190,7 +227,8 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       const id = target ?? str(payload.followerId);
       if (!id || !Uuid.safeParse(id).success) return reject("follower-required");
       // plan 2.9"还没登记跟投的人，发起人可以撤销批准"：有过任何一条登记、充值或已计入本金的拒绝（W-31 revocationCheck，W-36 补充 409）。
-      const check = await revocationCheck(db, scope, id);
+      // W-31 revocationCheck 先读名单、再读登记与充值两条语句：核对成同一份（审查 r3），不会按半新半旧的数据放行。执行方 follow 执行前仍要复核。
+      const check = await consistentRead(db, scope, REVOKE_WATCH, () => revocationCheck(db, scope, id));
       if (!check.revocable) return reject(check.reason === "not-approved" ? "follower-not-approved" : "follower-has-claims", 409);
       const privy = str(payload.privyUserId);
       return done(id, privy && PrivyUserId.safeParse(privy).success ? { followerId: id, privyUserId: privy } : { followerId: id });
@@ -224,10 +262,12 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       // 已经出现在付款历史里的交易编号直接拒绝（plan 4.6 console:payout-mark）；页面先拦，这里再拦一次。还在核对的另给原因。
       // 按付款单的链编号查重，所以这张付款单必须存在。
       // 只收待付的，和凭证没核销、没换版的"金额不符"（更正凭证）；冻结的、等待链上核对的、已付的、少付的都不收，见 PAYOUT_OPEN_FOR。
-      const payouts = await payoutHistory(db, scope);
+      // 付款历史与在途凭证核对成同一份（审查 r3 F2）：核销恰好在两次查询之间提交时整组重读，不会两边都看漏。
+      // 提交之后到核验之间再被核销的，由 runner 核验时的 payoutCommandStale 复核。
+      const { payouts, inFlight } = await proofBasis(db, scope);
       const check = payoutOpenFor(payouts, kind, id);
       if (!check.ok) return reject(check.reason, 409);
-      const use = txUse(check.payout.chainId, tx, occupiedTx(payouts, await inFlightCommands(db, scope, ["payout-proof"])));
+      const use = txUse(check.payout.chainId, tx, occupiedTx(payouts, inFlight));
       if (use !== "free") return reject(use === "used" ? "tx-already-used" : "tx-in-flight", 409);
       return done(id, { payoutId: id, payoutVersion: String(check.payout.version), txHash: tx });
     }
@@ -263,7 +303,14 @@ export async function insertCommand(db: Queryable, scope: string, input: SubmitI
   const at = (await db.query<{ t: Date | string }>("select coalesce($1::timestamptz, now()) as t", [stepClock])).rows[0]?.t;
   const submittedAt = new Date(at ?? Date.now());
   if (input.kind !== "pause" && (await rateLimited(db, scope, submittedAt))) return reject("too-many-requests", 429);
-  const prepared = await prepareCommand(db, scope, input, submittedAt);
+  let prepared: Prepared | Rejection;
+  try {
+    prepared = await prepareCommand(db, scope, input, submittedAt);
+  } catch (error) {
+    // 校验依据几次重读都没稳定下来（snapshot.ts）：不写，请稍后再试。
+    if (error instanceof SnapshotUnstable) return reject("snapshot-unstable", 409);
+    throw error;
+  }
   if ("ok" in prepared) return prepared;
   const row = (
     await db.query<{ id: string }>(

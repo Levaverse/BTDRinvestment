@@ -26,6 +26,8 @@ const REJECTION_TEXT: Record<string, string> = {
   "floor-changed": "报价变了，价格下限已更新，请看过新的价格下限再确认。",
   "pause-changed": "暂停原因或红线有变化，页面已刷新，请看过最新的内容再恢复。",
   "no-state-row": "系统状态读不出，不能恢复。",
+  "pause-pending": "有一条暂停指令还在等后台处理，处理完再恢复。",
+  "snapshot-unstable": "数据正在更新，没有提交，请稍后再试。",
   "tx-in-flight": "这个交易编号已经提交过，正在等待核对，请等结果。",
   "too-many-requests": "提交太频繁，请过一分钟再试。",
   "exceeds-position": text("manualSell.tooMany"),

@@ -30,6 +30,7 @@
 - 决定：每条指令核验时先取 `pg_advisory_xact_lock`（键为 `console-commands:<范围>`），再 `for update` 锁住这条还在待核验的指令。中断点有两个：`console.commands.after-claim` 和 `console.commands.after-verify-writes`。
 - 理由：中断时整条回滚，重跑结果一样；两轮同时跑时，同一个周期只有一条能占到（还有 `totp_uses` 的唯一约束兜底）。
 - 撤回：去掉咨询锁，只靠唯一约束。
+- r3 补充（C19 F3）：这把锁由核验、清码、执行三条路径共用（`verify.ts#lockConsoleScope`）；核验、清码拿到之后一律先锁指令行、再碰动态码。
 
 ## C5 没配动态码密钥
 - 决定：要动态码的指令留在待核验，码不删，任务记 `failed`（原因 `totp-secret-missing`）。
@@ -174,10 +175,62 @@
 - F4–F7 记为建议，这轮不做（F4 证据由 CI 产生；F5 要等共用单选组件；F6 各页加载与可重试错误态另排；F7 首页"处理已超期"改读名称表另排）。
 - 撤回：按表中位置逐项改回；`review-r2.test.ts`、`payouts-page.test.ts` 随之删掉。
 
+## C19 PR #70 审查 r3 的修法（F1–F4 必修，F9 建议；按类别把全部读写过一遍）
+回执：`local/review/console/r3/result.md`（被审提交 `367ba36`）。三轮审查反复找出两类问题：一次页面或一次提交里分几次查询，两次查询之间被 runner 改了；不同路径加锁次序不一致。这一轮按类别把 console 的每个页面读取、每个提交入口、runner 的每条路径都过了一遍，结论见下面三张表。回归用例是 `review-r3.test.ts`（16 条）和 `controls-page.test.ts`（4 条）。先把修法临时关掉（`consistentRead` 只读一次、清码不取范围锁）跑一遍，有 7 条失败（F1 两条、F2 三条、F3 一条、F4 一条）；恢复修法后全部通过。
+
+### 怎么做到"同一快照"
+- 地基的事务是 read committed：`src/lib/db/core.ts#runTransaction` 用 `begin` 或 `begin read only` 开头，接着先跑绑定身份（`select set_config`），槽位模式下还先跑 `bindSlot` 的查询。事务里每条语句各取一个快照，`set transaction isolation level repeatable read` 只能放在第一条查询之前，console 插不进去。所以"放进同一个只读事务"本身并不等于同一快照。
+- 地基已有的写法是把两样放进同一条语句（W-22 `effectivePause`、首页 `readPauseSnapshot`）。但付款单、建议、登记都要经地基的读取函数（W-29 `payoutHistory`、W-11 `openProposal`、W-31 `openClaims` 等），合成一条语句就得在 console 里重抄它们的映射和判断。
+- 所以用 `snapshot.ts#consistentRead`：一组读取的前后各跑一条语句，算"这几张表里本范围各行的版本指纹"（`id`、`xmin`、`ctid`；每次 insert、update 都写出新的行版本，delete 让行消失）。前后一致，就说明中间没有任何提交改过这几张表的本范围行，中间每条语句读到的是同一份数据，等同于同一快照；不一致就整组重读。5 次都不稳定就抛 `SnapshotUnstable`：页面报错；提交返回 409 `snapshot-unstable`，什么都不写；核验记 `unstable`，这一条什么都不写，留到下一轮。只加 `select`，不加锁、不写；行级权限照常生效。`commands` 只看这一页相关的几种指令，别的指令在后台执行时不会让这一页白白重读。
+- 小决定（可撤回）：重读上限 5 次（`SNAPSHOT_ATTEMPTS`）；指纹只覆盖下表列出的表。地基提供只读 repeatable read 事务后（见"需要地基变更"），把 `consistentRead` 换成那个选项即可，调用处不用改。
+
+### 页面读取
+| 入口 | 一起核对的表 | 结论与修法 |
+|---|---|---|
+| 首页 `/`（`readStatus`） | 系统状态与未处理的暂停指令（同一条语句） | 不改（r1 F3 已是同一条语句）。决策、持仓、收盘价、任务异常、通知各块来源独立，互不派生，各自一条语句（持仓 `readPositions` 只有在出现赎回卖出时才多读一条分配） |
+| 暂停恢复页 `/controls`（`readControls`，**F4**） | `system_state`，`commands`（pause、resume） | 改用首页同一个 `readPauseSnapshot`。显示实际生效的级别（缺状态行按全停，同 W-22）；暂停指令已生效、后台还没落账时写明"暂停指令已提交……后台还没处理完"，不再同时显示"正常"和"暂停已生效"。这时不给恢复表单，因为落账后原因会变，按旧原因提交的恢复本来也会被 W-03 拒掉。恢复已提交、还没处理完时也不给表单 |
+| 付款单页 `/payouts`（`readPayouts`，**F1**） | `payouts`，`commands`（三种付款单指令） | 付款单只读一次（`payoutHistory`，全部版本），不再另读 `openPayouts`。待付与历史由 `tx-use.ts#splitPayouts` 从这同一份记录划分，一张单只落在一边；在途指令、已占用编号、提交过的指令都在同一份里 |
+| 跟投人页 `/followers`（`readFollowers`） | `followers`、`follow_claims`、`follow_deposits`，`commands`（五种跟投管理指令） | 同一份读出名单、本金与能否撤销、登记与候选、提交过的指令。这页不按在途指令收起表单（锁定用例的流程依赖提交后的表单状态；重复提交在执行时由 `follow` 复核拒绝），记为可选改进 |
+| 卖出页 `/sell`（`readSellPage`） | `sell_proposals`，`commands`（sell、later、reject、manual-sell） | 待回答的建议与提交过的主动卖出在同一份里。持仓、确认报价来源独立，提交时服务端按这一刻复核 |
+| 卖出确认页 `/sell/<编号>`（`readProposal`） | 同上 | 建议、这条建议上的指令、担保它的指令在同一份里。另修同类问题：确认已核验、还没落实到建议上时（`isInFlight`），原来仍给"同意卖出"，现在和待核验一样不给；过了有效期的确认照旧可以重新确认 |
+
+### 提交入口（`POST /api/commands` → `insertCommand`，一个网页写事务，除暂停外先取 `console-submit:<范围>` 咨询锁，同时来的提交串行）
+| 指令 | 校验依据 | 结论与修法 |
+|---|---|---|
+| `payout-proof`（**F2**） | 付款历史与在途凭证 | 两样经 `proofBasis` 核对成同一份，核销恰好在两次查询之间提交时整组重读（用例：A 的核销插在中间时 B 被拒 409 `tx-already-used`，不写）。提交到核验之间被核销的，由 runner 核验时再查一次（见下表） |
+| `payout-readdress`、`settle-manually` | 付款历史（一条语句） | 不改；核验时照旧按 `PAYOUT_OPEN_FOR` 复核 |
+| `resume` | 系统状态与未处理的暂停指令 | 原来只读系统状态；改为 `readPauseSnapshot`（同一条语句），有暂停指令待处理时 409 `pause-pending`，什么都不写；W-03 `transition` 执行前仍按快照核对 |
+| `revoke-follower` | W-31 `revocationCheck`（先读名单、再读登记与充值，两条语句） | 包进 `consistentRead`（`followers`、`follow_claims`、`follow_deposits`）；`follow` 执行前仍要复核 |
+| `sell`、`later`、`reject` | `openProposal`（一条语句）；`sell` 另读确认报价 | 不改：报价与建议来源独立；`answerProposal` 执行时锁住建议再核对 |
+| `manual-sell` | 持仓、确认报价 | 不改：来源独立；`createProposal` 执行时再核对持仓 |
+| `assign-transfer` | `claimCandidates`（一条语句） | 不改；`follow` 执行时复核 |
+| `pause`、`end-follow`、`approve-follower`、`moved-in` | 不查库（格式与编号一致性） | 不改 |
+
+### runner 路径与锁次序（**F3**）
+- 固定次序：三条路径都先取 ① 范围级事务锁 `console-commands:<范围>`（`lockConsoleScope`，`pg_advisory_xact_lock`，写法同限速锁）。同时碰指令和动态码的核验、清码再按 ② `commands`（多行时按 `id` 升序）→ ③ `command_secrets` → ④ `totp_locks` → ⑤ `totp_uses` 锁行。执行不碰动态码，① 之后只读复核、不另加行锁，建议、系统状态与指令的行锁沿用地基 W-11、W-03 的次序（先锁对象，回写时 `markCommandExecuted` 再锁指令），不另起一种次序。
+
+| 路径 | 修法 |
+|---|---|
+| 核验 `verifyOne` | 原来就先取范围锁、再锁指令、再删码；锁改为共用函数。付款凭证复核加查已核销编号：提交之后这个编号被别的付款单核销了记 `tx-already-used`；被先到的凭证占着（已核验待执行的，或比它先提交、还在待核验的）记 `tx-in-flight`。两种都记核验 `failed`、执行 `skipped`，删码，不占周期。复核依据不稳定时记 `unstable`，什么都不写 |
+| 清码 `cleanupCodes` | 原来先删码（锁码行）再改指令，和核验次序相反，并发处理同一条过期记录会死锁。现在先取同一把范围锁，按过期码列出编号（只读），按 `id` 升序锁住这些指令，再删码、改状态 |
+| 执行 `executeOne` | 先取同一把范围锁，再按这一刻复核指令：已不是"已核验、待执行"的，记跳过（`already-handled`），什么都不做（原来要做完再靠回写时的 `AlreadyHandled` 撤回）。不加行锁的理由：已确认、等 `trading` 卖出的卖出指令每轮都会列出来，加锁会和 `trading` 在这行上互等；范围锁已让 console 自己的几轮串行 |
+| 列出待核验、待执行 | 只在只读事务里列编号和内容，每一条进各自的事务后在锁下重读，不拿列表时的状态做决定 |
+
+- 并发回归：PGlite 只有一个会话，测不出两条连接互等。所以本机用例证明三件事：三条路径的第一条语句都是同一把范围锁；会锁或删码的语句都在锁指令行之后；同一条过期记录不论先清码后核验、先核验后清码，还是再跑一轮，都只记一次过期，之后读到"已处理"，不重复改、不占周期。真正的双连接用例要在 `ci.yml` 设了 `TEST_POSTGRES_URL` 的那一步里点名（守卫 r13-F2），`.github/` 不在本板块可写范围，本机也没有可连的 PostgreSQL 服务端（只有客户端工具），所以登记在"需要地基变更"，不绕过守卫。
+- 同时跑两轮：锁定用例 `console:totp-replay` 让两轮同时跑。范围锁之下，后到的一轮在 ① 等前一轮提交，再读到提交后的状态。
+
+### 其他
+- 新原因代码（可撤回）：提交 409 `pause-pending`、`snapshot-unstable`（页面有对应提示）；核验结果 `unstable`（任务明细计数）；执行跳过 `already-handled`。
+- 跨板块交接（给 `follow`，不是地基变更）：执行付款凭证前，除 C18 的版本、未换版、状态三项外，还要按这一刻确认这个交易编号没被别的付款单核销（唯一索引 `payouts_tx_applied_once` 是最后一道，撞上时按失败记录，不要整轮报错）。执行撤销批准前用 `revocationCheck(..., { forUpdate: true })` 再查一次。
+- F5–F8 按本轮要求不做（F5 证据由 CI 产生；F6 要等共用单选组件；F7 各页加载与可重试错误态另排；F8 首页"处理已超期"改读名称表另排）。F9：本文件"人工单""卡点核对"两节改为已结，"PR #70 描述"按当前状态更新。
+- 撤回：删掉 `snapshot.ts`，`read.ts`、`submit.ts` 改回各自直接读；`verify.ts`、`execute.ts` 去掉 `lockConsoleScope` 与执行前复核；`controls/page.tsx`、`sell/[id]/page.tsx` 改回；`review-r3.test.ts`、`controls-page.test.ts` 随之删掉。
+
 ## 需要地基变更
 - ~~`console:status` 的定位勘误~~：已由 #74 合入，卡点解除（C15）。
 - ~~W-03 恢复时核对暂停快照~~：已由地基修订 5（#69）合入，本板块的重复核对已删（C17 F7）。
 - 建议（PR #68 审查 F8，P3）：在 `src/components/ui/` 加单选组件，加好后替换 `AssignTransferForm` 里的原生单选框，保留单选角色和可访问名称。
+- 建议（r3，C19）：`runTransaction`／`withViewer` 加一个只读 repeatable read 选项（`begin isolation level repeatable read read only`，隔离级别写在 `begin` 里，绑定身份、槽位的查询照旧在后）。有了它，页面读取直接用同一快照，`snapshot.ts#consistentRead` 可以换掉。不阻塞本板块。
+- 需要（r3，C19 F3）：在 `ci.yml` 设了 `TEST_POSTGRES_URL` 的那一步点名一个 console 的双连接用例文件（例如 `src/features/console/lock-concurrency.test.ts`），让"两路并发处理同一条过期记录不死锁、不重复执行"在 PostgreSQL 上实跑。守卫 r13-F2 要求每个只在 PostgreSQL 上跑的文件都被点名，所以这个文件要等 `ci.yml` 改好后再由本板块加。本轮以 PGlite 上的锁次序与幂等用例代替，不阻塞本板块。
 
 ## 进度
 - 第 1 阶段（完成）：从归档标签 `archive/f1b1/console/attempt-2`（`6a1ef68`）取回第 2 次尝试的成果。
@@ -187,8 +240,9 @@
 - 第 4 阶段（完成）：只写卡点和人工单，没改代码。
 - 第 5 阶段（完成）：勘误 #74、地基修订 5（#69）合入后同步（`263d327`）；CI 运行 53031277319 上 19 条在桌面、手机都通过；独立审查 r1 给出 F1–F3 必修。
 - 第 6 阶段（完成）：按 C17 修 r1 的 F1–F3、F7，补 PGlite 回归（`7034f0c`）；CI 上 19 条在两个视口都通过，独立审查 r2 给出 F1–F3 必修。
-- 第 7 阶段（本次）：按 C18 修 r2 的 F1–F3、F8，补 PGlite 回归；全量 `install --frozen-lockfile` 与 `verify` 通过后提交，等 CI 重跑与复审。
-- 卡点：无。`console:status` 的勘误 #74 已合入、已同步，不再是卡点（C15）。
+- 第 7 阶段（完成）：按 C18 修 r2 的 F1–F3、F8，补 PGlite 回归（`367ba36`）；独立审查 r3 给出 F1–F4 必修。
+- 第 8 阶段（本次，返修最后一轮）：按 C19 按类别修 r3 的 F1–F4 和同类问题，做 F9；全量 `install --frozen-lockfile` 与 `verify` 通过后提交，等 CI 重跑与复审。
+- 卡点：无。`console:status` 的勘误 #74 已合入、已同步，不再是卡点（C15）。"需要地基变更"里 r3 的两项都不阻塞本板块。
 
 ### 卡点核对（PR #70，被测提交 `241921b`；已解除：#74 合入后，`263d327` 上 19 条在两个视口都通过）
 - 停在哪：`e2e` 为红，只差 `console:status` 一条（桌面、手机各一次，重试后仍失败）；`verify`、`guard`、`release-preview`、Vercel 都是绿。这次尝试还没做独立审查。
@@ -198,21 +252,14 @@
 - 勘误 PR 自己的 CI 证明不了补丁有效：`integration` 上 console 的交付开关还是 `false`，这 19 条会跳过。要等 console 同步后重跑才算数；C15 的本机核对也不是完整运行，这条用例后面的断言仍可能暴露别的问题。
 - 与地基修订 5（PR #69）互不依赖：两者改的文件不重叠，谁先合都行。
 
-## 人工单（已结：勘误 #74 已合入，console 已同步续做）
-
-- 类别：B（锁定测试勘误 `locked-test-erratum`；高保障档要你点合并。不涉及花钱、真实资金、生产、新账号，也不改你在问卷或计划里的答案）
-- 待决定事项：要不要现在另开一个只改一行的小 PR，修正首页验收用例的找法。页面已经正确显示"停买"，但用例要求在这一块里面再找一个整页容器，任何正常页面都通不过；这一行在锁定文件里，console 自己不能改
-- 推荐：★ 现在开这个勘误 PR，只用 C15 的一行补丁，断言一条不动；由另一模型家族按更严清单审查通过后你点合并，再让 console 续做。其他选项：① 把勘误和 console 一起推迟到下一批（代价是 `follow`、`trading` 跟着等）。不推荐改页面去迁就用例，那要写出无效的页面结构
-- 证据：运行 53027338823（提交 `241921b`）：console 19 条里 18 条在桌面、手机都通过，只有 `console:status` 失败；`e2e/acceptance/console.spec.ts:21` 和 `:72`；`docs/wiring.md`"状态页的块"；计划 4.6 与第 14 节名称表；本文件 C15（补丁与本机核对）、C16、"卡点核对"
-- 最迟决定时间：没有查到外部截止时间。建议在本批停止派发（2027-01-01 01:09 UTC）之前；过了仍能续做，只是续做命令要加 `--extend-hours <1-12>`
-- 暂缓时继续项：不依赖 console 的 `facts`、`rules` 可以照计划开发（`rules` 合入前仍要先合地基修订 5）；`follow`、`trading` 依赖 console，等待，不跳过；PR #70 保持草稿，不合并
-- 恢复条件：勘误 PR（分支 `fix/foundation-<序号>`，目标 `integration`，正文带"## 勘误证据"六项）经严格审查后由你合入；你在 PR #70 上用 `node .ai/bin/approvals.mjs decide` 留下决定（没有这一步 `redo` 会拒绝）；然后停提交服务，运行 `bash .ai/bin/ledger.sh redo console --reason "<原因>"`，再启动服务。`redo` 会关掉 PR #70、删掉同名分支并打归档标签，新一次尝试从归档标签取回本次成果，带上勘误重跑 CI；19 条在桌面、手机都实际通过，并过独立审查，才能合并
-- 撤销办法：勘误合入前关掉那个 PR 即可；合入后另开 PR 用 `git revert` 撤回，撤回后 console 回到等待状态。console 的改动合进 `integration` 之前都不生效；本次成果留在 `module/console`，`redo` 之后在归档标签里
+## 人工单（已结，不再待决定）
+- 原来的事项：要不要另开勘误 PR，修正 `console:status` 的定位写法（C15、C16）。
+- 结果：勘误 #74 已合入 `integration`（`7f4bda2`），本分支已同步（`263d327`），19 条锁定用例在桌面、手机都通过。没有待维护者决定的事项。原文的证据、恢复条件、撤销办法见 git 历史（`367ba36` 及之前本文件的这一节）。
 
 ## PR #70 描述（交接用；推送时照这一节更新 PR 正文）
 
-- 完成内容：console 板块的状态页、卖出确认、主动卖出、暂停与恢复、跟投人、付款单各页与 W-36 `POST /api/commands`，`console.commands` 核验与执行、`console.codes-cleanup`；交付开关打开。审查 r1（C17）、r2（C18）的必修都已修，并有 PGlite 回归。
-- 决策：见本文件 C0–C18。
-- 需要地基变更：无（原有两项已由 #74、#69 合入；共用单选组件是建议，见上面"需要地基变更"）。
-- 卡点：无。#74 已合入并同步，`console:status` 不再卡；只等 CI 在新提交上重跑与复审。
-- 交接（给 `follow`）：付款单指令执行前复核 `payoutVersion`、未换版与状态，并收"凭证没核销的 `mismatch`"的更正凭证，见 C18"跨板块交接"。
+- 完成内容：console 板块的状态页、卖出确认、主动卖出、暂停与恢复、跟投人、付款单各页与 W-36 `POST /api/commands`，`console.commands` 核验与执行、`console.codes-cleanup`；交付开关打开。审查 r1（C17）、r2（C18）、r3（C19）的必修都已修，并有 PGlite 回归。r3 按类别检查了全部页面读取、提交入口和 runner 路径：每页一起看的对象和指令核对成同一份，付款凭证查重在提交和核验两处都按同一份依据查，核验、清码、执行共用一把范围锁并按固定次序锁行。
+- 决策：见本文件 C0–C19。
+- 需要地基变更：两项建议，都不阻塞。① 只读 repeatable read 事务选项，可换掉 `consistentRead`；② 在 `ci.yml` 点名一个 console 的双连接并发用例文件（守卫 r13-F2）。共用单选组件仍是建议。
+- 卡点：无。勘误 #74 早已合入并同步，不再是待决定事项；只等 CI 在新提交上重跑与复审。
+- 交接（给 `follow`）：执行付款单指令前复核 `payoutVersion`、没被换版、状态仍合这种指令；收"凭证没核销的 `mismatch`"的更正凭证（C18）；执行付款凭证前再确认这个交易编号没被别的付款单核销，撞唯一索引 `payouts_tx_applied_once` 时记失败；执行撤销批准前用 `revocationCheck` 加锁再查（C19）。

@@ -3,7 +3,7 @@ import { CardTitle } from "@/components/ui/card";
 import { Panel } from "@/features/console/ui/panel";
 import { Muted, PageBody, PageTitle } from "@/components/ui/page";
 import { readPayouts } from "@/features/console/read";
-import { acceptsProof, type Occupied } from "@/features/console/tx-use";
+import { acceptsProof, splitPayouts, type Occupied } from "@/features/console/tx-use";
 import { easternMinute } from "@/features/console/time";
 import { CommandList } from "@/features/console/ui/command-list";
 import { amountText } from "@/features/console/ui/format";
@@ -84,15 +84,11 @@ function PayoutItem({ p, proofOpen, inFlight, occupied }: { p: Payout; proofOpen
 export default async function PayoutsPage() {
   const owner = await pageGuard(await requireOwner());
   if (!owner) return <Denied />;
-  const data = await readAsOwner(owner, readPayouts);
-  const waitingIds = new Set(["pending", "frozen", "awaiting_chain"]);
+  // 付款单、提交过的指令、在途指令是同一份（read.ts#readPayouts）；待付与历史从同一份付款单记录划分，一张单只在一边（审查 r3 F1）。
   // 凭证没核销的"金额不符"应付还在，也列在待付里；被新版本取代的旧版本只进历史。
-  const replaced = new Set(data.history.flatMap((p) => (p.previousId ? [p.previousId] : [])));
-  // 收不收付款凭证与提交时的校验同一口径（submit.ts#payoutOpenFor：acceptsProof，且没被新版本取代）。
-  const proofOpen = (p: Payout) => acceptsProof(p) && !replaced.has(p.id);
-  const isOpen = (p: Payout) => waitingIds.has(p.status) || (p.status === "mismatch" && proofOpen(p));
-  const open = data.open.filter(isOpen);
-  const history = data.history.filter((p) => !isOpen(p));
+  const data = await readAsOwner(owner, readPayouts);
+  const { open, history, proofOpen: proofIds } = splitPayouts(data.payouts);
+  const proofOpen = (p: Payout) => proofIds.has(p.id);
   return (
     <PageBody>
       <PageTitle>{text("nav.payouts")}</PageTitle>

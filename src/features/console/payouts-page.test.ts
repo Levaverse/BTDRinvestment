@@ -21,7 +21,7 @@ let inFlight: unknown[] = [];
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("@/lib/auth/session", () => ({ requireOwner: async () => ({ ok: true }), pageGuard: async () => ({}) }));
 vi.mock("@/features/console/web", () => ({
-  readAsOwner: async () => ({ open: payouts, history: payouts, commands: [], inFlight, occupied: { used: ["8453:" + "0x" + "c2".repeat(32)], inFlight: [] } }),
+  readAsOwner: async () => ({ payouts, commands: [], inFlight, occupied: { used: ["8453:" + "0x" + "c2".repeat(32)], inFlight: [] } }),
 }));
 
 const itemOf = (html: string, amount: string) => html.split("<li").find((li) => li.includes(amount)) ?? "";

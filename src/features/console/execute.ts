@@ -4,6 +4,7 @@ import type { Queryable } from "@/lib/db/types";
 import type { Rules } from "@/lib/policy/rules";
 import { transition } from "@/lib/state/system-state";
 import { CONSOLE_EXECUTES } from "./kinds";
+import { lockConsoleScope } from "./verify";
 
 // console.commands 自己执行的指令（plan 4.6 范围：卖出确认、主动卖出、暂停、恢复、稍后、拒绝）。每条一个事务，可重复运行。
 //   - sell：经 W-11 answerProposal 把那一条建议标为已确认（写确认时价格和指令编号），指令留给 trading 执行卖出（W-10、W-11）；
@@ -32,6 +33,12 @@ const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? 
 
 export async function executeOne(db: Queryable, ctx: Ctx, cmd: Command): Promise<ExecOutcome> {
   const { scope } = ctx;
+  // 先取和核验、清码同一个范围级事务锁（verify.ts 的锁次序，审查 r3 F3）。cmd 是在另一个只读事务里列出的：拿到锁后按这一刻复核一次，
+  // 已被同时跑的另一轮处理掉的（不再是已核验、待执行）直接跳过，什么都不做。这里只读、不加行锁：执行不碰动态码，
+  // 对象与指令的行锁沿用地基的次序（W-03 transition、W-11 answerProposal 先锁状态或建议，回写时 markCommandExecuted 再锁指令），不另起一种次序。
+  await lockConsoleScope(db, scope);
+  const live = (await db.query<{ verify_status: string; exec_status: string }>("select verify_status, exec_status from commands where scope = $1 and id = $2", [scope, cmd.id])).rows[0];
+  if (!live || live.verify_status !== "verified" || live.exec_status !== "pending") return { id: cmd.id, kind: cmd.kind, result: "skipped", reason: "already-handled" };
   const fail = async (reason: string): Promise<ExecOutcome> => {
     await finish(db, scope, cmd.id, "failed", ctx.now, reason);
     return { id: cmd.id, kind: cmd.kind, result: "failed", reason };

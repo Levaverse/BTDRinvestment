@@ -2,24 +2,28 @@ import { toCommand, type Command } from "@/lib/contracts/command";
 import { latestConfirmQuote } from "@/lib/contracts/confirm-quote";
 import { latestDecision, type Decision } from "@/lib/contracts/decision";
 import { approvedFollowers, claimCandidates, followerFunding, openClaims, type Follower, type FollowClaim } from "@/lib/contracts/follow";
-import { openPayouts, payoutHistory, type Payout } from "@/lib/contracts/payout";
+import { payoutHistory, type Payout } from "@/lib/contracts/payout";
 import { latestReading } from "@/lib/contracts/price-reading";
 import { readPositions, type Position } from "@/lib/contracts/position";
 import { openProposal, reminderCandidates, type SellProposal } from "@/lib/contracts/sell-proposal";
-import { toSystemState, type SystemState } from "@/lib/contracts/system-state";
+import type { SystemState } from "@/lib/contracts/system-state";
 import { webSubmittedAt } from "@/lib/contracts/web-clock";
 import type { Queryable } from "@/lib/db/types";
 import { statusIssues } from "@/lib/notify/outbox";
 import { jobIssues } from "@/lib/runner/job-runs";
-import { effectivePause } from "@/lib/state/pending-pause";
 import { readSystemState } from "@/lib/state/system-state";
 import type { Kind } from "./kinds";
+import { readPauseSnapshot, type PauseSnapshot } from "./pause-snapshot";
+import { consistentRead, type Watch } from "./snapshot";
 import { inFlightCommands } from "./submit";
 import { occupiedTx, type Occupied } from "./tx-use";
 
 // 控制台页面读的数据，都经地基接线的读取函数：W-05 latestReading、W-08 latestDecision、W-04 statusIssues、W-19 jobIssues、
-// W-11 openProposal 与 reminderCandidates、W-02 补充 latestConfirmQuote、W-22、W-29、W-31（含 followerFunding、claimCandidates）。
+// W-11 openProposal 与 reminderCandidates、W-02 补充 latestConfirmQuote、W-29 payoutHistory、W-31（含 followerFunding、claimCandidates）；
+// 实际生效的暂停级别按 W-22 effectivePause 的口径，由 pause-snapshot.ts#readPauseSnapshot 和系统状态同一条语句读出。
 // 系统状态经 W-03 readSystemState；列出本板块提交过的指令及其状态直接读 commands（console 是这张表的提供者，W-10）。
+// 每一页要一起看的对象和指令，经 snapshot.ts#consistentRead 读成同一份（审查 r3）：页面上的每一处显示都从这一份派生，
+// 不会出现同一张付款单既待付又已付、暂停级别和"暂停已生效"对不上之类的拼接。各页核对哪些表，见 docs/decisions/console.md C19。
 type Row = Record<string, unknown>;
 
 /** 页面上的"现在"：和提交指令写 submitted_at 用同一个表达式（固定时钟的场景取步骤时钟，否则数据库 now()）。 */
@@ -40,6 +44,8 @@ export async function recentCommands(db: Queryable, scope: string, kinds: Readon
   return r.rows.map((x) => toCommand(scope, x));
 }
 
+export { readPauseSnapshot };
+
 // ---------- 状态页 ----------
 export type Issue = { kind: "job" | "delivery" | "overdue" | "refused"; text: string; at: string | null };
 export type StatusData = {
@@ -57,23 +63,6 @@ export type StatusData = {
 };
 
 const JOB_KIND_TEXT = { failed: "失败", crashed: "中断", stuck: "开始后久未结束" } as const;
-
-/**
- * 系统状态和"有没有还没处理的暂停指令"在同一条语句里读（同一个快照，审查 r1 F3；和 W-22 effectivePause 同样的写法）。
- * 分两次查时，runner 恰好在中间把暂停指令落实成全停并标为已处理，第一次读到旧的 none、第二次又看不到这条指令，首页就会显示"正常"。
- * 只用 select，不建行、不加锁（W-03 补充：网页只读系统状态）；缺状态行时 state 为 null。
- */
-export async function readPauseSnapshot(db: Queryable, scope: string): Promise<{ state: SystemState | null; pendingPause: boolean; effective: StatusData["effective"] }> {
-  const row = (await db.query<Row & { state_found: boolean; pending_pause_cmd: boolean }>(
-    `select s.*, s.scope is not null as state_found,
-            exists (select 1 from commands c where c.scope = k.scope and c.kind = 'pause' and c.exec_status = 'pending') as pending_pause_cmd
-       from (select $1::text as scope) k left join system_state s on s.scope = k.scope`,
-    [scope],
-  )).rows[0];
-  const state = row?.state_found === true ? toSystemState(scope, row) : null;
-  const pendingPause = row?.pending_pause_cmd === true;
-  return { state, pendingPause, effective: state === null ? null : pendingPause ? "all" : state.pauseLevel };
-}
 
 export async function readStatus(db: Queryable, scope: string): Promise<StatusData> {
   const now = await webNow(db, scope);
@@ -121,8 +110,15 @@ const lapsed = (c: Command, now: Date): boolean => {
   return at === null || at < now;
 };
 
+const SELL_WATCH: ReadonlyArray<Watch> = [{ table: "sell_proposals" }, { table: "commands", kinds: ["sell", "later", "reject", "manual-sell"] }];
+
+/** 卖出确认页：建议、这条建议上的指令、担保它的指令核对成同一份（审查 r3），"已确认"和"同意卖出"按钮不会各按一份显示。 */
 export async function readProposal(db: Queryable, scope: string, id: string): Promise<ProposalView> {
   const now = await webNow(db, scope);
+  return consistentRead(db, scope, SELL_WATCH, () => readProposalAt(db, scope, id, now));
+}
+
+async function readProposalAt(db: Queryable, scope: string, id: string, now: Date): Promise<ProposalView> {
   const opened = await openProposal(db, scope, id, now);
   const r = await db.query<Row>("select * from commands where scope = $1 and target = $2 and kind in ('sell', 'later', 'reject') order by submitted_at desc, id desc", [scope, id]);
   const commands = r.rows.map((x) => toCommand(scope, x));
@@ -145,8 +141,13 @@ export async function readProposal(db: Queryable, scope: string, id: string): Pr
 
 export type ProposalListItem = { id: string; tier: string; shares: string; reason: string; validUntil: string; status: string; source: string };
 
+/** 卖出页：待回答的建议与提交过的主动卖出核对成同一份（审查 r3）；持仓与确认报价来源各自独立，提交时服务端按这一刻复核（submit.ts）。 */
 export async function readSellPage(db: Queryable, scope: string) {
   const now = await webNow(db, scope);
+  return consistentRead(db, scope, SELL_WATCH, () => readSellPageAt(db, scope, now));
+}
+
+async function readSellPageAt(db: Queryable, scope: string, now: Date) {
   // 待发起人回答的建议（open、later、没过有效期）经 W-11 reminderCandidates 列出，详情经 openProposal 读。
   const proposals: ProposalListItem[] = [];
   for (const c of await reminderCandidates(db, scope, now)) {
@@ -171,11 +172,20 @@ export async function readSellPage(db: Queryable, scope: string) {
 }
 
 // ---------- 暂停与恢复 ----------
-export async function readControls(db: Queryable, scope: string) {
-  const state = await readState(db, scope);
-  const effective = await effectivePause(db, scope);
-  const commands = await recentCommands(db, scope, ["pause", "resume"], 10);
-  return { state, effective, commands };
+const CONTROL_KINDS = ["pause", "resume"] as const satisfies ReadonlyArray<Kind>;
+export type ControlsData = PauseSnapshot & { commands: Command[]; resumeInFlight: boolean };
+
+/**
+ * 暂停恢复页（审查 r3 F4）：和首页用同一个 readPauseSnapshot（系统状态与未处理的暂停指令同一条语句），显示实际生效的级别；
+ * 暂停指令已生效、后台还没落账时如实说明。列出的指令和"有没有在途的恢复"与状态核对成同一份（系统状态、暂停与恢复指令）。
+ */
+export async function readControls(db: Queryable, scope: string): Promise<ControlsData> {
+  return consistentRead(db, scope, [{ table: "system_state" }, { table: "commands", kinds: CONTROL_KINDS }], async () => {
+    const snapshot = await readPauseSnapshot(db, scope);
+    const commands = await recentCommands(db, scope, CONTROL_KINDS, 10);
+    const resumeInFlight = (await inFlightCommands(db, scope, ["resume"])).length > 0;
+    return { ...snapshot, commands, resumeInFlight };
+  });
 }
 
 // ---------- 跟投人 ----------
@@ -183,7 +193,15 @@ export type Candidate = { txHash: string; amount: string; blockTime: string | nu
 export type ClaimView = FollowClaim & { candidates: Candidate[]; followerEmail: string | null };
 export type FollowerView = Follower & { principal: string; revocable: boolean };
 
+const FOLLOWER_KINDS = ["approve-follower", "revoke-follower", "end-follow", "assign-transfer", "moved-in"] as const satisfies ReadonlyArray<Kind>;
+const FOLLOWER_WATCH: ReadonlyArray<Watch> = [{ table: "followers" }, { table: "follow_claims" }, { table: "follow_deposits" }, { table: "commands", kinds: FOLLOWER_KINDS }];
+
+/** 跟投人页：名单、本金与能否撤销、登记与候选、提交过的指令核对成同一份（审查 r3）。 */
 export async function readFollowers(db: Queryable, scope: string) {
+  return consistentRead(db, scope, FOLLOWER_WATCH, () => readFollowersOnce(db, scope));
+}
+
+async function readFollowersOnce(db: Queryable, scope: string) {
   const followers = await approvedFollowers(db, scope);
   // 本金与能不能撤销批准经 W-31 followerFunding（plan 2.9：有过任何一条跟投登记、或已计入本金，就不能撤销）。
   const funding = new Map((await followerFunding(db, scope)).map((f) => [f.followerId, f]));
@@ -198,7 +216,7 @@ export async function readFollowers(db: Queryable, scope: string) {
     }
     views.push({ ...c, candidates, followerEmail: emails.get(c.followerId) ?? null });
   }
-  const commands = await recentCommands(db, scope, ["approve-follower", "revoke-follower", "end-follow", "assign-transfer", "moved-in"], 20);
+  const commands = await recentCommands(db, scope, FOLLOWER_KINDS, 20);
   return {
     followers: followers.map<FollowerView>((f) => ({ ...f, principal: funding.get(f.id)?.creditedPrincipal ?? "0", revocable: funding.get(f.id)?.revocable ?? false })),
     claims: views,
@@ -207,10 +225,18 @@ export async function readFollowers(db: Queryable, scope: string) {
 }
 
 // ---------- 付款单 ----------
-export async function readPayouts(db: Queryable, scope: string): Promise<{ open: Payout[]; history: Payout[]; commands: Command[]; inFlight: Command[]; occupied: Occupied }> {
-  const open = await openPayouts(db, scope);
-  const history = await payoutHistory(db, scope);
-  const commands = await recentCommands(db, scope, ["payout-proof", "payout-readdress", "settle-manually"], 30);
-  const inFlight = await inFlightCommands(db, scope, ["payout-proof", "payout-readdress", "settle-manually"]);
-  return { open, history, commands, inFlight, occupied: occupiedTx(history, inFlight) };
+export const PAYOUT_KINDS = ["payout-proof", "payout-readdress", "settle-manually"] as const satisfies ReadonlyArray<Kind>;
+export type PayoutsData = { payouts: Payout[]; commands: Command[]; inFlight: Command[]; occupied: Occupied };
+
+/**
+ * 付款单页（审查 r3 F1）：付款单只读一次（W-29 payoutHistory，全部版本），待付与历史由页面从这同一份记录划分（tx-use.ts#splitPayouts），
+ * 不再另读 openPayouts；付款单、提交过的指令、在途指令核对成同一份，核销恰好在中间提交时整组重读。
+ */
+export async function readPayouts(db: Queryable, scope: string): Promise<PayoutsData> {
+  return consistentRead(db, scope, [{ table: "payouts" }, { table: "commands", kinds: PAYOUT_KINDS }], async () => {
+    const payouts = await payoutHistory(db, scope);
+    const commands = await recentCommands(db, scope, PAYOUT_KINDS, 30);
+    const inFlight = await inFlightCommands(db, scope, PAYOUT_KINDS);
+    return { payouts, commands, inFlight, occupied: occupiedTx(payouts, inFlight) };
+  });
 }
