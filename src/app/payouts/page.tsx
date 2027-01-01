@@ -58,6 +58,9 @@ const GROUPS: ReadonlyArray<{ group: PayoutGroup; title: string; intro: string |
   { group: "history", title: "历史", intro: null, empty: "还没有付款历史。" },
 ];
 
+/** 指令历史只列最近这些条；各张单的状态按全部记录推断。 */
+const HISTORY_LIMIT = 30;
+
 export default async function PayoutsPage() {
   const owner = await pageGuard(await requireOwner());
   if (!owner) return <Denied />;
@@ -85,7 +88,7 @@ export default async function PayoutsPage() {
       <Panel>
         <CommandList
           title="提交过的付款指令"
-          commands={data.commands}
+          commands={data.commands.slice(0, HISTORY_LIMIT)}
           describe={(c) => (typeof c.payload.txHash === "string" ? `提交的交易编号 ${c.payload.txHash}` : typeof c.payload.newAddress === "string" ? `新收款地址 ${c.payload.newAddress}` : "")}
         />
       </Panel>

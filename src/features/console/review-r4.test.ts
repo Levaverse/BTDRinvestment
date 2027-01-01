@@ -136,7 +136,8 @@ describe("F1 付款单页：金额或时间读不出、凭证没通过时，先�
     expect(itemA).toContain("上次提交的付款凭证没有通过：动态码没有通过核验");
     expect(itemA).toContain("已经转出的不要再转");
     const itemB = itemOf(html, "202.02");
-    expect(itemB).toContain("上次提交的付款凭证没有通过：链上核对没有通过（receipt-unreadable）");
+    expect(itemB).toContain("上次提交的付款凭证没有通过：后台没有处理成功（receipt-unreadable）");
+    expect(itemB).toContain("不能确认是否经过链上核对");
     expect(itemB).toContain("已经转出的不要再转");
     noBlindRetransfer(itemA);
     noBlindRetransfer(itemB);

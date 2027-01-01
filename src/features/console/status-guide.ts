@@ -112,7 +112,7 @@ export type PayoutFacts = {
   payout: Pick<Payout, "id" | "status" | "mismatchReason" | "txHash" | "voidReason">;
   /** 最近一次提交的付款凭证。 */
   last: ProofAttempt | null;
-  /** 最近一次进入了链上核对的凭证（已核验、已由执行方处理完）。 */
+  /** 最近一次链上核对完的凭证（已核验、执行结果是 done）。执行失败的可能在查链之前就被拒，不算（审查 r6 F2）。 */
   checked: ProofAttempt | null;
 };
 
@@ -128,16 +128,21 @@ type PayoutEntry = {
 };
 
 const txOf = (c: ProofAttempt | null): string | null => (c && typeof c.payload.txHash === "string" && c.payload.txHash !== "" ? c.payload.txHash : null);
-const reached = (c: ProofAttempt): boolean => c.verifyStatus === "verified" && (c.execStatus === "done" || c.execStatus === "failed");
+// 只有 done 是链上核对过的明确结果。没过核验、被跳过的肯定没查链；执行失败的查没查过链说不清。
+const reached = (c: ProofAttempt): boolean => c.verifyStatus === "verified" && c.execStatus === "done";
+const neverChecked = (c: ProofAttempt): boolean => c.verifyStatus !== "verified" || c.execStatus === "skipped";
 
 /** 凭证没核销时说明"链上核对的是哪一笔、最近提交的又是哪一笔"（审查 r5 F4）。 */
 function proofLines(f: PayoutFacts): string {
   const checkedTx = txOf(f.checked);
   const lastTx = txOf(f.last);
-  const checked = checkedTx ? `链上核对的原转账交易编号是 ${checkedTx}。` : "这次链上核对对应的交易编号没有读到，请到下面的指令历史里找执行结果为“链上核对已处理”的那一条提交记录。";
+  const checked = checkedTx ? `链上核对的原转账交易编号是 ${checkedTx}。` : "没有记录能确认链上核对的是哪一个交易编号：请把付这张单的每一笔转账在区块浏览器核对一遍。";
   const last = f.last;
-  const why = last && last.verifyStatus !== "verified" ? `（${verifyGuide(last).text}）` : "";
-  const newer = last && lastTx && lastTx !== checkedTx && !reached(last) ? `最近一次提交的交易编号 ${lastTx}${why}没有进入链上核对，不是原转账。` : "";
+  if (!last || !lastTx || lastTx === checkedTx || reached(last)) return checked;
+  const why = last.verifyStatus !== "verified" ? `（${verifyGuide(last).text}）` : "";
+  const newer = neverChecked(last)
+    ? `最近一次提交的交易编号 ${lastTx}${why}没有进入链上核对，不是原转账。`
+    : `最近一次提交的交易编号 ${lastTx} 执行失败（${last.reason ?? "没有记下原因"}），没有记录能确认它经过链上核对，先在区块浏览器核对这一笔。`;
   return checked + newer;
 }
 
@@ -153,9 +158,9 @@ export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
     label: "待付", detail: () => "上次凭证没有通过", alert: true, group: "pay", addressLabel: PAYEE, actions: ["mark-paid"],
     next: (f) => {
       const last = f.last;
-      const why = !last ? "没有记下原因" : last.verifyStatus !== "verified" ? verifyGuide(last).text : `链上核对没有通过（${last.reason ?? "没有记下原因"}）`;
+      const why = !last ? "没有记下原因" : last.verifyStatus !== "verified" ? verifyGuide(last).text : reached(last) ? "链上核对后付款单仍是待付" : `后台没有处理成功（${last.reason ?? "没有记下原因"}）`;
       const tx = txOf(last);
-      const where = last && reached(last) ? "进入了链上核对，没有通过" : "没有进入链上核对";
+      const where = !last || neverChecked(last) ? "没有进入链上核对" : reached(last) ? "进入了链上核对，没有通过" : "不能确认是否经过链上核对，先在区块浏览器核对这一笔";
       return `上次提交的付款凭证没有通过：${why}。付款单还是待付。已经转出的不要再转：${tx ? `上次提交的交易编号是 ${tx}（${where}），` : ""}核对交易编号，输新的动态码提交付款凭证即可；${TOP_UP_LAST}`;
     },
     forbid: ["blind-retransfer", "unchecked-tx"],

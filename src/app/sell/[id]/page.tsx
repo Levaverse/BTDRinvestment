@@ -7,6 +7,7 @@ import { readProposal } from "@/features/console/read";
 import { SELL_NO_FLOOR, sellGuide } from "@/features/console/status-guide";
 import { easternMinute } from "@/features/console/time";
 import { amountText, plainNumber } from "@/features/console/ui/format";
+import { CommandList } from "@/features/console/ui/command-list";
 import { ApproveSellForm, NoCodeButton } from "@/features/console/ui/forms";
 import { readAsOwner } from "@/features/console/web";
 import { pageGuard, requireOwner } from "@/lib/auth/session";
@@ -69,6 +70,11 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
           </div>
         ) : null}
       </Panel>
+      {view.others.length > 0 ? (
+        <Panel>
+          <CommandList title="这条建议上的其他确认" commands={view.others} />
+        </Panel>
+      ) : null}
     </PageBody>
   );
 }

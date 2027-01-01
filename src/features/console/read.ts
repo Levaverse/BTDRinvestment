@@ -18,7 +18,7 @@ import { readPauseSnapshot, type PauseSnapshot } from "./pause-snapshot";
 import type { CommandContext, CommandRecord, OrderOutcome, SellFacts } from "./status-guide";
 import { consistentRead, type Watch } from "./snapshot";
 import { inFlightCommands } from "./submit";
-import { occupiedTx, type Occupied } from "./tx-use";
+import { isInFlight, occupiedTx, type Occupied } from "./tx-use";
 
 // 控制台页面读的数据，都经地基接线的读取函数：W-05 latestReading、W-08 latestDecision、W-04 statusIssues、W-19 jobIssues、
 // W-11 openProposal 与 reminderCandidates、W-02 补充 latestConfirmQuote、W-29 payoutHistory、W-31（含 followerFunding、claimCandidates）；
@@ -44,7 +44,8 @@ export async function readState(db: Queryable, scope: string): Promise<SystemSta
 /** 指令加上 commands.reason（核验或执行的简短原因代码），页面分别显示核验状态和执行结果（审查 r4 F3）。 */
 export const toRecord = (scope: string, r: Row): CommandRecord => ({ ...toCommand(scope, r), reason: typeof r.reason === "string" && r.reason !== "" ? r.reason : null });
 
-export async function recentCommands(db: Queryable, scope: string, kinds: ReadonlyArray<Kind>, limit = 20): Promise<CommandRecord[]> {
+/** limit 传 null 是不限条数：要从记录里推断某个对象状态的读取不能截断，截断只用于历史列表（审查 r6 F1）。 */
+export async function recentCommands(db: Queryable, scope: string, kinds: ReadonlyArray<Kind>, limit: number | null = 20): Promise<CommandRecord[]> {
   const r = await db.query<Row>("select * from commands where scope = $1 and kind = any($2::text[]) order by submitted_at desc, id desc limit $3", [scope, [...kinds], limit]);
   return r.rows.map((x) => toRecord(scope, x));
 }
@@ -105,7 +106,14 @@ export async function readStatus(db: Queryable, scope: string): Promise<StatusDa
  * 卖出确认页：facts 是状态表（status-guide.ts#sellGuide）要的全部事实——建议、担保它的指令（没有时取最近一条卖出确认）、
  * 确认有效期、订单与成交、等后台处理的"稍后""拒绝"。页面显示的状态、有效期、按钮和提示都从它派生（审查 r5）。
  */
-export type ProposalView = { proposal: SellProposal | null; facts: SellFacts | null; candidateFloor: string | null; now: Date };
+export type ProposalView = {
+  proposal: SellProposal | null;
+  facts: SellFacts | null;
+  candidateFloor: string | null;
+  now: Date;
+  /** 显示的是还在途的确认时，比它晚提交、已经有结果的其他确认（只列在记录里，不改状态，审查 r6 F3）。 */
+  others: CommandRecord[];
+};
 
 /** 卖出确认的有效期（payload.expiresAt）；没写或读不出为 null，按已失效算（W-10 verifiedCommands 同样不返回）。 */
 export function confirmationExpiry(c: Pick<Command, "payload">): Date | null {
@@ -140,12 +148,17 @@ export async function readProposal(db: Queryable, scope: string, id: string): Pr
 async function readProposalAt(db: Queryable, scope: string, id: string, now: Date): Promise<ProposalView> {
   const opened = await openProposal(db, scope, id, now);
   const proposal = opened.status === "invalid" ? opened.proposal : opened;
-  if (!proposal) return { proposal: null, facts: null, candidateFloor: null, now };
+  if (!proposal) return { proposal: null, facts: null, candidateFloor: null, now, others: [] };
   const r = await db.query<Row>("select * from commands where scope = $1 and target = $2 and kind in ('sell', 'later', 'reject') order by submitted_at desc, id desc", [scope, id]);
   const commands = r.rows.map((x) => toRecord(scope, x));
-  // 担保这条建议的指令：规则建议是 sell，主动卖出是 manual-sell（建议上的 command_id）。没有时取这条建议上最近一条卖出确认。
+  // 担保这条建议的指令：规则建议是 sell，主动卖出是 manual-sell（建议上的 command_id）。
+  // 还没担保时先取仍在途、没过有效期的确认（已核验的取最早那条，后台按提交时间先处理它；再是待核验的），
+  // 都没有才取最近一条：较新的失败确认不能盖过还会卖出的那一条（审查 r6 F3）。
   const g = (await db.query<Row>("select c.* from sell_proposals p join commands c on c.scope = p.scope and c.id = p.command_id where p.scope = $1 and p.id = $2", [scope, id])).rows[0];
-  const command = (g ? toRecord(scope, g) : null) ?? commands.find((c) => c.kind === "sell") ?? null;
+  const confirmations = commands.filter((c) => c.kind === "sell");
+  const live = confirmations.filter((c) => isInFlight(c) && (confirmationExpiry(c)?.getTime() ?? 0) >= now.getTime()).reverse();
+  const command = (g ? toRecord(scope, g) : null) ?? live.find((c) => c.verifyStatus === "verified") ?? live[0] ?? confirmations[0] ?? null;
+  const others = command && isInFlight(command) ? confirmations.filter((c) => !isInFlight(c) && Date.parse(c.submittedAt) > Date.parse(command.submittedAt)) : [];
   const answer = commands.find((c) => (c.kind === "later" || c.kind === "reject") && c.execStatus === "pending" && c.verifyStatus !== "failed");
   const facts: SellFacts = {
     proposal,
@@ -157,7 +170,7 @@ async function readProposalAt(db: Queryable, scope: string, id: string, now: Dat
   // 建议没有价格下限（W-21 voidAndReask 重新询问的）：按现在的确认报价给出候选下限，提交时服务端复核（submit.ts）。
   const quote = opened.status !== "invalid" && proposal.priceFloor === null ? await latestConfirmQuote(db, scope, now) : null;
   const candidateFloor = quote && !("status" in quote) ? quote.priceFloor : null;
-  return { proposal, facts, candidateFloor, now };
+  return { proposal, facts, candidateFloor, now, others };
 }
 
 export type ProposalListItem = { id: string; tier: string; shares: string; reason: string; validUntil: string; status: SellProposal["status"]; source: SellProposal["source"] };
@@ -275,7 +288,8 @@ export type PayoutsData = { payouts: Payout[]; commands: CommandRecord[]; inFlig
 export async function readPayouts(db: Queryable, scope: string): Promise<PayoutsData> {
   return consistentRead(db, scope, [{ table: "payouts" }, { table: "commands", kinds: PAYOUT_KINDS }], async () => {
     const payouts = await payoutHistory(db, scope);
-    const commands = await recentCommands(db, scope, PAYOUT_KINDS, 30);
+    // 每张单的状态要从它自己的全部凭证里推断：这里不限条数，页面的历史列表再截断（审查 r6 F1）。
+    const commands = await recentCommands(db, scope, PAYOUT_KINDS, null);
     const inFlight = await inFlightCommands(db, scope, PAYOUT_KINDS);
     return { payouts, commands, inFlight, occupied: occupiedTx(payouts, inFlight) };
   });
