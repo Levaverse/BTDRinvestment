@@ -1,7 +1,27 @@
 {
   "version": 1,
-  "lastOp": "0507d2bb-9e99-40ab-adc8-c2d135ce867e",
-  "claims": [],
+  "lastOp": "8f1d6f8a-23aa-4626-81b2-8f22692b789e",
+  "claims": [
+    {
+      "id": "c-c37e28adb78c",
+      "ref": "cezar:btdrinvestment/f1b2:rules:attempt-4",
+      "module": "rules",
+      "kind": "module",
+      "branch": "module/rules",
+      "holder": "cezar:btdrinvestment/f1b2",
+      "base": null,
+      "paths": [
+        "src/features/rules/**",
+        "src/features/rules/jobs.ts",
+        "e2e/features/rules/**",
+        "docs/decisions/rules.md"
+      ],
+      "startedAt": "2027-01-01T18:32:55.053Z",
+      "heartbeatAt": "2027-01-01T18:32:55.053Z",
+      "expiresAt": "2027-01-02T00:32:55.053Z",
+      "pr": null
+    }
+  ],
   "released": [
     {
       "id": "c-acf2de7033b1",
