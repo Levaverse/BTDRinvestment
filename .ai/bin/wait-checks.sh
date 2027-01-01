@@ -43,6 +43,12 @@ if [[ "${given#origin/}" != "$delivery" ]]; then
   finish query-error 'The CI gate requires a delivery task.'
 fi
 checks=$(node "$here/delivery-base.mjs" --required-checks) || finish query-error 'The required checks could not be read.'
+# 子任务（fix/foundation-<n>，地基修订、勘误、类型同步）：guard 按类别本来就红，e2e 要等批准记录合入后才有槽位，这里只等其余几项；
+# 放不放行由合并入口按类别判定（merge-gate.mjs 对这几类另核 e2e），这里只决定什么时候去审查。
+if [[ ${CEZ_BRANCH:-} =~ ^fix/foundation-[1-9][0-9]*$ ]]; then
+  checks=$(printf '%s' "$checks" | tr ',' '\n' | grep -vxE 'guard|e2e' | paste -sd, -)
+  [[ -n $checks ]] || finish query-error 'No checks are left to wait for.'
+fi
 [[ -n ${CEZ_BRANCH:-} && "$(git branch --show-current)" == "$CEZ_BRANCH" ]] ||
   finish query-error 'The worktree does not match the task branch.'
 sha=$(git rev-parse HEAD)

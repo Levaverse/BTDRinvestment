@@ -71,10 +71,10 @@ describe("module-delivery.yaml 的合并节点", () => {
     assert.deepEqual(uses, ['    command: "bash .ai/bin/automerge.sh --disarm"']);
   });
 
-  test("merge.fail 按退出码分流：3 → requeue，5 → merge_retry，6 → prepare_human，1（及别的）→ prepare_blocked", () => {
+  test("merge.fail 按退出码分流：3 → requeue，5 → merge_retry，6 → 写停因码（park_other）再进 prepare_human，1（及别的）→ prepare_blocked", () => {
     assert.equal(route(graph, "merge.fail", 3), "requeue");
     assert.equal(route(graph, "merge.fail", 5), "merge_retry");
-    assert.equal(route(graph, "merge.fail", 6), "prepare_human");
+    assert.equal(route(graph, "merge.fail", 6), "park_other");
     assert.equal(route(graph, "merge.fail", 1), "prepare_blocked");
     assert.equal(route(graph, "merge.fail", 2), "prepare_blocked");
     assert.deepEqual(edgesFrom(graph, "merge.pass"), ["wait_merged"]);
@@ -84,7 +84,7 @@ describe("module-delivery.yaml 的合并节点", () => {
     assert.equal(graph.nodes.get("merge_retry").max, 20);
     assert.equal(graph.nodes.get("merge_pause").command, "sleep 60");
     assert.deepEqual(edgesFrom(graph, "merge_retry.repeat"), ["merge_pause"]);
-    assert.deepEqual(edgesFrom(graph, "merge_retry.exhausted"), ["prepare_human"]);
+    assert.deepEqual(edgesFrom(graph, "merge_retry.exhausted"), ["park_other"]);
     assert.deepEqual(edgesFrom(graph, "merge_pause.pass"), ["merge"]);
     assert.deepEqual(edgesFrom(graph, "merge_pause.fail"), ["merge"]);
     for (const id of ["merge_wait", "merge_human", "merge_retry", "merge_pause"]) {

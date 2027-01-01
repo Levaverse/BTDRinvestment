@@ -1,14 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, readdirSync, readFileSync, realpathSync, renameSync, truncateSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, truncateSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { isMainFirstPath } from '../../.github/scripts/change-classes.mjs';
 import { readTier, requiredChecksFromRules } from '../../.github/scripts/tier.mjs';
+import { mainSyncedInto } from './delivery-base.mjs';
 import { readLedger } from './batch-state.mjs';
 import { readMergeEvidence } from './merge-evidence.mjs';
 
 const shaPattern = /^[a-f0-9]{40}$/;
 const branchPattern = /^(?:module|fix|report)\/[a-z0-9][a-z0-9-]*$/;
 const workflowNames = new Set(['module-delivery', 'final-report']);
+// Optional: the child-task graph (搁置后自动处理). Not loaded → no child tasks, the service still starts (an older project).
+const optionalWorkflows = new Set(['foundation-revision']);
 const tagPattern = /^archive\/[a-z0-9-]+\/[a-z0-9-]+\/attempt-[1-9][0-9]*(-local)?(-[2-9])?$/;
 const failedConclusions = new Set(['failure', 'timed_out', 'startup_failure', 'action_required']);
 
@@ -28,6 +30,54 @@ export function readAgents(repo) {
   return { worker: agents.worker, reviewer: agents.reviewer };
 }
 
+// What Cezar said when it refused a request: control characters removed, anything that looks like a token or a password in a URL masked,
+// at most 300 characters. It goes into error messages, the service log and the ledger; notifications only name the CLI (loginNotice).
+const secretLike = /sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer\s+[A-Za-z0-9._~+/-]+=*/g;
+export function refusalDetail(text) {
+  return String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\/\/[^/\s:@]+:[^/\s@]+@/g, '//***@')
+    .replace(secretLike, '***').replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+// Cezar 0.20.0 checks, before it accepts a run, that every CLI the graph uses is logged in, and answers HTTP 409
+// "<CLI> credentials are unavailable" when it is not (manual 3.5.1 "驾驶舱认哪份登录"). Such an answer means the run was NOT accepted.
+export function refusedForLogin(error) {
+  return error?.cezarStatus === 409 && /credentials? (?:are|is) unavailable/i.test(error.cezarDetail ?? '');
+}
+// After such a refusal nothing new is submitted for 10 minutes (ledger.loginPause), so a broken login does not claim and release a
+// board slot every round. Returns what Cezar said while the pause lasts, otherwise null.
+export const loginRetryMs = 10 * 60000;
+export function loginPaused(ledger, now) {
+  const pause = ledger?.loginPause;
+  return pause && Date.parse(now) - Date.parse(pause.since) < loginRetryMs ? String(pause.detail ?? '') : null;
+}
+// The phone notification for a refusal: names the CLI, not Cezar's text.
+export function loginNotice(detail) {
+  const cli = /claude/i.test(detail) ? 'Claude Code' : /codex/i.test(detail) ? 'Codex' : 'AI 命令行';
+  return '驾驶舱认不到 ' + cli + ' 的登录（HTTP 409），拒收了新任务，暂停提交（已在跑的继续）。按手册 3.5.1"驾驶舱认哪份登录"处理，处理好后自动继续。';
+}
+
+// The login state Cezar shows for its agent accounts (GET /api/v1/workspace/agent-profiles). The response format is not documented
+// [unverified]: only an account of the CLI whose status plainly says "not connected" counts as a problem; an unknown shape, a missing
+// endpoint or a status word we do not recognise is no problem (the submit itself still reports a 409 clearly, see refusedForLogin).
+const notConnected = /disconnect|unavailable|missing|not[ _-]?(?:logged|connected|configured|authenticated)|logged[ _-]?out|needs?[ _-]?login|expired|invalid|unauthori[sz]ed|error/i;
+export function loginProblems(result, clis) {
+  const list = Array.isArray(result) ? result
+    : [result?.profiles, result?.agentProfiles, result?.accounts, result?.items].find(Array.isArray) ?? [];
+  const text = value => (typeof value === 'string' && value ? value : null);
+  const problems = [];
+  for (const cli of clis) {
+    const mine = list.filter(item => item && typeof item === 'object' && String(item.provider ?? item.runner ?? '').toLowerCase() === cli);
+    const states = mine.map(item => ({ state: text(item.status) ?? text(item.state) ?? text(item.connection),
+      why: text(item.reason) ?? text(item.message) ?? text(item.error) ?? text(item.detail) })).filter(item => item.state);
+    // A problem only when every account of this CLI plainly says "not connected" (one in an unknown state might be the one in use).
+    if (states.length === 0 || !states.every(item => notConnected.test(item.state))) continue;
+    const [bad] = states;
+    problems.push(cli + ' ' + refusalDetail(bad.state + (bad.why ? ' (' + bad.why + ')' : '')).slice(0, 160));
+  }
+  return problems;
+}
+export const LOGIN_PROBLEM = 'Cezar cannot use the agent login';
+
 export async function openCezar(location, repo) {
   const origin = new URL(location);
   if (origin.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(origin.hostname) ||
@@ -44,7 +94,12 @@ export async function openCezar(location, repo) {
       } : {}),
     });
     if (response.status !== (body ? 201 : 200)) {
-      throw new Error('Cezar returned HTTP ' + response.status + ' while ' + (body ? 'submitting' : 'reading'));
+      // Keep what Cezar said (a 409 names the CLI whose login it cannot use); the request carries no credentials to leak.
+      const detail = refusalDetail(await response.text().catch(() => ''));
+      const error = new Error('Cezar returned HTTP ' + response.status + ' while ' + (body ? 'submitting' : 'reading') + (detail ? ': ' + detail : ''));
+      error.cezarStatus = response.status;
+      error.cezarDetail = detail;
+      throw error;
     }
     return response.json();
   }
@@ -57,12 +112,24 @@ export async function openCezar(location, repo) {
   const scope = '/api/v1/p/' + matches[0].id;
   return {
     configuration() { return request(scope + '/config'); },
+    // Returns the optional workflows that are loaded (the child-task graph); a missing required one stops the service.
     async verifyWorkflows() {
       const result = await request(scope + '/workflows');
-      if (!Array.isArray(result.issues) || result.issues.length > 0 ||
-          [...workflowNames].some(name => !result.workflows?.some(workflow => workflow.name === name && workflow.source === 'file'))) {
+      const loaded = name => result.workflows?.some(workflow => workflow.name === name && workflow.source === 'file');
+      if (!Array.isArray(result.issues) || result.issues.length > 0 || [...workflowNames].some(name => !loaded(name))) {
         throw new Error('The required Cezar workflows are not loaded');
       }
+      return [...optionalWorkflows].filter(loaded);
+    },
+    // Read only. Problems with the logins of these CLIs as Cezar sees them; [] when all look connected or the state cannot be read.
+    async agentLogins(clis) {
+      let result;
+      try {
+        result = await request('/api/v1/workspace/agent-profiles');
+      } catch {
+        return [];
+      }
+      return loginProblems(result, clis);
     },
     async listRuns() {
       const runs = await request(scope + '/runs');
@@ -70,7 +137,7 @@ export async function openCezar(location, repo) {
       return runs;
     },
     async submit(workflow, task) {
-      if (!workflowNames.has(workflow) || typeof task !== 'string' || !task) {
+      if ((!workflowNames.has(workflow) && !optionalWorkflows.has(workflow)) || typeof task !== 'string' || !task) {
         throw new Error('Invalid workflow submission');
       }
       const run = await request(scope + '/runs', {
@@ -106,6 +173,24 @@ export function listProjectLedgers(directory, exceptBatch) {
 // may say "checks are missing" and then makes a "reconcile" entry). Anything that is a verdict (not merged, other commit, not on the branch)
 // goes to `rejected`; anything that cannot be READ (GitHub down, evidence unreadable) throws, so the service stops instead of treating a
 // merged module as "not merged" and doing it again.
+// 上一批推迟过来的板块：它的 PR 必须还开着、来自本仓库、目标是交付分支、头分支就是 module/<板块>，才在这一批续做；
+// 头提交取 PR 现在的头（提交前还会再核对一次）。不成立的照常从头做（提交时若还有开着的 PR，会转待对账）。
+export async function verifyResumable(candidates, forge, base) {
+  const resumable = [];
+  const rejected = [];
+  for (const item of candidates) {
+    // 读不到 PR 就抛错（同 verifyCarried）：提交服务退出、重启后再试，不在读不到时悄悄放弃续做。
+    const pr = forge.readPr(item.prNumber);
+    if (pr?.state !== 'OPEN' || pr.isCrossRepository !== false || pr.baseRefName !== base || pr.headRefName !== 'module/' + item.id ||
+        !shaPattern.test(pr.headRefOid ?? '')) {
+      rejected.push({ id: item.id, why: 'pr-not-resumable' });
+      continue;
+    }
+    resumable.push({ id: item.id, prNumber: item.prNumber, head: pr.headRefOid, resumes: item.resumes });
+  }
+  return { resumable, rejected };
+}
+
 export async function verifyCarried(candidates, forge, base) {
   const carried = [];
   const rejected = [];
@@ -126,6 +211,29 @@ export async function verifyCarried(candidates, forge, base) {
     }
   }
   return { carried, rejected };
+}
+
+// Which GitHub account the submit service works as: with CEZAR_GITHUB_LOGIN set (the development account, manual 3.5.3 "提交服务的设置"),
+// `gh api user` must answer exactly that login. A wrong account or a rejected token is a setting to fix (the caller exits 78); GitHub
+// not answering at all is retried. Without the setting nothing is checked (installs from before it).
+export const GITHUB_LOGIN_PROBLEM = 'The submit service is not logged in to GitHub as CEZAR_GITHUB_LOGIN';
+export function checkGithubLogin(expected, repo, invoke = defaultInvoke(repo)) {
+  if (!expected) return;
+  let login;
+  try {
+    login = invoke('gh', ['api', 'user', '--jq', '.login']);
+  } catch (error) {
+    const text = refusalDetail(String(error?.stderr ?? '') + ' ' + String(error?.message ?? ''));
+    // A rate limit also answers 403: that passes, so it is retried, not a setting to fix.
+    if (/rate limit|abuse|secondary/i.test(text)) throw new Error('GitHub could not be reached to check the submit service login');
+    if (/Bad credentials|HTTP 40[13]|gh auth login|not logged in|authentication/i.test(text)) {
+      throw new Error(GITHUB_LOGIN_PROBLEM + ': the token was rejected (' + text.slice(0, 120) + ')');
+    }
+    throw new Error('GitHub could not be reached to check the submit service login');
+  }
+  if (String(login).trim().toLowerCase() !== expected.toLowerCase()) { // GitHub logins are case-insensitive
+    throw new Error(GITHUB_LOGIN_PROBLEM + ': gh answers ' + refusalDetail(login).slice(0, 60) + ', expected ' + expected);
+  }
 }
 
 function defaultInvoke(repo) {
@@ -245,7 +353,8 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
   const git = (...args) => invoke('git', args);
   const gh = (...args) => JSON.parse(invoke('gh', args));
   const slug = 'repos/{owner}/{repo}';
-  const prFields = 'number,state,baseRefName,headRefName,isCrossRepository,isDraft,headRefOid,mergeCommit,url';
+  // body: a parked draft carries its park cause there (<!-- park-cause v1 code=… -->, written by delivery.sh).
+  const prFields = 'number,state,baseRefName,headRefName,isCrossRepository,isDraft,headRefOid,mergeCommit,url,body';
   const stateFields = 'number,state,isDraft,title,headRefOid,mergeCommit,baseRefName,headRefName,isCrossRepository';
   const checkBranch = branch => {
     if (typeof branch !== 'string' || !branchPattern.test(branch)) throw new Error('Invalid task branch');
@@ -271,6 +380,26 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
       if (error.status === 1) return false;
       throw new Error('Could not verify integration ancestry');
     }
+  }
+  function mainSync(sha) {
+    checkSha(sha);
+    const tip = git('rev-parse', '--verify', 'refs/remotes/origin/integration^{commit}');
+    return mainSyncedInto({ git }, sha, tip);
+  }
+  // The newest deployment-triggered e2e run on this integration commit: { state: 'none' | 'running' | 'deploy-failed' | 'completed', id }.
+  function e2eRun(tip) {
+    if (!shaPattern.test(tip)) throw new Error('Invalid integration SHA');
+    const runs = gh('api', slug + '/actions/workflows/e2e.yml/runs', '--method', 'GET',
+      '-f', 'head_sha=' + tip, '-f', 'branch=integration', '-f', 'event=deployment_status', '--paginate', '--slurp');
+    const recent = runs.flatMap(page => page.workflow_runs)
+      .filter(run => run.head_branch === 'integration' && run.head_sha === tip && run.event === 'deployment_status')
+      .sort((a, b) => b.id - a.id)[0];
+    if (!recent) return { state: 'none', id: null };
+    const id = Number.isSafeInteger(recent.id) ? recent.id : null;
+    if (recent.status !== 'completed') return { state: 'running', id };
+    const jobs = gh('api', slug + '/actions/runs/' + recent.id + '/jobs?filter=latest', '--paginate', '--slurp')
+      .flatMap(page => page.jobs).filter(job => job.head_sha === tip && job.name === 'deploy');
+    return { state: jobs.length === 1 && jobs[0].conclusion !== 'success' ? 'deploy-failed' : 'completed', id };
   }
   function selectE2e(tip) {
     const runs = gh('api', slug + '/actions/workflows/e2e.yml/runs', '--method', 'GET',
@@ -336,7 +465,11 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
       }
       if (tier === 'high') needed.push('independent-review');
       if (kinds.some(type => !types.has(type)) || needed.some(check => !enabled.has(check))) {
-        throw new Error('Required integration rules are missing');
+        // Say what is missing: a check named without its source (integration_id) is the usual one (manual B.6, E3 action 1).
+        const named = new Set(required.map(check => check.context));
+        const what = [...kinds.filter(type => !types.has(type)).map(type => 'rule ' + type),
+          ...needed.filter(check => !enabled.has(check)).map(check => named.has(check) ? check + ' has no source (integration_id)' : check + ' is not required')];
+        throw new Error('Required integration rules are missing: ' + what.join(', '));
       }
     },
     readPr(number) {
@@ -357,16 +490,10 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
         return null;
       }
     },
-    includesFoundation(sha) {
-      const tip = git('rev-parse', '--verify', 'refs/remotes/origin/integration^{commit}');
-      if (isAncestor(sha, tip)) return true;
-      // main 同步是 squash（release-preview.mjs --make-sync）：main 的提交不进 integration 的祖先。这时要求两边分叉点（地基合入）在 integration 上，
-      // 而且"只能先改 main"的文件两边一致（同步是最新的）；其余路径是 integration 自己的交付，不比。
-      const fork = git('merge-base', sha, tip);
-      if (!/^[a-f0-9]{40}$/.test(fork)) return false;
-      const changed = git('diff', '--name-only', '-z', sha, tip).split('\0').filter(Boolean);
-      return changed.every(path => !isMainFirstPath(path));
-    },
+    // Does integration carry main's baseline (this commit of main)? Not ancestry alone: main reaches integration as --make-sync squash
+    // commits, so after a sync or a release main is no longer an ancestor; then the "main first" files must be the same on both
+    // (delivery-base.mjs mainSyncedInto). → { ok, how, differing }
+    mainSync,
     // `base` is required: a missing or unknown delivery branch is a bug in the caller, never "not merged".
     isOnDelivery(sha, base) {
       if (base !== 'main' && base !== 'integration') throw new Error('isOnDelivery needs the delivery branch');
@@ -442,9 +569,9 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
       if (!Array.isArray(list) || list.length >= limit) throw new Error('The open PR list for ' + branch + ' may be incomplete');
       return list;
     },
-    async mergeEvidence(prNumber, mergeSha) {
+    async mergeEvidence(prNumber, mergeSha, { guardExempt = false } = {}) {
       if (deliveryBase !== 'main') throw new Error('Merge evidence is only read on the minimal tier');
-      return readEvidence({ pr: prNumber, mergeSha, base: deliveryBase });
+      return readEvidence({ pr: prNumber, mergeSha, base: deliveryBase, guardExempt });
     },
     createTag(name, sha) {
       checkTag(name);
@@ -464,6 +591,47 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
       checkBranch(branch);
       checkSha(expected);
       return git('push', '--force-with-lease=refs/heads/' + branch + ':' + expected, 'origin', ':refs/heads/' + branch);
+    },
+    // A finished run's worktree that still holds a branch: removed only when it has no changes (git refuses otherwise; ignored files
+    // such as local/ do not count). Returns true when it is gone.
+    // carry：续做的板块 ID，移除前把工作树 local/review、local/judge 存到 <公共 git 目录>/resume-carry/<板块>/（delivery.sh scope 续做时拷回）。
+    removeCleanWorktree(path, { carry = null } = {}) {
+      if (typeof path !== 'string' || path === '') return false;
+      try {
+        if (git('-C', path, 'status', '--porcelain') !== '') return false;
+        if (carry !== null) {
+          if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(carry)) return false;
+          const target = join(gitCommonDir(repo), 'resume-carry', carry);
+          for (const part of ['review', 'judge']) {
+            const from = join(path, 'local', part);
+            if (existsSync(from)) cpSync(from, join(target, part), { recursive: true, force: true });
+          }
+        }
+        git('worktree', 'remove', path);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    // 子任务的说明卡（种类、停因码、在等的板块）：提交服务提交前写到 <公共 git 目录>/cezar-child/<分支里的 / 换成 -→>.json，
+    // 子任务图的 child-scope.mjs 按它核对改动的种类。只认 fix/foundation-<n>。
+    writeChildCard(branch, card) {
+      if (!/^fix\/foundation-[1-9][0-9]*$/.test(branch ?? '')) throw new Error('Invalid child branch');
+      const directory = join(gitCommonDir(repo), 'cezar-child');
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, branch.replace('/', '-') + '.json'), JSON.stringify(card) + '\n');
+    },
+    // 搁置后自动处理要读的 main 上的文件（先取最新的 main）：{ <路径>: 内容或 null }。取不到最新的 main 就抛错（当作这一轮不自动处理）。
+    readMainFiles(paths) {
+      git('fetch', '-q', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main');
+      return Object.fromEntries(paths.map(path => {
+        if (!/^[A-Za-z0-9._/-]+$/.test(path) || path.includes('..')) throw new Error('Invalid path');
+        try {
+          return [path, git('show', 'refs/remotes/origin/main:' + path)];
+        } catch {
+          return [path, null];
+        }
+      }));
     },
     deleteLocalBranchAt(branch, expected) {
       checkBranch(branch);
@@ -498,8 +666,11 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
       const reason = String(latest.description ?? '').replace(/[^\w :/#.,()-]/g, ' ').slice(0, 140);
       if (latest.creator?.login !== 'github-actions[bot]') return result('untrusted', { reason: 'creator' });
       if (latest.state === 'pending') return result('pending');
-      if (latest.state !== 'success') return result(latest.state === 'error' ? 'error' : 'failure', { reason });
       const target = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/([1-9]\d*)$/.exec(latest.target_url ?? '');
+      // failedRun: the run a red status points at (unverified here; rerunFailed checks the run itself before asking for a rerun).
+      if (latest.state !== 'success') {
+        return result(latest.state === 'error' ? 'error' : 'failure', { reason, failedRun: target ? Number(target[2]) : null });
+      }
       if (!target) return result('untrusted', { reason: 'target' });
       const [, repository, runId] = target;
       const self = gh('api', slug).full_name;
@@ -517,17 +688,22 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
     },
     // 'none' | 'running' | 'deploy-failed' | 'completed' for the newest deployment-triggered e2e run on this integration commit.
     e2eRunState(tip) {
-      if (!shaPattern.test(tip)) throw new Error('Invalid integration SHA');
-      const runs = gh('api', slug + '/actions/workflows/e2e.yml/runs', '--method', 'GET',
-        '-f', 'head_sha=' + tip, '-f', 'branch=integration', '-f', 'event=deployment_status', '--paginate', '--slurp');
-      const recent = runs.flatMap(page => page.workflow_runs)
-        .filter(run => run.head_branch === 'integration' && run.head_sha === tip && run.event === 'deployment_status')
-        .sort((a, b) => b.id - a.id)[0];
-      if (!recent) return 'none';
-      if (recent.status !== 'completed') return 'running';
-      const jobs = gh('api', slug + '/actions/runs/' + recent.id + '/jobs?filter=latest', '--paginate', '--slurp')
-        .flatMap(page => page.jobs).filter(job => job.head_sha === tip && job.name === 'deploy');
-      return jobs.length === 1 && jobs[0].conclusion !== 'success' ? 'deploy-failed' : 'completed';
+      return e2eRun(tip).state;
+    },
+    e2eRun,
+    // Ask GitHub to re-run the failed jobs (and the jobs after them) of one completed, failed run of this workflow. Only that: the run must
+    // belong to this repository and workflow file; anything else, or a run still going, returns false without a request.
+    rerunFailed(runId, workflowPath) {
+      if (!Number.isSafeInteger(runId) || runId < 1) throw new Error('Invalid run id');
+      if (!['.github/workflows/e2e.yml', '.github/workflows/migrate-integration.yml'].includes(workflowPath)) throw new Error('Invalid workflow');
+      const self = gh('api', slug).full_name;
+      const run = gh('api', slug + '/actions/runs/' + runId);
+      const event = workflowPath === '.github/workflows/e2e.yml' ? 'deployment_status' : 'workflow_run';
+      const branch = workflowPath === '.github/workflows/e2e.yml' ? 'integration' : 'main';
+      if (run.repository?.full_name !== self || run.path?.split('@')[0] !== workflowPath || run.event !== event || run.head_branch !== branch ||
+          run.status !== 'completed' || !failedConclusions.has(run.conclusion)) return false;
+      invoke('gh', ['api', '--method', 'POST', slug + '/actions/runs/' + runId + '/rerun-failed-jobs']);
+      return true;
     },
   };
 }

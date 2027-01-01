@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
-import { main, oneLine, recentInfraEvents, rowsFromCloud, rowsFromLocal, summarize } from "../../../.ai/bin/status.mjs";
+import { main, oneLine, recentInfraEvents, rowsFromCloud, rowsFromLocal, summarize, waitsForYou } from "../../../.ai/bin/status.mjs";
 import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
 import { entryOf, makeLedger, sha } from "./helpers/m6a-ledger.mjs";
 
@@ -100,6 +100,18 @@ describe("台账读取与状态映射", () => {
     const local = rowsFromLocal(localLedger([localRow("shop", "外部处理中", { pr: "#4" }), localRow("blog", "进行中"), localRow("cart", "待开工"), localRow("a", "搁置"), localRow("b", "熔断"), localRow("c", "跳过"), localRow("d", "待对账"), localRow("e", "已合并")]), BATCH).rows;
     assert.deepEqual(local.map((r) => r.cls), ["running", "running", "pending", "parked", "blocked", "skipped", "reconcile", "merged"]);
     assert.equal(local[0].prNumber, 4);
+  });
+  test("停因码：云端读台账的 parkCause，本地读备注里的 park=<码>；不认识的、没写的当 other；不是搁置的没有", () => {
+    const ledger = cloudLedger((l) => { entryOf(l, "rice-points").parkCause = "ai-deferred"; });
+    const rows = rowsFromCloud(ledger).rows;
+    assert.equal(rows.find((r) => r.ref === "rice-points").cause, "ai-deferred");
+    assert.equal(rows.find((r) => r.ref === "shop").cause, null);
+    const odd = rowsFromCloud(cloudLedger((l) => { entryOf(l, "rice-points").parkCause = "bogus"; })).rows;
+    assert.equal(odd.find((r) => r.ref === "rice-points").cause, "other");
+    const local = rowsFromLocal(localLedger([localRow("a", "搁置", { note: "AI 决定先往后放；park=ai-deferred" }), localRow("b", "搁置", { note: "缺共享契约" }), localRow("c", "搁置", { note: "park=must-human:2" })]), BATCH).rows;
+    assert.deepEqual(local.map((r) => r.cause), ["ai-deferred", "other", "must-human:2"]);
+    assert.equal(waitsForYou(local[0]), false);
+    assert.equal(waitsForYou(local[1]), true);
   });
   test("不认识的状态 → unknown 并要关注（云端不可能出现，本地写错了会）", () => {
     const t = setup({ executor: "local", localText: localLedger([localRow("shop", "进行中"), localRow("blog", "做完了")]) });
@@ -252,11 +264,10 @@ describe("没有台账、数据来源与 --json", () => {
     t.io.tier = () => { throw new Error("no tier"); };
     assert.match(t.run().out, /^integration ledger none/);
   });
-  test("云端没有 CEZAR_PROJECT_NAME 时从 submit-modules.env 读到项目名", () => {
-    const t = setup({ ledger: cloudLedger(), gh: { pr: { 18: open(18), 19: open(19), 20: open(20) } } });
+  test("云端没有 CEZAR_PROJECT_NAME 时用副本目录名当项目名；不读共享的 ~/cezar-state/submit-modules.env（一台服务器几个项目时那可能是别人的）", () => {
+    const t = setup({ ledger: cloudLedger(), project: "repo", gh: { pr: { 18: open(18), 19: open(19), 20: open(20) } } });
     t.io.env = {};
-    mkdirSync(join(t.io.home, "cezar-state"), { recursive: true });
-    writeFileSync(join(t.io.home, "cezar-state", "submit-modules.env"), "OTHER=1\nCEZAR_PROJECT_NAME=p\n");
+    writeFileSync(join(t.io.home, "cezar-state", "submit-modules.env"), "OTHER=1\nCEZAR_PROJECT_NAME=other\n");
     assert.match(t.run().out, /^20261214-1 ok \| merged 7\/11/);
     assert.equal(t.run("--json").json().sources.ledger, BATCH + ".json");
   });

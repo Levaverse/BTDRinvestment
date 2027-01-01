@@ -2,7 +2,7 @@
 // 一句话状况、阶段路线、预计完成时间和估算记录。全部用注入的假 io（假 Cezar、假 git、假文件），不连网、不起子进程。数据虚构。
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { countStatus, parseArgs, pickRuns, planSegments, snapshot, stepOf, taskWorktrees } from "../../../.ai/bin/progress.mjs";
+import { countStatus, health, parseArgs, pickRuns, planSegments, snapshot, stepOf, taskWorktrees, textLine } from "../../../.ai/bin/progress.mjs";
 
 const NOW = "2026-12-28T10:52:00.000Z";
 const WT = (branch) => ["worktree /srv/projects/demo", "HEAD 1111111111111111111111111111111111111111", "branch refs/heads/main", "",
@@ -252,6 +252,8 @@ describe("本地版与 F", () => {
     assert.equal(snap.estimate.id, "F:20261228-1");
     assert.equal(snap.estimate.startedAt, "2026-12-28T08:00:00Z");
     assert.ok(snap.estimate.live.fraction > 0.3 && snap.estimate.live.fraction < 0.7, String(snap.estimate.live.fraction));
+    assert.equal(snap.estimate.humanWait, 1, "有 1 个搁置：预计时间不含等你的时间");
+    assert.match(textLine(snap), /（不含等你的时间）$/);
   });
 
   test("PG-08 读不到的记进 errors 照样输出；没有工作时状况是空闲、没有估算；--no-log 不写记录", async () => {
@@ -272,4 +274,12 @@ describe("本地版与 F", () => {
     assert.match(parseArgs(["--executor", "x"]).error, /cloud 或 local/);
     assert.match(parseArgs(["--nope"]).error, /不认识/);
   });
+});
+
+test("PG-14 AI 已决定推迟到下一批（停因码 ai-deferred）的搁置不算等你：只剩它时是\"这一批能做的做完了\"，不是卡住；和真等你的一起时附一句", () => {
+  const rows = (causes, extra = []) => ({ rows: [...causes.map((cause, i) => ({ ref: "m" + i, kind: "module", cls: "parked", cause })), ...extra] });
+  const h = (batch) => health({ work: { kind: "F", finished: null, modules: [] }, batch, run: null, lastActivityAt: null, nowMs: Date.parse("2026-12-28T12:00:00Z"), segmentMin: 25 });
+  assert.deepEqual(h(rows(["ai-deferred"], [{ ref: "tail", kind: "module", cls: "pending" }])), { level: "done", text: "这一批能做的做完了：1 个板块 AI 已决定推迟到下一批（不用你回）" });
+  assert.deepEqual(h(rows(["other", "ai-deferred"])), { level: "you", text: "有 1 个板块搁置，等你决定（另有 1 个 AI 已决定推迟到下一批）" });
+  assert.notEqual(h(rows(["ai-deferred"], [{ ref: "busy", kind: "module", cls: "running" }])).level, "done", "还有在跑的，不算做完");
 });
