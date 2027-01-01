@@ -8,7 +8,7 @@ import type { PriceReading } from "@/lib/contracts/price-reading";
 import type { Rules, TierId } from "@/lib/policy/rules";
 import { nextTrading, shiftTrading, tradingOn } from "./calendar";
 import { type FactBook, numberOf } from "./facts-book";
-import { currentFact, readLatest } from "./periods";
+import { currentFact, heldSince, readLatest, unplaced } from "./periods";
 import { offeringsWithin, type RedFlag } from "./red-flags";
 
 // 三档条件逐条判断（plan 2.2、2.3）。只有"确认"的事实算数：缺项按不满足，待核实记 pending，行情读不到记 unknown，都不买。
@@ -69,7 +69,10 @@ function fromFact(input: ConditionInput, c: { fact: string; test: string; requir
   if (f.status !== "confirmed") return { state: "pending", basis: `待核实：${where}` };
   const ok = passes(c.test, f.value);
   if (ok === null) return { state: "unknown", basis: `值读不出：${where}` };
-  return { state: ok ? "met" : "unmet", basis: `${where}，要求 ${c.test}`, since: ok ? input.book.since(c.fact, (x) => passes(c.test, x.value) === true) : null };
+  // 时点数还有认不出是哪一季、可能更新、结论又不一致的读数：说不清现在是多少，不当作满足。
+  const unclear = ok ? unplaced(input.book, c.fact, f).find((x) => x.status !== "confirmed" || passes(c.test, x.value) !== true) : undefined;
+  if (unclear) return { state: "unknown", basis: `期间认不出是哪一季：${unclear.accession}（${unclear.period}）${c.fact} = ${unclear.value ?? "空"}` };
+  return { state: ok ? "met" : "unmet", basis: `${where}，要求 ${c.test}`, since: ok ? heldSince(input.book, c.fact, (x) => passes(c.test, x.value) === true) : null };
 }
 
 function trend(input: ConditionInput): Verdict {

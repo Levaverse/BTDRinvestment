@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { DateTime } from "luxon";
 import { easternDate } from "@/lib/calendar";
 import type { RuleFact } from "@/lib/contracts/fact";
-import { parseQuarter, type Quarter, quarterEnd, quarterLabel, sameQuarter } from "./quarter";
+import { factQuarter, parseQuarter, type Quarter, quarterEnd, quarterLabel, sameQuarter } from "./quarter";
 
 // 事实的取用口径（plan 2.3、W-07）。同一个键可以有多份披露、多个期间，这里定"现在算数的是哪一条"：
 //   - 只看判断时刻（cutoff）以前公布的；作废的不看。一次任务只有这一条截止线：红线判断的输入和 W-08 判断凭据的写入对象
@@ -121,7 +121,7 @@ export class FactBook {
   inQuarter(key: string, quarter: Quarter): RuleFact | null {
     let best: RuleFact | null = null;
     for (const f of this.all(key)) {
-      if (!sameQuarter(parseQuarter(f.period), quarter)) continue;
+      if (!sameQuarter(factQuarter(key, f.period), quarter)) continue;
       if (!best || this.filedMs(f) > this.filedMs(best) || (this.filedMs(f) === this.filedMs(best) && f.accession > best.accession)) best = f;
     }
     return best;

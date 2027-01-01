@@ -1,6 +1,6 @@
 import type { RuleFact } from "@/lib/contracts/fact";
-import { type FactBook, PERIODIC } from "./facts-book";
-import { compareQuarter, parseQuarter, type Quarter } from "./quarter";
+import { type FactBook, PERIODIC, periodEnd } from "./facts-book";
+import { AS_OF_DATE_KEYS, compareQuarter, factQuarter, type Quarter, quarterEnd } from "./quarter";
 
 // 最新适用季度（第 7 轮审查 F2，docs/decisions/rules.md"最新适用季度"）。
 // 凡是按季度报的数——R3 的现金流与偿债、R4 与先锋仓的单季随市增发净筹、确认仓与升级仓的基本面条件、卖出时的条件被破坏——
@@ -20,7 +20,7 @@ export function latestQuarter(book: FactBook, keys: readonly string[], from: Qua
   let best: Quarter | null = null;
   for (const key of keys) {
     for (const f of book.all(key)) {
-      const q = parseQuarter(f.period);
+      const q = factQuarter(key, f.period);
       if (!q || (from && compareQuarter(q, from) < 0)) continue;
       if (!best || compareQuarter(q, best) > 0) best = q;
     }
@@ -47,4 +47,32 @@ export function readLatest(book: FactBook, key: string): QuarterRead {
  */
 export function currentFact(book: FactBook, key: string): RuleFact | null {
   return PERIODIC.has(key) ? readLatest(book, key).fact : book.latest(key);
+}
+
+/**
+ * 从现在算数的那条往回，一直成立的那一段从哪一条开始；最新一条就不成立时返回 null。回溯用和 currentFact 同一套期间过滤和排序：
+ * 按季度报的键只看认得出是哪一季的事实，全年、半年读数不夹在中间（第 8 轮审查 F4）。
+ */
+export function heldSince(book: FactBook, key: string, holds: (f: RuleFact) => boolean): RuleFact | null {
+  const series = book.confirmed(key).filter((f) => !PERIODIC.has(key) || factQuarter(key, f.period) !== null);
+  let start: RuleFact | null = null;
+  for (const f of series.reverse()) {
+    if (!holds(f)) break;
+    start = f;
+  }
+  return start;
+}
+
+/**
+ * 时点数里认不出是哪一季、又可能比 used 那一季新的事实（第 8 轮审查 F3）：期间的最后一天不早于那一季末；
+ * 期间连日子都读不出的，公布得不早于 used 的才算。调用方见到和判断结论不一致的，按无法判断。
+ */
+export function unplaced(book: FactBook, key: string, used: RuleFact): RuleFact[] {
+  const quarter = AS_OF_DATE_KEYS.has(key) ? factQuarter(key, used.period) : null;
+  if (!quarter) return [];
+  return book.all(key).filter((f) => {
+    if (factQuarter(key, f.period)) return false;
+    const end = periodEnd(f.period);
+    return end === null ? book.filedMs(f) >= book.filedMs(used) : end >= quarterEnd(quarter);
+  });
 }

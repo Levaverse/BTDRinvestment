@@ -7,7 +7,7 @@ import { cashCoverage, cashExPrepayments, debtService } from "./derived";
 import { FactBook, periodEnd } from "./facts-book";
 import { latestQuarter, readIn, readLatest } from "./periods";
 import { annualPayment, evaluateRedFlags } from "./red-flags";
-import { completedWeeks, weekEnd } from "./sell";
+import { completedWeeks, sellReasons, weekEnd } from "./sell";
 
 const rules = loadRules();
 const acc = (n: number) => `0001899123-27-${String(n).padStart(6, "0")}`;
@@ -353,5 +353,42 @@ describe("第 7 轮审查回归（F2：先定最新适用季度，再按这一�
     expect(readLatest(book, "atm_quarter_net_usd")).toMatchObject({ state: "pending", fact: { accession: acc(2) } });
     expect(readIn(book, "atm_quarter_net_usd", { year: 2026, q: 3 })).toMatchObject({ state: "confirmed", fact: { accession: acc(1) } });
     expect(readIn(book, "atm_quarter_net_usd", { year: 2027, q: 1 })).toMatchObject({ state: "missing", fact: null });
+  });
+});
+
+describe("第 8 轮审查回归", () => {
+  const filed = "2027-01-04T13:00:00Z";
+  const book = (facts: RuleFact[]) => new FactBook(facts, at("2027-03-02T01:30:00Z"));
+  const closed = { status: "unavailable", reason: "x" } as const;
+  const ratio = (value: string, period: string, n: number, on = filed) => fact("current_ratio", value, n, on, { period });
+  const current = (facts: RuleFact[]) =>
+    evaluateTier({ rules, day: "2027-03-01", book: book(facts), reading: closed, positions: [], flags: [], flagHistory: [] } as unknown as ConditionInput, "upgrade").find((c) => c.key === "current-ratio")?.state;
+
+  it("F1：不同日期的两笔融资各有依据；同一日期的重述仍是一笔，更正到线下就不成立", () => {
+    const rate = (value: string, n: number, on: string, asOf: string | null) => fact("financing_effective_rate_pct", value, n, on, { asOf });
+    const bases = (facts: RuleFact[]) => flagsOn("2027-01-08", facts).flags.map((f) => f.basis);
+    const first = rate("10", 1, "2027-01-04T13:00:00Z", "2027-01-04");
+    const second = rate("11", 2, "2027-01-06T13:00:00Z", "2027-01-06");
+    expect(bases([first, second])).toEqual([acc(1), acc(2)]);
+    expect(bases([first, rate("12", 2, "2027-01-06T13:00:00Z", "2027-01-04")])).toEqual([acc(1)]);
+    expect(bases([first, second, rate("9", 3, "2027-01-07T13:00:00Z", "2027-01-06")])).toEqual([acc(1)]);
+    // 没写日期的照抄同一个数，不算另一笔。
+    expect(bases([first, rate("10", 2, "2027-01-06T13:00:00Z", null)])).toEqual([acc(1)]);
+  });
+
+  it("F3：季末日期写的流动比率算那一季；认不出是哪一季、又可能更新且不达标的，按无法判断", () => {
+    expect(current([ratio("1.2", "2026-Q2", 1), ratio("0.8", "2026-09-30", 2, "2027-01-05T13:00:00Z")])).toBe("unmet");
+    expect(current([ratio("0.8", "2026-Q2", 1), ratio("1.2", "2026-09-30", 2)])).toBe("met");
+    for (const period of ["2026-11-15", "2026-H2", "截至上季末"]) expect(current([ratio("1.2", "2026-Q3", 1), ratio("0.8", period, 2)]), period).toBe("unknown");
+    // 更早的期间、或和最新一季结论一致的，不影响。
+    expect(current([ratio("1.2", "2026-Q3", 1), ratio("0.8", "2025", 2)])).toBe("met");
+    expect(current([ratio("1.2", "2026-Q3", 1), ratio("1.3", "2026", 2)])).toBe("met");
+  });
+
+  it("F4：全年读数不挡住按季度确认的卖出理由", async () => {
+    const position = { scope: "e2e-rules-unit", tier: "upgrade", shares: "1", cost: "1", boughtOn: "2026-09-01", lastBoughtOn: "2026-09-01", conditionsAtBuy: ["current-ratio"] };
+    const facts = [ratio("0.8", "2026-Q3", 1), ratio("1.2", "2026", 2)];
+    const reasons = await sellReasons({ rules, day: "2027-03-01", book: book(facts), flags: [], positions: [position], reading: closed, readingOn: async () => closed } as unknown as Parameters<typeof sellReasons>[0], position as never);
+    expect(reasons.map((r) => r.id)).toEqual([`condition:current-ratio:${acc(1)}`]);
   });
 });

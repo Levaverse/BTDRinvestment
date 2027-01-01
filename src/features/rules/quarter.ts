@@ -9,7 +9,7 @@ import { DateTime } from "luxon";
 export type Quarter = { readonly year: number; readonly q: 1 | 2 | 3 | 4 };
 
 // 认的写法（不分大小写，年份 4 位，中间可有空格、-、_、/ 之一）：2027-Q2、2027Q2、2027 Q2、FY2027-Q2、Q2 2027、Q2-2027、Q2 FY2027、2Q2027、2Q 2027。
-// 季度末日期（2027-06-30）、半年、月份、全年都不认：说不清是不是一个季度的数。
+// 季度末日期（2027-06-30）、半年、月份、全年这里不认：说不清是不是一个季度的数。时点数（AS_OF_DATE_KEYS）的季度末日期例外，见 factQuarter。
 const SEP = String.raw`\s*[-_/ ]?\s*`;
 const YEAR_FIRST = new RegExp(String.raw`^(?:FY)?(\d{4})${SEP}Q([1-4])$`, "i");
 const QUARTER_FIRST = new RegExp(String.raw`^(?:Q([1-4])|([1-4])Q)${SEP}(?:FY)?(\d{4})$`, "i");
@@ -21,6 +21,17 @@ export function parseQuarter(period: string | null | undefined): Quarter | null 
   m = QUARTER_FIRST.exec(p);
   if (m) return { year: Number(m[3]), q: Number(m[1] ?? m[2]) as Quarter["q"] };
   return null;
+}
+
+/** 时点数：报的是某一天的余额比率，季度末那天就是那一季（第 8 轮审查 F3）。 */
+export const AS_OF_DATE_KEYS: ReadonlySet<string> = new Set(["current_ratio"]);
+
+/** 某个事实的期间是哪一季：parseQuarter 之外，时点数的季度末日期（03-31、06-30、09-30、12-31）也认。 */
+export function factQuarter(key: string, period: string): Quarter | null {
+  const parsed = parseQuarter(period);
+  if (parsed || !AS_OF_DATE_KEYS.has(key)) return parsed;
+  const m = /^(\d{4})-(03-31|06-30|09-30|12-31)$/.exec(period.trim());
+  return m ? { year: Number(m[1]), q: (Number((m[2] as string).slice(0, 2)) / 3) as Quarter["q"] } : null;
 }
 
 /** 规范写法 2027-Q2：事件编号、原因里用。 */

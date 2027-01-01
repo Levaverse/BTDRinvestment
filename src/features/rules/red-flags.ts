@@ -49,6 +49,28 @@ const filedOrder = (f: RuleFact) => (f.filedAt === null ? Infinity : Date.parse(
 const byFiled = (a: RuleFact, b: RuleFact) => filedOrder(a) - filedOrder(b) || (a.accession < b.accession ? -1 : a.accession > b.accession ? 1 : 0);
 
 /**
+ * R2 的一个数按融资分组（第 8 轮审查 F1）：事件日期不同是不同的融资，各自一个事件、各自的依据；每笔只看它最新的已确认值。
+ * 按公布先后归组：写了日期的归到同一日期那笔（此前没写日期、同一个数的那笔补上这个日期）；没写日期的归到同一个数的那笔，
+ * 只知道一笔时归到那一笔（更正、改数），说不清是哪笔时单独算。事件编号在这笔融资第一次出现时定下，之后不变。
+ */
+function financings(book: FactBook, key: string): Array<{ event: string; fact: RuleFact }> {
+  const groups: Array<{ event: string; date: string | null; fact: RuleFact }> = [];
+  const same = (a: RuleFact, b: RuleFact) => {
+    const x = numberOf(a), y = numberOf(b);
+    return x && y ? x.eq(y) : a.value === b.value;
+  };
+  for (const fact of book.confirmed(key)) {
+    const date = fact.asOf;
+    const g = date
+      ? groups.find((x) => x.date === date) ?? groups.find((x) => x.date === null && same(x.fact, fact))
+      : groups.find((x) => same(x.fact, fact)) ?? (groups.length === 1 ? groups[0] : groups.find((x) => x.date === null));
+    if (g) Object.assign(g, { fact, date: g.date ?? date });
+    else groups.push({ event: date ? `on:${date}` : "", date, fact });
+  }
+  return groups;
+}
+
+/**
  * 最近 tradingDays 个交易日（含 day）的起点（第 4 轮审查 F1）。经 calendar.ts 查日历，内置日历从 CALENDAR_RANGE.first 起才有：
  *   - 往前数越过日历起点时，从日历起点起算（可用起点），不抛错；
  *   - day 本身不在日历里（早于起点或晚于终点）时算不出窗口，返回 null，调用方按缺数处理。
@@ -225,14 +247,17 @@ function hitsOn(p: Policy, book: FactBook, day: string, families: ReadonlySet<Fa
     if (delay) hits.push({ code: "R1", family: "R1", event: "phase1-delay", deps: [delay, delivered], reason: `公司宣布推迟 ${delay.value} 天` });
   }
 
-  // R2：不等 V-13（plan 4.4）。同一笔融资的条款算一个事件，数字改了仍越线的不是新事件。
+  // R2：不等 V-13（plan 4.4）。同一笔融资的条款算一个事件，数字改了仍越线的不是新事件；另一笔融资是新事件（financings）。
   if (families.has("R2")) {
-    const rate = over("financing_effective_rate_pct", (v) => v.gte(p.R2.rateMinPct));
-    if (rate) hits.push({ code: "R2", family: "R2", event: "financing-rate", deps: [rate], reason: `项目融资实际利率 ${rate.value}%` });
-    const unpaid = over("year10_unpaid_pct", (v) => v.gt(p.R2.year10UnpaidMaxPct));
-    if (unpaid) hits.push({ code: "R2", family: "R2", event: "financing-year10-unpaid", deps: [unpaid], reason: `第 10 年末未还本金 ${unpaid.value}%` });
-    const total = over("financing_total_usd", (v) => v.gt(0) && new Decimal(p.R2.projectFinancingCapUsd).minus(annualPayment(v, p.R2.amortRatePct, p.R2.amortYears)).lte(0));
-    if (total) hits.push({ code: "R2", family: "R2", event: "financing-payment", deps: [total], reason: `借款总额 ${total.value} 美元，年付款不低于 2.10 亿美元` });
+    const each = (key: string, name: string, hit: (v: Decimal) => boolean, reason: (value: string) => string) => {
+      for (const { event, fact } of financings(book, key)) {
+        const v = numberOf(fact);
+        if (v && hit(v)) hits.push({ code: "R2", family: "R2", event: event ? `${name}:${event}` : name, deps: [fact], reason: reason(fact.value as string) });
+      }
+    };
+    each("financing_effective_rate_pct", "financing-rate", (v) => v.gte(p.R2.rateMinPct), (x) => `项目融资实际利率 ${x}%`);
+    each("year10_unpaid_pct", "financing-year10-unpaid", (v) => v.gt(p.R2.year10UnpaidMaxPct), (x) => `第 10 年末未还本金 ${x}%`);
+    each("financing_total_usd", "financing-payment", (v) => v.gt(0) && new Decimal(p.R2.projectFinancingCapUsd).minus(annualPayment(v, p.R2.amortRatePct, p.R2.amortYears)).lte(0), (x) => `借款总额 ${x} 美元，年付款不低于 2.10 亿美元`);
     const financing = book.latestConfirmed("financing_total_usd") ?? book.latestConfirmed("financing_effective_rate_pct");
     if (financing && !numberOf(book.latestConfirmed("year10_unpaid_pct"))) {
       notices.push({ eventKey: noticeKey("rules.unknown", "r2", from(financing)), summary: `R2 算不出还本节奏：披露 ${from(financing)} 没有第 10 年末未还本金` });

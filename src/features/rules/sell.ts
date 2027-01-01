@@ -8,7 +8,7 @@ import type { Rules, TierId } from "@/lib/policy/rules";
 import { CALENDAR_RANGE, tradingOn } from "./calendar";
 import { passes, todaysReading } from "./conditions";
 import type { FactBook } from "./facts-book";
-import { currentFact } from "./periods";
+import { currentFact, heldSince } from "./periods";
 import type { RedFlag } from "./red-flags";
 
 // 卖出建议的理由（plan 2.5）。只提建议，不卖。每个理由有固定的编号：点"拒绝"后同一编号不再提。
@@ -88,7 +88,7 @@ function brokenConditions(input: SellInput, p: Position): SellReason[] {
     const broken = (f: RuleFact) => passes(test, f.value) === false;
     const latest = currentFact(input.book, fact);
     if (!latest || latest.status !== "confirmed" || !broken(latest)) return [];
-    const start = input.book.since(fact, broken);
+    const start = heldSince(input.book, fact, broken);
     return start ? [{ id: `condition:${c.key}:${start.accession}`, text: `买入时满足的条件被破坏：${c.key}（${start.accession}）` }] : [];
   });
 }
