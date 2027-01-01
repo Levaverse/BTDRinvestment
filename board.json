@@ -1,29 +1,7 @@
 {
   "version": 1,
-  "lastOp": "24849ab9-5ee8-4712-bd8f-cccac9e267bb",
+  "lastOp": "6f26c7ec-c34f-44e4-a59b-558ce64950f2",
   "claims": [
-    {
-      "id": "c-24a85d330aca",
-      "ref": "cezar:btdrinvestment/f1b3:follow:attempt-2",
-      "module": "follow",
-      "kind": "module",
-      "branch": "module/follow",
-      "holder": "cezar:btdrinvestment/f1b3",
-      "base": null,
-      "paths": [
-        "src/features/follow/**",
-        "src/features/follow/jobs.ts",
-        "src/app/strategy/**",
-        "src/app/invest/**",
-        "src/app/api/follow/**",
-        "e2e/features/follow/**",
-        "docs/decisions/follow.md"
-      ],
-      "startedAt": "2027-01-01T18:02:28.128Z",
-      "heartbeatAt": "2027-01-01T18:02:28.128Z",
-      "expiresAt": "2027-01-02T00:02:28.128Z",
-      "pr": null
-    },
     {
       "id": "c-9fee2fd4b860",
       "ref": "session:rules-r3-fixture:foundation",
@@ -206,6 +184,14 @@
       "branch": "module/rules",
       "holder": "cezar:btdrinvestment/f1b2",
       "releasedAt": "2027-01-01T17:59:40.830Z",
+      "reason": "parked"
+    },
+    {
+      "id": "c-24a85d330aca",
+      "module": "follow",
+      "branch": "module/follow",
+      "holder": "cezar:btdrinvestment/f1b3",
+      "releasedAt": "2027-01-01T18:13:00.310Z",
       "reason": "parked"
     }
   ],
