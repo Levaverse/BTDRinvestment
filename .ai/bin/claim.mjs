@@ -24,6 +24,8 @@ export const BOARD_FILE = 'board.json';
 export const DEFAULT_LEASE_MIN = 360;
 export const LOCK_LEASE_MIN = 10;
 export const MAX_WRITERS = 3;
+// 用环境变量 CLAIM_MAX_WRITERS 可以调到的最大写入者数（默认仍是 MAX_WRITERS）。
+export const MAX_WRITERS_CEILING = 5;
 const MAX_RELEASED = 100;
 const TIMESTAMP_SEQUENCE_FLOOR = 100000;
 const LOCK_BASES = ['integration', 'main'];
@@ -95,7 +97,7 @@ export function validateBoard(board) {
 export function effectiveCap(tier, env = process.env) {
   if (tier === 'minimal') return 1;
   const raw = env?.CLAIM_MAX_WRITERS;
-  if (typeof raw === 'string' && /^[1-3]$/.test(raw.trim())) return Math.min(MAX_WRITERS, Number(raw.trim()));
+  if (typeof raw === 'string' && /^[1-9]$/.test(raw.trim())) return Math.min(MAX_WRITERS_CEILING, Number(raw.trim()));
   return MAX_WRITERS;
 }
 
