@@ -5,15 +5,17 @@ import { datesIn } from "./dates";
 // 把披露的 HTML 变成一段一段的文字，并解析出财务表格。送给模型的、核对引用用的都是这份文字（空白折叠后逐字比对）。
 // 正文只当数据处理：这里不执行、不跟随任何内容。
 export type Block = { text: string; table: number | null; head: boolean };
-/** cells：这一行的各个格子（并过 $ 和括号之后）；cols：values 里每个数在 cells 里的位置。 */
-export type TableRow = { label: string; values: Array<Decimal | null>; decimals: number; text: string; cells: string[]; cols: number[] };
+/** cells：这一行的各个格子（并过 $ 和括号之后）；cols：values 里每个数在 cells 里的位置；usd：这个数的格子里写了美元符号。 */
+export type TableRow = { label: string; values: Array<Decimal | null>; decimals: number; text: string; cells: string[]; cols: number[]; usd: boolean[] };
+/** 表头写的币种（返修 r4 F4）：usd 只写了美元；foreign 只写了别的币种；mixed 两样都写了；null 没写。 */
+export type Currency = "usd" | "foreign" | "mixed" | null;
 /** 各数值列的期间长度（月数）：三个月、六个月、九个月、十二个月；认不出的为 null。 */
 export type Months = 3 | 6 | 9 | 12 | null;
 /**
  * scale：表头写的单位（千、百万）；null 是没写。dates：各数值列对应的日期，对不上列数时为 null（不猜）。
  * months：各数值列的期间长度，表头认不出、或对不上列数时为 null（不猜）。lead：表格前面那一段正文（认现金流量表的标题用）。
  */
-export type Table = { scale: Decimal | null; dates: string[] | null; months: Months[] | null; headDates: string[]; rows: TableRow[]; headText: string; lead: string };
+export type Table = { scale: Decimal | null; currency: Currency; dates: string[] | null; months: Months[] | null; headDates: string[]; rows: TableRow[]; headText: string; lead: string };
 export type Doc = { blocks: Block[]; tables: Table[]; flat: string };
 
 type Node = { type: string; name?: string; data?: string; children?: Node[] };
@@ -30,6 +32,15 @@ const scaleIn = (text: string): Decimal | null => {
   const m = SCALE.exec(text);
   return m?.[1] ? scaleOf(m[1]) : null;
 };
+
+/** 币种字眼。美元：US$、USD、U.S. dollars，以及前面不紧挨字母的 $（S$、HK$、C$ 不是美元）。 */
+const USD_WORDS = /\bUS\$|\bUSD\b|\bU\.S\. dollars?\b|\bUS dollars?\b|(?<![A-Za-z])\$/;
+const FOREIGN_WORDS = /\b(EUR|NOK|SEK|DKK|GBP|SGD|RMB|CNY|HKD|CAD|AUD|JPY|CHF|MYR|ETB|BTN)\b|[€£¥]|\b(S|HK|C|A|NT)\$|\beuros?\b|\bkron(?:er|e|or)\b|\byuan\b|\brenminbi\b/i;
+export function currencyIn(text: string): Currency {
+  const usd = USD_WORDS.test(text);
+  const foreign = FOREIGN_WORDS.test(text);
+  return usd && foreign ? "mixed" : usd ? "usd" : foreign ? "foreign" : null;
+}
 
 const NUMBER_CELL = /^(?:US\$|\$)?\s*(\()?\s*(?:US\$|\$)?\s*(-|−)?\s*(\d[\d,]*(?:\.\d+)?)\s*(\))?\s*%?$/;
 const EMPTY_CELL = /^(?:US\$|\$)?\s*[-–—]+$/;
@@ -102,11 +113,11 @@ export function parseDocument(html: string): Doc {
       const parsed = cells.slice(1).map((c, i) => ({ cell: numberCell(c), col: i + 1 })).flatMap((x) => (x.cell.ok ? [{ ...x.cell, col: x.col }] : []));
       const years = parsed.length > 0 && cells.slice(1).every((c) => /^(19|20)\d{2}$/.test(c));
       if (/[A-Za-z]/.test(label) && parsed.length > 0 && !years) {
-        rows.push({ label: label.replace(/[:：]$/, ""), values: parsed.map((c) => c.value), decimals: Math.max(...parsed.map((c) => c.decimals)), text, cells, cols: parsed.map((c) => c.col) });
+        rows.push({ label: label.replace(/[:：]$/, ""), values: parsed.map((c) => c.value), decimals: Math.max(...parsed.map((c) => c.decimals)), text, cells, cols: parsed.map((c) => c.col), usd: parsed.map((c) => /\$/.test(cells[c.col] ?? "")) });
         blocks.push({ text, table: index, head: false });
       } else {
         // 没有数值的行：第一行数据之前的是表头；之后的是小节标题（例如 Current liabilities:），加总时从它下面数起。
-        if (rows.length) rows.push({ label: label.replace(/[:：]$/, ""), values: [], decimals: 0, text, cells, cols: [] });
+        if (rows.length) rows.push({ label: label.replace(/[:：]$/, ""), values: [], decimals: 0, text, cells, cols: [], usd: [] });
         else head.push(text);
         blocks.push({ text, table: index, head: true });
       }
@@ -114,8 +125,10 @@ export function parseDocument(html: string): Doc {
     const headText = head.join("\n");
     const headDates = datesIn(headText);
     const width = Math.max(0, ...rows.map((r) => r.values.length));
-    // 前面那一段只在它自己写了单位时才当表头用（不拿它的日期，免得把别处的日期认成这张表的）。
-    tables.push({ scale: scaleIn(headText) ?? scaleIn(before), dates: headDates.length === width && width > 0 ? headDates : null, months: monthsOf(headText, width), headDates, rows, headText, lead: before });
+    // 前面那一段只在它自己写了单位时才当表头用（不拿它的日期，免得把别处的日期认成这张表的）。币种同理：表头没写才看前面那一段。
+    const leadScale = scaleIn(headText) === null && scaleIn(before) !== null;
+    const currency = currencyIn(headText) ?? (leadScale ? currencyIn(before) : null);
+    tables.push({ scale: scaleIn(headText) ?? scaleIn(before), currency, dates: headDates.length === width && width > 0 ? headDates : null, months: monthsOf(headText, width), headDates, rows, headText, lead: before });
   };
 
   const walk = (n: Node) => {

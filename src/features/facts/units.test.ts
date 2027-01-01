@@ -71,7 +71,10 @@ describe("引用与数值", () => {
     const s = src(`<p>${a}.</p><p>${planned}.</p><p>${b}.</p>`);
     expect(checkEntry(entry("phase1_delivered", "true", a), s)?.bad).toBe("not-explicit");
     expect(checkEntry(entry("phase1_delivered", "true", planned), s)?.bad).toBe("not-yet");
-    expect(checkEntry(entry("financing_coupon_pct", "3.50", b), s)?.bad).toBe("floating-rate");
+    // 返修 r4 F2：只写了加点的，单条不确认（floating-spread），两家一致后由 reconcile 按披露时点的基准利率算；这份披露没写基准，待核实。
+    expect(checkEntry(entry("financing_coupon_pct", "3.50", b), s)?.bad).toBe("floating-spread");
+    const f = [entry("financing_coupon_pct", "3.50", b)];
+    expect(reconcile(f, f, s).find((d) => d.key === "financing_coupon_pct")).toMatchObject({ status: "pending", reason: "benchmark-missing", value: null });
   });
 
   it("两家一样但和表格的同名行不符：待核实；同一家给出两个不同的值：作废", () => {

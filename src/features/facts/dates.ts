@@ -24,6 +24,9 @@ export function datesIn(text: string): string[] {
   ];
 }
 
+/** 把写全的日期换成 @D（返修 r4 F5：找日期前面的"since""as of"这类说法）。 */
+export const markDates = (text: string): string => text.replace(MDY, "@D").replace(DMY, "@D").replace(ISO, "@D");
+
 /** 去掉日期和季度写法，剩下的数字才可能是数值。 */
 export const withoutDates = (text: string): string =>
   text.replace(MDY, " ").replace(DMY, " ").replace(ISO, " ").replace(/\b(Q[1-4]|(first|second|third|fourth) quarter( of)?)\s+(20\d{2})\b/gi, " ").replace(/\b20\d{2}\s*Q[1-4]\b/gi, " ");

@@ -405,4 +405,97 @@ describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
     expect(pick(await facts(s), "current_assets_usd").map((f) => [f.status, f.reason])).toEqual([["pending", "unread"]]);
     expect(confirmed(await facts(s), "current_ratio")).toEqual([]);
   });
+
+  // 返修 r4：审查回执 F1–F7 的复现，各在 PGlite 上经 facts.extract 跑一遍（两家 Mock 给同样的输出），并带一条该确认的对照。
+  const tbl = (caption: string, ...cells: Array<[string, string]>) => `<table><caption>${caption}</caption>${cells.map(([l, v]) => `<tr><td>${l}</td><td>${v}</td></tr>`).join("")}</table>`;
+  const at = (key: string, value: string, quote: string, period: string | null, asOf: string | null = null): Field => ({ key, value, unit: null, period, asOf, quote });
+
+  it("r4-F1 设备送抵工地不算一期交付；事件要落在 Tydal 一期本身，先锋仓拿不到交付", async () => {
+    const equipment = "The equipment for Tydal Phase 1 was delivered to the construction site";
+    const materials = "The equipment for Tydal Phase 1 has been delivered";
+    const itself = "Tydal Phase 1 has been delivered and accepted by the customer";
+    const list = await extract("e2e-facts-r4-f1", [
+      { accession: "0001899123-27-000501", html: p(equipment), match: "construction site", fields: [field("phase1_delivered", "true", equipment)] },
+      { accession: "0001899123-27-000502", html: p(materials), match: "has been delivered.", fields: [field("phase1_delivered", "true", materials)] },
+      { accession: "0001899123-27-000503", html: p(itself), match: "by the customer", fields: [field("phase1_delivered", "true", itself)] },
+    ]);
+    expect(state(list, "phase1_delivered", "0001899123-27-000501")).toEqual([["pending", "not-explicit", null]]);
+    expect(state(list, "phase1_delivered", "0001899123-27-000502")).toEqual([["pending", "not-the-project", null]]);
+    expect(state(list, "phase1_delivered", "0001899123-27-000503")).toEqual([["confirmed", null, "true"]]);
+  });
+
+  it("r4-F2 实际利率只写 EURIBOR 加点：缺基准待核实，利率不确认；披露写了当时的基准才按基准加点算", async () => {
+    const spread = "Tydal project financing has an effective annual interest rate of EURIBOR plus 3%";
+    const base = "On January 30, 2027, EURIBOR was 2.10%";
+    const list = await extract("e2e-facts-r4-f2", [
+      { accession: "0001899123-27-000511", html: p(spread, "Release reference 511"), match: "reference 511", fields: [field("financing_disclosed_rate_pct", "3", spread)] },
+      { accession: "0001899123-27-000512", html: p(spread, base), match: "January 30", fields: [field("financing_disclosed_rate_pct", "3", spread)] },
+    ]);
+    expect(state(list, "financing_disclosed_rate_pct", "0001899123-27-000511")).toEqual([["pending", "benchmark-missing", null]]);
+    expect(confirmed(list, "financing_effective_rate_pct", "0001899123-27-000511")).toEqual([]);
+    expect(state(list, "financing_disclosed_rate_pct", "0001899123-27-000512")).toEqual([["confirmed", null, "5.10"]]);
+    expect(confirmed(list, "financing_effective_rate_pct", "0001899123-27-000512").map((f) => f.value)).toEqual(["5.10"]);
+  });
+
+  it("r4-F3 表格行名是净流出、单元格写正数：按流出取值，说成正数的不确认，现金流转正不成立；说成负数的确认", async () => {
+    const html = `<html><body>${tbl("Three months ended September 30, 2026 (USD in millions)", ["Net cash used in operating activities", "50"])}</body></html>`;
+    const row = "Net cash used in operating activities 50";
+    const list = await extract("e2e-facts-r4-f3", [{ accession: "0001899123-27-000521", html, fields: [at("operating_cash_flow_usd", "50000000", row, "2026-Q3")] }]);
+    expect(state(list, "operating_cash_flow_usd", "0001899123-27-000521")).toEqual([["pending", "sign-mismatch", null]]);
+    expect(confirmed(list, "cash_positive_or_runway", "0001899123-27-000521")).toEqual([]);
+    const neg = await extract("e2e-facts-r4-f3b", [{ accession: "0001899123-27-000522", html, fields: [at("operating_cash_flow_usd", "-50000000", row, "2026-Q3")] }]);
+    expect(pick(neg, "operating_cash_flow_usd", "0001899123-27-000522").map((f) => [f.status, f.value, f.method])).toEqual([["confirmed", "-50000000", "code+models"]]);
+  });
+
+  it("r4-F4 欧元表的资产不写成美元，不与美元负债算流动比率", async () => {
+    const html = `<html><body>${tbl("EUR in millions, September 30, 2026", ["Total current assets", "120"])}${tbl("USD in millions, September 30, 2026", ["Total current liabilities", "100"])}</body></html>`;
+    const list = await extract("e2e-facts-r4-f4", [
+      { accession: "0001899123-27-000531", html, fields: [at("current_assets_usd", "120000000", "Total current assets 120", "2026-Q3", "2026-09-30"), at("current_liabilities_usd", "100000000", "Total current liabilities 100", "2026-Q3", "2026-09-30")] },
+    ]);
+    expect(state(list, "current_assets_usd", "0001899123-27-000531")).toEqual([["pending", "not-usd", null]]);
+    expect(state(list, "current_liabilities_usd", "0001899123-27-000531")).toEqual([["confirmed", null, "100000000"]]);
+    expect(confirmed(list, "current_ratio", "0001899123-27-000531")).toEqual([]);
+  });
+
+  it("r4-F5 否定句只覆盖 2025 年：不当作眼下没有增发；覆盖到披露日前 60 个交易日的才确认", async () => {
+    const old = "No offering of securities was announced in 2025";
+    const recent = "No offering of securities has been announced since October 1, 2026";
+    const list = await extract("e2e-facts-r4-f5", [
+      { accession: "0001899123-27-000541", html: p(old), match: "in 2025", fields: [field("large_low_offering", "false", old)] },
+      { accession: "0001899123-27-000542", html: p(recent), match: "since October", fields: [field("large_low_offering", "false", recent)] },
+    ]);
+    expect(state(list, "large_low_offering", "0001899123-27-000541")).toEqual([["pending", "coverage-short", null]]);
+    expect(state(list, "large_low_offering", "0001899123-27-000542")).toEqual([["confirmed", null, "false"]]);
+  });
+
+  it("r4-F6 业务线营收不算公司营收，营收改善不成立；公司合计营收照样确认", async () => {
+    const quarters = [["September 30, 2026", "100", "2026-Q3"], ["June 30, 2026", "90", "2026-Q2"], ["September 30, 2025", "80", "2025-Q3"]] as const;
+    const doc = (accession: string, what: string, match: string): Doc => {
+      const lines = quarters.map(([d, v]) => `For the quarter ended ${d}, ${what} $${v} million`);
+      return { accession, match, html: p(...lines), fields: quarters.map(([, v, q], i) => at("revenue_usd", `${v}000000`, lines[i] ?? "", q)) };
+    };
+    const list = await extract("e2e-facts-r4-f6", [doc("0001899123-27-000551", "Bitcoin mining revenues were", "Bitcoin mining"), doc("0001899123-27-000552", "total revenue was", "total revenue")]);
+    expect(pick(list, "revenue_usd", "0001899123-27-000551").map((f) => [f.status, f.reason])).toEqual([["pending", "not-consolidated"], ["pending", "not-consolidated"], ["pending", "not-consolidated"]]);
+    expect(confirmed(list, "revenue_or_margin_improving", "0001899123-27-000551")).toEqual([]);
+    expect(confirmed(list, "revenue_or_margin_improving", "0001899123-27-000552").map((f) => f.value)).toEqual(["true"]);
+  });
+
+  it("r4-F7 另一句写明 Notes A 按年付息：按年算 9.30%，不套半年的 9.52%；付息频率有引文", async () => {
+    const terms = [
+      ["financing_coupon_pct", "9.30", "Notes A: bear interest at 9.30% per annum"], ["financing_issue_price_pct", "100.00", "Notes A: issued at 100.00% of principal"],
+      ["financing_fees_usd", "0", "Notes A: fees and expenses of US$0"], ["financing_principal_usd", "100000000", "Notes A: aggregate principal amount of US$100.00 million"],
+      ["financing_maturity", "2032-02-02", "Notes A: will mature on February 2, 2032"],
+    ] as const;
+    const fields = terms.map(([k, v, q]) => field(k, v, q));
+    const lines = terms.map(([, , q]) => q);
+    const list = await extract("e2e-facts-r4-f7", [
+      { accession: "0001899123-27-000561", html: p(...lines, "Notes A: Interest is payable annually"), match: "payable annually", fields },
+      { accession: "0001899123-27-000562", html: p(...lines, "Release reference 562"), match: "reference 562", fields },
+    ]);
+    expect(state(list, "financing_payments_per_year", "0001899123-27-000561")).toEqual([["confirmed", null, "1"]]);
+    expect(pick(list, "financing_payments_per_year", "0001899123-27-000561")[0]?.quote).toBe("Notes A: Interest is payable annually.");
+    expect(confirmed(list, "financing_effective_rate_pct", "0001899123-27-000561").map((f) => f.value)).toEqual(["9.30"]);
+    expect(pick(list, "financing_payments_per_year", "0001899123-27-000562")).toEqual([]);
+    expect(confirmed(list, "financing_effective_rate_pct", "0001899123-27-000562").map((f) => f.value)).toEqual(["9.52"]);
+  });
 });
