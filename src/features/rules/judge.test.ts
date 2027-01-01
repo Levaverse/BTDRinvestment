@@ -3,7 +3,9 @@ import type { RuleFact } from "@/lib/contracts/fact";
 import { loadRules } from "@/lib/policy/rules";
 import { type ConditionInput, evaluateTier, passes, scoutSecondWindow } from "./conditions";
 import { decisionDay, isDue } from "./decide";
+import { cashCoverage, cashExPrepayments, debtService } from "./derived";
 import { FactBook, periodEnd } from "./facts-book";
+import { latestQuarter, readIn, readLatest } from "./periods";
 import { annualPayment, evaluateRedFlags } from "./red-flags";
 import { completedWeeks, weekEnd } from "./sell";
 
@@ -245,8 +247,10 @@ describe("第 6 轮审查回归（F1：R3 的输入一律按同季最新更正�
     expect(judge([fact("maintenance_capex_usd", "11", 2, fixed, { status: "pending" })])).toMatchObject({ flags: [], notices: [{ eventKey: "rules.unknown:r3-maintenance:2026-q4" }] });
   });
 
-  it("直接披露的剔除值比原始值新：用直接值", () => {
-    expect(r3([fact("deferred_revenue_change_usd", "10", 2, fixed), fact("operating_cash_ex_prepayments_usd", "30", 3, "2027-01-06T14:00:00Z")])).toEqual([]);
+  it("第 7 轮 F1 起：原始值都已确认就按原始值算，直接披露的剔除值再新也不用（30 − 10 = 20 < 25，触发）", () => {
+    expect(r3([fact("deferred_revenue_change_usd", "10", 2, fixed), fact("operating_cash_ex_prepayments_usd", "30", 3, "2027-01-06T14:00:00Z")])).toMatchObject([
+      { basis: acc(2), reason: expect.stringContaining("现金流 20 ") },
+    ]);
   });
 });
 
@@ -260,5 +264,94 @@ describe("日期", () => {
     expect(weekEnd("2027-03-24")).toEqual({ end: "2027-03-25" });
     expect(completedWeeks("2027-01-05", "2027-01-21")).toEqual(["2027-01-15", "2027-01-08"]);
     expect(completedWeeks("2027-01-08", "2027-01-08")).toEqual(["2027-01-08"]);
+  });
+});
+
+describe("第 7 轮审查回归（F1：派生量在 rules 里按同季最新确认的原始值算）", () => {
+  const filed = "2027-01-05T13:00:00Z";
+  // 同一份披露：起租满两季、经营现金流 30、递延收入变动 20、利息 25、有其他增发；剔除预付款的经营现金流（派生事实）待核实。
+  const disclosure = (over: Record<string, string | null> = {}) =>
+    Object.entries({ rent_full_quarters: "2", operating_cash_flow_usd: "30", deferred_revenue_change_usd: "20", interest_expense_usd: "25", other_offering: "true", operating_cash_ex_prepayments_usd: null, ...over })
+      .map(([key, value]) => fact(key, value ?? "", 1, filed, value === null ? { value: null, status: "pending" } : {}));
+  const judge = (facts: RuleFact[]) => evaluateRedFlags(rules, new FactBook(facts, at("2027-01-06T01:30:00Z")), "2027-01-05");
+
+  it("同一披露的原始值都已确认、派生事实待核实：R3 仍按原始值 30 − 20 = 10 < 25 成立", () => {
+    expect(judge(disclosure()).flags.filter((f) => f.code === "R3")).toMatchObject([{ basis: acc(1), events: ["r3:2026-Q4"], reason: expect.stringContaining("现金流 10 ") }]);
+  });
+
+  it("派生事实已确认但和原始值对不上：照原始值算，不用派生事实", () => {
+    expect(judge(disclosure({ operating_cash_ex_prepayments_usd: "100" })).flags.filter((f) => f.code === "R3")).toMatchObject([{ reason: expect.stringContaining("现金流 10 ") }]);
+    expect(judge(disclosure({ operating_cash_ex_prepayments_usd: "1", deferred_revenue_change_usd: "0" })).flags.filter((f) => f.code === "R3")).toEqual([]);
+  });
+
+  it("原始值待核实：按待核实通知，不退回已确认的派生事实；原始值缺一项：按缺数通知", () => {
+    const pending = judge(disclosure({ operating_cash_flow_usd: null, operating_cash_ex_prepayments_usd: "10" }));
+    expect(pending.flags.filter((f) => f.code === "R3")).toEqual([]);
+    expect(pending.notices).toMatchObject([{ eventKey: "rules.unknown:r3-cash:2026-q4", summary: expect.stringContaining("待核实") }]);
+    const partial = judge(disclosure({ operating_cash_ex_prepayments_usd: "10" }).filter((f) => f.key !== "deferred_revenue_change_usd"));
+    expect(partial.flags.filter((f) => f.code === "R3")).toEqual([]);
+    expect(partial.notices).toMatchObject([{ eventKey: "rules.unknown:r3-cash:2026-q4", summary: expect.stringContaining("缺") }]);
+  });
+
+  it("这一季一项原始值都没披露、只有直接披露的剔除值：按那条直接值算", () => {
+    const direct = disclosure({ operating_cash_ex_prepayments_usd: "10" }).filter((f) => !["operating_cash_flow_usd", "deferred_revenue_change_usd"].includes(f.key));
+    expect(judge(direct).flags.filter((f) => f.code === "R3")).toMatchObject([{ reason: expect.stringContaining("现金流 10 ") }]);
+  });
+
+  it("derived.ts：现金覆盖、利息加维护支出在一处算；维护支出没披露只算利息，披露了但待核实算不出", () => {
+    const q = { year: 2026, q: 4 } as const;
+    const book = (facts: RuleFact[]) => new FactBook(facts, at("2027-01-06T01:30:00Z"));
+    const base = disclosure();
+    const cover = cashCoverage(book(base), q);
+    expect(cover).toMatchObject({ ok: true, value: { short: true, maintenance: null } });
+    expect(cover.ok && [cover.value.cash.toFixed(), cover.value.total.toFixed()]).toEqual(["10", "25"]);
+    const withMaint = [...base, fact("maintenance_capex_usd", "5", 1, filed)];
+    const d = debtService(book(withMaint), q);
+    expect(d.ok && d.value.total.toFixed()).toBe("30");
+    expect(debtService(book([...base, fact("maintenance_capex_usd", "5", 1, filed, { status: "pending" })]), q)).toMatchObject({ ok: false, need: { what: "r3-maintenance", state: "pending" } });
+    const c = cashExPrepayments(book(base), q);
+    expect(c.ok && c.value.toFixed()).toBe("10");
+  });
+});
+
+describe("第 7 轮审查回归（F2：先定最新适用季度，再按这一季最新披露区分待核实和明确不满足）", () => {
+  const unavailable = { status: "unavailable", reason: "x" } as const;
+  const tier = (facts: RuleFact[], t: "scout-1" | "upgrade", key: string, day = "2027-01-05") =>
+    evaluateTier({ rules, day, book: new FactBook(facts, at("2027-01-06T01:30:00Z")), reading: unavailable, positions: [], flags: [], flagHistory: [] } as unknown as ConditionInput, t).find((c) => c.key === key);
+  const q3 = { period: "2026-Q3" };
+  const atmQ3 = fact("atm_quarter_net_usd", "150000000", 1, "2027-01-04T13:00:00Z", q3);
+  const noFlag = fact("large_low_offering", "false", 1, "2027-01-04T13:00:00Z", q3);
+
+  it("先锋仓：最近一季净筹待核实，不拿上一季的超额值判明确不满足，按待核实", () => {
+    const q4Pending = fact("atm_quarter_net_usd", "", 2, "2027-01-05T13:00:00Z", { value: null, status: "pending" });
+    expect(tier([noFlag, atmQ3, q4Pending], "scout-1", "no-large-low-offering")?.state).toBe("pending");
+    // 最近一季确认不超额：上一季超额不算；最近一季确认超额：明确不满足。
+    expect(tier([noFlag, atmQ3, fact("atm_quarter_net_usd", "50000000", 2, "2027-01-05T13:00:00Z")], "scout-1", "no-large-low-offering")?.state).toBe("met");
+    expect(tier([noFlag, atmQ3, fact("atm_quarter_net_usd", "120000000", 2, "2027-01-05T13:00:00Z")], "scout-1", "no-large-low-offering")).toMatchObject({ state: "unmet", basis: expect.stringContaining(acc(2)) });
+    // 后来公布的文件重述旧季度，不盖过新季度。
+    expect(tier([noFlag, fact("atm_quarter_net_usd", "50000000", 2, "2027-01-04T13:00:00Z"), fact("atm_quarter_net_usd", "150000000", 3, "2027-01-05T13:00:00Z", q3)], "scout-1", "no-large-low-offering")?.state).toBe("met");
+  });
+
+  it("升级仓：新季度待核实，不拿旧季度的低值判明确不满足，也不拿旧季度的达标值判满足", () => {
+    const q4Pending = fact("current_ratio", "1.5", 2, "2027-01-05T13:00:00Z", { status: "pending" });
+    expect(tier([fact("current_ratio", "0.8", 1, "2027-01-04T13:00:00Z", q3), q4Pending], "upgrade", "current-ratio")?.state).toBe("pending");
+    expect(tier([fact("current_ratio", "1.2", 1, "2027-01-04T13:00:00Z", q3), q4Pending], "upgrade", "current-ratio")?.state).toBe("pending");
+    // 写法不同也是同一季：Q4 2026 确认 0.9 更正了 2026-Q4 的 1.5。
+    expect(tier([q4Pending, fact("current_ratio", "0.9", 3, "2027-01-05T14:00:00Z", { period: "Q4 2026" })], "upgrade", "current-ratio")?.state).toBe("unmet");
+  });
+
+  it("R4 单季随市增发：最近一季待核实，不拿上一季的超额值触发", () => {
+    const q4Pending = fact("atm_quarter_net_usd", "", 2, "2027-01-05T13:00:00Z", { value: null, status: "pending" });
+    const r4 = (facts: RuleFact[]) => evaluateRedFlags(rules, new FactBook(facts, at("2027-01-06T01:30:00Z")), "2027-01-05").flags.filter((f) => f.code === "R4");
+    expect(r4([atmQ3])).toMatchObject([{ basis: acc(1) }]);
+    expect(r4([atmQ3, q4Pending])).toEqual([]);
+  });
+
+  it("periods.ts：最新适用季度按披露定（待核实的也算），期间认不出的不参与", () => {
+    const book = new FactBook([atmQ3, fact("atm_quarter_net_usd", "", 2, "2027-01-05T13:00:00Z", { value: null, status: "pending", period: "2026Q4" }), fact("atm_quarter_net_usd", "1", 3, "2027-01-05T14:00:00Z", { period: "FY2026" })], at("2027-01-06T01:30:00Z"));
+    expect(latestQuarter(book, ["atm_quarter_net_usd"])).toEqual({ year: 2026, q: 4 });
+    expect(readLatest(book, "atm_quarter_net_usd")).toMatchObject({ state: "pending", fact: { accession: acc(2) } });
+    expect(readIn(book, "atm_quarter_net_usd", { year: 2026, q: 3 })).toMatchObject({ state: "confirmed", fact: { accession: acc(1) } });
+    expect(readIn(book, "atm_quarter_net_usd", { year: 2027, q: 1 })).toMatchObject({ state: "missing", fact: null });
   });
 });

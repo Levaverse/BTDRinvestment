@@ -11,8 +11,8 @@ import { parseQuarter, type Quarter, quarterEnd, quarterLabel, sameQuarter } fro
 //   - 按季度报的键先比期间再比公布时间（后来的文件重述旧季度，不盖过新季度）；其余的键只比公布时间；
 //   - 最新一条还是"待核实"时，条件按待核实（不满足），不退回旧的那条。
 
-/** 按报告期报的键。 */
-const PERIODIC: ReadonlySet<string> = new Set([
+/** 按报告期报的键（条件和卖出按 periods.ts 的最新适用季度取这些键）。 */
+export const PERIODIC: ReadonlySet<string> = new Set([
   "tydal_rent_collected", "ai_cloud_margin_positive_2q", "operating_cash_improved", "current_ratio", "share_growth_yoy_pct", "cash_positive_or_runway",
   "revenue_or_margin_improving", "rent_full_quarters", "operating_cash_ex_prepayments_usd", "operating_cash_flow_usd", "deferred_revenue_change_usd", "interest_expense_usd",
   "maintenance_capex_usd", "atm_quarter_net_usd", "other_offering",

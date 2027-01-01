@@ -32,7 +32,8 @@ describe("时间窗口与回放（锁定场景）", () => {
     for (const d of ["2027-01-05", "2027-01-19", "2027-01-20", "2027-01-21", "2027-01-22"]) seen.push((await run.decision(d)).conclusion);
     expect(seen).toEqual(["buy", "buy", "no-buy", "no-buy", "buy"]);
     const rounds = (await run.mine("buy_rounds")).filter((b) => b.tier === "confirm");
-    expect(rounds.map((b) => [dayOf(b.opened_on), b.status]).sort()).toEqual([["2027-01-05", "expired"], ["2027-01-22", "open"]]);
+    // 01-20 过期；01-21 条件明确不满足，中断依据记在这一档最近的（已过期的）一轮上，记成作废（第 7 轮审查 F3）。
+    expect(rounds.map((b) => [dayOf(b.opened_on), b.status]).sort()).toEqual([["2027-01-05", "void"], ["2027-01-22", "open"]]);
     expect(dayOf((await run.decision("2027-01-05")).valid_until)).toBe("2027-01-19");
   }, 60_000);
 

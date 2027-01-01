@@ -5,7 +5,9 @@ import { easternDate } from "@/lib/calendar";
 import type { RuleFact } from "@/lib/contracts/fact";
 import type { Rules } from "@/lib/policy/rules";
 import { CALENDAR_RANGE, covered, shiftTrading } from "./calendar";
+import { cashCoverage, type Need } from "./derived";
 import { type FactBook, type FactEvent, isTrue, numberOf } from "./facts-book";
+import { latestQuarter, readIn, readLatest } from "./periods";
 import { compareQuarter, noticeKey, parseQuarter, type Quarter, quarterLabel, quarterText, sameQuarter } from "./quarter";
 
 // 四条红线（plan 2.4）。纯函数：输入事实和日期，输出今天成立的红线。只认已确认的事实。
@@ -88,12 +90,6 @@ export function atmExpansions(book: FactBook, day: string, tradingDays: number):
 /** R3 用来找"最新适用报告季度"的键：这一季报了其中任一项（确认的或待核实的），这一季就是要核对的季度。 */
 const R3_PERIOD_KEYS = ["rent_full_quarters", "operating_cash_ex_prepayments_usd", "operating_cash_flow_usd", "deferred_revenue_change_usd", "interest_expense_usd", "maintenance_capex_usd"];
 
-/** 季度里的最新确认值：同季公布最晚的那条；它是待核实的按缺数（null）。 */
-const confirmedIn = (book: FactBook, key: string, quarter: Quarter): RuleFact | null => {
-  const f = book.inQuarter(key, quarter);
-  return f?.status === "confirmed" ? f : null;
-};
-
 /** 这些键的事实里认得出的季度，去重、早的在前。 */
 function quartersOf(book: FactBook, keys: readonly string[]): Quarter[] {
   const out: Quarter[] = [];
@@ -113,28 +109,21 @@ const rawPeriods = (book: FactBook, keys: readonly string[], quarter: Quarter): 
 /**
  * R3 要核对的季度（plan 2.4，第 2 轮审查 F3、第 3 轮 F2–F5），全程只用规范化季度：
  *   1. 起租时长按季度取最新确认值（同季更正以最新为准），满两个完整季度的最早那一季起 R3 适用；
- *   2. 这一季及以后，最新一个报了现金流或偿债数据的季度就是最新适用季度——按披露定，待核实的也算"报了"；
- *   3. 之后只在这一季里取最新确认值；这一季的数值待核实或缺，按缺数通知，不退回旧季度。
+ *   2. 这一季及以后的最新适用季度由 periods.ts#latestQuarter 定（按披露定，待核实的也算"报了"，第 7 轮审查 F2）；
+ *   3. 之后只在这一季里取数（periods.ts#readIn、派生量经 derived.ts）；这一季的数值待核实或缺，按待核实或缺数通知，不退回旧季度。
  * 期间认不出的事实按缺数：不参与定季度，也不拿来比。
  */
 function r3Quarter(book: FactBook, minQuarters: Decimal.Value): { quarter: Quarter; rents: RuleFact[] } | null {
   const rents: RuleFact[] = [];
   for (const q of quartersOf(book, ["rent_full_quarters"])) {
-    const f = confirmedIn(book, "rent_full_quarters", q);
-    if (f && numberOf(f)?.gte(minQuarters)) rents.push(f);
+    const r = readIn(book, "rent_full_quarters", q);
+    if (r.state === "confirmed" && numberOf(r.fact)?.gte(minQuarters)) rents.push(r.fact);
   }
   const first = rents[0];
   if (!first) return null;
   const from = parseQuarter(first.period) as Quarter;
-  const latest = quartersOf(book, R3_PERIOD_KEYS).filter((q) => compareQuarter(q, from) >= 0).at(-1) ?? from;
+  const latest = latestQuarter(book, R3_PERIOD_KEYS, from) ?? from;
   return { quarter: latest, rents: rents.filter((f) => compareQuarter(parseQuarter(f.period) as Quarter, latest) <= 0) };
-}
-
-/** 最近一季（认得出的季度里最晚的那一季）的最新确认值；这一季待核实的按缺数，不退回上一季。 */
-function lastQuarterConfirmed(book: FactBook, key: string): { quarter: Quarter; fact: RuleFact } | null {
-  const quarter = quartersOf(book, [key]).at(-1);
-  const fact = quarter ? confirmedIn(book, key, quarter) : null;
-  return quarter && fact ? { quarter, fact } : null;
 }
 
 /** R3 的全部输入键：定季度的、比较的、增发的。 */
@@ -145,8 +134,10 @@ const R3_NAMES: Readonly<Record<string, string>> = {
 };
 
 type R3Values = {
-  /** 剔除客户预付款的经营现金流。 */
+  /** 剔除客户预付款的经营现金流（derived.ts 算）。 */
   cash: Decimal; interest: Decimal; maintenance: Decimal | null;
+  /** 现金流低于利息加维护支出（derived.ts#cashCoverage）。 */
+  short: boolean;
   /** 已确认、够得上 R3 的那项增发；没有为 null。 */
   offering: RuleFact | null;
   /** 没有已确认的增发、但增发这一季的最新一条待核实：只通知，不触发。 */
@@ -157,14 +148,17 @@ type R3Values = {
   corrected: string[];
 };
 
+const NEED_TEXT: Readonly<Record<Need["what"], string>> = {
+  "r3-cash": "剔除客户预付款的经营现金流（由经营现金流减递延收入变动算）",
+  "r3-interest": "利息",
+  "r3-maintenance": "维护支出",
+};
+
 /**
- * R3 的取数，只在这里（第 6 轮审查 F1）。全部输入——起租季数、经营现金流、递延收入变动、剔除预付款的经营现金流、利息、维护支出、
- * 随市增发净筹、其他增发——都按"最新适用季度里、公布最晚的那条"取（FactBook#inQuarter，同季更正以最新为准）：
- *   - 剔除预付款的经营现金流是派生值：直接披露的那条比经营现金流、递延收入变动都新（或同时公布）才用它；
- *     原始值里有更新的（例如递延收入变动被更正），就用同季最新的经营现金流减最新的递延收入变动重算，不沿用旧的直接值；
- *   - 用到的那条待核实、读不出或缺，一律按缺数发通知，不退回同季更早的确认值，也不退回旧季度；
- *   - 维护支出这一季根本没披露才只比利息（plan 2.4）；披露了但待核实按缺数通知。
- * values 为 null 表示算不出（notices 里有原因）。
+ * R3 的取数（第 6 轮审查 F1、第 7 轮 F1–F2）。季度由 r3Quarter 经 periods.ts#latestQuarter 定；派生量（剔除预付款的经营现金流、
+ * 利息加维护支出、现金覆盖）一律经 derived.ts#cashCoverage 用这一季最新确认的原始值算，不依赖 facts 给出的派生事实。
+ * 增发（随市增发净筹、其他增发）按这一季最新的那条取（periods.ts#readIn）。
+ * 用到的那条待核实、读不出或缺，按待核实或缺数发通知，不退回同季更早的确认值，也不退回旧季度。values 为 null 表示算不出。
  */
 function r3Inputs(p: Policy, book: FactBook): { label: string; shown: string; notices: Notice[]; values: R3Values | null } | null {
   const r3 = r3Quarter(book, p.R3.afterFullQuarters);
@@ -172,40 +166,27 @@ function r3Inputs(p: Policy, book: FactBook): { label: string; shown: string; no
   const q = r3.quarter;
   const label = quarterLabel(q);
   const shown = quarterText(q, rawPeriods(book, R3_INPUT_KEYS, q));
-  const latest = (key: string) => book.inQuarter(key, q);
-  const value = (f: RuleFact | null) => (f?.status === "confirmed" ? numberOf(f) : null);
-  const missing = (what: string, summary: string) => ({ label, shown, values: null, notices: [{ eventKey: noticeKey("rules.unknown", what, label), summary }] });
 
-  const explicit = latest("operating_cash_ex_prepayments_usd");
-  const ocf = latest("operating_cash_flow_usd");
-  const prepaid = latest("deferred_revenue_change_usd");
-  const raw = [ocf, prepaid].filter((f): f is RuleFact => f !== null);
-  const useExplicit = explicit !== null && raw.every((f) => book.filedMs(explicit) >= book.filedMs(f));
-  // 剔除客户预付款 = 经营现金流减去递延收入变动（plan 2.3）。
-  const derived = value(ocf) && value(prepaid) ? (value(ocf) as Decimal).minus(value(prepaid) as Decimal) : null;
-  const cash = useExplicit ? value(explicit) : derived;
-  if (!cash) {
-    return missing("r3-cash", `R3 算不出：${shown} 没有已确认的剔除客户预付款的经营现金流（经营现金流或递延收入变动没披露、待核实，或更正后缺一样），只通知，不触发`);
+  const coverage = cashCoverage(book, q);
+  if (!coverage.ok) {
+    const { what, state, fact } = coverage.need;
+    const why = state === "pending" ? `待核实（${fact?.accession ?? ""} ${fact?.key ?? ""}）` : fact ? `读不出（${fact.accession} ${fact.key}）` : "没披露或缺一项";
+    return { label, shown, values: null, notices: [{ eventKey: noticeKey("rules.unknown", what, label), summary: `R3 算不出：${shown} 的${NEED_TEXT[what]}${why}，只通知，不触发` }] };
   }
-  const interestFact = latest("interest_expense_usd");
-  const interest = value(interestFact);
-  if (!interest) return missing("r3-interest", `R3 算不出：${shown} 没有已确认的利息`);
-  const maintenanceFact = latest("maintenance_capex_usd");
-  const maintenance = value(maintenanceFact);
-  if (maintenanceFact && !maintenance) return missing("r3-maintenance", `R3 算不出：${shown} 的维护支出待核实或读不出（${maintenanceFact.accession}），只通知，不触发`);
+  const { cash, interest, maintenance } = coverage.value;
 
-  const atm = latest("atm_quarter_net_usd");
-  const other = latest("other_offering");
-  const offering = value(atm)?.gt(p.R3.offeringUsd) ? atm : other?.status === "confirmed" && isTrue(other) ? other : null;
-  const offeringPending = offering ? null : [atm, other].find((f) => f !== null && f.status !== "confirmed") ?? null;
+  const atm = readIn(book, "atm_quarter_net_usd", q);
+  const other = readIn(book, "other_offering", q);
+  const offering = atm.state === "confirmed" && numberOf(atm.fact)?.gt(p.R3.offeringUsd) ? atm.fact : other.state === "confirmed" && isTrue(other.fact) ? other.fact : null;
+  const offeringPending = offering ? null : [atm, other].find((r) => r.state === "pending")?.fact ?? null;
 
-  const used = [...(useExplicit ? [explicit] : raw), interestFact, maintenanceFact].filter((f): f is RuleFact => f !== null);
+  const used = coverage.deps;
   const corrected = [...r3.rents.filter((f) => sameQuarter(parseQuarter(f.period), q)), ...used, ...(offering ? [offering] : [])]
     .filter((f) => book.all(f.key).some((x) => x !== f && x.value !== f.value && sameQuarter(parseQuarter(x.period), q) && book.filedMs(x) <= book.filedMs(f)))
     .map((f) => `${R3_NAMES[f.key] ?? f.key} ${f.value}（${f.accession}）`);
   return {
     label, shown, notices: [],
-    values: { cash, interest, maintenance, offering, offeringPending, deps: [...r3.rents, ...used, ...(offering ? [offering] : [])], corrected },
+    values: { cash, interest, maintenance, short: coverage.value.short, offering, offeringPending, deps: [...r3.rents, ...used, ...(offering ? [offering] : [])], corrected },
   };
 }
 
@@ -258,13 +239,13 @@ function hitsOn(p: Policy, book: FactBook, day: string, families: ReadonlySet<Fa
     }
   }
 
-  // R3：输入一律经 r3Inputs 取（第 6 轮审查 F1），这里只比较。事件编号就是这一季的规范写法。
+  // R3：输入一律经 r3Inputs 取（第 6 轮审查 F1；派生量在 derived.ts 算，第 7 轮 F1），这里只看结果。事件编号就是这一季的规范写法。
   if (families.has("R3")) {
     const r3 = r3Inputs(p, book);
     if (r3) {
       notices.push(...r3.notices);
       const v = r3.values;
-      if (v && v.cash.lt(v.interest.plus(v.maintenance ?? 0))) {
+      if (v?.short) {
         if (v.offering) {
           const fixes = v.corrected.length ? `；同季更正按最新值：${v.corrected.join("、")}` : "";
           hits.push({
@@ -288,8 +269,9 @@ function hitsOn(p: Policy, book: FactBook, day: string, families: ReadonlySet<Fa
   if (!offerings || !expansions) notices.push({ eventKey: noticeKey("rules.unknown", "r4-window", day), summary: `R4 算不出：交易日历没有 ${day}，${p.R4.lookbackTradingDays} 个交易日的回看窗口无法确定，只通知，不触发` });
   for (const [on, f] of offerings ?? []) hits.push({ code: "R4", family: "R4-window", event: `offering:${on}`, deps: [f], reason: `${on} 公告公开增发或可转债` });
   if (families.has("R4-quarter")) {
-    const atm = lastQuarterConfirmed(book, "atm_quarter_net_usd");
-    if (atm && numberOf(atm.fact)?.gt(p.R4.atmQuarterUsd)) {
+    // 最新适用季度里的最新确认值；这一季待核实的按缺数，不退回上一季（periods.ts）。
+    const atm = readLatest(book, "atm_quarter_net_usd");
+    if (atm.state === "confirmed" && numberOf(atm.fact)?.gt(p.R4.atmQuarterUsd)) {
       const shown = quarterText(atm.quarter, rawPeriods(book, ["atm_quarter_net_usd"], atm.quarter));
       hits.push({ code: "R4", family: "R4-quarter", event: `atm-quarter:${quarterLabel(atm.quarter)}`, deps: [atm.fact], reason: `${shown} 随市增发净筹 ${atm.fact.value} 美元` });
     }

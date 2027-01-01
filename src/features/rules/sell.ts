@@ -8,6 +8,7 @@ import type { Rules, TierId } from "@/lib/policy/rules";
 import { CALENDAR_RANGE, tradingOn } from "./calendar";
 import { passes, todaysReading } from "./conditions";
 import type { FactBook } from "./facts-book";
+import { currentFact } from "./periods";
 import type { RedFlag } from "./red-flags";
 
 // 卖出建议的理由（plan 2.5）。只提建议，不卖。每个理由有固定的编号：点"拒绝"后同一编号不再提。
@@ -77,7 +78,7 @@ async function belowWeeklyMa(input: SellInput, boughtOn: string): Promise<SellRe
 
 /**
  * 买入时满足的基本面条件，现在有确认的披露说不满足。缺项、待核实不算被破坏。
- * 先看"现在算数的那条"（book.latest，按季度报的键先比期间）：它必须已确认且不满足；最新一条待核实的不提，不退回旧的确认值（第 4 轮审查 F3）。
+ * 先看"现在算数的那条"（periods.ts#currentFact：按季度报的键先定最新适用季度，第 7 轮审查 F2）：它必须已确认且不满足；最新一条待核实的不提，不退回旧的确认值（第 4 轮审查 F3）。
  * 通过后再回溯同一理由这一段从哪份确认披露起，理由编号按它定。
  */
 function brokenConditions(input: SellInput, p: Position): SellReason[] {
@@ -85,7 +86,7 @@ function brokenConditions(input: SellInput, p: Position): SellReason[] {
     const { fact, test } = c;
     if (!fact || !test || !p.conditionsAtBuy.includes(c.key)) return [];
     const broken = (f: RuleFact) => passes(test, f.value) === false;
-    const latest = input.book.latest(fact);
+    const latest = currentFact(input.book, fact);
     if (!latest || latest.status !== "confirmed" || !broken(latest)) return [];
     const start = input.book.since(fact, broken);
     return start ? [{ id: `condition:${c.key}:${start.accession}`, text: `买入时满足的条件被破坏：${c.key}（${start.accession}）` }] : [];

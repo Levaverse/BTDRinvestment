@@ -378,3 +378,47 @@ describe("第 5 轮审查回归（PGlite）", () => {
     expect(await rounds(run)).toEqual([{ tier: "confirm", openedOn: "2027-01-05", expiresOn: "2027-01-19", status: "open" }]);
   }, 60_000);
 });
+
+describe("第 7 轮审查回归（PGlite，F3：各档最近一轮含已过期的保留中断依据）", () => {
+  const windowSeed = (JSON.parse(readFileSync("e2e/fixtures/scenarios/rules-window.json", "utf8")) as { seed: Record<string, Record<string, unknown>[]> }).seed;
+  const confirmRounds = async (run: RulesRun) =>
+    (await run.mine("buy_rounds")).filter((r) => r.tier === "confirm").map((r) => [dayOf(r.opened_on), String(r.status)]).sort();
+  /** 确认仓 01-05 开一轮，到 01-19 为止；01-20 那次决策见它已过期。 */
+  async function expiredRound(label: string): Promise<RulesRun> {
+    const run = await newRun(label);
+    await worker((db) => insertSeed(db, run.scope, windowSeed));
+    for (const t of ["2027-01-06T01:30:00Z", "2027-01-20T01:30:00Z", "2027-01-21T01:30:00Z"]) expect(await decide(run, t)).toMatchObject({ status: "ok" });
+    expect(await confirmRounds(run)).toEqual([["2027-01-05", "expired"]]);
+    return run;
+  }
+
+  it("轮次过期后盘前查到明确不满足：最近一轮记成作废并记原因；恢复后下一次齐备的日终决策开新一轮，W-08 给出买入", async () => {
+    const run = await expiredRound("r7-f3");
+    await disclose(run, 61, "2027-01-21T12:00:00Z", [{ key: "tydal_rent_collected", value: "false", period: "2026-Q4" }]);
+    expect(await decide(run, "2027-01-21T13:00:00Z")).toMatchObject({
+      status: "ok", reason: "decision-exists:2027-01-20", details: { roundsVoided: [{ tier: "confirm", was: "expired", reason: "condition-unmet:rent-collected" }] },
+    });
+    expect(await confirmRounds(run)).toEqual([["2027-01-05", "void"]]);
+    await disclose(run, 62, "2027-01-21T20:00:00Z", [{ key: "tydal_rent_collected", value: "true", period: "2026-Q4" }]);
+    expect(await decide(run, "2027-01-23T01:30:00Z")).toMatchObject({ status: "ok", details: { conclusion: "buy", tier: "confirm" } });
+    expect(await confirmRounds(run)).toEqual([["2027-01-05", "void"], ["2027-01-22", "open"]]);
+    expect((await worker((db) => activeDecision(db, run.scope, "2027-01-25", rules.revision)))?.tier).toBe("confirm");
+  }, 120_000);
+
+  it("过期后只是待核实：不算中断，轮次保持已过期，恢复后仍按\"已过期\"不买", async () => {
+    const run = await expiredRound("r7-f3-pending");
+    await disclose(run, 61, "2027-01-21T12:00:00Z", [{ key: "tydal_rent_collected", value: "false", period: "2026-Q4", status: "pending" }]);
+    const r = await decide(run, "2027-01-21T13:00:00Z");
+    expect(r.details).not.toHaveProperty("roundsVoided");
+    await disclose(run, 62, "2027-01-21T20:00:00Z", [{ key: "tydal_rent_collected", value: "true", period: "2026-Q4" }]);
+    expect(await decide(run, "2027-01-23T01:30:00Z")).toMatchObject({ status: "ok", details: { conclusion: "no-buy", blocked: expect.arrayContaining(["confirm:round-expired"]) } });
+    expect(await confirmRounds(run)).toEqual([["2027-01-05", "expired"]]);
+  }, 120_000);
+
+  it("当晚的决策见已过期的一轮条件明确不满足：同样记成作废并写进任务记录", async () => {
+    const run = await expiredRound("r7-f3-evening");
+    await disclose(run, 61, "2027-01-21T12:00:00Z", [{ key: "tydal_rent_collected", value: "false", period: "2026-Q4" }]);
+    expect(await decide(run, "2027-01-22T01:30:00Z")).toMatchObject({ status: "ok", details: { conclusion: "no-buy", roundsVoided: [{ tier: "confirm", was: "expired" }] } });
+    expect(await confirmRounds(run)).toEqual([["2027-01-05", "void"]]);
+  }, 120_000);
+});

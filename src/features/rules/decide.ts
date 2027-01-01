@@ -162,26 +162,33 @@ async function writeDecision(db: Queryable, ctx: JobContext, day: string, o: Day
   return { id, conclusion };
 }
 
-/** 盘前复核作废的一轮：哪一档、哪一轮、为什么（条件键，写进任务记录）。 */
-type VoidedRound = { tier: TierId; roundId: string; reason: string };
+/** 复核作废的一轮：哪一档、哪一轮、作废前是开着还是已过期、为什么（条件键，写进任务记录）。 */
+type VoidedRound = { tier: TierId; roundId: string; was: "open" | "expired"; reason: string };
 
 /**
- * 开着的轮次逐档复核（第 5 轮审查 F3、第 6 轮 F2）：这一档的条件有明确不满足（unmet）的，同一事务里把它开着的那一轮作废，
- * 条件键写进任务记录；条件之后恢复，engine.ts 见 void 就按新的一轮重新起算有效期。待核实、无法判断不动轮次（和 engine.ts 当晚的口径一样）。
+ * 各档最近一轮逐档复核（第 5 轮审查 F3、第 6 轮 F2、第 7 轮 F3）：这一档的条件有明确不满足（unmet）的，同一事务里把它最近的一轮——
+ * 开着的，或已过期的——记成作废，条件键写进任务记录。这就是这一档的中断依据：条件之后恢复，engine.ts 见 void 就在下一次齐备的日终决策
+ * 开新的一轮，不再以"已过期、要等条件不满足后重新满足"挡住。待核实、无法判断不动轮次（和 engine.ts 当晚的口径一样）。买完的一轮不动。
  * 不看当天有没有还有效的买入决策：决策先因待核实撤回、之后才确认不满足的，轮次照样作废，不会带着旧有效期恢复。
- * 当晚写决策的那一支由 decideDay 自己作废，其余各支（已有决策、盘前补跑、等行情、日历覆盖不到）都走这里。
+ * 当晚写决策的那一支由 decideDay 自己记，其余各支（已有决策、盘前补跑、等行情、日历覆盖不到）都走这里。
  */
 async function reviewRounds(db: Queryable, ctx: JobContext, input: ConditionInput): Promise<VoidedRound[]> {
   // 持仓对不上时分不清哪一档买过，和 decideDay 一样不动轮次（买入决策已由 withdrawExecutable 撤掉）。
   if (!input.positions) return [];
-  const open = (await db.query<{ id: string; tier: string }>("select id, tier from buy_rounds where scope = $1 and status = 'open' order by tier, opened_on for update", [ctx.scope])).rows;
+  const latest = (await db.query<{ id: string; tier: string; status: "open" | "expired" }>(
+    `select id, tier, status from buy_rounds b
+      where scope = $1 and status in ('open', 'expired')
+        and opened_on = (select max(opened_on) from buy_rounds x where x.scope = b.scope and x.tier = b.tier)
+      order by tier for update`,
+    [ctx.scope],
+  )).rows;
   const voided: VoidedRound[] = [];
-  for (const r of open) {
+  for (const r of latest) {
     const tier = r.tier as TierId;
     const unmet = evaluateTier(input, tier).filter((c) => c.state === "unmet").map((c) => c.key);
     if (unmet.length === 0) continue;
-    await db.query("update buy_rounds set status = 'void' where scope = $1 and id = $2 and status = 'open'", [ctx.scope, r.id]);
-    voided.push({ tier, roundId: r.id, reason: `condition-unmet:${unmet.join(",")}` });
+    await db.query("update buy_rounds set status = 'void' where scope = $1 and id = $2 and status = $3", [ctx.scope, r.id, r.status]);
+    voided.push({ tier, roundId: r.id, was: r.status, reason: `condition-unmet:${unmet.join(",")}` });
   }
   return voided;
 }
@@ -326,7 +333,17 @@ export async function runDecide(ctx: JobContext): Promise<JobResult> {
       const rounds = await latestRounds(db, ctx.scope);
       const outcome = await decideDay({ ...input, rounds, broken: await brokenTiers(db, ctx.scope, ctx.rules, rounds, day), closeOn });
       const d = await writeDecision(db, ctx, day, outcome, flags, sells);
-      result = { status: "ok", details: { ...details, decisionId: d.id, conclusion: d.conclusion, tier: outcome.candidate?.tier ?? null, blocked: outcome.gates.map((g) => `${g.tier}:${g.key}`) } };
+      // decideDay 记下的中断（开着的或已过期的一轮作废），和 reviewRounds 一样写进任务记录。
+      const voided: VoidedRound[] = outcome.rounds.flatMap((r) => {
+        const was = rounds.get(r.tier)?.status;
+        if (r.status !== "void" || !r.id || (was !== "open" && was !== "expired")) return [];
+        const unmet = outcome.results.filter((c) => c.tier === r.tier && c.state === "unmet").map((c) => c.key);
+        return [{ tier: r.tier, roundId: r.id, was, reason: `condition-unmet:${unmet.join(",")}` }];
+      });
+      result = {
+        status: "ok",
+        details: { ...details, decisionId: d.id, conclusion: d.conclusion, tier: outcome.candidate?.tier ?? null, blocked: outcome.gates.map((g) => `${g.tier}:${g.key}`), ...(voided.length ? { roundsVoided: voided } : {}) },
+      };
     }
     // 还没写当日决策时不算判断过：旧决策还有效，不能让它带着没核对过的新披露去下单。
     if (result.status === "ok") for (const j of judging) await recordCompletion(db, { scope: ctx.scope, stage: "judge", accession: j.accession, sourceHash: j.sourceHash, factsHash: j.factsHash, done: true, at: cutoff, producedBy: JOB });

@@ -65,14 +65,15 @@ export async function decideDay(input: DayInput): Promise<DayOutcome> {
 
   for (const tier of TIERS) {
     const conditions = byTier.get(tier) ?? [];
-    const last = input.rounds.get(tier) ?? null;
+    let last = input.rounds.get(tier) ?? null;
     let live = last?.status === "open" ? { ...last } : null;
-    if (live && day > live.expiresOn) {
-      out.rounds.push({ ...live, status: "expired" });
-      live = null;
-    } else if (live && conditions.some((c) => c.state === "unmet")) {
-      // 条件被破坏，这一轮作废；待核实、无法判断只是今天不买，不重开有效期。
-      out.rounds.push({ ...live, status: "void" });
+    // 条件明确不满足，就是这一档最近一轮的中断依据（第 7 轮审查 F3，docs/decisions/rules.md"轮次中断记录"）：
+    // 开着的一轮作废；已过期（含今天刚过期）的一轮也记成作废，条件恢复后按新的一轮起算，不再被"已过期"挡住。
+    // 待核实、无法判断只是今天不买，不重开有效期，也不算中断。买完的一轮不动。
+    const broke = conditions.some((c) => c.state === "unmet");
+    if (last && (last.status === "open" || last.status === "expired") && (broke || (live && day > live.expiresOn))) {
+      last = { ...last, status: broke ? "void" : "expired" };
+      out.rounds.push(last);
       live = null;
     }
     if (conditions.length === 0 || conditions.some((c) => c.state !== "met")) continue;
@@ -83,6 +84,7 @@ export async function decideDay(input: DayInput): Promise<DayOutcome> {
       continue;
     }
     if (!live) {
+      // 中断直接记在轮次上（void）；broken 是之前各次决策逐条结果里的中断，照旧也算（第 7 轮之前写下的中断只记在那里）。
       if (last && last.status !== "void" && !input.broken.has(tier)) {
         out.gates.push({ tier, key: "round-expired", basis: `${last.openedOn} 开始的一轮到 ${last.expiresOn} 已过期，要等条件不满足后重新满足` });
         continue;

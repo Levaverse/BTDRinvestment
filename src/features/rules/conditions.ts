@@ -8,6 +8,7 @@ import type { PriceReading } from "@/lib/contracts/price-reading";
 import type { Rules, TierId } from "@/lib/policy/rules";
 import { nextTrading, shiftTrading, tradingOn } from "./calendar";
 import { type FactBook, numberOf } from "./facts-book";
+import { currentFact, readLatest } from "./periods";
 import { offeringsWithin, type RedFlag } from "./red-flags";
 
 // 三档条件逐条判断（plan 2.2、2.3）。只有"确认"的事实算数：缺项按不满足，待核实记 pending，行情读不到记 unknown，都不买。
@@ -61,7 +62,8 @@ type Verdict = Pick<ConditionOutcome, "state" | "basis"> & { since?: RuleFact | 
 
 function fromFact(input: ConditionInput, c: { fact: string; test: string; requiresV13?: boolean }): Verdict {
   if (c.requiresV13 && !input.rules.v13) return { state: "unmet", basis: "V-13 未完成" };
-  const f = input.book.latest(c.fact);
+  // 按季度报的键先定最新适用季度，只看这一季最新的那条（periods.ts，第 7 轮审查 F2）；其余的键只比公布时间。
+  const f = currentFact(input.book, c.fact);
   if (!f) return { state: "unmet", basis: `没有已确认的披露：${c.fact}` };
   const where = `${f.accession}（${f.period}）${c.fact} = ${f.value ?? "空"}`;
   if (f.status !== "confirmed") return { state: "pending", basis: `待核实：${where}` };
@@ -108,7 +110,8 @@ const OfferingThresholds = z.object({ largeOfferingUsd: z.coerce.string(), offer
 /**
  * "没有大额低价增发"（plan 2.3）：60 个交易日内公告公开增发或可转债，或最近一季随市增发净筹超过 1 亿美元，都按不满足。
  * 按公告日期和季度净筹资额自己算，不只看 large_low_offering 这个是非值：之后的披露说"没有"，盖不过仍在窗口里的已确认增发。
- * 这两项最新一条还是待核实时按待核实。都没有，才看是非值本身。
+ * 季度净筹先用 periods.ts 定最新适用季度（第 7 轮审查 F2）：只有这一季最新确认的值超额才判明确不满足；这一季最新一条待核实按待核实，
+ * 不拿上一季的超额值判不满足，也不拿上一季的值判满足。增发公告最新一条待核实也按待核实。都没有，才看是非值本身。
  */
 function noLargeLowOffering(input: ConditionInput, flag: Verdict): Verdict {
   const t = OfferingThresholds.parse(input.rules.thresholds);
@@ -121,11 +124,11 @@ function noLargeLowOffering(input: ConditionInput, flag: Verdict): Verdict {
     const [on, f] = announced[0] as [string, RuleFact];
     return { state: "unmet", basis: `${f.accession}：${on} 公告公开增发或可转债，在 ${t.offeringLookbackTradingDays} 个交易日内` };
   }
-  const atm = book.latestConfirmed("atm_quarter_net_usd");
-  if (atm && numberOf(atm)?.gt(t.largeOfferingUsd)) {
-    return { state: "unmet", basis: `${book.origin(atm).accession}（${atm.period}）随市增发净筹 ${atm.value} 美元，超过 ${t.largeOfferingUsd}` };
+  const atm = readLatest(book, "atm_quarter_net_usd");
+  if (atm.state === "confirmed" && numberOf(atm.fact)?.gt(t.largeOfferingUsd)) {
+    return { state: "unmet", basis: `${book.origin(atm.fact).accession}（${atm.fact.period}）随市增发净筹 ${atm.fact.value} 美元，超过 ${t.largeOfferingUsd}` };
   }
-  const unsure = ["offering_announced_on", "atm_quarter_net_usd"].map((k) => book.latest(k)).find((f) => f !== null && f.status !== "confirmed");
+  const unsure = [book.latest("offering_announced_on"), atm.fact].find((f) => f !== null && f.status !== "confirmed");
   if (unsure && flag.state === "met") return { state: "pending", basis: `待核实：${unsure.accession}（${unsure.period}）${unsure.key} = ${unsure.value ?? "空"}` };
   return flag;
 }
