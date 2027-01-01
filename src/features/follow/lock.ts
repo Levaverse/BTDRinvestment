@@ -43,7 +43,7 @@ async function claimsAndDeposits(db: Queryable, scope: string): Promise<{ claims
 const before = (t: string | null, limit: string): boolean => t !== null && Date.parse(t) < Date.parse(limit);
 
 /** 这条登记的款算不算进快照：区块时间早于截止、已转进子账户、入账不晚于冻结时刻。 */
-function counts(c: ClaimRow, dep: DepositRow | undefined, closedAt: string, frozenAt: string): dep is DepositRow {
+function counts(c: ClaimRow, dep: DepositRow | undefined, closedAt: string, frozenAt: string): boolean {
   return c.status === "moved_in" && dep !== undefined && before(c.blockTime, closedAt) && (dep.creditedAt === null || Date.parse(dep.creditedAt) <= Date.parse(frozenAt));
 }
 
@@ -86,7 +86,7 @@ async function freezeIfDue(db: Queryable, ctx: JobContext, lock: LockRow): Promi
   const perFollower = new Map<string, Decimal>();
   for (const c of claims) {
     const dep = deposits.get(c.id);
-    if (!counts(c, dep, lock.closedAt, frozenAt)) continue;
+    if (!dep || !counts(c, dep, lock.closedAt, frozenAt)) continue;
     perFollower.set(dep.followerId, (perFollower.get(dep.followerId) ?? new Decimal(0)).plus(dep.amount));
   }
   const owner = await ownerPrincipal(db, ctx);

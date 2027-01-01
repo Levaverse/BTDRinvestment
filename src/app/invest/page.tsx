@@ -2,7 +2,7 @@ import Image from "next/image";
 import QRCode from "qrcode";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Muted, PageBody, PageTitle } from "@/components/ui/page";
-import { pageGuard, readFollowerProjection, requireVisitor } from "@/lib/auth/session";
+import { loginMode, pageGuard, readFollowerProjection, requireVisitor } from "@/lib/auth/session";
 import { text } from "@/lib/ui/labels";
 import { ClaimForm, RedeemPanel } from "@/features/follow/ui/invest-forms";
 import { investView, type ClaimView } from "@/features/follow/web";
@@ -94,7 +94,7 @@ export default async function InvestPage() {
         <Card>
           <div className="flex flex-col gap-3">
             <CardTitle>赎回</CardTitle>
-            <RedeemPanel />
+            <RedeemPanel privyAppId={loginMode() === "privy" ? (process.env.NEXT_PUBLIC_PRIVY_APP_ID ?? null) : null} />
           </div>
         </Card>
       ) : null}

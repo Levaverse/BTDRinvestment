@@ -8,7 +8,9 @@ import { Label } from "@/components/ui/label";
 import { Muted } from "@/components/ui/page";
 import { Select } from "@/components/ui/select";
 import { text } from "@/lib/ui/labels";
-import { signRedeemMock } from "../sign-action";
+import { PrivyProvider, useSignTypedData } from "@privy-io/react-auth";
+import { redeemTypedData } from "@/lib/follow/eip712";
+import { prepareRedeem, signRedeemMock, type SignedRedeem } from "../sign-action";
 
 // 跟投页上的两个提交：登记跟投（W-35）和赎回（W-37）。页面上只做防连点和即时格式提示，校验都在接口里。
 
@@ -86,7 +88,34 @@ export function ClaimForm({ chains }: { chains: Array<{ chainId: number; name: s
 
 type RedeemState = { step: "idle" } | { step: "confirm" } | { step: "sending" } | { step: "accepted" } | { step: "processing" } | { step: "error"; reason: string };
 
-export function RedeemPanel() {
+type Signer = () => Promise<SignedRedeem>;
+
+/** 赎回签名：Mock 登录由服务端用公开测试私钥代签；Privy 登录用他的 Privy 签名专用钱包在浏览器里签（plan 2.9"签名"）。 */
+export function RedeemPanel({ privyAppId }: { privyAppId?: string | null }) {
+  if (!privyAppId) return <RedeemFlow sign={signRedeemMock} />;
+  return (
+    <PrivyProvider appId={privyAppId} config={{ loginMethods: ["email"], embeddedWallets: { ethereum: { createOnLogin: "all-users" } } }}>
+      <PrivyRedeem />
+    </PrivyProvider>
+  );
+}
+
+function PrivyRedeem() {
+  const { signTypedData } = useSignTypedData();
+  const sign: Signer = async () => {
+    const prepared = await prepareRedeem();
+    if (!prepared.ok) return prepared;
+    const typed = redeemTypedData(prepared.chainId, prepared.message);
+    const { signature } = await signTypedData(
+      { domain: typed.domain, types: { Redeem: [...typed.types.Redeem] }, primaryType: typed.primaryType, message: typed.message },
+      { address: prepared.message.signer },
+    );
+    return { ok: true, body: { chainId: prepared.chainId, message: prepared.message, signature } };
+  };
+  return <RedeemFlow sign={sign} />;
+}
+
+function RedeemFlow({ sign }: { sign: Signer }) {
   const [state, setState] = useState<RedeemState>({ step: "idle" });
   const sending = useRef(false);
 
@@ -95,7 +124,7 @@ export function RedeemPanel() {
     sending.current = true;
     setState({ step: "sending" });
     try {
-      const signed = await signRedeemMock();
+      const signed = await sign();
       if (!signed.ok) {
         setState({ step: "error", reason: signed.reason });
         return;
