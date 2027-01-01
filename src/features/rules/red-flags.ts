@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
+import { DateTime } from "luxon";
 import { z } from "zod";
-import { addTradingDays, easternDate } from "@/lib/calendar";
+import { addTradingDays, BUILTIN, CalendarUnavailableError, easternDate } from "@/lib/calendar";
 import type { RuleFact } from "@/lib/contracts/fact";
 import type { Rules } from "@/lib/policy/rules";
 import { type FactBook, type FactEvent, isTrue, numberOf } from "./facts-book";
@@ -45,15 +46,34 @@ const filedOrder = (f: RuleFact) => (f.filedAt === null ? Infinity : Date.parse(
 const byFiled = (a: RuleFact, b: RuleFact) => filedOrder(a) - filedOrder(b) || (a.accession < b.accession ? -1 : a.accession > b.accession ? 1 : 0);
 
 /**
- * 最近 tradingDays 个交易日内（含 day）公告的公开增发或可转债，按公告日期去重，每个日期取最早公布的那份（plan 2.3"大额低价增发"、2.4 R4）。
- * 日期读不出时按公布那天算，不漏掉一次增发。只看已确认的；之后的披露说"没有增发"盖不过它。
+ * 最近 tradingDays 个交易日（含 day）的起点（第 4 轮审查 F1）。内置交易日历从 BUILTIN.first 起才有：
+ *   - 往前数越过日历起点时，从日历起点起算（可用起点），不抛错；
+ *   - day 本身不在日历里（早于起点或晚于终点）时算不出窗口，返回 null，调用方按缺数处理。
  */
-export function offeringsWithin(book: FactBook, day: string, tradingDays: number): Map<string, RuleFact> {
-  const start = addTradingDays(day, -(tradingDays - 1));
+export function lookbackStart(day: string, tradingDays: number): string | null {
+  if (day < BUILTIN.first || day > BUILTIN.last) return null;
+  try {
+    return addTradingDays(day, -(tradingDays - 1));
+  } catch (e) {
+    if (e instanceof CalendarUnavailableError) return BUILTIN.first;
+    throw e;
+  }
+}
+
+const isDate = (v: string | null): v is string => v !== null && /^\d{4}-\d{2}-\d{2}$/.test(v) && DateTime.fromISO(v, { zone: "utc" }).isValid;
+
+/**
+ * 最近 tradingDays 个交易日内（含 day）公告的公开增发或可转债，按公告日期去重，每个日期取最早公布的那份（plan 2.3"大额低价增发"、2.4 R4）。
+ * 公告日期要落在窗口起点到 day 之间（两端都含）；晚于 day 的不算（第 4 轮审查 F2）。日期读不出时按公布那天算，不漏掉一次增发。
+ * 只看已确认的；之后的披露说"没有增发"盖不过它。窗口算不出（lookbackStart 为 null）时返回 null，由调用方按缺数处理。
+ */
+export function offeringsWithin(book: FactBook, day: string, tradingDays: number): Map<string, RuleFact> | null {
+  const start = lookbackStart(day, tradingDays);
+  if (start === null) return null;
   const out = new Map<string, RuleFact>();
   for (const f of [...book.confirmed("offering_announced_on")].sort(byFiled)) {
-    const on = /^\d{4}-\d{2}-\d{2}$/.test(f.value ?? "") ? (f.value as string) : f.filedAt ? easternDate(f.filedAt) : day;
-    if (on >= start && !out.has(on)) out.set(on, f);
+    const on = isDate(f.value) ? f.value : f.filedAt ? easternDate(f.filedAt) : day;
+    if (on >= start && on <= day && !out.has(on)) out.set(on, f);
   }
   return out;
 }
@@ -61,10 +81,11 @@ export function offeringsWithin(book: FactBook, day: string, tradingDays: number
 /**
  * 新申报或扩大随市增发额度的事件（R4）。事件编号按扩额日期（as_of），没写日期的按披露本身；同一次扩额的重述归到同一事件。
  * 完整历史里关于这次事件的最新一条还是"是"才算；没写日期的"否"不指向任何一次扩额，不动它（第 2 轮审查 F4）。
- * "新"按 R4 的回看窗口算：这一段成立的那份披露在最近 tradingDays 个交易日内（含 day）公布。
+ * "新"按 R4 的回看窗口算：这一段成立的那份披露在最近 tradingDays 个交易日内（含 day）公布。窗口算不出时返回 null。
  */
-export function atmExpansions(book: FactBook, day: string, tradingDays: number): FactEvent[] {
-  const start = addTradingDays(day, -(tradingDays - 1));
+export function atmExpansions(book: FactBook, day: string, tradingDays: number): FactEvent[] | null {
+  const start = lookbackStart(day, tradingDays);
+  if (start === null) return null;
   return book.events("atm_new_or_expanded").filter((e) => e.applies && (e.knownOn ?? day) >= start);
 }
 
@@ -120,11 +141,18 @@ function lastQuarterConfirmed(book: FactBook, key: string): { quarter: Quarter; 
   return quarter && fact ? { quarter, fact } : null;
 }
 
-/** 某一时刻成立的一个事件。deps 是这次判断用到的披露，让判断改变的那份从里面取。 */
-type Hit = { code: RedFlag["code"]; event: string; reason: string; deps: Array<RuleFact | null>; /** 由时间推动成立时的依据。 */ due?: string };
+/**
+ * 事件的类别。倒查历史时每个事件只按自己这一类重算（第 4 轮审查 F1）：只有 R4 的回看窗口类（增发公告、扩额）要用交易日历，
+ * 追溯 R1、R2、R3 和 R4 单季随市增发的依据不碰日历。
+ */
+type Family = "R1" | "R2" | "R3" | "R4-window" | "R4-quarter";
+const ALL: ReadonlySet<Family> = new Set(["R1", "R2", "R3", "R4-window", "R4-quarter"]);
 
-/** 某一时刻、按那一刻已公布的事实，哪些事件成立。 */
-function hitsOn(p: Policy, book: FactBook, day: string): { hits: Hit[]; notices: Notice[] } {
+/** 某一时刻成立的一个事件。deps 是这次判断用到的披露，让判断改变的那份从里面取。 */
+type Hit = { code: RedFlag["code"]; family: Family; event: string; reason: string; deps: Array<RuleFact | null>; /** 由时间推动成立时的依据。 */ due?: string };
+
+/** 某一时刻、按那一刻已公布的事实，这几类里哪些事件成立。 */
+function hitsOn(p: Policy, book: FactBook, day: string, families: ReadonlySet<Family> = ALL): { hits: Hit[]; notices: Notice[] } {
   const hits: Hit[] = [];
   const notices: Notice[] = [];
   const from = (f: RuleFact) => book.origin(f).accession;
@@ -135,71 +163,84 @@ function hitsOn(p: Policy, book: FactBook, day: string): { hits: Hit[]; notices:
   };
 
   // R1：到期仍未交付、宣布推迟超过 90 天、信用证到期仍未生效，任一成立。
-  const delivered = book.latestConfirmed("phase1_delivered");
-  const due = (key: string, name: string, on: string, reason: string) => {
-    const f = book.latestConfirmed(key);
-    if (!isTrue(f) && day > on) hits.push({ code: "R1", event: `${name}-due-${on}`, due: `${name}-due-${on}`, deps: [f], reason });
-  };
-  due("phase1_delivered", "phase1", p.R1.phase1DueDate, `一期到 ${p.R1.phase1DueDate} 仍未交付`);
-  due("phase2_delivered", "phase2", p.R1.phase2DueDate, `二期到 ${p.R1.phase2DueDate} 仍未交付`);
-  due("lc_effective", "lc", p.R1.lcDueDate, `信用证到 ${p.R1.lcDueDate} 仍未披露生效`);
-  const delay = isTrue(delivered) ? null : over("phase1_delay_days", (v) => v.gt(p.R1.delayDaysMax));
-  if (delay) hits.push({ code: "R1", event: "phase1-delay", deps: [delay, delivered], reason: `公司宣布推迟 ${delay.value} 天` });
+  if (families.has("R1")) {
+    const delivered = book.latestConfirmed("phase1_delivered");
+    const due = (key: string, name: string, on: string, reason: string) => {
+      const f = book.latestConfirmed(key);
+      if (!isTrue(f) && day > on) hits.push({ code: "R1", family: "R1", event: `${name}-due-${on}`, due: `${name}-due-${on}`, deps: [f], reason });
+    };
+    due("phase1_delivered", "phase1", p.R1.phase1DueDate, `一期到 ${p.R1.phase1DueDate} 仍未交付`);
+    due("phase2_delivered", "phase2", p.R1.phase2DueDate, `二期到 ${p.R1.phase2DueDate} 仍未交付`);
+    due("lc_effective", "lc", p.R1.lcDueDate, `信用证到 ${p.R1.lcDueDate} 仍未披露生效`);
+    const delay = isTrue(delivered) ? null : over("phase1_delay_days", (v) => v.gt(p.R1.delayDaysMax));
+    if (delay) hits.push({ code: "R1", family: "R1", event: "phase1-delay", deps: [delay, delivered], reason: `公司宣布推迟 ${delay.value} 天` });
+  }
 
   // R2：不等 V-13（plan 4.4）。同一笔融资的条款算一个事件，数字改了仍越线的不是新事件。
-  const rate = over("financing_effective_rate_pct", (v) => v.gte(p.R2.rateMinPct));
-  if (rate) hits.push({ code: "R2", event: "financing-rate", deps: [rate], reason: `项目融资实际利率 ${rate.value}%` });
-  const unpaid = over("year10_unpaid_pct", (v) => v.gt(p.R2.year10UnpaidMaxPct));
-  if (unpaid) hits.push({ code: "R2", event: "financing-year10-unpaid", deps: [unpaid], reason: `第 10 年末未还本金 ${unpaid.value}%` });
-  const total = over("financing_total_usd", (v) => v.gt(0) && new Decimal(p.R2.projectFinancingCapUsd).minus(annualPayment(v, p.R2.amortRatePct, p.R2.amortYears)).lte(0));
-  if (total) hits.push({ code: "R2", event: "financing-payment", deps: [total], reason: `借款总额 ${total.value} 美元，年付款不低于 2.10 亿美元` });
-  const financing = book.latestConfirmed("financing_total_usd") ?? book.latestConfirmed("financing_effective_rate_pct");
-  if (financing && !numberOf(book.latestConfirmed("year10_unpaid_pct"))) {
-    notices.push({ eventKey: noticeKey("rules.unknown", "r2", from(financing)), summary: `R2 算不出还本节奏：披露 ${from(financing)} 没有第 10 年末未还本金` });
+  if (families.has("R2")) {
+    const rate = over("financing_effective_rate_pct", (v) => v.gte(p.R2.rateMinPct));
+    if (rate) hits.push({ code: "R2", family: "R2", event: "financing-rate", deps: [rate], reason: `项目融资实际利率 ${rate.value}%` });
+    const unpaid = over("year10_unpaid_pct", (v) => v.gt(p.R2.year10UnpaidMaxPct));
+    if (unpaid) hits.push({ code: "R2", family: "R2", event: "financing-year10-unpaid", deps: [unpaid], reason: `第 10 年末未还本金 ${unpaid.value}%` });
+    const total = over("financing_total_usd", (v) => v.gt(0) && new Decimal(p.R2.projectFinancingCapUsd).minus(annualPayment(v, p.R2.amortRatePct, p.R2.amortYears)).lte(0));
+    if (total) hits.push({ code: "R2", family: "R2", event: "financing-payment", deps: [total], reason: `借款总额 ${total.value} 美元，年付款不低于 2.10 亿美元` });
+    const financing = book.latestConfirmed("financing_total_usd") ?? book.latestConfirmed("financing_effective_rate_pct");
+    if (financing && !numberOf(book.latestConfirmed("year10_unpaid_pct"))) {
+      notices.push({ eventKey: noticeKey("rules.unknown", "r2", from(financing)), summary: `R2 算不出还本节奏：披露 ${from(financing)} 没有第 10 年末未还本金` });
+    }
   }
 
   // R3：先定最新适用的报告季度（事件编号就是这一季的规范写法），再在同一季度里取最新确认值比较现金流、利息、维护支出和增发。
-  const r3 = r3Quarter(book, p.R3.afterFullQuarters);
-  if (r3) {
-    const q = r3.quarter;
-    const label = quarterLabel(q);
-    const shown = quarterText(q, rawPeriods(book, [...R3_PERIOD_KEYS, "atm_quarter_net_usd", "other_offering"], q));
-    const explicit = confirmedIn(book, "operating_cash_ex_prepayments_usd", q);
-    const ocf = confirmedIn(book, "operating_cash_flow_usd", q);
-    const prepaid = confirmedIn(book, "deferred_revenue_change_usd", q);
-    // 剔除客户预付款 = 经营现金流减去递延收入变动（plan 2.3）；两样缺一样就算不出。
-    const derived = numberOf(ocf) && numberOf(prepaid) ? (numberOf(ocf) as Decimal).minus(numberOf(prepaid) as Decimal) : null;
-    const cashValue = numberOf(explicit) ?? derived;
-    const cashDeps = numberOf(explicit) ? [explicit] : [ocf, prepaid];
-    const interestFact = confirmedIn(book, "interest_expense_usd", q);
-    const interest = numberOf(interestFact);
-    if (!cashValue) notices.push({ eventKey: noticeKey("rules.unknown", "r3-cash", label), summary: `R3 算不出：${shown} 没有已确认的剔除客户预付款的经营现金流（经营现金流或递延收入变动没披露或待核实），只通知，不触发` });
-    else if (!interest) notices.push({ eventKey: noticeKey("rules.unknown", "r3-interest", label), summary: `R3 算不出：${shown} 没有已确认的利息` });
-    else {
-      const maintenanceFact = confirmedIn(book, "maintenance_capex_usd", q);
-      const maintenance = numberOf(maintenanceFact);
-      const atm = confirmedIn(book, "atm_quarter_net_usd", q);
-      const other = confirmedIn(book, "other_offering", q);
-      const offering = numberOf(atm)?.gt(p.R3.offeringUsd) ? atm : isTrue(other) ? other : null;
-      if (offering && cashValue.lt(interest.plus(maintenance ?? 0))) {
-        hits.push({
-          // 起租季数也算：起租刚满两季那份披露让这一季开始适用时，它就是让判断改变的那份。
-          code: "R3", event: `r3:${label}`, deps: [...r3.rents, ...cashDeps, interestFact, maintenanceFact, offering],
-          reason: `${shown} 剔除预付款的经营现金流 ${cashValue.toFixed()} 低于利息加维护支出，且有增发${maintenance ? "" : "（维护支出没披露，只比利息）"}`,
-        });
+  if (families.has("R3")) {
+    const r3 = r3Quarter(book, p.R3.afterFullQuarters);
+    if (r3) {
+      const q = r3.quarter;
+      const label = quarterLabel(q);
+      const shown = quarterText(q, rawPeriods(book, [...R3_PERIOD_KEYS, "atm_quarter_net_usd", "other_offering"], q));
+      const explicit = confirmedIn(book, "operating_cash_ex_prepayments_usd", q);
+      const ocf = confirmedIn(book, "operating_cash_flow_usd", q);
+      const prepaid = confirmedIn(book, "deferred_revenue_change_usd", q);
+      // 剔除客户预付款 = 经营现金流减去递延收入变动（plan 2.3）；两样缺一样就算不出。
+      const derived = numberOf(ocf) && numberOf(prepaid) ? (numberOf(ocf) as Decimal).minus(numberOf(prepaid) as Decimal) : null;
+      const cashValue = numberOf(explicit) ?? derived;
+      const cashDeps = numberOf(explicit) ? [explicit] : [ocf, prepaid];
+      const interestFact = confirmedIn(book, "interest_expense_usd", q);
+      const interest = numberOf(interestFact);
+      if (!cashValue) notices.push({ eventKey: noticeKey("rules.unknown", "r3-cash", label), summary: `R3 算不出：${shown} 没有已确认的剔除客户预付款的经营现金流（经营现金流或递延收入变动没披露或待核实），只通知，不触发` });
+      else if (!interest) notices.push({ eventKey: noticeKey("rules.unknown", "r3-interest", label), summary: `R3 算不出：${shown} 没有已确认的利息` });
+      else {
+        const maintenanceFact = confirmedIn(book, "maintenance_capex_usd", q);
+        const maintenance = numberOf(maintenanceFact);
+        const atm = confirmedIn(book, "atm_quarter_net_usd", q);
+        const other = confirmedIn(book, "other_offering", q);
+        const offering = numberOf(atm)?.gt(p.R3.offeringUsd) ? atm : isTrue(other) ? other : null;
+        if (offering && cashValue.lt(interest.plus(maintenance ?? 0))) {
+          hits.push({
+            // 起租季数也算：起租刚满两季那份披露让这一季开始适用时，它就是让判断改变的那份。
+            code: "R3", family: "R3", event: `r3:${label}`, deps: [...r3.rents, ...cashDeps, interestFact, maintenanceFact, offering],
+            reason: `${shown} 剔除预付款的经营现金流 ${cashValue.toFixed()} 低于利息加维护支出，且有增发${maintenance ? "" : "（维护支出没披露，只比利息）"}`,
+          });
+        }
       }
     }
   }
 
   // R4：60 个交易日内公告公开增发或可转债（每个公告日期一个事件）；最近一季随市增发超过 1 亿（每季一个事件）；新申报或扩大额度（每次扩额一个事件）。
-  for (const [on, f] of offeringsWithin(book, day, p.R4.lookbackTradingDays)) hits.push({ code: "R4", event: `offering:${on}`, deps: [f], reason: `${on} 公告公开增发或可转债` });
-  const atm = lastQuarterConfirmed(book, "atm_quarter_net_usd");
-  if (atm && numberOf(atm.fact)?.gt(p.R4.atmQuarterUsd)) {
-    const shown = quarterText(atm.quarter, rawPeriods(book, ["atm_quarter_net_usd"], atm.quarter));
-    hits.push({ code: "R4", event: `atm-quarter:${quarterLabel(atm.quarter)}`, deps: [atm.fact], reason: `${shown} 随市增发净筹 ${atm.fact.value} 美元` });
+  const windowed = families.has("R4-window");
+  const offerings = windowed ? offeringsWithin(book, day, p.R4.lookbackTradingDays) : new Map<string, RuleFact>();
+  const expansions = windowed ? atmExpansions(book, day, p.R4.lookbackTradingDays) : [];
+  // 判断日本身不在交易日历里：回看窗口算不出，按缺数只通知，不触发（第 4 轮审查 F1）。
+  if (!offerings || !expansions) notices.push({ eventKey: noticeKey("rules.unknown", "r4-window", day), summary: `R4 算不出：交易日历没有 ${day}，${p.R4.lookbackTradingDays} 个交易日的回看窗口无法确定，只通知，不触发` });
+  for (const [on, f] of offerings ?? []) hits.push({ code: "R4", family: "R4-window", event: `offering:${on}`, deps: [f], reason: `${on} 公告公开增发或可转债` });
+  if (families.has("R4-quarter")) {
+    const atm = lastQuarterConfirmed(book, "atm_quarter_net_usd");
+    if (atm && numberOf(atm.fact)?.gt(p.R4.atmQuarterUsd)) {
+      const shown = quarterText(atm.quarter, rawPeriods(book, ["atm_quarter_net_usd"], atm.quarter));
+      hits.push({ code: "R4", family: "R4-quarter", event: `atm-quarter:${quarterLabel(atm.quarter)}`, deps: [atm.fact], reason: `${shown} 随市增发净筹 ${atm.fact.value} 美元` });
+    }
   }
-  for (const e of atmExpansions(book, day, p.R4.lookbackTradingDays)) {
-    hits.push({ code: "R4", event: `atm-expanded:${e.id}`, deps: [e.origin], reason: `新申报或扩大随市增发额度${e.origin.asOf ? `（${e.origin.asOf}）` : ""}` });
+  for (const e of expansions ?? []) {
+    hits.push({ code: "R4", family: "R4-window", event: `atm-expanded:${e.id}`, deps: [e.origin], reason: `新申报或扩大随市增发额度${e.origin.asOf ? `（${e.origin.asOf}）` : ""}` });
   }
   return { hits, notices };
 }
@@ -227,28 +268,27 @@ export function evaluateRedFlags(rules: Rules, book: FactBook, day: string): { f
     const d = easternDate(new Date(points[i] as number));
     return d < day ? d : day;
   };
+  // 每个事件各自独立追溯（第 4 轮审查 F1）：历史时刻只重算这个事件所属的那一类，缓存按"类别 + 时刻"分开。
+  // 这样追溯 R2 等依据时不去算 R4 的交易日窗口；R4 窗口在历史日期越过日历起点时从可用起点起算（lookbackStart），不抛错。
   const index = (hits: Hit[]) => new Map(hits.map((h) => [h.event, h]));
-  const at = new Map<number, Map<string, Hit>>([[last, index(now.hits)]]);
-  const before = new Map<number, Map<string, Hit>>();
-  const atPoint = (i: number) => {
-    let m = at.get(i);
-    if (!m) at.set(i, (m = index(hitsOn(p, book.upTo(points[i] as number), dayAt(i)).hits)));
-    return m;
-  };
-  const justBefore = (i: number) => {
-    let m = before.get(i);
-    if (!m) before.set(i, (m = index(hitsOn(p, book.upTo(points[i] as number, true), dayAt(i)).hits)));
+  const nowIndex = index(now.hits);
+  const cache = new Map<string, Map<string, Hit>>();
+  const hitsAt = (family: Family, i: number, strict: boolean) => {
+    if (i === last && !strict) return nowIndex;
+    const k = `${family}|${i}|${strict ? "before" : "at"}`;
+    let m = cache.get(k);
+    if (!m) cache.set(k, (m = index(hitsOn(p, book.upTo(points[i] as number, strict), dayAt(i), new Set([family])).hits)));
     return m;
   };
 
   const found: RedFlag[] = [];
   for (const h of now.hits) {
     let i = last;
-    while (i > 0 && atPoint(i - 1).has(h.event)) i -= 1;
-    const start = atPoint(i).get(h.event) as Hit;
+    while (i > 0 && hitsAt(h.family, i - 1, false).has(h.event)) i -= 1;
+    const start = hitsAt(h.family, i, false).get(h.event) as Hit;
     const changedBy = newest(book, start.deps);
     // 那一刻之前一瞬已经成立：不是哪份披露让它成立的，是时间到了（到期日）。
-    const byTime = justBefore(i).has(h.event);
+    const byTime = hitsAt(h.family, i, true).has(h.event);
     const basis = (byTime ? h.due ?? changedBy?.accession : changedBy?.accession ?? h.due) ?? h.event;
     found.push({ code: h.code, basis, reason: h.reason, events: [h.event] });
   }

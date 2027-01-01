@@ -109,7 +109,10 @@ const OfferingThresholds = z.object({ largeOfferingUsd: z.coerce.string(), offer
 function noLargeLowOffering(input: ConditionInput, flag: Verdict): Verdict {
   const t = OfferingThresholds.parse(input.rules.thresholds);
   const { book, day } = input;
-  const announced = [...offeringsWithin(book, day, t.offeringLookbackTradingDays)];
+  const within = offeringsWithin(book, day, t.offeringLookbackTradingDays);
+  // 交易日历没有判断日：回看窗口算不出，按待核实（不满足），不买（第 4 轮审查 F1）。
+  if (!within) return { state: "pending", basis: `待核实：交易日历没有 ${day}，${t.offeringLookbackTradingDays} 个交易日的增发回看窗口算不出` };
+  const announced = [...within];
   if (announced.length > 0) {
     const [on, f] = announced[0] as [string, RuleFact];
     return { state: "unmet", basis: `${f.accession}：${on} 公告公开增发或可转债，在 ${t.offeringLookbackTradingDays} 个交易日内` };

@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import { DateTime } from "luxon";
 import { tradingDay } from "@/lib/calendar";
 import type { Unavailable } from "@/lib/contracts/common";
+import type { RuleFact } from "@/lib/contracts/fact";
 import type { Position } from "@/lib/contracts/position";
 import type { PriceReading } from "@/lib/contracts/price-reading";
 import type { Rules, TierId } from "@/lib/policy/rules";
@@ -62,12 +63,19 @@ async function belowWeeklyMa(input: SellInput, boughtOn: string): Promise<SellRe
   return null;
 }
 
-/** 买入时满足的基本面条件，现在有确认的披露说不满足。缺项、待核实不算被破坏。 */
+/**
+ * 买入时满足的基本面条件，现在有确认的披露说不满足。缺项、待核实不算被破坏。
+ * 先看"现在算数的那条"（book.latest，按季度报的键先比期间）：它必须已确认且不满足；最新一条待核实的不提，不退回旧的确认值（第 4 轮审查 F3）。
+ * 通过后再回溯同一理由这一段从哪份确认披露起，理由编号按它定。
+ */
 function brokenConditions(input: SellInput, p: Position): SellReason[] {
   return (input.rules.conditions[p.tier as TierId] ?? []).flatMap((c) => {
     const { fact, test } = c;
     if (!fact || !test || !p.conditionsAtBuy.includes(c.key)) return [];
-    const start = input.book.since(fact, (f) => passes(test, f.value) === false);
+    const broken = (f: RuleFact) => passes(test, f.value) === false;
+    const latest = input.book.latest(fact);
+    if (!latest || latest.status !== "confirmed" || !broken(latest)) return [];
+    const start = input.book.since(fact, broken);
     return start ? [{ id: `condition:${c.key}:${start.accession}`, text: `买入时满足的条件被破坏：${c.key}（${start.accession}）` }] : [];
   });
 }

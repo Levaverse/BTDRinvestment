@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { tradingDaysBetween } from "@/lib/calendar";
 import { checkCompletion, recordCompletion } from "@/lib/contracts/completion";
 import { activeDecision } from "@/lib/contracts/decision";
 import type { Queryable } from "@/lib/db/types";
@@ -6,9 +7,10 @@ import { loadRules } from "@/lib/policy/rules";
 import type { JobContext } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 import { runDecide } from "./decide";
+import { lookbackStart } from "./red-flags";
 import { find, play, type Result, type RulesRun, workerMock } from "./scenario-run";
 
-// 第 1、2、3 轮审查各条在 PGlite（Mock 适配器）上经 rules.decide 走一遍：场景灌好起点，按时间追加披露，每次都由任务自己判断、写库。
+// 第 1、2、3、4 轮审查各条在 PGlite（Mock 适配器）上经 rules.decide 走一遍：场景灌好起点，按时间追加披露，每次都由任务自己判断、写库。
 let tdb: TestDb;
 vi.mock("@/lib/db/admin", () => workerMock(() => tdb));
 beforeAll(async () => {
@@ -213,4 +215,68 @@ describe("第 3 轮审查回归（PGlite）", () => {
     expect(await flags(run, "R3")).toEqual([]);
     expect((await run.mine("notifications")).map((n) => n.event_key)).toContain("rules.unknown:r3-cash:2026-q4");
   }, 60_000);
+});
+
+describe("第 4 轮审查回归（PGlite）", () => {
+  it("F1：2026 年 2 月公布的融资利率越线，追溯 R2 依据不碰交易日窗口，任务不抛错，停买提交", async () => {
+    const run = await play("rules-confirm");
+    const a = await disclose(run, 61, "2026-02-20T13:00:00Z", [{ key: "financing_effective_rate_pct", value: "10", period: "2026-Q1" }]);
+    expect(await decide(run, "2027-01-06T21:35:00Z")).toMatchObject({ status: "ok" });
+    expect(await flags(run, "R2")).toEqual([a]);
+    expect(await pauses(run, "R2")).toBe(1);
+    expect((await run.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
+  }, 60_000);
+
+  it("F1：历史日历边界——回看窗口越过日历起点时从可用起点起算；判断日不在日历里按缺数", () => {
+    expect(lookbackStart("2026-02-20", 60)).toBe("2026-01-01");
+    expect(tradingDaysBetween(lookbackStart("2027-01-06", 60) as string, "2027-01-06")).toBe(60);
+    expect(lookbackStart("2025-12-31", 60)).toBeNull();
+    expect(lookbackStart("2031-01-02", 60)).toBeNull();
+  });
+
+  it("F1：R4 增发公告 2026 年 2 月就已公布，倒查历史经过日历起点附近不抛错，依据仍是那份披露", async () => {
+    const run = await play("rules-confirm");
+    const a = await disclose(run, 61, "2026-02-20T13:00:00Z", [{ key: "offering_announced_on", value: "2027-01-05" }]);
+    await disclose(run, 62, "2026-03-02T13:00:00Z", [{ key: "financing_effective_rate_pct", value: "1", period: "2026-Q1" }]);
+    expect(await decide(run, "2027-01-06T21:35:00Z")).toMatchObject({ status: "ok" });
+    expect(await flags(run, "R4")).toEqual([a]);
+    expect(await pauses(run, "R4")).toBe(1);
+  }, 60_000);
+
+  it("F2：公告日期晚于判断日的增发不触发 R4；到了公告日期那天才停买", async () => {
+    const run = await play("rules-confirm");
+    const a = await disclose(run, 61, "2027-01-06T13:00:00Z", [{ key: "offering_announced_on", value: "2027-01-12" }]);
+    expect(await decide(run, "2027-01-06T21:35:00Z")).toMatchObject({ status: "ok" });
+    expect(await flags(run, "R4")).toEqual([]);
+    expect((await run.rows("system_state"))[0]).toMatchObject({ pause_level: "none" });
+    expect(await decide(run, "2027-01-12T21:35:00Z")).toMatchObject({ status: "ok" });
+    expect(await flags(run, "R4")).toEqual([a]);
+    expect(await pauses(run, "R4")).toBe(1);
+  }, 60_000);
+
+  it("F3：升级仓买入时流动比率达标；确认的低值之后同季最新一条待核实，不提卖出；最新值确认低于阈值才提", async () => {
+    /** 把确认仓的那笔买入改成升级仓，买入时满足 current-ratio。 */
+    const upgrade = async (variant: string) => {
+      const run = await play("rules-sell-others", variant);
+      await worker(async (db) => {
+        await db.query("update order_intents set intent_key = 'upgrade' where scope = $1", [run.scope]);
+        await db.query("update decisions set tier = 'upgrade', results = $2::jsonb where scope = $1 and conclusion = 'buy'", [run.scope, JSON.stringify([{ tier: "upgrade", key: "current-ratio", state: "met", basis: acc(23) }])]);
+        await db.query("delete from sell_proposals where scope = $1", [run.scope]);
+      });
+      return run;
+    };
+    const upgradeSells = async (run: RulesRun) => (await run.mine("sell_proposals")).filter((p) => p.tier === "upgrade").map((p) => String(p.reason_key));
+
+    const pending = await upgrade("never-above");
+    await disclose(pending, 61, "2027-02-22T13:00:00Z", [{ key: "current_ratio", value: "0.8", period: "2026-Q4" }]);
+    await disclose(pending, 62, "2027-02-24T13:00:00Z", [{ key: "current_ratio", value: "0.8", period: "2026-Q4", status: "pending" }]);
+    expect(await decide(pending, "2027-02-27T01:30:00Z")).toMatchObject({ status: "ok" });
+    expect(await upgradeSells(pending)).toEqual([]);
+
+    const confirmed = await upgrade("never-above");
+    const low = await disclose(confirmed, 61, "2027-02-22T13:00:00Z", [{ key: "current_ratio", value: "0.8", period: "2026-Q4" }]);
+    await disclose(confirmed, 62, "2027-02-24T13:00:00Z", [{ key: "current_ratio", value: "0.7", period: "2026-Q4" }]);
+    expect(await decide(confirmed, "2027-02-27T01:30:00Z")).toMatchObject({ status: "ok" });
+    expect(await upgradeSells(confirmed)).toEqual([`upgrade/condition:current-ratio:${low}`]);
+  }, 120_000);
 });
