@@ -47,8 +47,14 @@
 **R3 锁定夹具缺同季原始事实（第 8 轮审查 F2，尚未返修，见"人工单"）。** plan 2.4：现金流量表里找不到递延收入变动这一行时只通知、不触发。`rules` 现在在两项原始值都没有、只有直接给出的 `operating_cash_ex_prepayments_usd` 时照用它（`derived.ts#cashExPrepayments`）。审查要求去掉这条退路；但锁定夹具 `e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only` 两个变体只给了这个派生值，锁定验收 `rules:red-flags` 要求它们停买，两边不能同时满足。
 
 - **实际影响**：`facts` 只在经营现金流和递延收入变动两项都已确认时才写出已确认的派生值（`derive.ts` 的 `exOf`、`combine`、`put`），所以现在的生产链路走不到这条退路；它只对种子数据和以后别的来源起作用。
-- **最小补丁（地基，先合）**：上述两个变体里，同一份披露（尾号 023）各加 `operating_cash_flow_usd = -50000000`、`deferred_revenue_change_usd = 0`；第二天的更正披露（尾号 053）各加 `operating_cash_flow_usd = 80000000`、`deferred_revenue_change_usd = 0`。`unit` 为 `usd`、期间 `2026-Q4`，其余字段照同一份里的派生事实。只加数据，停买和不自动恢复的断言不变。现在的 `rules` 对补过的夹具按原始值算，结果相同（按代码推断，没有实跑）。
-- **然后本板块**：`derived.ts#cashExPrepayments` 删掉直接值那三行，缺原始值按缺数通知；`judge.test.ts`"只有直接值时用它"一条改为只通知。
+- **最小补丁（地基，先合）**：给 `R3`、`R3-only` 各加下表四条事实。`unit` 为 `usd`、`period` 为 `2026-Q4`，各条复制对应派生事实的 `method` 和 `status`，`quote` 用各自键名的合成引文。保留已有派生事实和全部断言；按代码推断，第一天仍触发 R3，第二天 R3 消失但暂停保留，补丁尚未实跑。
+
+  | 写入位置 | 披露编号 | `operating_cash_flow_usd` | `deferred_revenue_change_usd` |
+  |---|---|---:|---:|
+  | `seed.facts` | `0001899123-27-000023` | `-50000000` | `0` |
+  | `day-2` 的 `seed.facts` | `0001899123-27-000053` | `80000000` | `0` |
+
+- **然后本板块**：删掉 `derived.ts#cashExPrepayments` 的直接值退路，缺原始值按缺数通知；把 `judge.test.ts` 的直接值用例改为断言只通知，复跑 R3 两个场景及其锁定断言。
 
 ## 事件身份（第 2 轮审查 F2、F4、F5 和第 1 轮 F2、F3 的统一口径）
 
@@ -313,17 +319,18 @@ R3 和季度判断连续三轮在同一类问题上返工，这一轮改结构�
 - 第 6 轮审查 F1、F2 已返修（F1 扫完 R3 的全部输入，F2 扫完 `runDecide` 所有不写当日决策的分支），建议项 F3 顺手改，F4、F5 按任务不做（见上表）；本地 `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 通过（typecheck、lint、acceptance 通过；全量单测 1890 条通过、8 条跳过），密钥扫描通过。中途一次 verify 因类型检查失败（`decide.ts` 任务记录的类型），修后通过，计失败 1 次。
 - 第 7 轮审查 F1–F3 按改结构返修（派生量集中到 `derived.ts`、最新适用季度集中到 `periods.ts`、中断依据记在各档最近一轮上），F4、F5 按任务不做（见上表）；本地 `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 一次通过（typecheck、lint、acceptance 通过；全量单测 1902 条通过、8 条跳过），密钥扫描通过。
 - 第 8 轮审查 F1、F3、F4 已返修（见上表）；`src/features/rules` 的单测、typecheck、lint 通过，全量检查和密钥扫描由工作流跑。F2 等下面的人工单。
+- 第 3 步复核：Mock/PGlite 的 R1–R4 场景测试通过，验证的是当前夹具和当前实现。尝试记录 `must-human:6` 时，`delivery.sh` 采信档位前的 `git fetch` 被只读 Git 元数据阻止，停因码未写入。
 - 下一步：决定 F2；地基补丁合进 `integration` 后在本板块删掉直接值退路，重跑 verify、CI 和独立审查。本会话不推送。
+- 第 1 轮审查 F5 的旧人工单（W-11）已结：维护者决定只在本板块修；PR 描述里"待决定"的旧段落以这里为准。
+- 第 22 条仍是可撤回的 AI 代决，列在"请你留意"，不阻塞合并。
 
 ## 人工单
 
 - 类别：B（地基修订 `foundation-repair`：改锁定场景夹具）；高保障档，审查通过后由你合并。不涉及资金、生产、新账号，不改数据库
-- 待决定事项：红线 R3 的两个测试场景只给了算好的现金流数，没给它的两个原始数；审查要求缺原始数时不能停买，现在这样改会让锁定测试失败。要不要另开一个小 PR，给这两个场景补上原始数？选项：★ 同意；或不同意，保留现在的写法并驳回审查 F2
-- 推荐：★ 同意。只加测试数据，断言一条不改；做法见"需要地基变更"的最小补丁
-- 证据：第 8 轮审查 F2（P2，被审提交 `5da9572`，`independent-review` 结论 changes）；`e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only`；`e2e/acceptance/rules.spec.ts` 第 99–123 行；`src/features/rules/derived.ts#cashExPrepayments`
+- 待决定事项：红线 R3 的两个测试场景只给了算好的现金流数。是否按手册 3.1c 为两处补原始值开地基修订 PR，经严格审查后由维护者合并？
+- 推荐：★ 按"需要地基变更"的最小补丁补数据，保留所有断言。按计划 2.4 的规则本来就能确定；即使维护者只回答"照推荐"，高保障档的单独 PR 仍须由维护者放行（"必须你"⑥，停因 `must-human:6`）。
+- 证据：[第 8 轮审查回执](https://github.com/Levaverse/BTDRinvestment/actions/runs/53141319362) 的 F2（P2，被审提交 `5da9572`，结论 `changes`）；`e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only`；`e2e/acceptance/rules.spec.ts` 第 99–123 行；`src/features/rules/derived.ts#cashExPrepayments`。PR #80 的 `read-decision` 返回 `none`。
 - 最迟决定时间：2027-01-02 18:00 UTC
-- 暂缓时继续项：F1、F3、F4 已返修。不决定时 PR #80 不合并，`follow`、`trading` 等 `rules`
-- 恢复条件：地基补丁合进 `integration`（不同意的，在 PR #80 上用 `node .ai/bin/approvals.mjs decide` 留下决定），再续做本板块
+- 暂缓时继续项：保留 F1、F3、F4 的返修，暂缓地基修订和板块合并，`follow`、`trading` 等 `rules`。接受仅凭派生值触发 R3 会偏离计划 2.4，需要另行批准规则变更。
+- 恢复条件：地基补丁合进 `integration` 后，续做本板块并复跑验收与独立审查。
 - 撤销办法：补丁合并前关掉即可；合并后另开 PR 用 `git revert` 撤回，不涉及数据库
-- 第 1 轮审查 F5 的旧人工单（W-11）已结：维护者决定只在本板块修；PR 描述里"待决定"的旧段落以这里为准。
-- 第 22 条仍是可撤回的 AI 代决，列在"请你留意"，不阻塞合并。
