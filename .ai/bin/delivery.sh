@@ -135,8 +135,15 @@ foundation_scope() {
 # 这个新开的分支还没有自己的提交，就对到远端的头，再合进交付分支的新提交（冲突就停下）；之后推送是快进，Cezar 开 PR 时接过那个 PR。
 # 提交服务只在台账记了续做时才会在分支已有开着的 PR 时提交任务（batch-cycle.mjs prepareResume），否则先转待对账。
 module_resume() {
-  local remote open current carry part
+  local remote open current carry part original
   [[ "$phase" == module && "$branch" == module/* ]] || return 0
+  # Cezar 发现同名分支时给新分支加 -<8 位> 后缀；原分支还有开着的 PR 时，这样的运行接不上它，会从交付分支头整个重写：停下。
+  if [[ "$branch" =~ ^(module/[a-z0-9-]+)-[0-9a-f]{8}$ ]]; then
+    original=${BASH_REMATCH[1]}
+    open=$(timeout 20s gh pr list --head "$original" --base "$base" --state open --limit 3 --json number --jq 'length' 2>/dev/null) ||
+      fail 'Could not look up the open pull requests of the module branch.'
+    [[ "$open" == 0 ]] || fail "This run got the branch $branch while $original has an open pull request: it would rewrite the earlier work."
+  fi
   remote=$(timeout 30s git ls-remote origin "refs/heads/$branch" 2>/dev/null | cut -f1) || fail 'Could not read the remote module branch.'
   [[ -n "$remote" ]] || return 0
   open=$(timeout 20s gh pr list --head "$branch" --base "$base" --state open --limit 3 --json number --jq 'length' 2>/dev/null) ||

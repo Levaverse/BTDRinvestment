@@ -638,6 +638,11 @@ export function openForge(repo, invoke = defaultInvoke(repo), { deliveryBase = '
       checkSha(expected);
       return git('update-ref', '-d', 'refs/heads/' + branch, expected);
     },
+    // 只删本地的跟踪引用，远端分支不动；没有这个引用时也算成功。
+    dropTrackingRef(branch) {
+      checkBranch(branch);
+      git('update-ref', '-d', 'refs/remotes/origin/' + branch);
+    },
     // Module IDs of the plan commit (docs/modules.json), for the report's "not started" rows.
     readModuleIds(planSha) {
       checkSha(planSha);
