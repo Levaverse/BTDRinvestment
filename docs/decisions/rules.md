@@ -326,11 +326,11 @@ R3 和季度判断连续三轮在同一类问题上返工，这一轮改结构�
 
 ## 人工单
 
-- 类别：B（地基修订 `foundation-repair`：改锁定场景夹具）；高保障档，审查通过后由你合并。不涉及资金、生产、新账号，不改数据库
-- 待决定事项：红线 R3 的两个测试场景只给了算好的现金流数。是否按手册 3.1c 为两处补原始值开地基修订 PR，经严格审查后由维护者合并？
-- 推荐：★ 按"需要地基变更"的最小补丁补数据，保留所有断言。按计划 2.4 的规则本来就能确定；即使维护者只回答"照推荐"，高保障档的单独 PR 仍须由维护者放行（"必须你"⑥，停因 `must-human:6`）。
-- 证据：[第 8 轮审查回执](https://github.com/Levaverse/BTDRinvestment/actions/runs/53141319362) 的 F2（P2，被审提交 `5da9572`，结论 `changes`）；`e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only`；`e2e/acceptance/rules.spec.ts` 第 99–123 行；`src/features/rules/derived.ts#cashExPrepayments`。PR #80 的 `read-decision` 返回 `none`。
-- 最迟决定时间：2027-01-02 18:00 UTC
-- 暂缓时继续项：保留 F1、F3、F4 的返修，暂缓地基修订和板块合并，`follow`、`trading` 等 `rules`。接受仅凭派生值触发 R3 会偏离计划 2.4，需要另行批准规则变更。
-- 恢复条件：地基补丁合进 `integration` 后，续做本板块并复跑验收与独立审查。
-- 撤销办法：补丁合并前关掉即可；合并后另开 PR 用 `git revert` 撤回，不涉及数据库
+- 类别：B（地基修订 `foundation-repair`：改锁定场景夹具），停因码 `must-human:6`。高保障档，修订单独开 PR，由你批准并合并。不涉及资金、生产、新账号，不改数据库
+- 待决定事项：红线 R3（现金不够付利息和维护就停买）的两个测试场景，只写了算好的现金数，没写算它用的两个原始数。计划要求缺原始数时只提醒、不停买，照做会让这两个锁定测试通不过。要不要给测试场景补上原始数？可选：★甲，单独开 PR 补数据，你审批合并；乙，这次不改，`rules` 推后到下一批，先做别的板块；丙，改计划，允许只凭算好的数停买
+- 推荐：★甲。只在两个场景各加原始数，原有数据和断言全部保留，停买规则回到计划 2.4 的原意。即使你只回“照推荐”，改锁定测试的 PR 仍要由你放行（“必须你”⑥）
+- 证据：[第 8 轮审查回执](https://github.com/Levaverse/BTDRinvestment/actions/runs/53141319362) F2（P2，被审提交 `5da9572`，结论 `changes`）；`docs/plan.md` 2.4 的 R3 行；`e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only` 只有 `operating_cash_ex_prepayments_usd`；`e2e/acceptance/rules.spec.ts` 的 `rules:red-flags` 要求两者停买；`src/features/rules/derived.ts#cashExPrepayments` 的直接值退路；最小补丁见“需要地基变更”（未实跑）。PR #80 仍是草稿，远端头还是 `5da9572`（F1、F3、F4 的返修只在本地 `module/rules`），没有你的决定记录；`classify-failure` 对该提交返回 `none`，不是基础设施红
+- 最迟决定时间：2027-01-02 18:00 UTC；过时不决定按乙处理，不合并任何东西
+- 暂缓时继续项：你选乙或不回复时，保留 F1、F3、F4 的返修，PR #80 保持草稿、`rules` 不合并；依赖它的 `trading` 等着，本批其他不依赖 `rules` 的板块照常做。丙属于改计划（“必须你”⑦），要另行改 `docs/plan.md` 后本板块才能按现有代码交付，F2 仍需重新审查
+- 恢复条件：选甲并把地基补丁合进 `integration` 后，在原分支、原 PR 上续做：删掉直接值退路、改对应单测，复跑 `pnpm verify`、CI 和独立审查
+- 撤销办法：补丁合并前关掉该 PR 即可；合并后另开 PR 用 `git revert` 撤回，不涉及数据库
