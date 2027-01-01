@@ -138,19 +138,23 @@
 
 ## 续做判定（2027-01-01）
 
-- **决定与理由**：停因是 `contract-missing`。PR #90 最新本地回执仍对应返修前的 `3a1a184`。返修后的工作树已合入当前 `integration`（`1b8d654`），在 `ADAPTER_MODE=mock` 下 typecheck 与 follow 相关测试通过（4 个文件、33 项）。F9、F11、F12 所需的共享契约仍未交付。计划 1.2、2.9 已定二次认证、零头折现和同事务截止，问卷第四轮也确认按最高安全标准做。按计划第 7 节（CR-011）沿用预置已截止状态的 Mock 回归，完整锁定验收仍等 `rules.decide`。
-- **地基现状**：已安排的地基修订 [PR #92](https://github.com/Levaverse/BTDRinvestment/pull/92) 仍开着，头提交 `d51a7a3` 未合入 `integration`。该提交的严格审查回执是 `human r1`，共有五项必修。F1 要确认符合计划第 9 节的 Privy 核验入口和凭据落点，F2–F5 涉及收盘价精度、认证到期、动态码去重和截止顺序。`preview-schema`、`release-preview` 缺批准记录，`deploy` 在拿预览数据库槽位时失败，浏览器步骤跳过。[严格审查回执](https://github.com/Levaverse/BTDRinvestment/actions/runs/53138430033) · [预览部署日志](https://github.com/Levaverse/BTDRinvestment/actions/runs/53137954369/job/164548985072)
-- **规则现状**：[PR #80](https://github.com/Levaverse/BTDRinvestment/pull/80) 头提交 `b037e0c` 的 `verify`、`guard`、`e2e` 通过，PR 仍是草稿，当前 `integration` 的 `rules` 任务列表为空，`delivered/rules.json` 为 `false`。跟投交付开关仍为 `false`。此步骤只跑了本地类型检查和相关测试。
-- **预判、备选与撤回**：维护者很可能会选继续现有修订，返修会话可在 #92 处理工程项。实际核验入口或凭据落点若仍需维护者确认，以及审查通过后的高保障档签发、放行，都需在 #92 处理。备选是推迟跟投交付，先推进其他板块。两个方向都无需改本板块的产品代码或锁定测试，地基和规则交付后可恢复跟投。
-- **运行环境**：当前工作树的 Git 元数据和 Cezar 交接文件只读。用远端引用读回核对了本地的 `main`、`integration` 提交。停因登记命令在获取 `main` 时失败，`contract-missing` 记录于此。
+- **停因**：缺共享契约（`contract-missing`）。F9、F11、F12 要的共享出口还没进 `integration`（`1b8d654`）。本板块分支已合到这个提交，typecheck 和 follow 相关测试通过（`ADAPTER_MODE=mock`，4 个文件、33 项）。板块内没有剩下的代码改动。
+- **已经试过的**：首轮审查的板块内必修项 F1–F8、F10、F13–F15、F17 已返修（`9f8b6fd`）。三个共享缺口已由地基修订 8（[PR #92](https://github.com/Levaverse/BTDRinvestment/pull/92)）去做，它还没合入。PR #90 的本地审查回执仍对应返修前的 `3a1a184`。
+- **#92 现状**（头提交 `d51a7a3`）：[严格审查](https://github.com/Levaverse/BTDRinvestment/actions/runs/53138430033)结论是 `human`（第 1 轮），五项必修：
+  - F1：真实 Privy 用户过不了二次认证。网页没有 `PRIVY_APP_SECRET`（计划第 9 节只放在 runner），现在是失败即拒（503）。这一项要你决定。
+  - F2–F5：收盘价超过 6 位小数时零头折现报错、认证到期时间用事务开始时刻比较、动态码永久去重、截止时间早于排他锁。都是工程问题，返修会话能做。
+  - `guard`、`release-preview`、`preview-schema` 红，原因是缺批准记录（`approval-record-missing`）。[预览部署](https://github.com/Levaverse/BTDRinvestment/actions/runs/53137954369/job/164548985072)红是因为这个提交没有成功的 `preview-schema` 结果，浏览器步骤跳过。
+- **不是基础设施等待**：`classify-failure.mjs --show` 对 #90（`9f8b6fd`、`288610b`）和 #92（`d51a7a3`）都返回 `none`。本分支没有 `local/judge/` 的 `stop.md`。
+- **自动处理只能覆盖一部分**：`main` 的授权清单 A13 允许提交服务为 `contract-missing` 开地基子任务。#92 已经开着，应在它上面续做，不另开第二个。F1 涉及新的密钥落点和改计划第 9 节（"必须你"⑤⑦），子任务不能代你定。高保障档的批准记录也要你签发（手册 3.1c、`release-approvals.json` 一节），`main` 上现在没有任何记录。
+- **规则板块**：[PR #80](https://github.com/Levaverse/BTDRinvestment/pull/80)（`b037e0c`）检查全绿，仍是草稿、未合入。`follow:lock` 的完整锁定验收继续等 `rules.decide`。按计划第 7 节（CR-011）先用预置"已截止"状态的 Mock 回归，交付开关保持 `false`。
 
 ## 人工单
 
-- 类别：B 类 `foundation-repair`，停因 `contract-missing`。
-- 待决定事项：在现有 PR #92 上确认资金操作二次认证的实际核验入口和凭据落点，在严格审查通过后按高保障流程签发批准记录，并在预览验收通过后放行。
-- 推荐：★ 继续 #92，由地基返修会话先处理五项审查问题，请维护者确认尚缺的核验信息，并在严格审查通过后签发批准记录，等预览验收通过再放行。备选是暂缓跟投交付。
-- 证据：#92 严格审查回执对应 `d51a7a3`，预览检查报 `approval-record-missing`。#80 尚未合入，`origin/integration` 的 `rules` 任务列表仍为空。合并后的 follow 工作树上 typecheck、33 项 Mock 测试通过。
+- 类别：B 类 `foundation-repair`（停因 `contract-missing`），另含"必须你"⑤⑦：`PRIVY_APP_SECRET` 新增落点，改计划第 9 节。
+- 待决定事项：是否同意让网页服务端也拿到 Privy 应用密钥来核验二次认证（`manual-test` 放测试应用的值，Vercel Production 放生产应用的值），并在现有 PR #92 上继续返修、审查通过后由你签发批准记录并合并。
+- 推荐：★ 同意，密钥只给服务端（不带 `NEXT_PUBLIC_`），先只配 `manual-test` 的测试值，生产值等发布前由你亲自配置；代价是应用密钥多了网页这一处暴露面（Privy 有没有权限更窄的凭据尚未核实）。备选一：密钥仍只在 runner、改由 runner 核验，要重做认证流程，动态码时效和通行密钥往返是否可行尚未核实。备选二：暂缓跟投交付。
+- 证据：#92 在 `d51a7a3` 上的严格审查回执（`human`，F1–F5）和 `release-preview` 状态 `approval-record-missing pr=92`；计划第 9 节 `PRIVY_APP_SECRET` 一行；本分支 typecheck 与 33 项 Mock 测试通过。
 - 最迟决定时间：2027-01-15
-- 暂缓时继续项：follow 已完成板块内返修 F1–F8、F10、F13–F15、F17。不依赖 follow 的板块照常推进。
-- 恢复条件：#92 进入 `integration` 后，follow 同步并接上 F9、F11、F12。`rules.decide` 交付后由 CI 在桌面和手机视口跑完整锁定验收，两者通过后再打开交付开关。
-- 撤销办法：选推迟交付时保留草稿 PR #90 和关闭的跟投交付开关。待地基和规则交付后在同一分支恢复。
+- 暂缓时继续项：follow 保持草稿 PR #90、交付开关 `false`；#92 的 F2–F5 可先返修；不依赖 follow 的板块照常推进，`trading` 里依赖 follow 快照的部分继续等。
+- 恢复条件：#92 合入 `integration` 后，follow 在原分支、原 PR 上同步并接上 F9、F11、F12（含发认证挑战的入口）；`rules.decide` 交付后由 CI 在桌面、手机两个视口跑通完整锁定验收，再打开交付开关。
+- 撤销办法：密钥落点可撤回，删掉网页环境里的变量并在 Privy 轮换应用密钥，认证回到失败即拒；#92 合入后要撤，按它自己 PR 的回退流程另开修订；选暂缓则保留草稿 PR #90，以后在同一分支恢复。
