@@ -5,9 +5,15 @@ import { datesIn } from "./dates";
 // 把披露的 HTML 变成一段一段的文字，并解析出财务表格。送给模型的、核对引用用的都是这份文字（空白折叠后逐字比对）。
 // 正文只当数据处理：这里不执行、不跟随任何内容。
 export type Block = { text: string; table: number | null; head: boolean };
-export type TableRow = { label: string; values: Array<Decimal | null>; decimals: number; text: string };
-/** scale：表头写的单位（千、百万）；null 是没写。dates：各数值列对应的日期，对不上列数时为 null（不猜）。 */
-export type Table = { scale: Decimal | null; dates: string[] | null; headDates: string[]; rows: TableRow[]; headText: string };
+/** cells：这一行的各个格子（并过 $ 和括号之后）；cols：values 里每个数在 cells 里的位置。 */
+export type TableRow = { label: string; values: Array<Decimal | null>; decimals: number; text: string; cells: string[]; cols: number[] };
+/** 各数值列的期间长度（月数）：三个月、六个月、九个月、十二个月；认不出的为 null。 */
+export type Months = 3 | 6 | 9 | 12 | null;
+/**
+ * scale：表头写的单位（千、百万）；null 是没写。dates：各数值列对应的日期，对不上列数时为 null（不猜）。
+ * months：各数值列的期间长度，表头认不出、或对不上列数时为 null（不猜）。lead：表格前面那一段正文（认现金流量表的标题用）。
+ */
+export type Table = { scale: Decimal | null; dates: string[] | null; months: Months[] | null; headDates: string[]; rows: TableRow[]; headText: string; lead: string };
 export type Doc = { blocks: Block[]; tables: Table[]; flat: string };
 
 type Node = { type: string; name?: string; data?: string; children?: Node[] };
@@ -37,6 +43,21 @@ function numberCell(text: string): Cell {
 }
 
 /** EDGAR 常把 $、) 和 % 拆成单独的格子：并回相邻的数。 */
+const LENGTH = /\b(three|six|nine|twelve) months\b|\bquarters? ended\b|\b(fiscal )?years? ended\b/gi;
+const MONTHS: Record<string, Months> = { three: 3, six: 6, nine: 9, twelve: 12 };
+/**
+ * 表头写的期间长度按顺序对到数值列：只写了一种的，每列都是它；写了几种的（三个月、九个月各两列），列数能平分时按顺序各占一段；
+ * 别的情况认不出，返回 null。
+ */
+export function monthsOf(headText: string, width: number): Months[] | null {
+  const found = [...headText.matchAll(LENGTH)].map((m): Months => (m[1] ? (MONTHS[m[1].toLowerCase()] ?? null) : /quarter/i.test(m[0]) ? 3 : 12));
+  if (!found.length || width === 0) return null;
+  if (found.every((x) => x === found[0])) return Array.from({ length: width }, () => found[0] ?? null);
+  if (width % found.length !== 0) return null;
+  const span = width / found.length;
+  return Array.from({ length: width }, (_, i) => found[Math.floor(i / span)] ?? null);
+}
+
 function mergeCells(cells: string[]): string[] {
   const out: string[] = [];
   let prefix = "";
@@ -78,14 +99,14 @@ export function parseDocument(html: string): Doc {
       if (!cells.length) continue;
       const text = cells.join("\t");
       const label = cells[0] ?? "";
-      const parsed = cells.slice(1).map(numberCell).flatMap((c) => (c.ok ? [c] : []));
+      const parsed = cells.slice(1).map((c, i) => ({ cell: numberCell(c), col: i + 1 })).flatMap((x) => (x.cell.ok ? [{ ...x.cell, col: x.col }] : []));
       const years = parsed.length > 0 && cells.slice(1).every((c) => /^(19|20)\d{2}$/.test(c));
       if (/[A-Za-z]/.test(label) && parsed.length > 0 && !years) {
-        rows.push({ label: label.replace(/[:：]$/, ""), values: parsed.map((c) => c.value), decimals: Math.max(...parsed.map((c) => c.decimals)), text });
+        rows.push({ label: label.replace(/[:：]$/, ""), values: parsed.map((c) => c.value), decimals: Math.max(...parsed.map((c) => c.decimals)), text, cells, cols: parsed.map((c) => c.col) });
         blocks.push({ text, table: index, head: false });
       } else {
         // 没有数值的行：第一行数据之前的是表头；之后的是小节标题（例如 Current liabilities:），加总时从它下面数起。
-        if (rows.length) rows.push({ label: label.replace(/[:：]$/, ""), values: [], decimals: 0, text });
+        if (rows.length) rows.push({ label: label.replace(/[:：]$/, ""), values: [], decimals: 0, text, cells, cols: [] });
         else head.push(text);
         blocks.push({ text, table: index, head: true });
       }
@@ -94,7 +115,7 @@ export function parseDocument(html: string): Doc {
     const headDates = datesIn(headText);
     const width = Math.max(0, ...rows.map((r) => r.values.length));
     // 前面那一段只在它自己写了单位时才当表头用（不拿它的日期，免得把别处的日期认成这张表的）。
-    tables.push({ scale: scaleIn(headText) ?? scaleIn(before), dates: headDates.length === width && width > 0 ? headDates : null, headDates, rows, headText });
+    tables.push({ scale: scaleIn(headText) ?? scaleIn(before), dates: headDates.length === width && width > 0 ? headDates : null, months: monthsOf(headText, width), headDates, rows, headText, lead: before });
   };
 
   const walk = (n: Node) => {

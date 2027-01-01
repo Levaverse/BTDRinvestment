@@ -260,6 +260,7 @@ describe("facts.extract", () => {
 });
 
 // 返修 r1：每一类确认路径在 PGlite 上经 facts.extract 跑一遍（两家都是 Mock，各自返回同样的输出，证明"两家一致"也越不过核对）。
+// 返修 r2 起白名单不满足的记待核实（pending）；逐键的正反例在 confirm.test.ts。
 describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
   type Field = { key: string; value: string | null; unit: null; period: string | null; asOf: string | null; quote: string };
   type Doc = { accession: string; html: string; fields: Field[]; match?: string };
@@ -290,9 +291,9 @@ describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
     };
     const docs = Object.entries(lines).map(([accession, line]) => ({ accession, html: p(line), match: line, fields: [field("phase1_delivered", "true", line)] }));
     const list = await extract("e2e-facts-r1-polarity", docs);
-    expect(state(list, "phase1_delivered", "0001899123-27-000401")).toEqual([["void", "negated", null]]);
-    expect(state(list, "phase1_delivered", "0001899123-27-000402")).toEqual([["void", "not-yet", null]]);
-    expect(state(list, "phase1_delivered", "0001899123-27-000403")).toEqual([["void", "phase-mismatch", null]]);
+    expect(state(list, "phase1_delivered", "0001899123-27-000401")).toEqual([["pending", "negated", null]]);
+    expect(state(list, "phase1_delivered", "0001899123-27-000402")).toEqual([["pending", "not-yet", null]]);
+    expect(state(list, "phase1_delivered", "0001899123-27-000403")).toEqual([["pending", "phase-mismatch", null]]);
     expect(state(list, "phase1_delivered", "0001899123-27-000404")).toEqual([["confirmed", null, "true"]]);
   });
 
@@ -303,14 +304,14 @@ describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
       { accession: "0001899123-27-000411", html: p(paren), match: "(US$5 million)", fields: [field("operating_cash_flow_usd", "5000000", paren, "2026-Q4")] },
       { accession: "0001899123-27-000412", html: p(used), match: "Net cash used", fields: [field("operating_cash_flow_usd", "-5000000", used, "2026-Q4")] },
     ]);
-    expect(state(list, "operating_cash_flow_usd", "0001899123-27-000411")).toEqual([["void", "sign-mismatch", null]]);
+    expect(state(list, "operating_cash_flow_usd", "0001899123-27-000411")).toEqual([["pending", "sign-mismatch", null]]);
     expect(confirmed(list, "cash_positive_or_runway", "0001899123-27-000411")).toEqual([]);
     expect(state(list, "operating_cash_flow_usd", "0001899123-27-000412")).toEqual([["confirmed", null, "-5000000"]]);
     expect(confirmed(list, "cash_positive_or_runway", "0001899123-27-000412").filter((f) => f.value === "true")).toEqual([]);
   });
 
   it("F3 证据不足：长披露里有增发段落没送读，'没有增发'降为待核实；有引文的交付照样确认", async () => {
-    const none = "No public offering was announced in the quarter";
+    const none = "No public offering or convertible notes were announced in the quarter";
     const delivered = "Phase 1 of the Tydal project has been delivered and accepted on February 1, 2027";
     const filler = Array.from({ length: 400 }, (_, i) => `Risk ${i}: a future public offering of our shares or a delay at the Tydal site could hurt existing holders`);
     const a = "0001899123-27-000421";
@@ -326,7 +327,7 @@ describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
       { accession: "0001899123-27-000431", html: p(corp, "Tydal began operations"), match: "Corporate convertible", fields: [field("financing_coupon_pct", "5.00", corp)] },
       { accession: "0001899123-27-000432", html: p(tydal, "We also issued convertible notes"), match: "Tydal project financing bears", fields: [field("financing_coupon_pct", "6.00", tydal)] },
     ]);
-    expect(state(list, "financing_coupon_pct", "0001899123-27-000431")).toEqual([["void", "not-project-financing", null]]);
+    expect(state(list, "financing_coupon_pct", "0001899123-27-000431")).toEqual([["pending", "not-project-financing", null]]);
     expect(confirmed(list, "financing_effective_rate_pct", "0001899123-27-000431")).toEqual([]);
     expect(confirmed(list, "financing_effective_rate_pct", "0001899123-27-000432").map((f) => f.value)).toEqual(["7.00"]);
   });
@@ -357,25 +358,24 @@ describe("返修 r1：确认事实的统一核对（PGlite + Mock）", () => {
     expect(list.filter((f) => f.status === "confirmed" && f.accession === A3)).toEqual([]);
   });
 
-  it("F7 复用：Codex 第 3 次才读成、Claude 限频；下一轮复用 Codex 的输出，不当作用满，Claude 读成后确认；原文换版不复用", async () => {
-    const s = "e2e-facts-r1-reuse";
+  it("F7/r2-F11 不复用：usage 只记用量；Codex 第 3 次才读成、Claude 限频，下一轮 Codex 次数已满，按没读成记待核实", async () => {
+    // 返修 r2 F11：读成的输出（含没核对过的引文）不再写进网页角色读得到的 model_calls.usage，r1 F7 的跨轮复用随之去掉，
+    // 等地基给出只限后台角色读的存储再恢复（docs/decisions/facts.md"需要地基变更"）。在那之前按计划 4.3 的 3 次上限记待核实，条件按不满足。
+    const s = "e2e-facts-r2-no-reuse";
     const fail = { match: "230,000,000", exitCode: 1, events: [], lastMessage: null };
     const first = await play(s, "facts-injection", { mocks: (m) => ({ ...m, codex: [fail, fail, ...(m.codex ?? [])], claude: { "POST /v1/messages": [{ http: 429, body: { type: "error", error: { type: "rate_limit_error", message: "slow" } } }] } }) as MockSpec });
     expect(first.reports[0]).toMatchObject({ status: "deferred", reason: "rate-limited" });
-    const codexCalls = async () => (await rows(s, "model_calls")).filter((c) => c.provider === "codex").map((c) => c.status);
-    expect(await codexCalls()).toEqual(["failed", "failed", "ok"]);
+    const calls = async () => (await rows(s, "model_calls")).filter((c) => c.provider === "codex");
+    expect((await calls()).map((c) => c.status)).toEqual(["failed", "failed", "ok"]);
+    for (const c of await rows(s, "model_calls")) {
+      const usage = (c.usage ?? {}) as Record<string, unknown>;
+      expect(Object.values(usage).every((v) => typeof v === "number"), JSON.stringify(usage)).toBe(true);
+      expect(JSON.stringify(usage)).not.toContain("total current assets");
+    }
     const second = await play(s, "facts-injection", { attempt: 2 });
     expect(second.reports[0]?.status).toBe("ok");
     expect(second.log.codex).toEqual([]);
-    expect(second.log.requests).toHaveLength(1);
-    expect(await codexCalls()).toEqual(["failed", "failed", "ok"]);
-    expect(pick(await facts(s), "current_assets_usd").map((f) => f.status)).toEqual(["confirmed"]);
-    expect(confirmed(await facts(s), "current_ratio")).toHaveLength(1);
-    // 原文换了一版：旧版的输出不复用；Codex 这份披露的 3 次已用满，按没读成记待核实，不拿旧输出确认。
-    await sql("update disclosures set source_hash = repeat('f', 64) where scope = $1 and accession = $2", [s, A3]);
-    await sql("update disclosure_documents set sha256 = repeat('f', 64) where scope = $1 and accession = $2", [s, A3]);
-    const third = await play(s, "facts-injection", { attempt: 3 });
-    expect(third.log.codex).toEqual([]);
+    expect(second.log.requests).toEqual([]);
     expect(pick(await facts(s), "current_assets_usd").map((f) => [f.status, f.reason])).toEqual([["pending", "unread"]]);
     expect(confirmed(await facts(s), "current_ratio")).toEqual([]);
   });

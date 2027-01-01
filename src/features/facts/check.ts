@@ -1,23 +1,29 @@
 import Decimal from "decimal.js";
+import { boolProblem, affirmsLargeOffering, CLASS_A_AND_V, clauseProblem, clausesOf, percentProblem, ruleOf, type Clause, type Rule } from "./confirm";
 import { datesIn, PERIOD, quarterEnd, quarterOf, quartersIn, validDate, withoutDates } from "./dates";
-import { claimProblem } from "./claims";
-import { defOf, FINANCING_HINT, isFinancingKey, LARGE_OFFERING, MODEL_KEY_LIST, VETO_KEYS, type FactDraft, type KeyDef, type ModelKey } from "./keys";
+import { defOf, FINANCING_HINT, isFinancingKey, MODEL_KEY_LIST, VETO_KEYS, type FactDraft, type KeyDef, type ModelKey } from "./keys";
 import { fold, scaleOf, sumMatches, type Doc, type Table, type TableRow } from "./text";
 
-// 核对模型的输出（plan 4.3）：引用逐字在原文里、看得出日期或行名、数值（连符号）在引用里，引用说的是这个键的主体、期次，
-// 肯定地说出了这个值（claims.ts），两家一致才算"确认"；财务数字再和代码解析的表格核对。
+// 核对模型的输出（plan 4.3）。每家模型的每一条先过引文完整性：引文逐字在原文里、看得出日期或行名、数值在引文里，
+// 过不了的作废（void）。再过 confirm.ts 的白名单：主体、事件、数值形态、来源位置、期间长度、否定范围，
+// 任何一条不满足就待核实（pending，条件按不满足）。两家都过、值一样才确认；财务数字再和代码解析的表格核对。
 export type Entry = { key: ModelKey; value: string | null; unit: string | null; period: string | null; asOf: string | null; quote: string | null };
 export type Source = { doc: Doc; filedOn: string };
 type Checked = { key: ModelKey; period: string; value: string | null; asOf: string | null; quote: string | null; bad: string | null };
 
-/** 引用里的一个数：sign 为负表示带负号或整个括在括号里；currency 是写明的币种。 */
-type Num = { value: Decimal; scaled: boolean; negative: boolean; foreign: boolean };
+/** 引文完整性的问题：引文、数值本身对不上原文，作废。其余原因（白名单不满足）都是待核实。 */
+const VOID_REASONS = new Set(["value-format", "quote-not-found", "quote-no-context", "future-date", "value-not-in-quote", "multiple-values"]);
+export const isVoidReason = (reason: string): boolean => VOID_REASONS.has(reason);
+
+/** 引用里的一个数：negative 表示带负号或整个括在括号里；usd 是写了美元符号，foreign 是写了别的币种。 */
+type Num = { value: Decimal; scaled: boolean; negative: boolean; foreign: boolean; usd: boolean };
 const NUM = /(\()?\s*(US\$|\$|USD|NOK|EUR|€|SGD|S\$|RMB|CNY|£|GBP)?\s*(\()?\s*(?<![\w.])([-−])?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(thousand|million|billion)?\s*(\))?/gi;
 export function numbersIn(text: string): Num[] {
   return [...withoutDates(text).matchAll(NUM)].map((m) => {
     const scale = m[7] ? scaleOf(m[7]) : null;
     const value = new Decimal((m[5] ?? "0").replaceAll(",", "") + (m[6] ?? "")).times(scale ?? 1);
-    return { value, scaled: scale !== null, negative: !!m[4] || (!!(m[1] || m[3]) && !!m[8]), foreign: !!m[2] && !/^(US\$|\$|USD)$/i.test(m[2]) };
+    const usd = !!m[2] && /^(US\$|\$|USD)$/i.test(m[2]);
+    return { value, scaled: scale !== null, negative: !!m[4] || (!!(m[1] || m[3]) && !!m[8]), foreign: !!m[2] && !usd, usd };
   });
 }
 
@@ -26,8 +32,6 @@ export function hasContext(quote: string): boolean {
   const rest = quote.replace(/US\$|\b(USD|NOK|EUR|thousands?|millions?|billions?|shares?|percent|per cent)\b/gi, " ");
   return /[A-Za-z]{3,}/.test(rest);
 }
-
-const dateMatches = (table: Table, col: number, date: string) => table.dates?.[col] === date;
 
 /** 引用落在哪一行表格里；引用跨了几行的，取它整行包含的最后一行。落在正文段落里的返回 null。 */
 function rowOf(quote: string, doc: Doc): { table: Table; row: TableRow } | null {
@@ -38,6 +42,21 @@ function rowOf(quote: string, doc: Doc): { table: Table; row: TableRow } | null 
   let found: { table: Table; row: TableRow } | null = null;
   for (const table of doc.tables) for (const row of table.rows) if (row.values.length && within(row)) found = { table, row };
   return found;
+}
+
+/** 引文实际覆盖了这一行的哪些格子（F6）：只有行名的引文不覆盖任何数。返回覆盖到的 values 下标，以及行名在不在里面。 */
+function coverage(quote: string, row: TableRow): { values: number[]; label: boolean } {
+  const q = fold(quote);
+  const text = row.cells.join(" ");
+  const from = text.indexOf(q);
+  if (from < 0) return q.includes(text) ? { values: row.values.map((_, i) => i), label: true } : { values: [], label: false };
+  let pos = 0;
+  const inside = row.cells.map((c) => {
+    const start = pos;
+    pos += c.length + 1;
+    return start >= from && start + c.length <= from + q.length;
+  });
+  return { values: row.cols.flatMap((col, i) => (inside[col] ? [i] : [])), label: inside[0] === true };
 }
 
 const INTEGER_UNITS = new Set(["shares", "days", "quarters"]);
@@ -54,29 +73,19 @@ function normalValue(def: KeyDef, raw: string): string | null {
 
 /** 正文里表示"是流入、是盈利"的字眼：和 neg 的字眼同时出现时，说不清哪个数是哪个方向。 */
 const POSITIVE_WORDS = /\b(provided by|generated (by|from)|inflows?|positive)\b/i;
+/** 原因的先后：越靠后越说明"数对上了、卡在白名单的哪一条"，报告时取最靠后的那个。 */
+const DEPTH = ["value-not-in-quote", "sign-mismatch", "floating-rate", "not-stated", "not-total-shares", "subject-unclear", "other-project", "not-project-financing", "debt-unclear", "phase-mismatch", "negated", "not-final", "not-actual"];
+const deepest = (reasons: string[]): string => reasons.reduce((a, b) => (DEPTH.indexOf(b) > DEPTH.indexOf(a) ? b : a), "value-not-in-quote");
 
-/**
- * 值在引用里：正文里按写明的量词算；表格里按表头的单位算，表头没写单位的美元数不认。
- * 先把引用里的数解析成有符号数再比：括号、负号一律是负数；signed 的键再看 neg 里的字眼（"used in""loss"），
- * 和流入的字眼同时出现的说不清方向，不认。magnitude 的键只比大小。大小对、符号不对的记 sign-mismatch。
- */
-function valueInQuote(def: KeyDef, value: string, quote: string, at: { table: Table; row: TableRow } | null, endsOn: string | null): string | null {
-  if (def.unit === "date") return datesIn(quote).includes(value) ? null : "value-not-in-quote";
+/** 正文分句里有没有这个数（数值形态：美元要写美元符号，百分数要写成百分数，有符号的按字眼定方向）。 */
+function numberInClause(key: ModelKey, def: KeyDef, rule: Rule, value: string, c: Clause): string | null {
+  if (rule.form === "date") return datesIn(c.text).includes(value) ? null : "value-not-in-quote";
+  if (rule.form === "percent") return percentProblem(key, value, c);
   const want = new Decimal(value);
   const magnitude = def.sign === "magnitude";
-  const same = (v: Decimal) => (magnitude ? v.abs().eq(want.abs()) : v.eq(want));
-  if (at) {
-    const scales = def.unit === "usd" ? [at.table.scale] : def.unit === "shares" ? [new Decimal(1), at.table.scale] : [new Decimal(1)];
-    if (def.unit === "usd" && at.table.scale === null) return "scale-unknown";
-    const cols = at.row.values.flatMap((v, i) => (v !== null && scales.some((s) => s !== null && same(v.times(s))) ? [i] : []));
-    if (!cols.length) return "value-not-in-quote";
-    // 列的日期认得出来时，数要在这一期的那一列里。
-    return at.table.dates && endsOn && !cols.some((c) => dateMatches(at.table, c, endsOn)) ? "period-mismatch" : null;
-  }
-  const found = numbersIn(quote).filter((n) => !(def.unit === "usd" && n.foreign));
-  const words = withoutDates(quote);
-  const negWord = def.sign === "signed" && !!def.neg?.test(words);
-  const unclear = negWord && POSITIVE_WORDS.test(words);
+  const found = numbersIn(c.text).filter((n) => (rule.form === "amount" ? n.usd : !n.foreign && !n.usd));
+  const negWord = def.sign === "signed" && !!def.neg?.test(c.words);
+  const unclear = negWord && POSITIVE_WORDS.test(c.words);
   const signed = (n: Num): Decimal | null => (n.negative ? n.value.neg() : negWord ? (unclear ? null : n.value.neg()) : n.value);
   const hit = found.some((n) => {
     if (magnitude) return n.value.eq(want.abs());
@@ -87,13 +96,61 @@ function valueInQuote(def: KeyDef, value: string, quote: string, at: { table: Ta
   return found.some((n) => n.value.eq(want.abs())) ? "sign-mismatch" : "value-not-in-quote";
 }
 
-const LONGER = /\b(six|nine|twelve) months\b|\b(fiscal )?year(s)? ended\b|\bfull[- ]year\b/i;
-const QUARTERLY = /\bthree months\b|\bquarter\b/i;
+/** 正文引文：要有一个分句同时满足数值形态和这个键的白名单。 */
+function paragraphProblem(key: ModelKey, def: KeyDef, rule: Rule, value: string, quote: string, doc: Doc): string | null {
+  const reasons: string[] = [];
+  for (const c of clausesOf(quote)) {
+    const bad = numberInClause(key, def, rule, value, c) ?? clauseProblem(rule, c, doc, c.words) ?? (rule.place === "class-a-and-v" && !CLASS_A_AND_V.test(c.words) ? "not-total-shares" : null);
+    if (!bad) return null;
+    reasons.push(bad);
+  }
+  return deepest(reasons);
+}
 
-/** 引用看得出的期间要和说的期间对得上；股数一定要看得出是哪一天的（plan 2.3"事实里记下股数的实际日期"）。 */
-function periodProblem(key: ModelKey, def: KeyDef, endsOn: string, period: string, quote: string, at: { table: Table } | null): string | null {
-  if (def.kind === "terms") return null;
-  if (def.kind === "flow" && LONGER.test(quote) && !QUARTERLY.test(quote)) return "not-quarterly";
+/**
+ * 表格引文：只用引文实际覆盖的数值格子（F6）；按表头单位算，表头没写单位的美元数不认；列的日期认得出时要在这一期的那一列；
+ * 季度发生额只认三个月的列（F7），列的期间长度认不出的也不认。行名按 keys.ts 的 row 对，没有 row 的按白名单的说法对。
+ */
+function tableProblem(def: KeyDef, rule: Rule, value: string, quote: string, at: { table: Table; row: TableRow }, endsOn: string | null, doc: Doc): string | null {
+  const { table, row } = at;
+  const cover = coverage(quote, row);
+  if (!cover.label) return "not-stated";
+  const want = new Decimal(value);
+  const same = (v: Decimal) => (def.sign === "magnitude" ? v.abs().eq(want.abs()) : v.eq(want));
+  if (rule.form === "amount" && table.scale === null) return "scale-unknown";
+  const scales = rule.form === "amount" ? [table.scale ?? new Decimal(1)] : rule.form === "shares" ? [new Decimal(1), table.scale ?? new Decimal(1)] : [new Decimal(1)];
+  const cells = cover.values.filter((i) => row.values[i] !== null && row.values[i] !== undefined);
+  let cols = cells.filter((i) => scales.some((s) => same((row.values[i] as Decimal).times(s))));
+  if (!cols.length) return cells.some((i) => scales.some((s) => (row.values[i] as Decimal).times(s).abs().eq(want.abs()))) ? "sign-mismatch" : "value-not-in-quote";
+  if (table.dates && endsOn) {
+    cols = cols.filter((i) => table.dates?.[i] === endsOn);
+    if (!cols.length) return "period-mismatch";
+  }
+  if (rule.span === "three-months") {
+    if (!table.months) return "period-length-unknown";
+    if (!cols.some((i) => table.months?.[i] === 3)) return "not-quarterly";
+  }
+  const c: Clause = { text: row.label, words: withoutDates(row.label), sentence: withoutDates(row.label) };
+  const said = def.row ? (def.row.test(row.label) ? null : "") : row.label;
+  if (said === "") return "not-stated";
+  const bad = clauseProblem(rule, c, doc, said);
+  if (bad) return bad;
+  return rule.place === "class-a-and-v" && !CLASS_A_AND_V.test(row.label) ? "not-total-shares" : null;
+}
+
+const LONGER = /\b(six|nine|twelve) months\b|\b(fiscal )?years? ended\b|\bfull[- ]year\b|\byear[- ]to[- ]date\b/i;
+const QUARTERLY = /\bthree months\b|\bquarter(ly)?\b|\bQ[1-4]\b/i;
+
+/**
+ * 期间（白名单的"期间长度"）：季度发生额的正文引文要写明三个月或季度，不能同时写着更长的期间；看得出的日期或季度要和说的期间对得上；
+ * 股数一定要看得出是哪一天的（plan 2.3"事实里记下股数的实际日期"）。表格引文的期间长度按列核对（tableProblem）。
+ */
+function periodProblem(key: ModelKey, rule: Rule, endsOn: string, period: string, quote: string, at: { table: Table } | null): string | null {
+  if (rule.span === "terms") return null;
+  if (rule.span === "three-months" && !at) {
+    if (LONGER.test(quote)) return "not-quarterly";
+    if (!QUARTERLY.test(quote)) return "period-length-unknown";
+  }
   const dates = datesIn(quote);
   const seen = dates.length ? dates : at ? (at.table.dates ?? at.table.headDates) : [];
   if (seen.length) return seen.includes(endsOn) ? null : "period-mismatch";
@@ -102,18 +159,29 @@ function periodProblem(key: ModelKey, def: KeyDef, endsOn: string, period: strin
   return key === "shares_outstanding" ? "quote-no-date" : null;
 }
 
-const FLOATING = /\b(SOFR|LIBOR|EURIBOR|NIBOR|floating|variable rate|benchmark)\b/i;
-const ALL_IN = /\b(all-in|initial(ly)?|currently|equal(s|ing)? to|equivalent to)\b/i;
-
-/** 条款的写法核对（plan 2.3）：浮动利率没写出总利率的不用。交付、增发这类是非在 claims.ts 里核对。 */
-function wordingProblem(key: ModelKey, quote: string): string | null {
-  if (key === "financing_coupon_pct" && FLOATING.test(quote) && !ALL_IN.test(quote)) return "floating-rate";
-  return null;
+/** 现金流量表经营部分的这一行（plan 2.3"客户预付款"）：认得出是现金流量表、在投资和筹资部分之前、三个月的列里有这个数。 */
+const CASH_FLOW_TITLE = /\bcash flows?\b/i;
+const NOT_OPERATING = /\b(investing|financing) activities\b/i;
+function cashFlowProblem(def: KeyDef, value: string, endsOn: string, doc: Doc): string | null {
+  const label = def.row;
+  if (!label) return "no-cash-flow-row";
+  for (const t of doc.tables) {
+    if (!CASH_FLOW_TITLE.test(`${t.headText} ${t.lead}`) && !t.rows.some((r) => /\boperating activities\b/i.test(r.label))) continue;
+    if (t.scale === null || !t.months) continue;
+    for (const r of t.rows) {
+      if (NOT_OPERATING.test(r.label)) break;
+      if (!r.values.length || !label.test(r.label)) continue;
+      const hit = r.values.some((v, i) => v !== null && v.times(t.scale ?? 1).eq(value) && t.months?.[i] === 3 && (!t.dates || t.dates[i] === endsOn));
+      if (hit) return null;
+    }
+  }
+  return "no-cash-flow-row";
 }
 
 export function checkEntry(e: Entry, src: Source): Checked | null {
   if (e.value === null) return null;
   const def = defOf(e.key);
+  const rule = ruleOf(e.key);
   const filed = quarterOf(src.filedOn);
   const asOf = e.asOf && validDate(e.asOf) ? e.asOf : null;
   const claimed = e.period && PERIOD.test(e.period) ? e.period : null;
@@ -131,10 +199,13 @@ export function checkEntry(e: Entry, src: Source): Checked | null {
   if (def.kind !== "terms" && endsOn > src.filedOn) return fail("future-date");
   const at = rowOf(quote, src.doc);
   const bad =
-    periodProblem(e.key, def, endsOn, period, quote, at) ??
-    (def.unit === "bool" ? null : valueInQuote(def, value, quote, at, def.kind === "terms" ? null : endsOn)) ??
-    claimProblem(def, value, quote, src.doc) ??
-    wordingProblem(e.key, quote);
+    (rule.form === "bool"
+      ? boolProblem(e.key, value, quote, src.doc)
+      : at
+        ? tableProblem(def, rule, value, quote, at, def.kind === "terms" ? null : endsOn, src.doc)
+        : paragraphProblem(e.key, def, rule, value, quote, src.doc)) ??
+    periodProblem(e.key, rule, endsOn, period, quote, at) ??
+    (rule.place === "cash-flow-operating" ? cashFlowProblem(def, value, endsOn, src.doc) : null);
   return bad ? fail(bad) : out;
 }
 
@@ -158,19 +229,24 @@ export function checkOutput(fields: Entry[], src: Source): Map<string, Checked> 
   return out;
 }
 
-/** 财务数字和代码解析的表格核对：合计要等于分项之和；模型的数要在同名的行里出现。 */
-function tableProblem(key: ModelKey, value: string, asOf: string | null, doc: Doc): { status: "pending" | "void"; reason: string } | "checked" | null {
+/**
+ * 财务数字和代码解析的表格核对：合计要等于分项之和；模型的数要在同名的行里出现。季度发生额只和三个月的列比，
+ * 期间长度认不出的表不拿来比（九个月累计的表里同名的行不是这一季的数）。
+ */
+function sheetProblem(key: ModelKey, value: string, asOf: string | null, doc: Doc): { status: "pending" | "void"; reason: string } | "checked" | null {
   const label = defOf(key).row;
   if (!label) return null;
+  const quarterly = ruleOf(key).span === "three-months";
   let rows = 0;
   let matched = false;
   for (const t of doc.tables) {
+    if (quarterly && !t.months?.includes(3)) continue;
     for (const [i, r] of t.rows.entries()) {
       if (!r.values.length || !label.test(r.label)) continue;
       if (/^total /i.test(r.label) && sumMatches(t, i) === false) return { status: "void", reason: "sum-mismatch" };
       rows += 1;
       const mapped = t.dates !== null && asOf !== null && t.dates.includes(asOf);
-      matched ||= t.scale !== null && r.values.some((v, c) => v !== null && v.times(t.scale ?? 1).eq(value) && (!mapped || dateMatches(t, c, asOf)));
+      matched ||= t.scale !== null && r.values.some((v, c) => v !== null && v.times(t.scale ?? 1).eq(value) && (!mapped || t.dates?.[c] === asOf) && (!quarterly || t.months?.[c] === 3));
     }
   }
   if (!rows) return null;
@@ -192,11 +268,14 @@ export function reconcile(claude: Entry[], codex: Entry[], src: Source, dropped:
       asOf: status === "confirmed" && x?.asOf !== y?.asOf ? null : any.asOf,
     });
     // 值不一样（含只有一家说有）是"两家不一致"，待核实；值一样、但引用过不了的作废。
+    // 值一样、但引文过不了：引文完整性的问题作废，白名单不满足的待核实。
+    const bads = [x?.bad, y?.bad].filter((b): b is string => !!b);
+    const voided = bads.find(isVoidReason);
     if (!x || !y || !same(x.value, y.value)) out.push(draft("pending", "models-disagree"));
-    else if (x.bad || y.bad) out.push(draft("void", x.bad ?? y.bad));
+    else if (bads.length) out.push(draft(voided ? "void" : "pending", voided ?? bads[0] ?? null));
     else if (defOf(any.key).kind === "instant" && x.asOf !== y.asOf) out.push(draft("pending", "models-disagree"));
     else {
-      const t = tableProblem(any.key, any.value as string, any.asOf, src.doc);
+      const t = sheetProblem(any.key, any.value as string, any.asOf, src.doc);
       if (t === null) out.push(draft("confirmed", null));
       else if (t === "checked") out.push(draft("confirmed", null, "code+models"));
       else out.push(draft(t.status, t.reason, "code+models"));
@@ -206,7 +285,7 @@ export function reconcile(claude: Entry[], codex: Entry[], src: Source, dropped:
   for (const d of out) {
     if (dropped.has(d.key) && d.status === "confirmed" && d.unit === "bool" && d.value === "false") Object.assign(d, { status: "pending", reason: "text-too-long", value: null, quote: null, method: "models" });
   }
-  offeringRule(out);
+  offeringRule(out, src.doc);
   for (const key of VETO_KEYS) {
     if (dropped.has(key) && !out.some((d) => d.key === key)) out.push(unreadDraft(key, src, "text-too-long"));
   }
@@ -215,12 +294,13 @@ export function reconcile(claude: Entry[], codex: Entry[], src: Source, dropped:
 
 /**
  * 大额低价增发（plan 2.3、2.4 R4）：公告了公开增发或可转债，或一季随市增发净筹超过 1 亿美元，就是"有"，不管模型另外怎么说。
- * R3 的"其他增发"（other_offering）另记，它只在自己已确认的引文写明公开增发或可转债时才算这一类；普通股私募不算。
+ * R3 的"其他增发"（other_offering）另记，它只在自己已确认的引文也过得了 large_low_offering 的白名单（公告了公开增发或可转债）时
+ * 才算这一类；普通股私募不算。
  */
 const LARGE_ATM_USD = "100000000";
-function offeringRule(drafts: FactDraft[]): void {
+function offeringRule(drafts: FactDraft[], doc: Doc): void {
   const proof = drafts.find(
-    (d) => d.status === "confirmed" && ((d.key === "other_offering" && d.value === "true" && LARGE_OFFERING.test(d.quote ?? "")) || (d.key === "atm_quarter_net_usd" && new Decimal(d.value ?? 0).gt(LARGE_ATM_USD))),
+    (d) => d.status === "confirmed" && ((d.key === "other_offering" && d.value === "true" && affirmsLargeOffering(d.quote ?? "", doc)) || (d.key === "atm_quarter_net_usd" && new Decimal(d.value ?? 0).gt(LARGE_ATM_USD))),
   );
   const unsure = drafts.find((d) => d.status !== "confirmed" && (d.key === "other_offering" || d.key === "atm_quarter_net_usd"));
   const source = proof ?? unsure;

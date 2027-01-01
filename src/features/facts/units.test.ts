@@ -53,7 +53,7 @@ describe("引用与数值", () => {
   it("九个月的累计数、期间对不上的、股数看不出日期的、用日期晚于发布日的，都不算", () => {
     const nine = "Net cash provided by operating activities for the nine months ended September 30, 2026 was US$5.00 million";
     const three = nine.replace("nine", "three");
-    const shares = "There were 230,000,000 ordinary shares outstanding";
+    const shares = "There were 230,000,000 Class A and Class V ordinary shares outstanding";
     const s = src(`<p>${nine}.</p><p>${three}.</p><p>${shares}.</p><p>As of December 31, 2026, ${shares}.</p>`);
     expect(checkEntry(entry("operating_cash_flow_usd", "5000000", nine, { period: "2026-Q3" }), s)?.bad).toBe("not-quarterly");
     expect(checkEntry(entry("operating_cash_flow_usd", "5000000", three, { period: "2026-Q3" }), s)?.bad).toBeNull();
@@ -65,9 +65,11 @@ describe("引用与数值", () => {
 
   it("按计划推进、基本完工不算交付；只写了基准加点的浮动利率不算", () => {
     const a = "Phase 1 of the Tydal project is substantially complete and expected to be delivered in January";
+    const planned = "Phase 1 of the Tydal project is expected to be delivered in January";
     const b = "The loan bears interest at SOFR plus 3.50% per annum";
-    const s = src(`<p>${a}.</p><p>${b}.</p>`);
-    expect(checkEntry(entry("phase1_delivered", "true", a), s)?.bad).toBe("not-yet");
+    const s = src(`<p>${a}.</p><p>${planned}.</p><p>${b}.</p>`);
+    expect(checkEntry(entry("phase1_delivered", "true", a), s)?.bad).toBe("not-explicit");
+    expect(checkEntry(entry("phase1_delivered", "true", planned), s)?.bad).toBe("not-yet");
     expect(checkEntry(entry("financing_coupon_pct", "3.50", b), s)?.bad).toBe("floating-rate");
   });
 
@@ -84,7 +86,7 @@ describe("引用与数值", () => {
     const text = "We announced an offering of convertible senior notes bearing interest at 5.00% per annum";
     const out = [entry("other_offering", "true", text), entry("large_low_offering", "false", text), entry("financing_coupon_pct", "5.00", text)];
     const got = Object.fromEntries(reconcile(out, out, src(`<p>${text}.</p>`)).map((d) => [d.key, [d.status, d.value]]));
-    expect(got).toMatchObject({ large_low_offering: ["confirmed", "true"], financing_coupon_pct: ["void", null] });
+    expect(got).toMatchObject({ large_low_offering: ["confirmed", "true"], financing_coupon_pct: ["pending", null] });
     const none = "No offering was announced";
     expect(reconcile([entry("large_low_offering", "false", none)], [], src(`<p>${none}.</p>`))).toMatchObject([{ status: "pending" }]);
   });
@@ -216,6 +218,7 @@ describe("推算（plan 2.3）", () => {
 });
 
 // 返修 r1：确认一条事实时的统一核对（主体、期次、肯否、有符号金额、证据不足、增发分类）。前五条是审查回执 F1–F5 的复现。
+// 返修 r2 起按 confirm.ts 的白名单核对，过不了的是待核实；逐键的正例与 r1、r2 全部反例见 confirm.test.ts。
 describe("确认事实的统一核对", () => {
   const doc = (flat: string): Source => ({ doc: { flat, blocks: [], tables: [] }, filedOn: "2026-11-20" });
   const one = (key: Entry["key"], value: string, quote: string, more: Partial<Entry> = {}) => [entry(key, value, quote, more)];
@@ -287,7 +290,7 @@ describe("确认事实的统一核对", () => {
     expect(out[0]?.reason).toBe("not-project-financing");
     const vague = "The notes bear interest at 5.00% per annum";
     const g = one("financing_coupon_pct", "5", vague);
-    expect(reconcile(g, g, doc(`${vague}. We also issued convertible notes. Tydal began operations.`))[0]).toMatchObject({ status: "void", reason: "debt-unclear" });
+    expect(reconcile(g, g, doc(`${vague}. We also issued convertible notes. Tydal began operations.`))[0]).toMatchObject({ status: "pending", reason: "debt-unclear" });
     const tydal = "The Tydal project financing bears interest at 6.00% per annum";
     const h = one("financing_coupon_pct", "6", tydal);
     expect(confirmedOf(reconcile(h, h, doc(`${tydal}. We also issued convertible notes.`)), "financing_coupon_pct")).toHaveLength(1);
@@ -302,7 +305,7 @@ describe("确认事实的统一核对", () => {
     expect(out.some((x) => x.key === "large_low_offering" && x.status === "confirmed" && x.value === "true")).toBe(false);
     expect(confirmedOf(out, "other_offering").map((x) => x.value)).toEqual(["true"]);
     const both = [...f, ...one("large_low_offering", "true", quote)];
-    expect(reconcile(both, both, doc(quote)).find((x) => x.key === "large_low_offering")).toMatchObject({ status: "void", reason: "not-explicit" });
+    expect(reconcile(both, both, doc(quote)).find((x) => x.key === "large_low_offering")).toMatchObject({ status: "pending", reason: "not-explicit" });
     const pub = "The company announced an underwritten public offering of ordinary shares";
     const p = one("other_offering", "true", pub);
     expect(confirmedOf(reconcile(p, p, doc(pub)), "large_low_offering")).toMatchObject([{ value: "true", method: "code" }]);
