@@ -993,6 +993,7 @@ describe("C-RS 续做：上一批推迟过来的板块在原分支、原 PR 上�
       worktreeHolding: () => holder,
       removeCleanWorktree: (path) => { calls.push(["removeCleanWorktree", path]); if (clean) holder = null; return clean; },
       deleteLocalBranchAt: (branch, at) => { calls.push(["deleteLocalBranchAt", branch, at]); local = null; },
+      dropTrackingRef: (branch) => { calls.push(["dropTrackingRef", branch]); },
     });
     return { forge, calls };
   }
@@ -1002,7 +1003,7 @@ describe("C-RS 续做：上一批推迟过来的板块在原分支、原 PR 上�
     return ledger;
   };
 
-  test("C-RS1 上一批 ai-deferred、PR 开着的进 resumable；新台账记 resumeOf 和续做次数；续做够 2 次的不再续做", async () => {
+  test("C-RS1 上一批 ai-deferred、PR 开着的进 resumable；新台账记 resumeOf 和续做次数；续做够上限的不再续做", async () => {
     const old = makeLedger({ batch: "b1" });
     Object.assign(entryOf(old, "shop"), { status: "parked", parkCause: "ai-deferred", prNumber: 7, parkedAt: T0 });
     Object.assign(entryOf(old, "blog"), { status: "parked", parkCause: "contract-missing", prNumber: 8, parkedAt: T0 });
@@ -1031,8 +1032,14 @@ describe("C-RS 续做：上一批推迟过来的板块在原分支、原 PR 上�
     const ledger = resumed();
     const { forge, calls } = resumeForge({ local: sha("c"), holder: "/wt/old" });
     assert.equal(prepareResume(entryOf(ledger, "shop"), forge), null);
-    assert.deepEqual(calls.map((item) => item[0]), ["fetchBranch", "removeCleanWorktree", "deleteLocalBranchAt"]);
+    assert.deepEqual(calls.map((item) => item[0]), ["fetchBranch", "removeCleanWorktree", "deleteLocalBranchAt", "dropTrackingRef"]);
     assert.equal(entryOf(ledger, "shop").resumeOf.head, head);
+  });
+
+  test("C-RS3b prepareResume：本地没有分支也要删跟踪引用（不删 Cezar 会给新分支加后缀），且在拉取之后", () => {
+    const { forge, calls } = resumeForge();
+    assert.equal(prepareResume(entryOf(resumed(), "shop"), forge), null);
+    assert.deepEqual(calls, [["fetchBranch", "module/shop"], ["dropTrackingRef", "module/shop"]]);
   });
 
   test("C-RS4 prepareResume 的拒绝：别的 PR 也开着、PR 关了、远端头和 PR 头不符、本地有没推送的提交、旧工作树有改动", () => {
