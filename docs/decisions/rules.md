@@ -34,4 +34,5 @@
 ## 进度
 
 - 已完成：两个任务；18 条锁定场景在 PGlite 上经调试入口按锁定断言跑通（`buy.test.ts`、`window.test.ts`、`flags-sell.test.ts`）；场景外的口径在 `judge.test.ts`、`decide.test.ts`；另跑通 `follow-lock` 的 `close` 步。
+- 检查：typecheck、lint、acceptance 通过；全量单测 1831 条通过、8 条跳过。
 - 下一步：浏览器锁定验收（桌面、手机）由 CI 跑；审查。
