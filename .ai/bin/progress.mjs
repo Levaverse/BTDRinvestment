@@ -31,7 +31,7 @@ const STATUS_TEXT = { failed: "失败", failure: "失败", error: "出错", canc
 // 地基的正常顺序（只列会走到的步骤，失败分支不列）
 export const FOUNDATION_PATH = ["implement", "verify", "review", "pr", "handoff"];
 const TAIL = new Set(["verify", "reverify", "review", "review_changes", "repro_check", "arbitrate", "fix", "retry", "commit", "validate", "disarm",
-  "push", "pr", "handoff", "submit_review", "notify", "judge_round", "round_move_on", "judge_next", "next_wait", "next_move_on", "judge_pause", "move_on_note", "reviewed", "land"]);
+  "push", "pr", "handoff", "submit_review", "notify", "judge_round", "round_move_on", "judge_next", "next_wait", "next_move_on", "judge_pause", "judge_retry", "judge_wait", "next_defer", "next_ask", "park_infra", "park_deferred", "park_ask", "park_error", "park_other", "review_round", "move_on_note", "reviewed", "land"]);
 export const ROADMAP = Object.freeze([
   { key: "E1", label: "E1 地基" },
   { key: "E", label: "E1b～E3 验证与门禁" },
@@ -146,9 +146,15 @@ export function roadmapIndex({ batch, foundationActive, foundationFailed = false
 export function health({ work, batch, run, lastActivityAt, nowMs, segmentMin }) {
   if (batch) {
     const rows = batch.rows ?? [];
-    const parked = rows.filter((r) => r.cls === "parked").length;
+    // AI 已决定推迟到下一批（停因码 ai-deferred）的不算等你：不用你回，下一批新建台账时会带上它们
+    const parked = rows.filter((r) => r.cls === "parked" && r.cause !== "ai-deferred").length;
+    const deferred = rows.filter((r) => r.cls === "parked" && r.cause === "ai-deferred").length;
     const blocked = rows.filter((r) => r.cls === "blocked").length;
-    if (parked) return { level: "you", text: "有 " + parked + " 个板块搁置，等你决定" };
+    if (parked) return { level: "you", text: "有 " + parked + " 个板块搁置，等你决定" + (deferred ? "（另有 " + deferred + " 个 AI 已决定推迟到下一批）" : "") };
+    // 只剩推迟的（和排在它们后面的）、没有在跑的：这一批能做的做完了，不是卡住
+    if (deferred && !rows.some((r) => r.cls === "running" || r.cls === "reconcile")) {
+      return { level: "done", text: "这一批能做的做完了：" + deferred + " 个板块 AI 已决定推迟到下一批（不用你回）" + (blocked ? "，" + blocked + " 个熔断" : "") };
+    }
     if (work?.finished) return { level: "done", text: "这一批跑完了" + (blocked ? "（" + blocked + " 个熔断）" : "") + "，按 F2 验收" };
     if (blocked) return { level: "error", text: "有 " + blocked + " 个板块熔断" };
   }
@@ -178,7 +184,7 @@ export function textLine(snap) {
   const est = !e ? ""
     : e.kind === "E1fix" ? " · 已经跑了 " + Math.round(e.live.elapsedMin) + " 分钟 · 返修提交 " + e.fixCommits + " 次"
     : e.live.finishedAt ? (e.live.outcome === "failed" ? " · 停下时做到约 " + pct + "%" : " · " + hh(e.live.finishedAt) + " 完成")
-      : " · 完成约 " + pct + "% · 预计 " + hh(e.live.p50At) + "，最晚 " + hh(e.live.p80At);
+      : " · 完成约 " + pct + "% · 预计 " + hh(e.live.p50At) + "，最晚 " + hh(e.live.p80At) + (e.humanWait > 0 ? "（不含等你的时间）" : "");
   const where = snap.roadmap.current >= 0 ? ROADMAP[snap.roadmap.current].label + " · " : "";
   return where + head + est;
 }
@@ -241,9 +247,7 @@ function newestChange(io, dir, paths) {
 function projectName(io, root, repo, given, env) {
   if (given) return given;
   if (env.CEZAR_PROJECT_NAME && SLUG.test(env.CEZAR_PROJECT_NAME)) return env.CEZAR_PROJECT_NAME;
-  const conf = safe(() => io.read(join(io.home, "cezar-state", "submit-modules.env")), "");
-  const fromConf = /^CEZAR_PROJECT_NAME=(.+)$/m.exec(conf ?? "")?.[1]?.trim().replace(/^["']|["']$/g, "");
-  if (fromConf && SLUG.test(fromConf)) return fromConf;
+  // 不读别处的设置文件：一台服务器上有几个项目时，那可能是另一个项目的（手册 3.5.3"提交服务的设置"）。副本目录名就是项目名。
   const base = basename(root).toLowerCase();
   return SLUG.test(base) ? base : null;
 }
@@ -417,7 +421,7 @@ export async function snapshot({ root, repo, executor, project = null, io, log =
     const sizeOf = (ref) => sizes.find((m) => m?.id === ref)?.estimate ?? null;
     const modules = (batch.rows ?? []).filter((r) => r.kind !== "event").map((r) => {
       const run = runs.find((x) => x.workflow === "module-delivery" && ACTIVE.has(x.status) && x.task.includes(r.ref));
-      return { ref: r.ref, state: r.cls, step: run?.step ?? null, size: sizeOf(r.ref) };
+      return { ref: r.ref, state: r.cls, step: run?.step ?? null, size: sizeOf(r.ref), cause: r.cause ?? null };
     });
     const open = modules.some((m) => ["pending", "running", "reconcile", "parked", "deferred", "todo", "handling"].includes(m.state));
     work = {
@@ -474,6 +478,8 @@ export async function snapshot({ root, repo, executor, project = null, io, log =
       kind: work.kind, id: work.id, startedAt: work.startedAt, logged, logNote: logged ? null : logNote,
       initial: out.initial, live: out.live, history: { n: out.cal.n, rateMedian: out.cal.rateMedian },
       overdue: !work.finished && nowMs > Date.parse(out.initial.p80At),
+      // 搁置的板块按要重做算进剩余量，但等你的那段时间估不出来：有几个，预计时间就不含它们等你的时间
+      humanWait: work.kind === "F" && !work.finished ? work.modules.filter((m) => m.state === "parked" && m.cause !== "ai-deferred").length : 0,
     };
   }
 

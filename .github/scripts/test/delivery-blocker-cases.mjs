@@ -32,6 +32,9 @@ case "$1 $2" in
   "pr view")
     printf '{"baseRefName":"%s","headRefName":"%s","state":"OPEN","isCrossRepository":false,"isDraft":true,"autoMergeRequest":null}\\n' "$FAKE_BASE" "$FAKE_HEAD"
     ;;
+  "pr list")
+    printf '%s\n' "\${FAKE_OPEN:-0}"
+    ;;
   "pr edit")
     printf '%s\\n' "$@" >> "$GH_CALLS"
     prev=""; for arg in "$@"; do [[ "$prev" == --body-file ]] && cat "$arg" >> "$GH_CALLS"; prev=$arg; done
@@ -222,5 +225,102 @@ describe("delivery.sh validate：失败落盘先提交再校验（HEAD 里的说
     const got = w.run(["body", "module", "5", "needs-human"], { ...module, FAKE_BASE: "integration", FAKE_HEAD: "module/shop" });
     assert.equal(got.code, 0, got.err);
     assert.ok(w.calls().includes("[需要你决定] shop"), w.calls().join("\n"));
+    assert.ok(w.calls().includes("<!-- park-cause v1 code=other -->"), "没写停因码时正文里是 other");
+  });
+
+  test("B-11 停因码：park-cause 只收枚举里的码、只用于板块；needs-human 的正文带上最后写下的那个", { skip: toolsReason }, () => {
+    const w = repo();
+    w.git("switch", "-q", "-c", "module/shop", "origin/integration");
+    const ok = w.run(["park-cause", "module", "ai-deferred"], module);
+    assert.equal(ok.code, 0, ok.err);
+    assert.equal(ok.out.trim(), "ai-deferred");
+    for (const bad of ["weird", "must-human:8", ""]) {
+      const got = w.run(["park-cause", "module", bad], module);
+      assert.equal(got.code, 1, bad);
+      assert.match(got.err, /Unknown park cause\./);
+    }
+    assert.equal(w.run(["park-cause", "module", "must-human:3"], module).code, 0);
+    const body = w.run(["body", "module", "5", "needs-human"], { ...module, FAKE_BASE: "integration", FAKE_HEAD: "module/shop" });
+    assert.equal(body.code, 0, body.err);
+    assert.ok(w.calls().includes("<!-- park-cause v1 code=must-human:3 -->"), w.calls().join("\n"));
+    // 码和分支一起记：同一个工作树换到别的板块（本地版）时，上一个板块的码不带过去
+    writeFileSync(join(w.work, w.git("rev-parse", "--git-path", "cezar-park-cause").trim()), "module/cart ai-deferred\n");
+    const again = w.run(["body", "module", "5", "needs-human"], { ...module, FAKE_BASE: "integration", FAKE_HEAD: "module/shop" });
+    assert.equal(again.code, 0, again.err);
+    assert.ok(w.calls().includes("<!-- park-cause v1 code=other -->"), "别的分支记的码不算");
+    const f = stage0(repo());
+    const refused = f.run(["park-cause", "foundation", "infra"], foundation);
+    assert.equal(refused.code, 1);
+    assert.match(refused.err, /Only module deliveries record a park cause\./);
+  });
+});
+
+describe("delivery.sh scope：续做（远端已有板块分支和一个开着的 PR）", { skip: baseReason || toolsReason }, () => {
+  function resumable() {
+    const w = repo();
+    w.git("switch", "-q", "-c", "module/shop", "origin/integration");
+    w.write("src/shop.ts", "v1\n");
+    w.commit("shop: first attempt");
+    w.git("push", "-q", "origin", "module/shop");
+    const earlier = w.git("rev-parse", "HEAD").trim();
+    w.git("switch", "-q", "-c", "advance", "origin/integration");
+    w.write("src/other.ts", "other\n");
+    w.commit("integration moved on");
+    w.git("push", "-q", "origin", "advance:integration");
+    w.git("fetch", "-q", "origin");
+    w.git("switch", "-q", "-C", "module/shop", "origin/integration");
+    return { w, earlier };
+  }
+  test("R-1 正好一个开着的 PR：新开的分支对到远端头，再合进 integration 的新提交，scope 退出 0", () => {
+    const { w, earlier } = resumable();
+    const got = w.run(["scope", "module"], { ...module, FAKE_OPEN: "1" });
+    assert.equal(got.code, 0, got.err);
+    assert.match(got.err, /Resumed module\/shop at/);
+    assert.equal(w.git("merge-base", "--is-ancestor", earlier, "HEAD").length >= 0, true);
+    assert.ok(readFileSync(join(w.work, "src/shop.ts"), "utf8").includes("v1"), "接着上一次的提交");
+    assert.ok(readFileSync(join(w.work, "src/other.ts"), "utf8").includes("other"), "合进了 integration 的新提交");
+  });
+  test("R-2 没有开着的 PR：不动（照常从 integration 头开始）；两个开着的 PR：停下", () => {
+    const { w } = resumable();
+    const before = w.git("rev-parse", "HEAD").trim();
+    assert.equal(w.run(["scope", "module"], { ...module, FAKE_OPEN: "0" }).code, 0);
+    assert.equal(w.git("rev-parse", "HEAD").trim(), before);
+    const two = w.run(["scope", "module"], { ...module, FAKE_OPEN: "2" });
+    assert.equal(two.code, 1);
+    assert.match(two.err, /More than one open pull request/);
+  });
+  test("R-4 分支已经包含远端头（本地版接着做、多了没推送的提交）：不重置，只合交付分支", () => {
+    const { w, earlier } = resumable();
+    w.git("reset", "-q", "--hard", earlier);
+    w.write("src/more.ts", "more\n");
+    w.commit("local work on top");
+    const before = w.git("rev-parse", "HEAD").trim();
+    const got = w.run(["scope", "module"], { ...module, FAKE_OPEN: "1" });
+    assert.equal(got.code, 0, got.err);
+    assert.doesNotMatch(got.err, /Resumed/);
+    w.git("merge-base", "--is-ancestor", before, "HEAD");
+    assert.ok(readFileSync(join(w.work, "src/other.ts"), "utf8").includes("other"), "合进了 integration 的新提交");
+  });
+  test("R-5 续做时把提交服务存下的审查与判断记录（公共 git 目录 resume-carry/<板块>/）拷回 local/，拷完删掉存档", () => {
+    const { w } = resumable();
+    const common = join(w.work, w.git("rev-parse", "--git-common-dir").trim());
+    mkdirSync(join(common, "resume-carry", "shop", "review", "shop", "r1"), { recursive: true });
+    writeFileSync(join(common, "resume-carry", "shop", "review", "shop", "r1", "receipt.json"), "{}\n");
+    mkdirSync(join(common, "resume-carry", "shop", "judge", "shop"), { recursive: true });
+    writeFileSync(join(common, "resume-carry", "shop", "judge", "shop", "history.json"), "[]\n");
+    const got = w.run(["scope", "module"], { ...module, FAKE_OPEN: "1" });
+    assert.equal(got.code, 0, got.err);
+    assert.match(got.err, /Restored the review and judgement records/);
+    assert.equal(readFileSync(join(w.work, "local", "review", "shop", "r1", "receipt.json"), "utf8"), "{}\n");
+    assert.equal(readFileSync(join(w.work, "local", "judge", "shop", "history.json"), "utf8"), "[]\n");
+    assert.throws(() => readFileSync(join(common, "resume-carry", "shop", "judge", "shop", "history.json")), "存档拷完删掉");
+  });
+  test("R-3 这一次运行已经有自己的提交：不覆盖，停下", () => {
+    const { w } = resumable();
+    w.write("src/new.ts", "x\n");
+    w.commit("work of this run");
+    const got = w.run(["scope", "module"], { ...module, FAKE_OPEN: "1" });
+    assert.equal(got.code, 1);
+    assert.match(got.err, /already has commits that are not on the resumed branch/);
   });
 });

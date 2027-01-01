@@ -87,6 +87,7 @@ jobs:
           SHA: ${{ inputs.ref }}
           MODE: ${{ inputs.mode }}
           SUPABASE_TELEMETRY_DISABLED: '1'
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
           LOCAL_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
         run: |
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$SHA" =~ ^[a-f0-9]{40}$ ]]
@@ -96,13 +97,29 @@ jobs:
           psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/local-roles.sql
           node .github/scripts/migrate-schema.mjs local verified-releases.json expected.ts committed
           psql "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1 -f .github/scripts/local-permissions.sql
-          supabase gen types typescript --db-url "$LOCAL_DATABASE_URL" --schema business_test > generated-local.ts
+          # The CLI runs a Docker image: pulled from ghcr.io (SUPABASE_INTERNAL_IMAGE_REGISTRY), not public.ecr.aws, whose anonymous data limit
+          # refused pulls; three tries, and a registry refusal after the last one is reported as an infrastructure failure (rerun later).
+          gen_types() {
+            local out=$1 attempt; shift
+            for attempt in 1 2 3; do
+              if supabase gen types typescript "$@" > "$out" 2> "$RUNNER_TEMP/gen-types.err"; then return 0; fi
+              cat "$RUNNER_TEMP/gen-types.err" >&2
+              if (( attempt < 3 )); then sleep $(( attempt * 30 )); fi
+            done
+            if grep -Eqi 'data limit exceeded|toomanyrequests|pull rate limit|error pulling image|failed to pull image|pull access denied|manifest unknown' "$RUNNER_TEMP/gen-types.err"; then
+              echo "::error::supabase gen types could not pull its Docker image after 3 tries: an infrastructure failure, rerun this workflow later"
+              echo "infra=image-pull" >> "$GITHUB_OUTPUT"
+            fi
+            return 1
+          }
+          gen_types generated-local.ts --db-url "$LOCAL_DATABASE_URL" --schema business_test
           node .github/scripts/normalize-cli-types.mjs generated-local.ts business_test expected-cli.ts
       - env:
           MODE: ${{ inputs.mode }}
           MAINTAINER_GITHUB_LOGIN: ${{ vars.MAINTAINER_GITHUB_LOGIN }}
           MACHINE_GITHUB_LOGIN: ${{ vars.MACHINE_GITHUB_LOGIN }}
           SUPABASE_TELEMETRY_DISABLED: '1'
+          SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
           SCHEMA_DATABASE_URL: ${{ secrets.SCHEMA_DATABASE_URL }}
           TEST_MIGRATOR_DATABASE_URL: ${{ secrets.TEST_MIGRATOR_DATABASE_URL }}
           EXPECTED_DATABASE_HOST: ${{ vars.EXPECTED_DATABASE_HOST }}
@@ -149,7 +166,22 @@ jobs:
             export NODE_EXTRA_CA_CERTS="$certificate" PGSSLROOTCERT="$certificate"
           fi
           node .github/scripts/migrate-schema.mjs "$target" verified-releases.json database.types.ts expected.ts
-          supabase gen types typescript --db-url "$SCHEMA_DATABASE_URL" --schema "$schema" > generated-remote.ts
+          # The CLI runs a Docker image: pulled from ghcr.io (SUPABASE_INTERNAL_IMAGE_REGISTRY), not public.ecr.aws, whose anonymous data limit
+          # refused pulls; three tries, and a registry refusal after the last one is reported as an infrastructure failure (rerun later).
+          gen_types() {
+            local out=$1 attempt; shift
+            for attempt in 1 2 3; do
+              if supabase gen types typescript "$@" > "$out" 2> "$RUNNER_TEMP/gen-types.err"; then return 0; fi
+              cat "$RUNNER_TEMP/gen-types.err" >&2
+              if (( attempt < 3 )); then sleep $(( attempt * 30 )); fi
+            done
+            if grep -Eqi 'data limit exceeded|toomanyrequests|pull rate limit|error pulling image|failed to pull image|pull access denied|manifest unknown' "$RUNNER_TEMP/gen-types.err"; then
+              echo "::error::supabase gen types could not pull its Docker image after 3 tries: an infrastructure failure, rerun this workflow later"
+              echo "infra=image-pull" >> "$GITHUB_OUTPUT"
+            fi
+            return 1
+          }
+          gen_types generated-remote.ts --db-url "$SCHEMA_DATABASE_URL" --schema "$schema"
           node .github/scripts/normalize-cli-types.mjs generated-remote.ts "$schema" verified-cli.ts
           cmp expected-cli.ts verified-cli.ts
       - uses: actions/upload-artifact@v4

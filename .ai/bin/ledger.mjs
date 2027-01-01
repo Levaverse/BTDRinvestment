@@ -1,6 +1,8 @@
 // 改批次账本。只经 bash .ai/bin/ledger.sh 运行（它先拿提交服务那把锁）；直接运行时只读命令可用，写命令退出 2。
 // bash .ai/bin/ledger.sh status [--json]
-// bash .ai/bin/ledger.sh redo   <ref> --reason "<一句话>" [--extend-hours <1-12>] [--no-decision] [--assume-no-run] [--dry-run]
+// bash .ai/bin/ledger.sh redo   <ref> --reason "<一句话>" [--keep-branch] [--extend-hours <1-12>] [--no-decision] [--assume-no-run] [--dry-run]
+//   --keep-branch：续做。不关 PR、不删远端分支（远端头照旧打归档标签），只让出服务器副本里的本地分支；新的一次在原分支、原 PR 上接着做
+//   （delivery.sh scope 对到远端头、合进交付分支的新提交）。要求分支上正好一个开着的、属于本条目的 PR，本地没有没推送的提交；同一个板块至多续做 2 次。
 // bash .ai/bin/ledger.sh adopt  <ref> --pr <编号> (--sha <40 位合并提交> | --head <40 位头提交>) --reason "<一句话>" [--dry-run]
 // bash .ai/bin/ledger.sh reopen --reason "<一句话>" [--dry-run]
 // bash .ai/bin/ledger.sh amend  <ref> --set status=<skipped|blocked|parked> --reason "<一句话>" [--dry-run]
@@ -15,8 +17,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  appendEvent, loadLedgerForWrite, readLedger, saveLedger, settleMerged, startAttempt, validateLedger,
-} from './batch-state.mjs';
+  appendEvent, loadLedgerForWrite, readLedger, saveLedger, settleMerged, startAttempt, validateLedger, resumeLimit } from './batch-state.mjs';
 import { quiescence } from './batch-finish.mjs';
 import { openCezar, openForge } from './batch-io.mjs';
 import { decideRelease, invokeIn, openBoardIo } from './claim.mjs';
@@ -25,7 +26,7 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const activeRunStates = new Set(['queued', 'running', 'waiting']);
 const usageExit = 2;
 const evidencePrefix = 'merge-evidence:';
-const clearedOnResolve = ['parkedAt', 'reconcileSince', 'reconcileReason', 'waitReason', 'skipCause', 'claimId', 'claimIntent', 'reason'];
+const clearedOnResolve = ['parkedAt', 'reconcileSince', 'reconcileReason', 'waitReason', 'skipCause', 'claimId', 'claimIntent', 'reason', 'submitError'];
 
 const utcStamp = now => new Date(now).toISOString().replace(/[-:T]/g, '').slice(0, 14);
 const clip = (text, length) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, length);
@@ -105,11 +106,26 @@ export function planRedo(ledger, ref, facts, opts = {}) {
   }
   if (facts.foreignClaim) return refuse('认领看板上 ' + ref + ' 已被 ' + facts.foreignClaim + ' 认领，别人在做。');
 
-  const owned = new Set([entry.prNumber, ...(entry.history ?? []).map(item => item.prNumber)].filter(number => Number.isSafeInteger(number)));
+  // 续做的 PR（resumeOf.pr）也算本条目的：下一批续做过来的条目，自己的尝试历史里还没有它。
+  const owned = new Set([entry.prNumber, entry.resumeOf?.pr, ...(entry.history ?? []).map(item => item.prNumber)].filter(number => Number.isSafeInteger(number)));
   const openPrs = (facts.branchPrs ?? []).filter(pr => pr.state === 'OPEN');
   const foreign = openPrs.find(pr => !owned.has(pr.number));
   if (foreign) return refuse('分支 ' + entry.expectedBranch + ' 上的开放 PR #' + foreign.number + ' 不属于本条目的尝试历史，不关它；先弄清它是谁的。');
 
+  const keep = opts.keepBranch === true;
+  // 中途停下后重跑：要和第一次用同一种 redo（续做与否决定了第 3、4 步做不做）
+  if (ledger.pendingOp?.op === 'redo' && ledger.pendingOp.ref === ref && (ledger.pendingOp.keepBranch === true) !== keep) {
+    return refuse('上一次的 redo 停在中途，它' + (ledger.pendingOp.keepBranch ? '带' : '没带') + ' --keep-branch：原样重跑同一条命令。');
+  }
+  if (keep) {
+    const mine = openPrs.filter(pr => owned.has(pr.number));
+    if (mine.length !== 1) return refuse('--keep-branch 要分支 ' + entry.expectedBranch + ' 上正好一个开着的、本条目的 PR（现在 ' + mine.length + ' 个）；没有就用不带它的 redo 从头做。');
+    if (!facts.remoteHead) return refuse('--keep-branch：远端没有分支 ' + entry.expectedBranch + '，没有可以接着做的。');
+    if (facts.localHead && facts.localHead !== facts.remoteHead && facts.localCovered !== true) {
+      return refuse('--keep-branch：服务器副本里 ' + entry.expectedBranch + ' 有没推送的提交（本地头 ' + facts.localHead.slice(0, 12) + '），先弄清它们。');
+    }
+    if ((entry.resumes ?? 0) >= resumeLimit) return refuse(ref + ' 已经续做过 ' + entry.resumes + ' 次：用不带 --keep-branch 的 redo 从头做，或交给你。');
+  }
   const decision = decisionCheck(entry, facts, opts);
   if (!decision.ok) return refuse(decision.error);
   const op = ledger.pendingOp;
@@ -120,15 +136,16 @@ export function planRedo(ledger, ref, facts, opts = {}) {
     { n: 0, text: '备份台账（<批次>.json.bak-<时间>）并写入 pendingOp' },
     { n: 1, text: '给远端分支头打归档标签 ' + base + (facts.remoteHead ? '（远端头 ' + facts.remoteHead.slice(0, 12) + '）' : '（远端没有这个分支，跳过）') },
     { n: 2, text: '服务器副本里没推送的本地提交打标签 ' + base + '-local' + (facts.localHead ? '（本地头 ' + facts.localHead.slice(0, 12) + '，已在远端头里就跳过）' : '（本地没有这个分支，跳过）') },
-    { n: 3, text: '关闭开放 PR：' + (openPrs.length ? openPrs.map(pr => '#' + pr.number).join('、') : '（无）') },
-    { n: 4, text: '带旧值删除远端分支 ' + entry.expectedBranch },
+    { n: 3, text: keep ? '续做：PR ' + openPrs.map(pr => '#' + pr.number).join('、') + ' 留着不关' : '关闭开放 PR：' + (openPrs.length ? openPrs.map(pr => '#' + pr.number).join('、') : '（无）') },
+    { n: 4, text: keep ? '续做：远端分支 ' + entry.expectedBranch + ' 留着不删' : '带旧值删除远端分支 ' + entry.expectedBranch },
     { n: 5, text: '带旧值删除服务器副本里的本地分支 ' + entry.expectedBranch + (facts.worktree ? '（现在被工作树 ' + facts.worktree + ' 检出，会在这一步停下）' : '') },
     { n: 6, text: '在认领看板释放旧认领' + (entry.claimId ? '（' + entry.claimId + '）' : '（无）') },
-    { n: 7, text: '改台账：第 ' + newAttempt + ' 次尝试，状态 pending，恢复连带跳过的下游' },
+    { n: 7, text: '改台账：第 ' + newAttempt + ' 次尝试，状态 pending' + (keep ? '，记为续做（原分支、原 PR）' : '') + '，恢复连带跳过的下游' },
   ];
+  const keptPr = keep ? openPrs.find(pr => owned.has(pr.number)) : null;
   return {
-    ok: true, op: 'redo', ref, now, newAttempt, steps,
-    branch: entry.expectedBranch, archiveBase: base, closePrs: openPrs.map(pr => pr.number),
+    ok: true, op: 'redo', ref, now, newAttempt, steps, keepBranch: keep,
+    branch: entry.expectedBranch, archiveBase: base, closePrs: keep ? [] : openPrs.map(pr => pr.number),
     // The PR numbers that belong to this entry, and what each PR looked like when the plan was made: the run re-checks both before it closes or deletes anything.
     ownedPrs: [...owned], closeExpect: Object.fromEntries(openPrs.map(pr => [pr.number, { isDraft: pr.isDraft === true }])),
     claimId: entry.claimId ?? null, currentAttempt: entry.attempt,
@@ -139,6 +156,12 @@ export function planRedo(ledger, ref, facts, opts = {}) {
       const index = next.modules.findIndex(item => item.ref === ref);
       const restarted = startAttempt(next.modules[index], { project: next.project, batch: next.batch, now });
       if (decision.note) restarted.decisionNote = decision.note;
+      if (keptPr) {
+        restarted.resumeOf = { pr: keptPr.number, head: facts.remoteHead, branch: restarted.expectedBranch };
+        restarted.resumes = (restarted.resumes ?? 0) + 1;
+      } else {
+        delete restarted.resumes; // 从头做：新的 PR，续做次数重新算
+      }
       next.modules[index] = restarted;
       reviveDownstream(next, ref);
       if (extend !== undefined) next.dispatchUntil = new Date(Date.parse(now) + extend * 3600 * 1000).toISOString();
@@ -159,7 +182,7 @@ export function planAdopt(ledger, ref, facts, opts = {}) {
   if (!entry) return refuse('账本里没有这个条目：' + ref);
   const conflict = otherPendingOp(ledger, 'adopt', ref);
   if (conflict) return refuse(conflict);
-  if (!['module', 'repair'].includes(entry.kind)) return refuse(ref + ' 不是板块或返修条目，不能收养。');
+  if (!['module', 'repair', 'child'].includes(entry.kind)) return refuse(ref + ' 不是板块、返修或子任务条目，不能收养。');
   if (['merged', 'submitting', 'running', 'external'].includes(entry.status)) return refuse(ref + ' 现在是 ' + entry.status + '，不能收养。');
   const pr = facts.pr;
   if (!pr || pr.number !== opts.pr) return refuse('读不到 PR #' + opts.pr + '。');
@@ -382,7 +405,7 @@ export async function runPlan(plan, io, store) {
     backup = store.backup();
     if (plan.op === 'redo') {
       ledger.pendingOp = {
-        op: 'redo', ref: plan.ref, newAttempt: plan.newAttempt, archived: null, localArchived: null, localHead: null, done: [0],
+        op: 'redo', ref: plan.ref, newAttempt: plan.newAttempt, keepBranch: plan.keepBranch === true, archived: null, localArchived: null, localHead: null, done: [0],
       };
       store.save(ledger);
     }
@@ -468,6 +491,7 @@ export async function runPlan(plan, io, store) {
         }
       });
       await step(4, async () => {
+        if (plan.keepBranch) return;
         for (;;) {
           const head = io.remoteBranchHead(branch);
           if (head === null) return;
@@ -581,6 +605,14 @@ export async function gatherFacts(ledger, command, ref, opts, io, now) {
       facts.remoteHead = io.remoteBranchHead(entry.expectedBranch);
       facts.localHead = io.localBranchHead(entry.expectedBranch);
       facts.worktree = io.worktreeHolding(entry.expectedBranch);
+      // --keep-branch：本地头已经在远端头里（推送过）才让出本地分支
+      if (facts.localHead && facts.remoteHead && facts.localHead !== facts.remoteHead && io.isAncestor) {
+        try {
+          facts.localCovered = io.isAncestor(facts.localHead, facts.remoteHead, entry.expectedBranch);
+        } catch {
+          facts.localCovered = false;
+        }
+      }
     }
     facts.foreignClaim = io.foreignClaim ? await io.foreignClaim(entry, ledger) : null;
   }
@@ -591,7 +623,9 @@ export async function gatherFacts(ledger, command, ref, opts, io, now) {
     facts.pr = io.readPrState(opts.pr);
     if (facts.pr?.state === 'MERGED' && shaPattern.test(opts.sha ?? '') && opts.sha === facts.pr.mergeCommit?.oid) {
       facts.onDelivery = io.isOnDelivery(opts.sha, ledger.deliveryBase);
-      if (facts.onDelivery && ledger.deliveryBase === 'main') facts.evidence = await io.mergeEvidence(opts.pr, opts.sha);
+      if (facts.onDelivery && ledger.deliveryBase === 'main') {
+        facts.evidence = entry.kind === 'child' ? await io.mergeEvidence(opts.pr, opts.sha, { guardExempt: true }) : await io.mergeEvidence(opts.pr, opts.sha);
+      }
     }
   }
   if (command === 'amend' && opts.acceptEvidence && entry && Number.isSafeInteger(entry.prNumber)) {
@@ -604,7 +638,7 @@ export async function gatherFacts(ledger, command, ref, opts, io, now) {
 // ───────── 命令行 ─────────
 
 const valueOptions = new Set(['--reason', '--extend-hours', '--pr', '--sha', '--head', '--set']);
-const flagOptions = new Set(['--no-decision', '--assume-no-run', '--dry-run', '--json', '--accept-evidence', '--batch', '--clear-op']);
+const flagOptions = new Set(['--no-decision', '--assume-no-run', '--dry-run', '--json', '--accept-evidence', '--batch', '--clear-op', '--keep-branch']);
 
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -624,7 +658,7 @@ export function parseArgs(argv) {
       else opts.set = value;
     } else if (flagOptions.has(arg)) {
       opts[{ '--no-decision': 'noDecision', '--assume-no-run': 'assumeNoRun', '--dry-run': 'dryRun', '--json': 'json',
-        '--accept-evidence': 'acceptEvidence', '--batch': 'batch', '--clear-op': 'clearOp' }[arg]] = true;
+        '--accept-evidence': 'acceptEvidence', '--batch': 'batch', '--clear-op': 'clearOp', '--keep-branch': 'keepBranch' }[arg]] = true;
     } else if (arg.startsWith('--')) {
       throw new Error('不认识的参数 ' + arg);
     } else {
@@ -645,8 +679,10 @@ export function statusReport(ledger, now) {
       const text = String(entry.reconcileReason ?? '');
       return text.startsWith(evidencePrefix)
         ? '待核对：' + entry.ref + '，合并凭据缺：' + text.slice(evidencePrefix.length).trim().split(':')[0].trim()
-        : '待对账：' + entry.ref + ' 第 ' + entry.attempt + ' 次尝试（' + text.slice(0, 80) + '）';
+        : '待对账：' + entry.ref + ' 第 ' + entry.attempt + ' 次尝试（' + text.slice(0, 80) + '）' +
+          (entry.submitError ? '；提交时驾驶舱回：' + clip(entry.submitError, 160) : '');
     }
+    if (entry.waitReason === 'provider-login') return '驾驶舱认不到 AI 登录，暂停提交：' + clip(entry.submitError, 160) + '（手册 3.5.1"驾驶舱认哪份登录"）';
     if (entry.status === 'external') return '外部处理中：' + entry.ref + ' 收养了外部 PR #' + entry.prNumber + '（自 ' + entry.externalSince + '）';
     return null;
   };
@@ -772,7 +808,7 @@ export async function main(argv, { env = process.env, io = null, out = text => p
   const repo = env.CEZAR_PROJECT_ROOT;
   const batch = env.CEZAR_BATCH;
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(project ?? '') || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(batch ?? '') || !repo) {
-    err('先运行 set -a; source ~/cezar-state/submit-modules.env; set +a 再用本命令。\n');
+    err('缺 CEZAR_PROJECT_NAME、CEZAR_PROJECT_ROOT 或 CEZAR_BATCH：用 bash .ai/bin/ledger.sh 运行（它读 ~/cezar-state/<项目名>/submit-modules.env），或直接给出这三个变量（手册 3.5.3）。\n');
     return usageExit;
   }
   const readOnly = command === 'status' || opts.dryRun === true;
@@ -826,7 +862,7 @@ export async function main(argv, { env = process.env, io = null, out = text => p
     return result.exit;
   }
   if (plan.message) out(plan.message + '\n');
-  out('已改。重新启动提交服务：systemctl --user start submit-modules（系统级服务用 sudo systemctl start submit-modules）\n');
+  out('已改。重新启动提交服务：systemctl --user start submit-modules@' + project + '（系统级服务用 sudo systemctl start submit-modules@' + project + '）\n');
   return 0;
 }
 

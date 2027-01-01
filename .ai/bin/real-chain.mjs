@@ -1,4 +1,8 @@
 // 用法：node .ai/bin/real-chain.mjs --sha <受测提交 40 位> --pilot-pr <试点 PR 编号> [--via manual-test] [--allow-secret <密钥名>]...
+//       node .ai/bin/real-chain.mjs --prepare <受测提交 40 位> [--via manual-test]
+//   --prepare：在联调分支上做一个"包装提交"再推上去：内容（树）与受测提交一模一样，父提交是联调分支原来的头和受测提交，不用强推。
+//   联调分支因此永远不和 integration 停在同一个提交上：Vercel 每推一次都部署，这个部署不会被当成 integration 的集成 e2e，
+//   按这个提交号也只找得到联调分支的部署。再运行一次就再部署一次。
 // E3 的"最小真实链路"运行器（标准、高保障档）：在仓库根目录运行（需要 gh 已登录），只读 GitHub，只对核验过的联调分支部署发 HTTP 请求。
 // 顺序：参数与输出目录核对 → 机械前提（集成头、试点 PR、计划里的"最小真实链路"一节、联调分支部署核验、凭据、适配器文件、版本）
 // 全部通过才发第一个业务请求 → 从受测提交取出地基交付的适配器，放进没有密钥环境的子进程 → 逐项判定（查询走地基端点 /api/debug/real-chain）
@@ -10,6 +14,7 @@
 // 适配器在 Node 权限模型（--permission）的子进程里运行：只能读自己的目录、临时目录和运行器脚本，读不到 .env.local 与工作区其余部分，不能写别处、不能起子进程；
 // Node 24 没有网络权限开关，所以联网只做到"尽力封"（去掉 fetch、拦下网络类内置模块），残留限制见 runIsolated 上的注释。
 // 导入本文件没有副作用；外部调用都经可注入的参数，命令行入口用 pathToFileURL 判断。
+import { readDotenv } from './dotenv.mjs';
 import { execFileSync, fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -25,6 +30,7 @@ import { main as integrationHeadMain } from './integration-head.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
 const VIA = /^[a-z0-9][a-z0-9._-]{0,60}$/;
+const PROTECTED_VIA = /^(?:main|master|integration|production|stage-0(?:-.*)?|release.*)$/;
 const ID = /^[A-Za-z0-9._:-]{1,80}$/;
 const NAME = /^[A-Za-z0-9._-]{1,60}$/;
 const SESSION = /^[A-Za-z0-9._-]{1,60}$/;
@@ -41,7 +47,7 @@ const MAX_RESPONSE = 20 * 1024 * 1024;
 const SECRET_LOOKING = /(sk|rk|pk)_(live|test)_|gh[pousr]_|github_pat_|eyJ[A-Za-z0-9_-]{10,}\.|-----BEGIN/;
 const CONTRACT = ['sendCallback', 'upload', 'triggerFailure', 'externalRoundtrip', 'readBack'];
 export const DEFAULT_TIMING = { pollMs: 3000, pollMaxMs: 60000, settleMs: 10000, callMs: 120000 };
-const USAGE = 'Usage: real-chain.mjs --sha <40 hex> --pilot-pr <number> [--via <branch>] [--allow-secret <NAME>]...';
+const USAGE = 'Usage: real-chain.mjs --sha <40 hex> --pilot-pr <number> [--via <branch>] [--allow-secret <NAME>]...\n       real-chain.mjs --prepare <40 hex> [--via <branch>]';
 
 const safeToken = (value) => String(value ?? '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40);
 const safeCode = (value) => String(value ?? '').replace(/[^A-Za-z0-9._:-]/g, '_').slice(0, 80);
@@ -530,6 +536,7 @@ export function writeEvidence(dir, record) {
     pilot: { pr: Number(pilot.pr), id: safeToken(pilot.id), mergeSha: SHA.test(pilot.mergeSha ?? '') ? pilot.mergeSha : '' },
     via: safeToken(record.via),
     deploymentId: Number.isSafeInteger(Number(record.deploymentId)) ? Number(record.deploymentId) : null,
+    deployedCommit: SHA.test(record.deployedCommit ?? '') ? record.deployedCommit : null,
     runId: record.runId,
     startedAt: record.startedAt ?? null,
     finishedAt: record.finishedAt ?? null,
@@ -544,30 +551,53 @@ export function writeEvidence(dir, record) {
   return { file, summary };
 }
 
+// ───────────────────────── 联调分支的包装提交 ─────────────────────────
+
+// 联调分支的头 wrapper 是不是为受测提交 sha 做的包装提交：树与 sha 一模一样，sha 是它的父提交之一。git 同 precheck。
+export function wrapsTested(git, wrapper, sha) {
+  if (!SHA.test(wrapper ?? '') || !SHA.test(sha ?? '') || wrapper === sha) return false;
+  const parents = git('rev-list', '--parents', '-n', '1', wrapper).split(/\s+/).slice(1);
+  return parents.includes(sha) && git('rev-parse', wrapper + '^{tree}') === git('rev-parse', sha + '^{tree}');
+}
+
+// --prepare：读远端联调分支的头（没有就只以受测提交为父），做包装提交，按快进推上去。返回 { wrapper, previous }。
+export function prepareManualTest({ sha, via, git }) {
+  if (!SHA.test(sha ?? '') || !VIA.test(via ?? '')) throw new Error('Invalid --prepare arguments');
+  // 只推联调分支：交付、生产和地基分支的名字一律拒绝（有越过权限的账号打错一个字，就会把它们的内容换成受测提交的树）。
+  if (PROTECTED_VIA.test(via)) throw new Error('--via ' + via + ' is a delivery or production branch, not a manual testing branch');
+  if (git('cat-file', '-t', sha) !== 'commit') throw new Error('The tested commit is not in this clone: git fetch origin first');
+  let previous = null;
+  try {
+    git('fetch', 'origin', '+refs/heads/' + via + ':refs/remotes/origin/' + via);
+    previous = git('rev-parse', '--verify', 'refs/remotes/origin/' + via + '^{commit}');
+  } catch {
+    previous = null;
+  }
+  const tree = git('rev-parse', sha + '^{tree}');
+  const parents = previous && previous !== sha ? ['-p', previous, '-p', sha] : ['-p', sha];
+  // A fresh server clone may have no committer identity: fall back to a fixed one, as merge-pr.sh does for approval records.
+  const configured = (key, fallback) => {
+    try {
+      return git('config', key) || fallback;
+    } catch {
+      return fallback;
+    }
+  };
+  const identity = ['-c', 'user.name=' + configured('user.name', 'real-chain'), '-c', 'user.email=' + configured('user.email', 'real-chain@localhost')];
+  const wrapper = git(...identity, 'commit-tree', tree, ...parents, '-m', 'manual-test: deploy ' + sha + '\n\nSame tree as ' + sha + ' (real-chain.mjs --prepare).');
+  if (!SHA.test(wrapper)) throw new Error('git commit-tree did not return a commit id');
+  git('push', 'origin', wrapper + ':refs/heads/' + via);
+  return { wrapper, previous };
+}
+
 // ───────────────────────── 机械前提 ─────────────────────────
 
 const REQUIRED_VARIABLES = ['TEST_VERCEL_PROJECT_ID', 'TEST_VERCEL_DEPLOYMENT_ENV', 'TEST_VERCEL_ACTOR_ID', 'TEST_VERCEL_PROJECT_SLUG', 'TEST_VERCEL_PREVIEW_SUFFIX'];
 
 // 仓库根下 .env.local：按"名=值"逐行解析，# 开头与空行忽略，不改 process.env。
+// .env.local 按 dotenv 的规则读（多行、带引号的值整段取，见 dotenv.mjs）。
 export function readEnvLocal(root) {
-  const values = new Map();
-  let text = '';
-  try {
-    text = readFileSync(join(root, '.env.local'), 'utf8');
-  } catch {
-    return values;
-  }
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (line === '' || line.startsWith('#')) continue;
-    const at = line.indexOf('=');
-    if (at < 1) continue;
-    const name = line.slice(0, at).trim();
-    let value = line.slice(at + 1).trim();
-    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) value = value.slice(1, -1);
-    values.set(name, value);
-  }
-  return values;
+  return readDotenv(join(root, '.env.local'));
 }
 
 // 按顺序，第一条不成立即返回 { ok: false, reason }；第 7 步之前不发任何 HTTP 请求、不导入适配器。
@@ -626,7 +656,21 @@ export async function precheck({ sha, pilotPr, via, root, git, forge, gh, ihMain
     if (plan.error) return { ok: false, reason: 'plan-section-' + plan.error };
     if (!plan.callback.need && !plan.upload.need && !plan.failure.need && !plan.external.need) return { ok: false, reason: 'plan-nothing-to-verify' };
 
-    // 4 部署：仓库 Actions 变量 → previewConfigFromEnv；GitHub 部署记录经 validateDeployment 核验（本仓库、测试项目、部署身份、非生产、不可变地址、提交号），分支名取 ref
+    // 4 部署：联调分支的头必须是为受测提交做的包装提交（--prepare），部署按它的提交号找（Vercel 原生记录的 ref 就是提交号，这个提交只在联调分支上）。
+    //   仓库 Actions 变量 → previewConfigFromEnv；GitHub 部署记录经 validateDeployment 核验（本仓库、测试项目、部署身份、非生产、不可变地址、提交号）
+    const prepareHint = '先运行 node .ai/bin/real-chain.mjs --prepare ' + sha + (via === 'manual-test' ? '' : ' --via ' + via) + '，等联调分支部署完成再跑';
+    let wrapper = null;
+    try {
+      git('fetch', 'origin', '+refs/heads/' + via + ':refs/remotes/origin/' + via);
+      wrapper = git('rev-parse', '--verify', 'refs/remotes/origin/' + via + '^{commit}');
+    } catch {
+      wrapper = null;
+    }
+    if (!wrapper) return { ok: false, reason: 'via-missing:' + via, hint: prepareHint };
+    if (!wrapsTested(git, wrapper, sha)) {
+      return { ok: false, reason: wrapper === sha ? 'via-is-tested-commit' : 'via-not-prepared', hint: prepareHint +
+        (wrapper === sha ? '（联调分支停在受测提交本身时，它的部署会被当成 integration 的集成 e2e，还会顶掉那次结果）' : '') };
+    }
     const variables = {};
     for (const name of [...REQUIRED_VARIABLES, 'PRODUCTION_ORIGIN']) {
       try {
@@ -637,11 +681,12 @@ export async function precheck({ sha, pilotPr, via, root, git, forge, gh, ihMain
       }
       if (variables[name] === undefined && name !== 'PRODUCTION_ORIGIN') return { ok: false, reason: 'preview-config-missing:' + name };
     }
-    const cfg = { ...previewConfigFromEnv(variables), sha };
-    const deployments = JSON.parse(gh(['api', 'repos/{owner}/{repo}/deployments?sha=' + sha + '&per_page=20'])).sort((a, b) => b.id - a.id);
+    const cfg = { ...previewConfigFromEnv(variables), sha: wrapper };
+    const deployments = JSON.parse(gh(['api', 'repos/{owner}/{repo}/deployments?sha=' + wrapper + '&per_page=20'])).sort((a, b) => b.id - a.id);
     let deployment = null;
-    // Vercel 的原生记录（ref 是提交号、没有项目编号）：同一提交的每次部署（integration、联调分支、重新部署）都只往同一条记录上追加一条状态，
-    // 分支名读不到。这时收下每条核验通过的 success 状态作候选，分支身份留到第 7 步由令牌确认：REAL_CHAIN_TOKEN 只配在联调分支上，别的部署不会对它回 200。
+    // Vercel 的原生记录（ref 是提交号、没有项目编号）：同一提交的每次部署（重新部署也算）都只往同一条记录上追加一条状态，分支名读不到。
+    // 这里按包装提交的提交号查，包装提交只在联调分支上；仍收下每条核验通过的 success 状态作候选，第 7 步逐个用令牌确认：
+    // REAL_CHAIN_TOKEN 只配在联调分支上，别的部署不会对它回 200（757d47a）。
     const native = [];
     for (const item of deployments) {
       const statuses = JSON.parse(gh(['api', 'repos/{owner}/{repo}/deployments/' + item.id + '/statuses?per_page=10'])).sort((a, b) => b.id - a.id);
@@ -649,7 +694,7 @@ export async function precheck({ sha, pilotPr, via, root, git, forge, gh, ihMain
         for (const status of statuses) {
           if (status?.state !== 'success') continue;
           const checked = validateDeployment(item, status, cfg);
-          if (checked && !native.some((seen) => seen.origin === checked.origin)) native.push({ origin: checked.origin, id: checked.id, ref: via, native: true });
+          if (checked && !native.some((seen) => seen.origin === checked.origin)) native.push({ origin: checked.origin, id: checked.id, ref: checked.ref, commit: wrapper, native: true });
         }
         continue;
       }
@@ -657,12 +702,12 @@ export async function precheck({ sha, pilotPr, via, root, git, forge, gh, ihMain
       const status = statuses[0];
       if (status?.state !== 'success') continue;
       const checked = validateDeployment(item, status, cfg);
-      if (checked && checked.ref === via) {
-        deployment = { origin: checked.origin, id: checked.id, ref: checked.ref };
+      if (checked && (checked.ref === via || checked.ref === wrapper)) {
+        deployment = { origin: checked.origin, id: checked.id, ref: checked.ref, commit: wrapper };
         break;
       }
     }
-    if (!deployment && native.length === 0) return { ok: false, reason: 'deployment-not-found:' + via, hint: '先把联调分支快进到受测提交：git push origin ' + sha + ':' + via + '，等部署完成再跑' };
+    if (!deployment && native.length === 0) return { ok: false, reason: 'deployment-not-found:' + via, hint: '联调分支的 ' + wrapper.slice(0, 12) + ' 还没有成功的部署：等 Vercel 部署完成再跑；部署失败就看 Vercel 的构建日志，修好后再 --prepare 一次' };
 
     // 5 凭据
     const token = readEnvLocal(root).get('REAL_CHAIN_TOKEN');
@@ -694,7 +739,8 @@ export async function precheck({ sha, pilotPr, via, root, git, forge, gh, ihMain
         return { ok: false, reason: 'preview-protected', hint: '预览挡在保护层外：在这个终端 export VERCEL_AUTOMATION_BYPASS_SECRET=… 后重跑' };
       }
       if (response.status !== 200) return { ok: false, reason: 'endpoint-error:' + response.status };
-      if (data.revision !== sha) return { ok: false, reason: 'preview-revision-mismatch' };
+      // 部署跑的是包装提交（内容与受测提交一模一样），应用报的版本是它的提交号。
+      if (data.revision !== wrapper) return { ok: false, reason: 'preview-revision-mismatch' };
       return { ok: true };
     };
     if (!deployment) {
@@ -703,7 +749,7 @@ export async function precheck({ sha, pilotPr, via, root, git, forge, gh, ihMain
       for (const candidate of native) {
         last = await probe(candidate);
         if (last.ok) {
-          deployment = { origin: candidate.origin, id: candidate.id, ref: candidate.ref };
+          deployment = { origin: candidate.origin, id: candidate.id, ref: candidate.ref, commit: candidate.commit };
           break;
         }
       }
@@ -942,6 +988,11 @@ async function childMain(adapterPath) {
 // ───────────────────────── 命令行 ─────────────────────────
 
 function parseArgs(argv) {
+  if (argv[0] === '--prepare') {
+    const rest = argv.slice(2);
+    const via = rest.length === 0 ? 'manual-test' : rest.length === 2 && rest[0] === '--via' ? rest[1] : null;
+    return SHA.test(argv[1] ?? '') && via !== null && VIA.test(via) ? { prepare: true, sha: argv[1], via } : null;
+  }
   const out = { via: 'manual-test', allowSecrets: [] };
   const seen = new Set();
   for (let index = 0; index < argv.length; index += 2) {
@@ -1029,6 +1080,17 @@ export async function main(argv = process.argv.slice(2), { out = console.log, er
     return 2;
   }
   const git = (...gitArgs) => execFileSync('git', ['-C', root, ...gitArgs], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  if (args.prepare) {
+    try {
+      const { wrapper, previous } = prepareManualTest({ sha: args.sha, via: args.via, git });
+      out('MANUAL-TEST ' + args.via + '=' + wrapper + ' tests ' + args.sha + (previous ? ' (after ' + previous.slice(0, 12) + ')' : ''));
+      out('等 Vercel 给 ' + args.via + ' 部署完成（GitHub 提交页上 ' + wrapper.slice(0, 12) + ' 的 Vercel 状态变绿），再运行 real-chain.mjs --sha ' + args.sha + ' --pilot-pr <试点 PR>');
+      return 0;
+    } catch (error) {
+      err('PREPARE ' + oneLine(error?.message ?? error, 200));
+      return 2;
+    }
+  }
   const gh = (ghArgs) => execFileSync('gh', ghArgs, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: (({ GH_REPO, ...rest }) => rest)(process.env) }).trim();
   const startedAt = new Date().toISOString();
   const runId = makeRunId();
@@ -1100,7 +1162,7 @@ export async function main(argv = process.argv.slice(2), { out = console.log, er
   }
   if (moved) err('结果属于 ' + args.sha + '；E3 结论写这个提交，F1 前对新头重跑 integration-head');
   const written = writeEvidence(join(root, 'local', 'e3'), {
-    sha: args.sha, pilot: checked.pilot, via: args.via, deploymentId: checked.deployment.id, runId, startedAt, finishedAt: new Date().toISOString(),
+    sha: args.sha, pilot: checked.pilot, via: args.via, deploymentId: checked.deployment.id, deployedCommit: checked.deployment.commit, runId, startedAt, finishedAt: new Date().toISOString(),
     headMovedDuringRun: moved, results: result.results,
   });
   out(written.summary);

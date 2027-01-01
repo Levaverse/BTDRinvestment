@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { dirname, join } from 'node:path';
-import { FINAL, agingAlertHours, reconcile, reserve, writeBatchFile } from './batch-state.mjs';
+import { FINAL, agingAlertHours, reconcile, reserve, workingParents, writeBatchFile } from './batch-state.mjs';
 import { runPrNumber } from './batch-evidence.mjs';
-import { readLedgerDirectory } from './batch-io.mjs';
+import { loginNotice, loginPaused, readLedgerDirectory, refusalDetail, refusedForLogin } from './batch-io.mjs';
 import { buildFacts, collectEvidence, countAiDecisions, normalizeCloudLedger, renderFacts } from './run-report.mjs';
 
 const active = new Set(['queued', 'running', 'waiting']);
@@ -16,6 +16,20 @@ const labels = {
   running: '仍在运行', reconcile: '待人工对账',
 };
 
+// 停因码 ai-deferred：宏观判断定了"先往前走"，把这一块推迟到下一批（下一批新建台账时没合并的板块都会带上）。不用你回：摘要、通知里照实这样写，
+// 不说"等你决定"，也不每 24 小时提醒。
+const aiDeferred = entry => entry.status === 'parked' && entry.parkCause === 'ai-deferred';
+// 搁置后开了子任务、子任务还在做（workingParents）：AI 还在处理，不算等你，不每 24 小时提醒。子任务待对账、派发停了就照实算搁置。
+const labelOf = (entry, working = new Set()) => (aiDeferred(entry) ? 'AI 已决定推迟到下一批（不用你回）'
+  : working.has(entry.ref) ? '搁置，子任务 ' + entry.handling.slice('child:'.length) + ' 在做（不用你回）' : labels[entry.status]);
+// 批次停着，只是因为推迟到下一批的板块（和排在它们后面、在等它们的）：派发时限没到，每个待开工的都在等上游或串行名额。
+function onlyDeferredLeft(ledger, entries, now) {
+  const waiting = entries.filter(entry => !FINAL.has(entry.status));
+  const open = Date.parse(now) < Date.parse(ledger.dispatchUntil ?? '');
+  return open && waiting.some(aiDeferred) && waiting.every(entry => aiDeferred(entry) ||
+    (entry.status === 'pending' && /^(?:upstream|serial):/.test(entry.waitReason ?? '')));
+}
+
 const waitTexts = {
   'dispatch-stopped': '已过停止派发时限',
   'integration-stuck': '集成卡住',
@@ -27,6 +41,8 @@ const waitTexts = {
   'claim-error': '认领看板读不了',
   'infra-paused': '基础设施暂停',
   'claim-stale': '认领过期没释放，等你 reap',
+  'provider-login': '驾驶舱认不到 AI 登录（手册 3.5.1）',
+  'resume-retry': '续做前的核对一时没读到，下一轮再试',
   serial: '等上一个板块',
 };
 
@@ -46,7 +62,7 @@ const byRef = (a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0);
 function quietPending(entry, ledger, now, entries, seen) {
   if (Date.parse(now) >= Date.parse(ledger.dispatchUntil)) return true;
   const reason = entry.waitReason ?? '';
-  if (reason === 'dispatch-stopped' || reason === 'integration-stuck' || reason === 'waivers' || reason === 'waivers-unreadable' || reason === 'claim-stale') return true;
+  if (reason === 'dispatch-stopped' || reason === 'integration-stuck' || reason === 'waivers' || reason === 'waivers-unreadable' || reason === 'claim-stale' || reason === 'provider-login') return true;
   const link = /^(?:upstream|serial):(.+)$/.exec(reason);
   if (!link) return false;
   return chainEndQuiet(link[1], ledger, now, entries, seen);
@@ -97,10 +113,13 @@ function privatePrLink(entry) {
   return match && Number(match[1]) === entry.prNumber ? url : null;
 }
 
-function summary(ledger, forge, state) {
+function summary(ledger, forge, state, now = new Date().toISOString()) {
   const entries = allEntries(ledger).sort(byRef);
-  const waiting = entries.filter(entry => ['parked', 'reconcile', 'external'].includes(entry.status)).length;
+  const working = workingParents(ledger);
+  const waiting = entries.filter(entry => ['parked', 'reconcile', 'external'].includes(entry.status) && !aiDeferred(entry) && !working.has(entry.ref)).length;
   const first = state === 'final' ? '本批板块和返修均已到终态。'
+    : state === 'quiet' && onlyDeferredLeft(ledger, entries, now)
+      ? '本批能做的都做完了：标"AI 已决定推迟到下一批"的板块（和排在它们后面的）留到下一批，不用你回。放量条件满足时开下一批就会带上它们。'
     : state === 'quiet'
       ? '批次停在等你：下面标"搁置""待对账""外部处理中"的 ' + waiting + ' 项要你处理，其余在等它们。处理后用 ledger.sh 续做本批，不用换批次名。'
       : '批次仍在进行。';
@@ -121,7 +140,7 @@ function summary(ledger, forge, state) {
     }
     const repair = entry.failedSha ? '，集成返修 `' + entry.failedSha.slice(0, 12) + '`' : '';
     const attempt = Number.isSafeInteger(entry.attempt) && entry.attempt > 1 ? '（第 ' + entry.attempt + ' 次尝试）' : '';
-    lines.push('- ' + entry.ref + ' · ' + labels[entry.status] + attempt + repair + prText + ' · AI 代决 ' + decisions);
+    lines.push('- ' + entry.ref + ' · ' + labelOf(entry, working) + attempt + repair + prText + ' · AI 代决 ' + decisions);
     const reason = entryReason(entry);
     if (reason) lines.push('  - ' + reason);
     const wait = entry.status === 'pending' ? waitText(entry) : null;
@@ -222,6 +241,8 @@ async function submitReport(ledger, services, runs) {
   const { cezar, forge, save, now, summaryPath, commonDir } = services;
   const report = ledger.report;
   const workflow = 'final-report';
+  // Cezar refused a submit for a CLI login under 10 minutes ago (batch-io.mjs loginPaused): try again later, as the modules do.
+  if (loginPaused(ledger, now)) return false;
   const candidates = runs.filter(run => typeof run?.workflow !== 'string' || !run.workflow || run.workflow === workflow);
   if (candidates.some(run => typeof run?.task === 'string' && run.task.split('\n', 1)[0] === report.key)) {
     report.status = 'reconcile';
@@ -272,9 +293,22 @@ async function submitReport(ledger, services, runs) {
       ...factsLine,
       'Produce only docs/run-report.md following .ai/prompts/final-report.md.',
     ].join('\n'));
-  } catch {
+  } catch (error) {
+    // Refused for a CLI login: not accepted, so back to pending (the same version is submitted again after the pause). Anything else
+    // may hide an acceptance and is resolved by a later read, as before.
+    if (refusedForLogin(error)) {
+      const detail = refusalDetail(error.message);
+      report.status = 'pending';
+      delete report.submittedAt;
+      report.submitError = detail;
+      ledger.loginPause = { since: now, detail };
+      save(ledger);
+      notifyOnce(ledger, 'provider-login-' + now.slice(0, 13), 'blocked', loginNotice(detail), services);
+    }
     return false;
   }
+  delete report.submitError;
+  delete ledger.loginPause;
   report.runId = accepted.id;
   report.status = 'running';
   save(ledger);
@@ -317,8 +351,8 @@ async function advanceReport(ledger, services) {
   return true;
 }
 
-function writeSummary(ledger, forge, state, summaryPath) {
-  const text = summary(ledger, forge, state);
+function writeSummary(ledger, forge, state, summaryPath, now) {
+  const text = summary(ledger, forge, state, now);
   if (fs.existsSync(summaryPath) && fs.readFileSync(summaryPath, 'utf8') === text) return;
   writeBatchFile(summaryPath, text);
 }
@@ -326,7 +360,9 @@ function writeSummary(ledger, forge, state, summaryPath) {
 // Every 24 hours a waiting entry is announced again (key: ref and the number of the 24-hour period).
 function announceAging(ledger, services) {
   const nowMs = Date.parse(services.now);
+  const working = workingParents(ledger);
   for (const entry of allEntries(ledger)) {
+    if (aiDeferred(entry) || working.has(entry.ref)) continue;
     const since = entry.status === 'parked' ? entry.parkedAt : entry.status === 'reconcile' ? entry.reconcileSince
       : entry.status === 'external' ? entry.externalSince : null;
     if (!since || !Number.isFinite(Date.parse(since))) continue;
@@ -366,7 +402,7 @@ export async function finishBatch(ledger, services) {
 
   if (state === 'final') {
     if (!ledger.closedAt || !fs.existsSync(summaryPath)) {
-      writeSummary(ledger, forge, 'final', summaryPath);
+      writeSummary(ledger, forge, 'final', summaryPath, now);
       ledger.closedAt ??= now;
     }
     delete ledger.quiescentAt;
@@ -389,17 +425,19 @@ export async function finishBatch(ledger, services) {
   }
 
   if (state === 'quiet') {
-    writeSummary(ledger, forge, 'quiet', summaryPath);
+    writeSummary(ledger, forge, 'quiet', summaryPath, now);
     ledger.quiescentAt ??= now;
     save(ledger);
     const waiting = entries.filter(entry => !FINAL.has(entry.status));
+    // 停着的只有推迟到下一批的（和在等它们的）：只是提醒，不算要你处理
+    const onlyDeferred = onlyDeferredLeft(ledger, entries, now);
     const text = [
-      '批次 ' + ledger.batch + ' 停在等你',
-      ...waiting.map(entry => entry.ref + ' · ' + labels[entry.status] + (entryReason(entry) ? ' · ' + clip(entryReason(entry), 80)
+      '批次 ' + ledger.batch + (onlyDeferred ? ' 能做的都做完了：剩下的板块 AI 已决定推迟到下一批，不用你回' : ' 停在等你'),
+      ...waiting.map(entry => entry.ref + ' · ' + labelOf(entry) + (entryReason(entry) ? ' · ' + clip(entryReason(entry), 80)
         : waitText(entry) ? ' · ' + waitText(entry) : '')),
-      '处理后用 ledger.sh 续做本批；详细摘要在服务器。',
+      onlyDeferred ? '放量条件满足时开下一批就会带上它们；推迟的理由在各自 PR 的"人工单"里，要改主意就用 ledger.sh 在本批续做。' : '处理后用 ledger.sh 续做本批；详细摘要在服务器。',
     ].join('\n');
-    notifyOnce(ledger, 'quiet-' + quietFingerprint(ledger), 'needs-human', text, services);
+    notifyOnce(ledger, 'quiet-' + quietFingerprint(ledger), onlyDeferred ? 'aging' : 'needs-human', text, services);
     await progressReport(ledger, services, 'quiet');
     return false;
   }

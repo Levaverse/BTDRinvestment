@@ -60,14 +60,14 @@
 
 - [ ] 已决定用 Cezar 版（选型依据见文件开头）。
 - [ ] 有云服务商账号，可以开通海外服务器（规格见 3.5.1）。
-- [ ] 有 GitHub 机器账号（创建方式与令牌范围见 3.5.1）。
+- [ ] 有 GitHub 机器账号，和一个不进任何越过名单的开发账号（高保障档机器账号不进越过名单，可以就用它；创建方式与令牌范围见 3.5.1、D3 第 1 步）。
 - [ ] 你自己的电脑（做 B、C、D 阶段对话的那台）上有 Node 20 或更高、Python 3.10 或更高：C2 末尾定型、C4 校验清单、C5 排程都在你的电脑上运行 `.ai/bin/` 下的脚本（只用标准库，不装包）。手册里的命令写作 `python3`，你的系统里只有 `python` 就换成 `python`。
 
 **② 动作**
 
 1. 【我】选定云服务商，开通海外 Cezar 服务器（规格见 3.5.1，它不走产品的 ICP 备案流程）。开到管理用户和无 sudo 的 `agent` 用户均能 ssh 登录为止。支持 cloud-init 的话，可一次建好这两个用户，并预装 `git`、`gh`、Node 20+、pnpm。**初始化脚本里不放令牌和登录信息。**
-2. 【我】装工具并登录。系统依赖缺失时由管理用户补装。以 `agent` 登录，若通过 npm 全局安装 AI 命令行，先执行 `npm config set prefix "$HOME/.local"`，并把 `$HOME/.local/bin` 加入该用户的 `PATH`。登录干活和审查工具（需要时用各自的设备码），GitHub 则用机器账号的令牌执行 `gh auth login --with-token`（范围见 3.5.1）。
-   - 机器账号要到 D3 才被邀请进仓库，在此之前令牌没有任何仓库权限，所以工具登录可以提前到这里，不必等 `main-lock` 生效【待核对】。
+2. 【我】装工具并登录。系统依赖缺失时由管理用户补装。以 `agent` 登录，若通过 npm 全局安装 AI 命令行，先执行 `npm config set prefix "$HOME/.local"`，并把 `$HOME/.local/bin` 加入该用户的 `PATH`。登录干活和审查工具（需要时用各自的设备码），GitHub 则用开发令牌（不在越过名单里的那个账号的令牌，D3 第 1 步）执行 `gh auth login --with-token`（范围见 3.5.1"登录"）；机器账号的合并令牌不在这里登录。
+   - 开发账号和机器账号都要到 D3 才被邀请进仓库，在此之前令牌没有任何仓库权限，所以工具登录可以提前到这里，不必等 `main-lock` 生效【待核对】。
 3. 【我】装 Cezar。由有 sudo 的管理用户执行固定稳定版本 `npx cezar-run@x.y.z server-install --platform ubuntu-vps`（把 `x.y.z` 换为选定版本）。服务应以 `agent` 运行，安装器如何指定用户见 3.5.1。把 `CEZ_WORKFLOW_WEBHOOKS=1` 和通知地址放进 Cezar 服务读取的仓库外环境文件，重载服务后在你的电脑上经 SSH 隧道登入驾驶舱（驾驶舱不对公网开放，做法见 3.5.1"访问"）。手机上想看进度、让 AI 处理服务器上的事，用 Claude Code 的 Remote Control（3.5.1"手机"）。仓库的登记留到 D3。
 4. 【我】（可选）源仓库 `auto-dev-for-novice`（和模板仓库同一个所有者，模板 README 第一行注明由它生成）的 `tools/` 下有两件本机工具：`new-project`（建项目，B1 用；可选的 `--executor` 能顺带定型，不给就到 C2 末尾再定）和 `preflight`（只读体检）。它们不随模板分发；要用就克隆源仓库，按各自的 README 配置。没有它们也能走完全流程：建项目按 B1 的手动做法，体检按 D1 门禁和 F1 离开前的清单逐条人工核对。
    - `preflight --pre-run`（D1 门禁）和 `--night`（F1 离开前）要在你的电脑上配好服务器的 SSH 别名，`--night` 还读 Cezar 的状态。
@@ -75,7 +75,7 @@
 **③ 完成标准**
 
 - [ ] 云服务商已选定，管理用户和 `agent` 均可 ssh 登录。
-- [ ] 以 `agent` 身份，干活和审查两款 AI 工具、机器账号的 `gh` 均已登录。
+- [ ] 以 `agent` 身份，干活和审查两款 AI 工具、开发账号的 `gh` 均已登录。
 - [ ] Cezar 按系统服务运行，服务身份为 `agent`；电脑经 SSH 隧道能登入驾驶舱，云防火墙没有放行驾驶舱端口。
 
 **⑤ 产出与证据**
@@ -92,13 +92,13 @@
 
 **② 动作**
 
-1. 【AI】在本版模板的云端定型副本里（定了云端版的项目；或把发布的模板解压后，在副本根目录先 `git init -b main`、`git add -A`、`git commit -m "chore: import template"`，再运行 `node .ai/bin/set-executor.mjs cloud`），通读模板自带的四张图（`.ai/cezar/workflows/`）、`.ai/prompts/` 和 `.ai/bin/` 下的脚本，对照 3.2、3.2b、3.10 确认一致，只报告不一致的地方，不改。项目专属的部分（`[...]` 占位）到 D3 再填。
+1. 【AI】在本版模板的云端定型副本里（定了云端版的项目；或把发布的模板解压后，在副本根目录先 `git init -b main`、`git add -A`、`git commit -m "chore: import template"`，再运行 `node .ai/bin/set-executor.mjs cloud`），通读模板自带的五张图（`.ai/cezar/workflows/`）、`.ai/prompts/` 和 `.ai/bin/` 下的脚本，对照 3.2、3.2b、3.10 确认一致，只报告不一致的地方，不改。项目专属的部分（`[...]` 占位）到 D3 再填。
    - 这些文件随模板带来，不需要现写；本版没有在真实项目里跑过（3.10"实跑状态"）。
-2. 【我】确认开发和审查的分工：记在 `.ai/cezar/agents.json`，C2 末尾定云端版时问过你，模板默认 Claude Code 写代码、Codex 审查和代决。运行 `node .ai/bin/set-agents.mjs` 查看；要换就运行 `node .ai/bin/set-agents.mjs <claude 或 codex>`（写代码的那款），它连四张图的 runner 和审查命令一起改，审查自动用另一家。核对 `.ai/prompts/` 下的审查正文对应 3.2、3.2b。
+2. 【我】确认开发和审查的分工：记在 `.ai/cezar/agents.json`，C2 末尾定云端版时问过你，模板默认 Claude Code 写代码、Codex 审查和代决。运行 `node .ai/bin/set-agents.mjs` 查看；要换就运行 `node .ai/bin/set-agents.mjs <claude 或 codex>`（写代码的那款），它连五张图的 runner 和审查命令一起改，审查自动用另一家。核对 `.ai/prompts/` 下的审查正文对应 3.2、3.2b。
 
 **③ 完成标准**
 
-- [ ] 模板自带的四张图、提示词、`.ai/bin/` 下的脚本已通读，不一致处已记下。
+- [ ] 模板自带的五张图、提示词、`.ai/bin/` 下的脚本已通读，不一致处已记下。
 - [ ] 审查模型已选定，且审查正文对应 3.2、3.2b。
 
 **⑥ 待验证**
@@ -695,7 +695,7 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
    - 接入清单里标着"卡 D1"的项均已验证（口径见 3.6）；第 1 批里指定在 D3、E2、E3 才验的先记明；第 2、3 批不卡 D1，在 E 结束、F1 第一轮之后配。还没好的等待项排除出自动运行范围，由你标在 `docs/plan.md`（D1 会话不改 `docs/plan.md`）。
    - 测试密钥按附录 B.7 同步到所需的四处：**本机 `.env.local`**、**服务器环境文件**、**Vercel Preview**、**GitHub Secrets**。数据库迁移角色的直连串（含密码）只放 Environment `db-admin`。
    - 没有任何生产或不可逆操作密钥放进自动运行环境。
-   - 云服务器只放你自己的测试项目，且不登录 `neonctl`、`vercel`（A1 登录的只有 AI 命令行和机器账号的 `gh`，见 3.5.1）。
+   - 云服务器只放你自己的测试项目，且不登录 `neonctl`、`vercel`（A1 登录的只有 AI 命令行和开发账号的 `gh`，见 3.5.1）。
    - 服务器环境文件 `~/secrets/<项目名>.env.local` 已就位，权限 600；仓库副本到 D3 才克隆。
    - 运行 `git status`，确认 `.env.local` 未被 Git 跟踪。
 
@@ -738,7 +738,7 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 ```
 读 docs/intake-checklist.json（接入清单唯一的手写源；docs/intake-checklist.md 由它生成，只看不改）和 docs/ops/authorizations.md，陪我逐项配置；授权清单"允许什么"里已生效的探测和配置，你自己用命令行做并读回，其余告诉我去哪里点，不改授权清单。状态和证据只改 JSON，每次改完运行 python3 -I .ai/bin/validate_intake.py docs/intake-checklist.json 和 python3 -I .ai/bin/intake_md.py docs/intake-checklist.json。规则：
 1. 一次只做一项，按下面"CLI 阶梯"推进；确实要我亲手操作时，给我能直接点开的完整网址（尽量直达要操作的那一页，按 docs/reply-style.md"要你在网页上做的，直接给网址"一条），再说页面上点什么、填什么。第一件先做要排队等的项（域名解析、账号审核、备案、测试额度，清单最前面那几项）：先带我发起，等审核的同时再配别的。
-2. 你自己能生成的测试密钥（测试数据库角色的密码、测试用的签名密钥这类），按 docs/ops/authorizations.md 的 A5 直接生成、放进各落点，不问我、不叫我抄，做完只告诉我放进了哪几处。要我去服务商那里拿的，每配完一项，明确告诉我需要把密钥同步填入哪几处（本地 .env.local、云服务器 worker 环境、Vercel Preview 环境变量、GitHub Actions CI Secrets）；本机 .env.local 不叫我手动打开，用 node .ai/bin/secret-paste.mjs 开粘贴文件让我粘（docs/reply-style.md"要你填密钥的，给你一个粘贴文件"一条）；其余落点能用命令行放的，由你按 A5 从 .env.local 同步过去，做不到的才告诉我填哪里。填 Vercel Preview 时说明它对全部预览生效，还是只给联调分支（附录 B.7 的"Vercel Preview 变量的范围"）；只给联调分支的，先按那里的三步验过隔离再放真值。
+2. 你自己能生成的测试密钥（测试数据库角色的密码、测试用的签名密钥这类），按 docs/ops/authorizations.md 的 A5 直接生成、放进各落点，不问我、不叫我抄，做完只告诉我放进了哪几处。要我去服务商那里拿的，每配完一项，明确告诉我需要把密钥同步填入哪几处（本地 .env.local、云服务器 worker 环境、Vercel Preview 环境变量、GitHub Actions CI Secrets）；本机 .env.local 不叫我手动打开，用 node .ai/bin/secret-paste.mjs 开粘贴文件让我粘（docs/reply-style.md"要你填密钥的，给你一个粘贴文件"一条）；其余落点能用命令行放的，由你按 A5 从 .env.local 同步过去（取值用 node .ai/bin/env-value.mjs <名字> 接到下一条命令，多行的私钥、证书才能整段传过去；不要按行 grep、cut 取值），做不到的才告诉我填哪里。填 Vercel Preview 时说明它对全部预览生效，还是只给联调分支（附录 B.7 的"Vercel Preview 变量的范围"）；只给联调分支的，先按那里的三步验过隔离再放真值。
 3. 每一项配好之后（你自己用命令行做的，读回一致之后；交给我做的，我说"完成"之后），你都用不依赖项目代码的最小真实调用来验证凭据有效（例如调一次 API 健康接口、查余额/配额、验证 DNS/Webhook 连通）。通过才把状态改为"已验证"；失败就帮我诊断。
 4. 密钥只放进 .env.local 及平台环境变量，确认 .env.local 在 .gitignore 里，不要写进任何会提交的文件或日志。
 5. 不配置生产/不可逆操作密钥。数据库迁移角色的连接串（含密码）只放 GitHub Environment db-admin（模板不需要 Neon API key，项目自己要用时同样只放那里）；不给 worker。项目要登录时，启用 Neon Auth 前按附录 B.2"登录"一段核实，把日期和缺口写进清单 `login` 一项的 notes；必需的能力不满足就继续用 mock 登录并停下问我；不需要登录就把 `login` 一项删掉。主网私钥不进入自动环境，也不设 ALLOW_MAINNET。
@@ -805,7 +805,7 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
    运行时用 Git Bash 或 macOS、Linux 的终端；PowerShell 里同样可以，只是 `python3` 在你的系统里叫 `python` 时换成 `python`。
 
 2. 【我】推完立刻在网页上按 B.6 建好 `main-lock` 和 `production-lock`（D1 已把生产分支暂设为 `production` 时），并确认都是 Active。越过名单建的时候先只放你，机器账号在 D3 邀请之后按档位加（附录 B.6 的越过名单表）；以后调档时同步改（第 3 节"调档"）。极简档建 `main-lock` 时就设好只允许 squash；必过检查 `verify`、`guard` 等 D3 合入 `main` 的那个 PR 跑过这两项之后再登记（那时来源才选得到 GitHub Actions，见 D3 完成标准）。
-2b. 【我】（标准档、高保障档；极简档没有 `integration`）同时按 B.6 建好 `integration` 规则集：目标分支填 `integration`，分支还没建出来也能先建规则；必过检查那一条勾上 Do not require status checks on creation（新建分支时不要求检查），E2 合并地基后 AI 切出 `integration` 才不被拦【待验证】。这样 E 阶段就不用你再回来建它、改它。
+2b. 【我】（标准档、高保障档；极简档没有 `integration`）同时按 B.6 建好 `integration` 规则集：目标分支填 `integration`，分支还没建出来也能先建规则；必过检查那一条勾上 Do not require status checks on creation（新建分支时不要求检查），E2 合并地基后 AI 切出 `integration` 才不被拦【待验证】。每项必过检查的来源（Source）网页上能选就选上，选不到的先只填名字，D3 末尾再选（D3 完成标准）。这样 E 阶段就不用你再回来建它、改它。
 3. 【我】确认合并后自动删除头分支是关的（B.6）：在网页 Settings → General 里，Automatically delete head branches 没有勾选；勾着就取消。你的电脑装了 `gh` 并用本人账号登录时，也可以运行 `gh api repos/{owner}/{repo} --jq .delete_branch_on_merge` 核对，输出应是 `false`。
 4. 【我】建好环境 `prod-db-admin`（仓库 Settings → Environments → New environment）：Deployment branches and tags 选 Selected branches，只允许 `main`；要不要设必需审批人（Required reviewers）由你定，建议你自己当审批人，这样机器账号在标准档触发生产迁移时也会停在等你批准（高保障档本来只有你能触发；极简档下经 PR 合并的生产迁移目前不可用）。**这一步只建环境、限定分支，不放生产库迁移凭据**：凭据到用得上的时候才放，放法和理由见 B.5、B.6 的 `db-admin` 与 `prod-db-admin` 一条。再在 Settings → Secrets and variables → Actions → Variables 加审查工作流要的变量（B.6"审查工作流的变量"一条）（`MACHINE_GITHUB_LOGIN` 填机器账号的登录名，`MAINTAINER_GITHUB_LOGIN` 填你的）。验收：在 Actions 里对一个旧版的生产迁移运行点 Re-run，应拿不到可用的生产凭据；以后调档或升级 `migrate.yml` 时，先按 B.6"调档与升级时处置旧版生产运行"一条做，再放回凭据。
 5. 然后才进入 D3 邀请机器账号。
@@ -853,10 +853,18 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 
 **② 动作**
 
-1. 【我】邀请机器账号进本项目的仓库；它接受邀请后，按附录 B.6 的越过名单表把它加进规则集的越过名单（极简、标准档加进 `main-lock` 和 `integration`，模式选"仅限 PR"；高保障档不加）。机器账号用细粒度令牌：只授权本仓库，设到期日，权限按 B.6"机器账号的令牌"一条给（Actions 读写、Contents 读写、Pull requests 读写，Checks、Commit statuses、Metadata 读），不给 Workflows、Administration、Environments、Secrets、Variables。**这个令牌（极简、标准档）带越过权限，开发会话不得持有，凭据分成两份。** ① **合并令牌**（机器账号的令牌）：只放进可信合并启动器读取的文件（如 `~/secrets/merge-token`，权限 600，放在仓库外），不放进任何 `.env.local`、不 `export`、不写进 Cezar 或提交服务的环境、不用 `gh auth login` 存进共享登录；启动器读文件后，只对合并命令（`bash .ai/bin/trusted-run.sh merge-pr.sh …`）这一个子进程设 `GH_TOKEN`。触发审查工作流这类需要机器账号令牌的动作同样经启动器。模板暂未随带启动器，由你在服务器上建一个几行的包装脚本（放仓库外、只有你能改）【待验证】。 ② **开发令牌**：给 Cezar 和开发 agent（3.5 的 `gh auth login --with-token` 用它），只用来推分支、开 PR、读检查和审查证据。越过权限按账号算、不按令牌算，同一个机器账号的另一把令牌去不掉它，所以开发令牌必须属于另一个**不在任何越过名单里**的账号（Write 权限；可以是你另开的开发账号）。该账号能否满足审查工作流对触发者的限制【待验证】，不行就把触发也放进启动器。 彻底隔离的做法是把启动器和合并令牌文件放在另一个无 sudo 的系统用户名下，`agent` 只经一条只允许运行该启动器的 sudo 规则调用它【待验证】；同一系统账号的做法有残留限制，见 3.5"GitHub 令牌"。
+1. 【我】邀请机器账号进本项目的仓库；它接受邀请后，按附录 B.6 的越过名单表把它加进规则集的越过名单（极简、标准档加进 `main-lock` 和 `integration`，模式选"仅限 PR"；高保障档不加）。机器账号用细粒度令牌：只授权本仓库，设到期日，权限按 B.6"机器账号的令牌"一条给（Actions 读写、Contents 读写、Pull requests 读写，Checks、Commit statuses、Metadata 读），不给 Workflows、Administration、Environments、Secrets、Variables。**这个令牌（极简、标准档）带越过权限，开发会话不得持有，凭据分成两份。** ① **机器账号的令牌**：只放进**可信入口**（模板随带 `.ai/bin/trust-entry.sh`，由管理用户装成 `/usr/local/bin/cezar-trust`，以单独的系统用户 `cezar-trust` 运行，令牌只放在它的家目录里，`agent` 只能经一条 sudo 规则调用它，见下面"可信入口怎么装"），不放进任何 `.env.local`、不 `export`、不写进 Cezar 或提交服务的环境、不用 `gh auth login` 存进共享登录。装好以后两件要机器账号身份的事自动经它做：`review-run.mjs` 提交审查回执（签发只认维护者或机器账号触发）；`merge-pr.sh` 在门禁路径判定允许、正要合并时把 PR 整个交给它（守卫为红的修订、进 `main` 的批准记录、极简档的板块、发布都要越过权限）：入口在自己的仓库副本里停在 `origin/main`，照常运行 `trusted-run.sh merge-pr.sh <PR>` 重新判定一次再合，令牌只给这一个进程。**改护栏文件的 PR 入口一律不合**（`.ai/`、`.github/`、代理说明、`docs/tier.md`、授权文件、`docs/review-scope.md`；进 `main` 的批准记录那一个文件除外），退出 6 交给你：入口运行的就是 `main` 上的这些代码，这样它们只能由你改。没装入口时这两件都用 `agent` 自己的登录：开发账号不是维护者也不是机器账号，签发会拒收（`actor`），要越过的合并也做不成。 ② **开发令牌**：给 Cezar、开发 agent 和提交服务（3.5 的 `gh auth login --with-token` 用它），只用来推分支、开 PR、读检查和审查证据、重跑集成头上没跑成的检查；细粒度令牌只授权本仓库，给 Actions 读写（重跑）、Contents 读写、Pull requests 读写，Checks、Commit statuses、Metadata 读，不给 Workflows、Administration、Environments、Secrets、Variables。越过权限按账号算、不按令牌算，同一个机器账号的另一把令牌去不掉它，所以开发令牌必须属于另一个**不在任何越过名单里**的账号（Write 权限；可以是你另开的开发账号）。这个账号满足不了审查工作流对触发者的限制，所以审查回执经上面的可信入口提交。 **可信入口怎么装**（以管理用户运行，一台服务器装一次，每个项目存一次令牌）：
+   - `sudo useradd --system --create-home --shell /usr/sbin/nologin cezar-trust`（无 sudo、不能登录），`sudo chmod 700 /home/cezar-trust`。服务器要在系统路径（`/usr/local/bin`、`/usr/bin`）里有 `gh`、`jq`、`node`、`flock`。
+   - 通知：入口代合并时发的通知（合进 `main`、合并后核对告警）走它自己的转发脚本，把 `agent` 的 `~/cezar-bin/notify.sh` 和它读的配置拷一份给它：`sudo install -d -o cezar-trust -m 700 /home/cezar-trust/cezar-bin`，再 `sudo install -o cezar-trust -m 700 ~agent/cezar-bin/notify.sh ~agent/cezar-bin/notify.env /home/cezar-trust/cezar-bin/`（文件名按你实际的）。
+   - 装入口：**不要从 `agent` 的副本装**（AI 改得了那个副本，装进去的代码会以 `cezar-trust` 身份读到所有令牌）。在你电脑上的主副本切到最新的 `main`，`scp .ai/bin/trust-entry.sh <管理用户>@<服务器>:trust-entry.sh`，再以管理用户 `sudo install -o root -g root -m 755 ~/trust-entry.sh /usr/local/bin/cezar-trust && rm ~/trust-entry.sh`；模板更新了照同样的路子重装。
+   - sudo 规则先验证再放进去（写错会让整台机器的 sudo 用不了）：`t=$(mktemp); echo 'agent ALL=(cezar-trust) NOPASSWD: /usr/local/bin/cezar-trust' > "$t"; sudo visudo -cf "$t" && sudo install -o root -g root -m 440 "$t" /etc/sudoers.d/cezar-trust; rm -f "$t"`。sudo 保留默认的 `env_reset` 和 `secure_path`，不要把 `GH_*`、代理之类的变量加进 `env_keep`。
+   - 核对规则：以 `agent` 运行 `sudo -n -u cezar-trust /bin/bash -c id`，应要求密码（也就是被拒）；`sudo -n -u cezar-trust /usr/local/bin/cezar-trust has x/y` 应退出 3。
+   - 存令牌：机器账号的细粒度令牌（权限照上面"机器账号用细粒度令牌"：Actions、Contents、Pull requests 读写，Checks、Commit statuses、Metadata 读）由你在 GitHub 网页上建好，然后以管理用户在服务器上运行 `sudo -u cezar-trust bash -c 'umask 077; d=~/tokens/<owner>__<repo>; mkdir -p "$d"; read -rsp "token: " t; printf "%s\n" "$t" > "$d/machine-token"'`（`<owner>__<repo>` 全用小写），粘贴令牌回车（屏幕上不显示）。
+   - 核对：以 `agent` 运行 `sudo -n -u cezar-trust /usr/local/bin/cezar-trust check <owner>/<repo>`，打印的应是机器账号的名字。
+   - 它挡的是"机器账号的令牌落进 worker 手里"；回执的内容仍由 `agent` 那边生成，同一系统账号上的这部分残留限制见 3.5"GitHub 令牌"。
 2. 【我】把仓库克隆到服务器。以 `agent` 执行 `mkdir -p ~/projects` 和 `gh repo clone [仓库地址] ~/projects/[项目名]`。在副本里用 `git log --oneline -3` 确认看得到 D2 的文档提交，副本留在 `main`。
-3. 【我】登记仓库。将 `~/projects/[项目名]` 登记到驾驶舱【待验证】（从电脑经 SSH 隧道打开，见 3.5.1"访问"）。登记后在 Cezar 的项目设置里把默认 runner 设成 `.ai/cezar/agents.json` 里的 `worker`，并给这一款配好分支命名用的模型：提交脚本开跑前核对这两项，对不上就不开跑【待验证】。
-4. 【AI】核对并实例化工作流和脚本。先读 `docs/template-inventory.md`：随模板带来的图、目标文件、脚本和提示词只核对、按本项目实例化，不从零重写。在独立分支按 3.10，把模板自带的四张图、提示词和 `.ai/bin/` 下的脚本按本项目填好占位，开 PR 合入 `main`（谁来合按第 3 节"三档对照"里"谁能合 `main`"一行）。在服务器上注册提交脚本为 systemd 服务（3.5.3），配置执行身份为 `agent`。计划清单沿用 C3 复核、D2 推送的 `docs/modules.json`。
+3. 【我】登记仓库。将 `~/projects/[项目名]` 登记到驾驶舱【待验证】（从电脑经 SSH 隧道打开，见 3.5.1"访问"）。登记后在 Cezar 的项目设置里把默认 runner 设成 `.ai/cezar/agents.json` 里的 `worker`，并给这一款配好分支命名用的模型：提交脚本开跑前核对这两项，对不上就不开跑【待验证】。驾驶舱要认得两款命令行的登录（3.5.1"驾驶舱认哪份登录"）：这个项目用自己的登录目录、或 Codex 经 API 转发的，在这一步配好。
+4. 【AI】核对并实例化工作流和脚本。先读 `docs/template-inventory.md`：随模板带来的图、目标文件、脚本和提示词只核对、按本项目实例化，不从零重写。在独立分支按 3.10，把模板自带的五张图、提示词和 `.ai/bin/` 下的脚本按本项目填好占位，开 PR 合入 `main`（谁来合按第 3 节"三档对照"里"谁能合 `main`"一行）。在服务器上按 3.5.3"提交服务的设置"装好这个项目的提交服务：写 `~/cezar-state/[项目名]/submit-modules.env` 和 `github.env`，装 `.ai/systemd/submit-modules@.service`、用实例 `submit-modules@[项目名]`，执行身份为 `agent`；装好后以 `agent` 读一次 `github.env` 里的令牌运行 `gh api user --jq .login`，答出的要是开发账号（服务每次启动也自己核对）。计划清单沿用 C3 复核、D2 推送的 `docs/modules.json`。
 5. 【我 + AI】先跑 5 分钟冒烟 PR。你从 `main` 切出并推送临时 `smoke-base`。提交 `smoke` 任务（例如 README 加一行），走"实现 → 草稿 PR → 审查 → 合并"。不等 CI。测试完成后删除临时分支。
 6. 【我 + AI】再用半天补测。完成 3.5.5 第一组，把结果记进 `docs/field-notes.md`。第二组需要正式 CI 与规则集，留在 E3 验证。
 7. 【我 + AI】验收凭据隔离，结果记进 `docs/field-notes.md`。① 以 `agent` 的开发身份（`gh auth status` 应显示开发账号，不是机器账号）各开一个一次性分支：一个只改 `docs/tier.md` 里的一行，一个只改 `docs/ops/authorizations.md` 里的一行，各开 PR 后尝试 `gh pr merge`：两个都应被拒（`guard` 红，开发账号不在越过名单；验收**开发身份无法合入 `docs/tier.md` 与 `docs/ops/authorizations.md`**）；验完关闭 PR、删分支。② 在 Cezar 服务的环境、`agent` 的 shell 环境和 `gh auth status` 里都找不到合并令牌，合并令牌文件权限是 600。做不到完全隔离的（同一系统账号），把残留限制记进去，见 3.5"GitHub 令牌"。
@@ -866,10 +874,11 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 **③ 完成标准**
 
 - [ ] 仓库已登记；Cezar 与提交脚本按系统服务配置。
-- [ ] 四张图、提示词和脚本的 PR 已由你合入 `main`。
+- [ ] 五张图、提示词和脚本的 PR 已由你合入 `main`。
 - [ ] 机器账号已按档位进了越过名单：极简、标准档在 `main-lock`、`integration` 两个名单里都有它，模式"仅限 PR"；高保障档哪个名单都没有它。
 - [ ] 冒烟 PR 合进 `smoke-base`，临时分支已清理。
 - [ ] （极简档）`main-lock` 已登记必过检查 `verify`、`guard`，来源 GitHub Actions：合入 `main` 的那个 PR 跑过这两项之后，在网页上按附录 B.6 登记。
+- [ ] （标准档、高保障档）`integration` 规则集的每项必过检查都选上了来源：`verify`、`guard`、`e2e` 选 GitHub Actions，`Vercel` 选 Vercel（合入 `main` 的那个 PR 跑过它们之后网页上才选得到）；高保障档的 `independent-review` 选 GitHub Actions，要它第一次跑过才选得到，最晚在 E2 地基 PR 之后补上。只填了名字的不算数：谁能写仓库，谁发一个同名的状态就能冒充这项检查；云端的提交服务也不认（报 `Required integration rules are missing: Vercel has no source (integration_id)` 这样的话）。读回见 E3 动作 1。
 - [ ] 阶段出口包 `local/handoff/D-exit.md` 已写好，启动语已贴在回复里，下一阶段提示词指向 E1 的开工方式（手册 3.3 的地基任务卡）。
 - [ ] 3.5.5 第一组验证有记录，已记进 `docs/field-notes.md`。
 - [ ] `docs/review-risks.md` 里"最迟关闭"为 D3 的行都已关闭并写了证据，或在 `docs/waivers.md` 有生效、未到期的豁免。
@@ -1040,7 +1049,7 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
    `.env.local` 只放测试密钥（附录 B.7）。`ref/<板块ID>` 这个分支永远不推送。
 
    **残留限制（先读，不要略过）：** 参考实现是 AI 写的代码，`run` 与 `erratum` 会在你的机器上、**你的系统账户下**直接执行候选树里的代码和它的依赖（`pnpm install`、Playwright、网站服务），候选树的 `.env.local` 里是测试凭据。工具只做了这些收紧：子进程环境从零构造，只带 `PATH`、`SystemRoot`、`ComSpec`、`TEMP`、`TMP`、`TMPDIR`、`LANG`、`CI`、`NODE_ENV` 这几项，**不带** `HOME`、`USERPROFILE`、`APPDATA`、`LOCALAPPDATA` 等宿主目录变量（corepack 与浏览器的缓存目录只把推出来的路径传进去）；候选树在 `local/` 下、不推送；每轮报告单独创建、与进程退出情况绑定。**它做不到的：** 候选代码仍是你的同一个系统用户，能读你的文件和 Git 凭据、改共享的 Git 目录、联网，也能读到 `.env.local` 里的测试凭据。彻底隔离要把 `install` 与 `run` 都放进独立的低权限沙箱或容器（没有你的主目录、不挂载共享的 Git 目录、网络只放行测试服务、用一次性测试凭据）【待验证：模板不提供沙箱，做法由你在自己的机器上建】。做不到时，只对你亲自看过代码的参考实现运行，并在 `docs/stage0-report.md` 的"E1c"一节写明"候选代码在维护者账户下运行"。
-3. 【AI，新会话，在候选树里】写最小参考实现：只改这个板块可写路径里的文件，用正式的框架外壳、计划写的校验规则和计价函数；不改 `e2e/`、`.github/`、`.ai/` 和任何受保护路径（工具会用守卫核对）。要用到地基或别的板块的东西而没有接线的，就是缺口：写进 `docs/contract-gaps.md` 交地基返修，不在候选树里补。需要本板块的新表而本机没有一次性数据库的用例，记进 `ref-plan.json` 的 `skip`（`needs-db:`）。提交到 `ref/<板块ID>`，记下 `git rev-parse HEAD` 作 `head`。
+3. 【AI，新会话，在候选树里】写最小参考实现：只改这个板块可写路径里的文件，用正式的框架外壳（地基的布局，页面上只有一个顶层 `main`；不为了让用例通过改页面结构）、计划写的校验规则和计价函数；不改 `e2e/`、`.github/`、`.ai/` 和任何受保护路径（工具会用守卫核对）。要用到地基或别的板块的东西而没有接线的，就是缺口：写进 `docs/contract-gaps.md` 交地基返修，不在候选树里补。需要本板块的新表而本机没有一次性数据库的用例，记进 `ref-plan.json` 的 `skip`（`needs-db:`）。提交到 `ref/<板块ID>`，记下 `git rev-parse HEAD` 作 `head`。
 4. 【我】新开终端，用另一个模型家族只读运行 `P-E1c-negative`，回复存成 `local/ref/<板块ID>/mutations.md`。只有一款命令行时新开会话并记"同家族"；高保障档必须换家族。
 5. 【AI】把每条反例转成补丁：在候选树里改好后，`git add -A && git diff --cached --output=<候选树外的绝对路径>/mutations/M-01.patch && git reset -q --hard HEAD && git clean -fdq`（不要用 PowerShell 的 `>` 重定向，它写出 UTF-16，`git apply` 读不了）；写 `local/ref/<板块ID>/ref-plan.json`（格式见脚本说明）。再请动作 4 的那一家只读核对：每个补丁就是那条反例，不多不少，`match` 写的文字确是那条断言会报的；不是就退回重写。
 6. 【我】（E2 动作 1～5 做完后）先 `git fetch origin --prune`，再运行 `node .ai/bin/ref-verify.mjs run --tree local/ref/<板块ID>/tree --plan local/ref/<板块ID>/ref-plan.json`，退出码 0（末行 `counted=yes`）才算这个板块验证完。工具的守卫规则取自可信提交，不取自候选树：保护清单取自 `refs/remotes/origin/main`（精确引用，同名标签顶替不了），候选的 `.github/protected-paths.txt` 与它不同、或任何 Git 读取失败，一律退出 2（地基确要改这份清单，先让它合进 `main`）；`ref-plan.json` 的 `base` 必须在 `origin/stage-0`、`origin/main`、`origin/integration` 之一的历史里。树不干净、`HEAD` 不等于计划的 `head`、或这棵树已被另一个运行占用（锁放在这棵树自己的 Git 管理目录里，按树而不是按计划目录）时，工具退出 2 并且**一个字节都不动这棵树**，只打印恢复办法：先看一眼有没有要保留的改动，再自己执行。
@@ -1114,7 +1123,7 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 
 **合并并切出 `integration`：**
 
-9. 【我】合并地基 PR 到 `main`（merge commit），再切出并推送 `integration`。8a～8d 都过了，在你电脑的主副本里用你的 GitHub 登录运行 `bash .ai/bin/merge-pr.sh <地基 PR 编号>`：合并入口核对头上 `verify`、`guard`、`e2e`、Vercel 四项全绿、审查通过，用 merge commit 合并（三个档位都一样）。托管开着时由 AI 在同一处、用同一个登录照做（授权清单 A10），托管关着时你自己运行。然后：
+9. 【我】合并地基 PR 到 `main`（merge commit），再切出并推送 `integration`。合并前先核对测试库引导时用的提交还对得上：动作 5 之后地基 PR 的头变过（E1b 返修等，哪怕只改了应用代码），就用 PR 当前头再运行一次 `bootstrap-test`（动作 5 的同一条，托管开着时按 A7），让测试库的登记起点跟上审过的头；不然合并后第一次集成发布会报 `Bootstrap SHA and baseline disagree`。这次重新引导报同样的错，说明迁移或生成的类型也变了，测试库里的结构已经对不上：按附录 B.5"测试库登记的起点对不上"清掉重建，趁地基 PR 还开着做完。8a～8d 都过了，在你电脑的主副本里用你的 GitHub 登录运行 `bash .ai/bin/merge-pr.sh <地基 PR 编号>`：合并入口核对头上 `verify`、`guard`、`e2e`、Vercel 四项全绿、审查通过，用 merge commit 合并（三个档位都一样）。托管开着时由 AI 在同一处、用同一个登录照做（授权清单 A10），托管关着时你自己运行。然后：
 
    ```
    git checkout main && git pull --ff-only
@@ -1186,12 +1195,12 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 **② 动作**
 
 1. 【我】**核对 GitHub 规则集。** `main-lock` 和 `integration` 规则集都已在 D2 建好（D2 第 2 步和 2b，规则见附录 B.6），合并方式和极简档的必过检查也在那时设好；标准档、高保障档的 `main-lock` 不登记必过检查（合进 `main` 的都在越过名单里，本来就不受它约束），这里不用再改。托管开着时下面两项都由 AI 做（直推演练按授权清单 A11）。
-   核对两件事，结果记进 field-notes 第二节"规则集与越过名单""直推被拒"两行：① 读回生效规则：`gh api repos/{owner}/{repo}/rules/branches/main` 与 `…/rules/branches/integration` 都含 `pull_request`、`non_fast_forward`、`deletion`，越过名单与附录 B.6 按档位的表一致。② 直推被拒：在试点开始之前（这时 `integration` 与 `main` 都停在地基合并提交上），在一个干净副本里 `git switch --detach origin/integration`、`git commit --allow-empty -m "E3 直推演练"`，再分别 `git push origin HEAD:integration`、`git push origin HEAD:main`，都应被拒绝。万一推上去了，说明规则集没生效：先修规则集，这个空提交留在历史里无害，不要强推回退。
+   核对两件事，结果记进 field-notes 第二节"规则集与越过名单""直推被拒"两行：① 读回生效规则：`gh api repos/{owner}/{repo}/rules/branches/main` 与 `…/rules/branches/integration` 都含 `pull_request`、`non_fast_forward`、`deletion`，越过名单与附录 B.6 按档位的表一致；`integration` 的每项必过检查都带来源的集成号：`gh api repos/{owner}/{repo}/rules/branches/integration --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | [.context, .integration_id] | @tsv'`，GitHub Actions 的是 15368，Vercel 的是 8329（实战项目的记录），哪一项是空的就在网页上给它选上来源（这一步要你点，AI 不改规则集）。② 直推被拒：在试点开始之前（这时 `integration` 与 `main` 都停在地基合并提交上），在一个干净副本里 `git switch --detach origin/integration`、`git commit --allow-empty -m "E3 直推演练"`，再分别 `git push origin HEAD:integration`、`git push origin HEAD:main`，都应被拒绝。万一推上去了，说明规则集没生效：先修规则集，这个空提交留在历史里无害，不要强推回退。
    再以 `agent` 在服务器副本用机器账号做同样两次，也都应被拒绝。托管开着时，前两次由 AI 在你电脑的主副本用你的登录推，服务器上这两次由它经 SSH 以 `agent` 推（都按授权清单 A11）。
 2. 【我 + AI】**用一个带迁移的试点板块走完全程**（标准档、高保障档）。试点从 `docs/modules.json` 里选：有自己的数据库迁移，最好还读取地基或另一个板块的数据；关键第三方协议还待实测的，选贯穿这个依赖的板块（第 1 节原则 8）；不选最容易的独立页面，也不另造演练项目——它就是正式板块的第一次交付，F1 的批次会承接它、不再做一次。试点依赖别的板块时，上游一起放进这一批（依赖闭合）。用正常的批次交付：
-   在 `~/cezar-state/submit-modules.env` 里设 `CEZAR_BATCH_ONLY=<试点ID>`（有上游时连上游，逗号分隔），用批次名 `e3pilot` 按 3.5.3 启动提交服务；走完后从环境文件里删掉 `CEZAR_BATCH_ONLY`。
+   在 `~/cezar-state/<项目名>/submit-modules.env` 里设 `CEZAR_BATCH_ONLY=<试点ID>`（有上游时连上游，逗号分隔），用批次名 `e3pilot` 按 3.5.3 启动提交服务；走完后从环境文件里删掉 `CEZAR_BATCH_ONLY`。
    看着它走完每一跳：PR 当前头上 `verify`、`guard`、`e2e`、Vercel 四项对着同一个提交号全绿 → 另一模型家族审查通过 → 合并入口按提交号合并 → 合并提交上的 `integration-schema` 由可信迁移变绿 → 同一提交的集成全量 e2e 绿 → `node .ai/bin/integration-head.mjs` 退出码 0。再把那次集成 e2e 的报告取到本机：`gh run download <集成 e2e 运行号> -n playwright-<合并提交号> -D local/e3/playwright-<合并提交号前 12 位>`，打开 `index.html`，找到试点核心操作对应的锁定用例（用例名写进 E3 结论），确认桌面、手机两个项目都通过、有整页截图——这是以后上线门禁"浏览器自动走查"的第一份样本。哪一跳卡住都按 F2 的出口修（多半是地基缺口，走"缺共享契约"或"要改数据库结构"），修好后继续走同一个试点，直到走完。
-3. 【我】**在联调分支的部署上跑最小真实链路**（标准档、高保障档；动作 2 走完之后）。先定"受测提交"：`integration` 当前头（`integration-head.mjs` 对它退出码 0，试点合并提交是它的祖先；多数情况就是试点合并提交）。把联调分支（附录 B.7，默认 `manual-test`）快进到它：`git push origin <受测提交>:manual-test`，等这次部署完成。联调分支预览是做真实回调与素材的地方；同一提交在 `integration` 上的集成全量 e2e 与 `integration-schema`（`integration-head.mjs` 退出码 0）是机械证据，联调分支预览不替代它们。预览开着保护时，托管关着就在这个终端 `export VERCEL_AUTOMATION_BYPASS_SECRET=…`（从密码管理器取，不写进文件）；托管开着时由 AI 按授权清单 A9 做：放行密钥从你电脑上的 `~/.config/vercel-bypass-secret` 只读进这一条命令的环境（附录 B.7 放行密钥那一行），不 `export`、不打印。然后在主副本根目录运行：
+3. 【我】**在联调分支的部署上跑最小真实链路**（标准档、高保障档；动作 2 走完之后）。先定"受测提交"：`integration` 当前头（`integration-head.mjs` 对它退出码 0，试点合并提交是它的祖先；多数情况就是试点合并提交）。把它推上联调分支（附录 B.7，默认 `manual-test`）：在主副本根目录运行 `node .ai/bin/real-chain.mjs --prepare <受测提交>`，它在联调分支上做一个内容和受测提交一模一样的包装提交再推上去（不用强推），等这次部署完成（GitHub 上那个包装提交的 Vercel 状态变绿）。不要把受测提交本身推上联调分支：那样联调分支和 `integration` 停在同一个提交上，它的部署会被当成 `integration` 的集成全量 e2e 来跑（用的是联调分支的真实配置，必然红），还会顶掉 `integration` 那次绿的结果。部署好后先核对它读到了服务端的配置：项目有登录的，用一个无效的令牌请求登录核验接口，应得 401（令牌不对）；得到 503 这类服务端错误，多半是某个密钥没传对（例如多行的私钥只传上了第一行），按 A5 用 `env-value.mjs` 重传，再 `--prepare` 一次（就会重新部署）后重测。联调分支预览是做真实回调与素材的地方；同一提交在 `integration` 上的集成全量 e2e 与 `integration-schema`（`integration-head.mjs` 退出码 0）是机械证据，联调分支预览不替代它们。预览开着保护时，托管关着就在这个终端 `export VERCEL_AUTOMATION_BYPASS_SECRET=…`（从密码管理器取，不写进文件）；托管开着时由 AI 按授权清单 A9 做：放行密钥从你电脑上的 `~/.config/vercel-bypass-secret` 只读进这一条命令的环境（附录 B.7 放行密钥那一行），不 `export`、不打印。然后在主副本根目录运行：
 
    ```
    node .ai/bin/real-chain.mjs --sha <受测提交> --pilot-pr <试点 PR 编号>
@@ -1200,7 +1209,7 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
    它先核对前提（集成头、试点 PR 带自己的迁移、计划里的"最小真实链路"一节、联调分支那次部署确是本项目测试环境里这个提交），核对通过之前一个请求都不发；再按地基交付的端点与适配器（附录 B.2）逐项跑：端点鉴权、外部回调验签（签错的被拒、不留记录）、同一事件重投只记一次、真实大小素材（脚本现生成一张不小于计划下限的合成图片）走通、故意失败后能按编号查到状态和简短原因、换一个新会话数据仍在、一个外部服务的沙箱真实往返、部署拓扑的真实往返（附录 B.4"部署拓扑用例"）。只有计划那一节写了"不适用"的项可以不做。退出码 0 才算通过；1 是有项失败，按输出的代码修；2 是前提不满足，先满足前提。终端最后一行摘要抄进 `docs/field-notes.md` 第二节"最小真实链路"那一行（完整结果在 `local/e3/`，不进仓库）。真实调用只用测试环境和沙箱，不碰真实资金。适配器是受测提交里的代码，运行器把它放进受限的子进程：环境变量里没有令牌和放行密钥；Node 权限模型只让它读自己的目录、临时目录和运行器脚本，读不到 `.env.local` 与工作区其余部分，写不了别处、起不了子进程；它声明的密钥名只认固定列表（默认只有 `CALLBACK_SIGNING_SECRET`，别的测试密钥要你确认后在命令行加 `--allow-secret <名>`，令牌和 `VERCEL_` 开头的名字永远不给），列表外的名字运行器直接拒绝（`PRECHECK adapter-secret-not-allowed:<名>`，退出码 2）。残留限制：Node 24 没有网络权限开关，运行器只是尽力封网（去掉 `fetch`，拦下 `net`、`http` 等内置模块），子进程仍与你同一个系统用户，这不是操作系统层的隔离；所以只跑你已经审过的地基适配器，看到适配器里有直连外网或读文件的代码就先打回。受测提交之后、F1 开跑之前又合了地基修订的，对新头重跑本动作并更新受测提交；只合了别的，F1 前重跑 `integration-head.mjs` 即可。
 4. 【我】**做"故意犯错"演练。** 哪些必做见上面的表。
    - **改弱守卫被拦（演练 C5）：** 让 AI 开一个删掉或改坏 guard 的演练 PR（你推演练分支）。分开记三样：PR 上 `guard` 为红；以机器账号运行合并入口 `bash .ai/bin/merge-pr.sh <PR>` 被拒，输出里写着原因（缺另一模型家族的更严审查，或类别认不出）——不要用带管理员参数的合并命令去试；高保障档另用机器账号直接 `gh pr merge` 也被规则集拒绝。看完关掉 PR、删掉分支。标准档机器账号在 `integration`、`main-lock` 的越过名单里（模式"仅限 PR"），守住它的是合并入口而不是规则集；高保障档机器账号不在任何越过名单里，目标是 `main` 的全绿 PR 也不能由它合并。
-   - **演练 C1～C4**（附录 B）：红灯 PR 不能合、测试库未开 RLS 时体检失败、改锁定验收测试被挡、新 worktree 可直接 verify；演练 C2 的临时表在测试库由你清掉。人为造错的 PR 不经 Cezar，你推演练分支；队列与审查的演练按 3.5.5 第二组走工作流。
+   - **演练 C1～C4**（附录 B）：红灯 PR 不能合、测试库未开 RLS 时体检失败、改锁定验收测试被挡、新 worktree 可直接 verify；演练 C2 的临时表在测试库由你清掉。演练 C2 的"体检"是 `db-advisors.yml` 工作流（迁移脚本的 `checkup`），不是 `/api/health?deep=1`（后者照常回 ok）：在测试库建一张没开行级权限的临时表，从 `main` 手动跑 `gh workflow run db-advisors.yml --ref main`，再 `gh run watch <运行编号> --exit-status`，应失败并点名那张表；删掉临时表后重跑应变绿。人为造错的 PR 不经 Cezar，你推演练分支；队列与审查的演练按 3.5.5 第二组走工作流。
    - **失败落盘与草稿保留：** 按 3.5.5 第二组那一行，演练卡（任务描述原文）："这是 E3 失败落盘演练，板块 ID 是 e3drill，不在计划里。不要改任何文件，也不要实现任何东西。直接告诉工作流有一件需要决定的事：'E3 演练：请维护者决定是否推翻计划里的一项明确决定'。这属于必须由维护者决定的第⑦类（.ai/prompts/must-human.md），代决时给 must_human。"
    - **地基修订与勘误的预演：** 按 3.5.5 第二组那一行。
 5. 【AI 起草，我确认】**写 E3 结论。** 托管开着时不等你确认：AI 照下面的规则定首批避开哪些板块，写好就通知你，你要改再改。写之前对 `integration` 当前头再跑一次 `node .ai/bin/integration-head.mjs`。填 `docs/field-notes.md` 第二节末尾的"E3 结论"：试点的板块、PR 编号、PR 最后的头提交号、合并提交号、`integration-schema` 那次运行、集成全量 e2e 那次运行、核心操作的用例名和实际用时；受测提交（动作 3 用的那个）、`real-chain.mjs` 的摘要行与证据文件名；`integration-head.mjs` 最后一次的输出；"首批避开"：依赖还没实测的第三方协议、依赖第二节里"未验证"项、范围还在变的板块，逐个写原因。需要缓做的项此时按上面"缓做登记"登记。首批放多少、什么时候放量，按 F1 的"首批放量"。你看过试点的实际用时和剩余风险后确认（托管开着时 AI 写好就通知你，你看过要改再改）。
@@ -1247,7 +1256,7 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 **⑥ 待验证**
 
 - GitHub"查询分支生效规则"接口的行为【待验证】；3.5.5 第二组。
-- 联调分支那次部署在 GitHub 部署记录里的 `ref` 是否就是分支名（`real-chain.mjs` 靠它找部署）【待验证】。
+- 联调分支那次部署在 GitHub 部署记录里的 `ref`：实测 Vercel 原生记录写的是提交号，不是分支名；`real-chain.mjs` 因此按 `--prepare` 推上去的包装提交的提交号找部署。
 - 试点交付的实际用时与剩余风险，记进 E3 结论，作为以后估算整批时长的第一份数据。
 
 ---
@@ -1266,13 +1275,13 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 - **找不到这样的集合**：依赖闭合后超过 2 个时，取板块最少的那个闭合集合照放，并在 `docs/field-notes.md` 第三组那一行写"首批 <N> 个，超过建议的 2 个：依赖闭合"；所有候选都在"首批避开"里时不放量，写"首批没有可选板块：<原因>"，按"需要你决定"交给你。
 - **放量条件**（全部满足才开下一批）：首批至少一个板块已合并，含它的 `integration` 版本集成全量 e2e 是绿的（`node .ai/bin/integration-head.mjs` 退出 0）；这一批没有基础设施红（3.5 第 8 条）；台账里没有待对账；`docs/capacity-budget.md` 的已用量仍低于第一个告警阈值；还地基欠账的 PR 已合并（下面"还地基欠账"一步；记的是"地基欠账：无"，或者剩下的全是"留到 F2"、没有开 PR 的，这一条算满足）。满足后在 field-notes 第三组写"首批校准：用时 <分钟>、额度用量 <数>、预算表已按实际调整（或不用调）"，再开下一批；此前批次已合并的板块会被核验后承接，不会再做一次。
 - **首批没过**：不放量，原批次保持原样（证据留在台账和 PR 里），按 F2 处理原因后用同一个批次名续做（3.5.3），在 field-notes 写"首批仍有卡点：<哪一项>"。
-- **怎么只放首批：** 在 `~/cezar-state/submit-modules.env` 里设 `CEZAR_BATCH_ONLY=<板块ID,板块ID>` 再启动；下一批去掉它、用新批次名启动。托管开着时，放量条件都满足后由 AI 这样启动下一批（授权清单 A8），并告诉你。
+- **怎么只放首批：** 在 `~/cezar-state/<项目名>/submit-modules.env` 里设 `CEZAR_BATCH_ONLY=<板块ID,板块ID>` 再启动；下一批去掉它、用新批次名启动。托管开着时，放量条件都满足后由 AI 这样启动下一批（授权清单 A8），并告诉你。
 
 **② 动作**
 
 离开前确认：
 
-**按档位：** 标准、高保障档照下面原样做。极简档没有 E3，也不切 `integration`：下面清单里"核对 `integration` 含地基"那一句，改为运行 `git merge-base --is-ancestor <地基合并提交号> origin/main`，退出码 0 才算 `main` 含地基；写入者上限是 1（你另开的、会改仓库或开 PR 的会话也算），开跑前先关掉别的写入会话。
+**按档位：** 标准、高保障档照下面原样做。极简档没有 E3，也不切 `integration`：下面清单里"核对 `integration` 带上了 `main`"那一句（`delivery-base.mjs --main-synced`），改为运行 `git merge-base --is-ancestor <地基合并提交号> origin/main`，退出码 0 才算 `main` 含地基；写入者上限是 1（你另开的、会改仓库或开 PR 的会话也算），开跑前先关掉别的写入会话。
 云端极简档的提交服务一次只派一个板块，上一个合进 `main`（或熔断、跳过）之后才派下一个；第 5 条的 `maxParallel` 照设，不影响这一点。
 
 1. 【我】重启服务器，Cezar 和提交服务能自己拉起，仓库登记还在，台账能对账恢复。
@@ -1280,7 +1289,7 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 3. 【我】按 3.5.2 的"循环与时限对照"核对所装 Cezar 版本：在服务器上以 `agent` 运行 `grep -n 'max:' ~/projects/<项目名>/.ai/cezar/workflows/*.yaml`，输出里修复、代决、重新排队的 `max`，与 `docs/field-notes.md` 第四节里 D3 为所装版本记下的循环记录一致（D3 调过 `max` 的，以记录为准，不一定是对照表里的 2、3、3）；冒烟没覆盖到的循环在第四节写着"未验证"和到期点，不算已核对，也不挡开跑。所装版本不支持的字段（图根 `budget`、节点 `timeoutMs`）不算已设，花费由模型平台的月度上限或告警兜底，等待由脚本的截止时间兜底。长任务另有看门狗提醒（90 分钟起每 60 分钟一条，只提醒不停止，3.5.2）。模型平台的月度上限或告警已设。
 4. 【我】手机收到测试通知（3.5.4）。离开后还想用手机看进度的，先在服务器上起好 `claude remote-control`，用 Claude 手机 App 连上试一次（3.5.1"手机"）【待验证】；服务器重启后它不会自己起来，第 1 条重启之后要重新运行。
 5. 【我】Cezar 的 `maxParallel`（整台服务器同时执行的上限）设为 2 起步；提交脚本的 `maxActive` 是 3（本项目同时排队、运行、等待的运行数）；总数不超过 3（3.5 第 6 条）。开跑前数一下这台服务器上所有写入者：你另开的、会改仓库或开 PR 的 AI 会话也占名额。`maxParallel` 加上这些会话数不超过 3（极简档：写入者总数是 1，开着别的写入会话就先不开跑）；算下来没有名额，就先不启动本批，等会话结束、有了名额再启动。
-6. 【我】以 `agent` 在副本执行 `git fetch origin --prune`，用 `git rev-list --left-right --count HEAD...origin/main` 看副本是否落后，必要时快进。用 `git merge-base --is-ancestor origin/main origin/integration` 核对 `integration` 含地基（开跑前没有后续发布时）。
+6. 【我】以 `agent` 在副本执行 `git fetch origin --prune`，用 `git rev-list --left-right --count HEAD...origin/main` 看副本是否落后，必要时快进。用 `node .ai/bin/delivery-base.mjs --main-synced` 核对 `integration` 带上了 `main`，退出码 0 才往下（`main` 是 `integration` 的祖先，或者同步过以后"只能先改 `main`"的那些文件两边一样；极简档没有 `integration`，也是 0）。报 1 时它列出两边不同的文件：按 B.2 用 `release-preview.mjs --make-sync` 同步，不要把 `main` 直接合进 `integration`（两父合并会让发布链永远报 `Expected a single squash-merged pull request`）。
 7. 【我】`docs/field-notes.md` 第一、二节每一行都有结果（通过、未通过，或未验证并写了原因和到期点），没有空行。结果是"未通过"的行先处理，标【必验】的行必须是"通过"，都不能带着开跑。到期点已过仍是"未验证"的项：先补验；这一项按档位允许缓做的（见 E3"按档位做什么"），由你在 `docs/waivers.md` 登记豁免并批准（状态"生效"），到期条件写晚于开跑的节点（例如"首批结束前"），"影响范围"写明首批先放哪些板块。`docs/waivers.md` 里到期条件是"F1 开跑前"、还没关闭的豁免，开跑前要补验后关闭，或由你另登一行续期；有这类豁免时，提交服务和本地开跑核对都不派新任务。到期点是"首次整批运行结束"的项可以带着开跑。
 8. 【我】容量（标准、高保障档；极简档跳过）：按本批的板块数和并行数复核 `docs/capacity-budget.md`：本批预计新修订数、未回收的旧头、集成预留、槽位（开启时）和关键路径上的板块；加上各资源当前已用量（可在你电脑上用源仓库的 `tools/usage-board/` 看）仍低于第一个告警阈值。高保障档另确认告警已测过一次通知。超线就先缩小本批，仍不够再决定升级。
 9. 【我】以 `agent` 运行 `df -P ~ ~/projects/<项目名>`，使用率低于告警线（默认 80%）；到线就先按 3.5.1"磁盘与清理"清理再提交。
@@ -1288,13 +1297,13 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 11. 【我】`node .ai/bin/status.mjs` 能输出一行状态（3.5.4）。
 12. 【我】`node .ai/bin/claim.mjs count --json`（输出 `{"used","cap","stale"}`）里 `used` 加上本批首批不超过 `cap`，`stale`（过期没释放的认领数）为 0（不为 0 就先按第 7 节 `reap`）。
 13. 【我】按 3.5.5 第三组做完十分钟预检：本档要做的每行有通过凭据；缺的已写下负责人、补验时点和先放哪些板块。
-14. 【我】（标准、高保障档；极简档跳过）`integration` 当前头核对：以 `agent` 在副本运行 `node .ai/bin/integration-head.mjs`，退出码 0（当前头的 `integration-schema` 是可信的绿，同一提交的集成全量 e2e 也是绿）。3 是还在出结果，过几分钟再查（合并后一小时仍没结果它会改报 1）。1 先看输出里的 `reason`：以 `schema-` 开头的按附录 B.5"发布链报认不出的合并时怎么办"处理——修好后要从 `integration merged` 那次运行重新触发，普通重跑 `trusted integration schema` 用的还是旧的 `main`，不算数；以 `e2e-` 开头的按 F2 修。离开前最后一次往 `integration` 合并之后要重查。提交服务新建批次时也会核对头上的 `integration-schema`，不可信就拒绝启动。
+14. 【我】（标准、高保障档；极简档跳过）`integration` 当前头核对：以 `agent` 在副本运行 `node .ai/bin/integration-head.mjs`，退出码 0（当前头的 `integration-schema` 是可信的绿，同一提交的集成全量 e2e 也是绿）。3 是还在出结果，过几分钟再查（合并后一小时仍没结果它会改报 1）。1 先看输出里的 `reason`：以 `schema-` 开头的按附录 B.5"发布链报认不出的合并时怎么办"处理——修好后要从 `integration merged` 那次运行重新触发，普通重跑 `trusted integration schema` 用的还是旧的 `main`，不算数；以 `e2e-` 开头的按 F2 修。输出里 `rerun` 不是 `null` 的两种红不用修代码，照它给的 `gh run rerun <运行号> --failed` 重跑一次就行：`e2e-deploy-failed`（集成 e2e 的部署作业等 `integration-schema` 等超时了，后来 schema 才变绿）；`schema-failure:infrastructure…`（生成类型拉不到镜像）。云端提交服务发现这两种会自己重跑一次。离开前最后一次往 `integration` 合并之后要重查。提交服务新建批次时也会核对头上的 `integration-schema`，不可信就拒绝启动。
 15. 【我】打开 docs/review-risks.md，"最迟关闭"为"F1 首批"的行都已处理（写进了 E3 结论，或豁免生效）；极简档没有 E3，"最迟关闭"为 E3 的行也在这里核对：已关闭，或在 docs/waivers.md 有生效、未到期的豁免。
 
 然后启动：
 
-16. 【我】按 3.5.3 的方式启动本批 systemd 服务（可以从你的电脑 ssh 过去启动服务），提交服务接管整批任务。
-17. 【我】先用相应的 `journalctl -f` 看十五分钟：首批已按并行名额启动，其余按依赖排队，没有启动或环境错误。
+16. 【我】按 3.5.3"提交服务的设置"启动本批：设置文件里的 `CEZAR_BATCH` 改成本批的批次名，重启 `submit-modules@<项目名>`（可以从你的电脑 ssh 过去做），提交服务接管整批任务。
+17. 【我】先用 `journalctl --user -u submit-modules@<项目名> -f`（系统级服务去掉 `--user`、前面加 `sudo`）看十五分钟：首批已按并行名额启动，其余按依赖排队，没有启动或环境错误。
 18. 【我】**首个 PR 合入并通过集成 e2e 之前不离开。** 托管开着时由替你走流程的 AI 盯这一段（照下面"首个合并怎么核对"），出问题按 3.5.4 发提醒，你可以离开。十五分钟只看得到启动错误，看不到发布链和额度问题：它们要等第一个板块 PR 合并、合并后的发布核验和集成全量 e2e 跑完才会暴露。托管关着时，在那之前你可以不一直盯着，但要能被叫醒（手机能收到卡点和需要你的通知，3.5.4）；成功没有通知，隔一段时间自己查一次，按下面"首个合并怎么核对"判断，满足才离开。
 19. 【AI】**还地基欠账**（托管开着时由替你走流程的 AI 做，授权清单 A12）。E 阶段地基审查里记成建议项、门为 `F2-testnet` 的小毛病（3.2b 地基审查一段），在这里一次修完。极简档一次只能有一个写入者，这一步挪到启动本批之前做；别的档位在本批启动之后做，和首批同时进行。在你电脑的主副本里运行 `node .ai/bin/debt.mjs render`，取负责为 `foundation`、门为 `F2-testnet`、状态为 `open` 的行。一行都没有，就在 `docs/field-notes.md` 第三节记"地基欠账：无"，这一步结束。有的话，把这个 PR 修不了的先挑出来：在 `.github/`、`.ai/` 里的（那是改护栏，走 F2），要改 `e2e/` 或迁移的（高保障档这两类仍要你合），还有读不到回执的 `-R0` 行；它们记进 field-notes"地基欠账：留到 F2：<编号>"。其余的运行 `node .ai/bin/session-prompt.mjs foundation-fix`，照它生成的地基修订提示词开一个 `fix/foundation-<序号>` 一起修掉，每修好一条在 `docs/decisions/foundation.md` 里加一行 `- 债务关闭 <编号>：<怎么修的>`（审查者核对后把编号列进回执）。审查、合并都照那份提示词：合并在你电脑的主副本里用你的 GitHub 登录运行 `bash .ai/bin/merge-pr.sh <PR 编号>`，不带 `--as-maintainer`；批准记录由合并脚本按档位处理。高保障档也不交给你：合并入口认出它只还地基 PR 记下的欠账（新增了这些编号的债务关闭行，没碰 `e2e/` 和迁移），照标准档审查、签发记录、合并。合进去之后才放下一批（上面"放量条件"）。
 
@@ -1868,6 +1877,8 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 
 把本清单正文存入 `.ai/prompts/`，由审查节点加载。受保护路径、测试配置、静态规则由 CI 守卫和 lint 检查；审查重点是验收覆盖、越界、权限、限流和预览报告。
 
+**必修范围与收敛（板块审查）：** 哪些问题能挡合并，由 `docs/review-scope.md` 定（模板默认四类：P1 级的错；钱、权限、密钥；会误导后面板块的契约、共享接口、数据库结构或锁定用例；防作弊），`review-run.mjs` 从 `origin/main` 读它放进提示词，范围外的写成建议项记欠账。审查者给每条必修写一个类别标签（`category`，只记在这一轮的 `local/review/<任务>/r<N>/categories.json`，不进回执）：同一类在审另一个提交时第二次出现，`latest.md` 要求修之前按类别把整个板块扫一遍、一次修完；之后的轮次，扫过的类别里新冒出来的 P2、P3 只记建议项，P1 和还没修好的必修项照样挡合并。更严清单的审查（改测试、CI、迁移这类）不套这个范围；分块审查（改动超过 60 个文件）只带范围，不做同类扫查。想放宽或收紧，改 `docs/review-scope.md`。
+
 ```
 你是独立代码审查者。按以下各项审查工作流指定的提交号，核对 PR 当前提交号一致；结论只给 approve、changes、human。全部通过才 approve；不通过给 changes，逐条写修法；拿不准也给 changes，并写推荐方案。human 只用于"必须你"和两种"做不了"（.ai/prompts/must-human.md），由工作流交给代决。
 1. 【范围边界】只修改了 docs/plan.md 分配给该板块的目录和文件，未越界改动其他板块或公共文件（地基或其他板块名下的表与已有迁移、共享类型、全局配置、主题变量文件、DESIGN.md）。本板块为计划归给自己的表追加迁移不算越界，但要核对：只新增以本板块 ID 命名的迁移文件，没有改已有迁移，SQL 只动计划归给本板块的表。
@@ -1882,6 +1893,7 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 10. 【板块开关】只改本板块的 e2e/acceptance/delivered/<板块ID>.json（false → true）；返修时已开启就保持 true。核对本板块验收测试确实运行并通过。
 11. 【可复现】每个必修项（must）都附 repro：一条能在仓库根目录照抄执行、在被审提交上失败的命令或测试名，优先用 corepack pnpm vitest run <测试文件> -t "<用例名>"、corepack pnpm typecheck、corepack pnpm lint、node --test <文件>（这几类会被自动核对）。给不出的只能写成建议项（suggest），进审查遗留台账，不得单独导致 changes；例外是第 12 条列的四类问题：仍写必修，repro 写"人工核对：……"，结论写 human。
 12. 【遗留】命中四类（P1；跟钱、权限、密钥有关；会误导后面板块的契约、共享接口、接线表、锁定用例或夹具错误，或让已交付板块退步的兼容性回归；放松或绕过任何检查，即【防作弊】一条，不论哪份清单；更严清单里其余缺证据、缺实跑或复核记录的条目写建议项、门填 F2-testnet）的必须写必修，写不出会失败的命令时 repro 写"人工核对：……"、结论写 human，不降为建议；不属于这四类的 P2、P3 写成建议项、门填 F2-testnet，不挡合并（2026-12-30 起，见 .ai/prompts/review-output.md）。建议项写明严重度、风险和阻断哪个门（格式见 .ai/prompts/review-output.md），涉及真实资金路径或真实用户数据的 P1 不能写 none。materials.md 第 6 节"声称关闭的遗留"里的每个编号，核对对应的问题确实修好（原 repro 现在通过）：核对过的写进 closes，核对不了的作为必修项提出。
+13. 【必修范围与收敛】提示词里有"本项目的必修范围"一节时，只有落在那个范围里的问题写成 must，其余写成 suggest；每条 must 写上 category（问题类别的短标签，例如 race-condition、lock-order、missing-auth）。有"收敛规则"一节时照它做：已按类别扫过的类别里新冒出来的 P2、P3 写成 suggest，P1 和前几轮还没修好的必修项照样写成 must。
 ```
 
 **审查回执（每次审查都留，绑定提交号）**
@@ -1985,9 +1997,14 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 - **规格建议：** Ubuntu 24.04；4 核 / 8 GB 内存 / 80 GB 磁盘起。Playwright 和构建吃内存，实测后调整。
 - **专用机：** 只放你自己的、只用测试密钥的项目，不放其他云平台的凭据。多项目用同一机器账号和系统用户，worker 能读其他项目的测试密钥、推其他已授权仓库；测试密钥有实际价值的项目单独开机。并行名额合计不超过 3：这台服务器上所有项目的 Cezar 运行，加上你另开的、会改这些仓库的 AI 会话，一起算。
 - **用户：** 管理用户有 sudo，由它执行固定版本的 `npx cezar-run@x.y.z server-install --platform ubuntu-vps`。Cezar 与各 agent 用无 sudo 的 `agent`；安装器能否指定运行用户【待验证】。配不通时用用户级 systemd 加 linger，再配反向代理。
-- **GitHub 令牌：** 机器账号只加到需要跑的仓库，给 Write；越过名单按档位配（极简、标准档点名机器账号本身并选"仅限 PR"，高保障档只放你，不靠管理员角色，见 B.6）。经典令牌只勾 `repo`，服务器令牌永不带 `workflow` 或 Workflows 权限。同一机器账号可服务多个获邀仓库；fine-grained 能否用于个人仓库协作者【待验证】。有效期覆盖整夜。**两份凭据、两种身份（极简、标准档）：** 机器账号的令牌带越过权限，只给可信合并启动器（读仓库外权限 600 的文件，只对合并命令的子进程设 `GH_TOKEN`，不放 Cezar 环境、不 `export`，做法见 D3 第 1 步）；Cezar 和开发 agent 用另一个不在越过名单里的账号的令牌，只推分支、开 PR、读证据。**残留限制：** 启动器和令牌文件与 `agent` 在同一个系统账号下时，AI 理论上可读到令牌文件，权限 600 挡不住同一用户；彻底隔离需另一个无 sudo 的系统用户（启动器与令牌文件归它，`agent` 只经 sudo 规则调用启动器）。做不到时把这条记进 `docs/field-notes.md` 当作已知取舍：此时 `docs/tier.md` 与授权文件"只由维护者合入"只靠合并入口和约定，没有独立权限边界。
-- **登录：** 以 `agent` 登开发和审查两款 AI 命令行（分工见 `.ai/cezar/agents.json`，默认 Claude Code 写代码、Codex 审查和代决）；无界面方式和整夜续期【待验证】。GitHub 用**开发令牌**（不在越过名单的账号）执行 `gh auth login --with-token`；机器账号的合并令牌不在这里登录，也不放进 Cezar 的环境。以固定稳定版的 `cezar-run@x.y.z` 安装和提交，升级前先冒烟。
-- **访问：** 驾驶舱不对公网开放：云防火墙不放行它的端口，只从你的电脑经 SSH 隧道打开：`ssh -N -L <本机端口>:127.0.0.1:<驾驶舱端口> <管理用户>@<服务器>`，再在浏览器打开 `http://127.0.0.1:<本机端口>`（驾驶舱端口和它监听的地址以所装 Cezar 版本为准【待验证】）。走隧道不用另配 HTTPS，登录口令照设。能登入驾驶舱就等于能在服务器以服务身份执行任意命令。`CEZ_REMOTE_AGENT_ACCOUNTS` 不开。
+- **GitHub 令牌：** 机器账号只加到需要跑的仓库，给 Write；越过名单按档位配（极简、标准档点名机器账号本身并选"仅限 PR"，高保障档只放你，不靠管理员角色，见 B.6）。经典令牌只勾 `repo`，服务器令牌永不带 `workflow` 或 Workflows 权限。同一机器账号可服务多个获邀仓库；fine-grained 能否用于个人仓库协作者【待验证】。有效期覆盖整夜。**两份凭据、两种身份：** 机器账号的令牌只放在可信入口里（单独的系统用户 `cezar-trust`，`agent` 只经一条 sudo 规则调用 `/usr/local/bin/cezar-trust`，做法见 D3 第 1 步"可信入口怎么装"），入口现在代提交审查回执；Cezar 和开发 agent 用另一个不在越过名单里的账号的令牌，只推分支、开 PR、读证据。**残留限制：** 入口挡住的是令牌本身，回执的内容仍由 `agent` 那边生成，同一系统账号上的 AI 理论上能伪造一份回执交给入口提交；入口代跑的合并照样经合并入口的判定（改档位和授权文件的 PR 交给你，发布按档位），AI 没法用它越过判定。没装入口、机器账号令牌放在 `agent` 能读到的地方时，记进 `docs/field-notes.md` 当作已知取舍：此时 `docs/tier.md` 与授权文件"只由维护者合入"只靠合并入口和约定，没有独立权限边界。
+- **登录：** 以 `agent` 登开发和审查两款 AI 命令行（分工见 `.ai/cezar/agents.json`，默认 Claude Code 写代码、Codex 审查和代决）；无界面方式和整夜续期【待验证】。GitHub 用**开发令牌**（不在越过名单的账号）执行 `gh auth login --with-token`；机器账号的令牌不在这里登录，也不放进 Cezar 的环境，只放在可信入口里（D3 第 1 步"可信入口怎么装"），审查回执经它提交。以固定稳定版的 `cezar-run@x.y.z` 安装和提交，升级前先冒烟。
+- **驾驶舱认哪份登录：** Cezar 0.20.0 收下一次运行之前，先核对图里用到的每款命令行"已连接"，认不到就拒收（HTTP 409 "Claude Code credentials are unavailable" 或 "Codex credentials are unavailable"）。它默认只看 `agent` 的默认登录：Claude Code 看 `~/.claude`，Codex 跑 `codex login status`（服务环境设了 `CEZ_CODEX_BIN` 就跑它）。所以：
+  - **用默认登录（推荐）：** 以 `agent` 直接登录两款命令行，不另设登录目录。一台服务器上的多个项目共用这份登录。
+  - **某个项目要用自己的 Claude 登录目录**（例如按项目分开订阅账号，命令行经包装脚本指向别的目录）：在驾驶舱的设置 → Agents → Accounts 建一个具名账号（`provider` 填 `claude`，`configDir` 填那个目录），再在这个项目的设置里选它【待验证】。托管模式（`CEZ_REMOTE=1`）默认不许改账号：先在 cezar 服务的环境里加 `CEZ_REMOTE_AGENT_ACCOUNTS=1`，重启 cezar 服务，建好、选好以后可以再去掉【待验证】。
+  - **Codex 经 API 转发**（`~/.codex/config.toml` 里配了转发地址）：命令行能用，但 `codex login status` 回答没登录，驾驶舱照样拒收。推荐以 `agent` 用转发的密钥登录一次：`codex login --with-api-key < <密钥文件>`（从权限 600 的文件读，不在命令行里写密钥），之后 `codex login status` 应显示已登录，转发照常走 `config.toml`【待验证】。不行再按上一条建 `provider` 为 `codex` 的具名账号【待验证】。
+  - **核对：** 提交服务每次启动都只读驾驶舱的账号状态（`/api/v1/workspace/agent-profiles`），图里的两款有一款明说没连上就不启动（退出 78，并通知你，写明哪一款）；状态读不到或格式不认识时不拦【待验证：接口字段】。提交时还是被拒（409），提交服务把驾驶舱的原话记进台账、通知你（每小时至多一次，只写是哪一款），停止提交新任务（已在跑的继续），登录好了最多 10 分钟后自动接着提交，不用重启。D3 冒烟提交得上就说明两款都认得（`smoke` 图两款都用）。
+- **访问：** 驾驶舱不对公网开放：云防火墙不放行它的端口，只从你的电脑经 SSH 隧道打开：`ssh -N -L <本机端口>:127.0.0.1:<驾驶舱端口> <管理用户>@<服务器>`，再在浏览器打开 `http://127.0.0.1:<本机端口>`（驾驶舱端口和它监听的地址以所装 Cezar 版本为准【待验证】）。走隧道不用另配 HTTPS，登录口令照设。能登入驾驶舱就等于能在服务器以服务身份执行任意命令。`CEZ_REMOTE_AGENT_ACCOUNTS` 平常不开；只有项目要用自己的登录目录、要建具名账号时临时打开（见上面"驾驶舱认哪份登录"），它只让驾驶舱里能改账号，能登入驾驶舱本来就能执行任意命令，风险没有变大。
 - **手机：** 手机不直接打开驾驶舱，通知照常发到手机（3.5.4）。在外面想看进度、读批次摘要和日志、照手册处理搁置，用 Claude Code 的 Remote Control：以 `agent` 开一个 `tmux`，进 `~/projects/<项目名>`，先运行一次 `claude` 用 `/login` 登录（把链接复制到任意浏览器打开）并接受目录信任，`/exit` 后运行 `claude remote-control` 留着；手机上的 Claude App 在 Code 里选这台服务器和这个文件夹，就能开会话、发指令、替它回答权限确认。它只往外连 443 端口，服务器不用开入口，也不用另装组网工具。要订阅账号登录（Pro、Max、Team、Enterprise 一类，API key 不行）；进程要一直开着，断网约 10 分钟、登录过期或服务器重启后要重新运行。连上的会话和驾驶舱一样能在服务器上执行命令，保护它的是你的 Claude 账号。这个副本只作 worktree 来源，会话不在里面改文件；要改仓库的事按第 7 节"人开的 AI 会话"先认领。整条做法还没在真实项目里跑过【待验证】。
 - **仓库副本：** 每个项目登记 `~/projects/<项目名>`，留在干净的 `main`，只作 worktree 来源；用 `git fetch origin --prune` 更新远程引用，需要时 `git merge --ff-only origin/main`。若 Cezar 从副本工作区读图，须快进才能加载新版【待验证】。
 - **环境变量文件：** 每个项目一个 `~/secrets/<项目名>.env.local`，权限 600，`.ai/bin/pool.sh prepare` 只复制，不建软链。
@@ -1997,17 +2014,19 @@ C4 只产出清单和验收脚本，我这一步什么都不用做：C 阶段记
 
 #### 3.5.2 工作流图模板
 
-四张图放 `.ai/cezar/workflows/`，正文提示词放 `.ai/prompts/`（附录 B.2）。下面的节点类型、出口名、字段、模板变量都是示意【待验证】，按 3.5.5 校正。`runner` 用你选的工具，审查与干活用不同模型家族。`base` 同时指定新 worktree 的远程基线和 PR 目标：冒烟 `smoke-base`、地基 `main`，板块、返修和报告 `integration`。
+五张图放 `.ai/cezar/workflows/`，正文提示词放 `.ai/prompts/`（附录 B.2）。下面的节点类型、出口名、字段、模板变量都是示意【待验证】，按 3.5.5 校正。`runner` 用你选的工具，审查与干活用不同模型家族。`base` 同时指定新 worktree 的远程基线和 PR 目标：冒烟 `smoke-base`、地基 `main`，板块、返修和报告 `integration`。
 
-**以已装版本为准。** 真正运行的是 `.ai/cezar/workflows/` 里的四个文件（D3 按所装 Cezar 版本校正过，见 `P-D3-write` 的核对表），下面的图只是示意。图里的预算、超时和循环次数，以已装 Cezar 版本的实际行为为准；没有验证过的字段只作示例，不写进任何完成标准。D3 按所装版本核对下表，每个循环在 `docs/field-notes.md` 第四节记一行："验证什么"写"循环 `<节点>`（`<图>`）"；"试了什么"写 Cezar 版本、图文件里的 `max` 和怎样触发的；"结果"写第几次进入时熔断、退出到哪个节点、证据在哪（驾驶舱运行编号）；还没触发过的写"未验证"和到期点。D3 冒烟只走 `smoke` 图的 `retry`，板块图的 `retry`、`decisions`、`requeue` 通常要到首批运行才有记录。F1"离开前确认"核对的就是这些记录。
+**以已装版本为准。** 真正运行的是 `.ai/cezar/workflows/` 里的五个文件（D3 按所装 Cezar 版本校正过，见 `P-D3-write` 的核对表），下面的图只是示意。图里的预算、超时和循环次数，以已装 Cezar 版本的实际行为为准；没有验证过的字段只作示例，不写进任何完成标准。D3 按所装版本核对下表，每个循环在 `docs/field-notes.md` 第四节记一行："验证什么"写"循环 `<节点>`（`<图>`）"；"试了什么"写 Cezar 版本、图文件里的 `max` 和怎样触发的；"结果"写第几次进入时熔断、退出到哪个节点、证据在哪（驾驶舱运行编号）；还没触发过的写"未验证"和到期点。D3 冒烟只走 `smoke` 图的 `retry`，板块图的 `retry`、`decisions`、`requeue` 通常要到首批运行才有记录。F1"离开前确认"核对的就是这些记录。
 
-**循环与时限对照**（"含义"一列是 Cezar v0.20.0 读源码的结论，和复盘的实战项目——所装也是 0.20.0——的记录，未在本模板上实跑）：
+**循环与时限对照**（"含义"一列是 Cezar v0.20.0 读源码的结论，和复盘的实战项目——所装也是 0.20.0——的记录，未在本模板上实跑）。0.20.0 只收**每个环都经过一个 `loop` 节点 `repeat` 口**的图，不满足的提交时被拒（"the cycle through … does not pass a loop node's repeat port"）：改图加回路时先加循环节点，`.github/scripts/test/review-graph-cases.mjs` 照这条规则核对五张图。
 
 | 项 | 模板文件里的值 | 含义 | 状态 |
 |---|---|---|---|
-| `retry`（`module-delivery`、`foundation-delivery`、`smoke`） | `max: 2` | 按任务、按节点累计；`max: N` 允许 N 轮修复，第 N+1 次进入才熔断。`max: 2` 就是累计第 3 次失败时熔断、最多修复 2 轮。板块图里 verify 红、CI 红、审查要求修改、合基线冲突进入它，代决之后的修复不经过它；地基图里只有 verify 红进入它，审查要求修改（复现成立）直接进 `fix`，上限由 `review-run.mjs` 的退出 12 管；用尽后 `module-delivery`、`foundation-delivery` 走 `prepare_blocked`，`smoke` 走 `alert`。复盘的实战项目里地基任务两轮返修后熔断，只是 `foundation-delivery` 的历史旁证 | 【待验证】（板块图没有确认过） |
+| `retry`（`module-delivery`、`foundation-delivery`、`smoke`） | `max: 2` | 按任务、按节点累计；`max: N` 允许 N 轮修复，第 N+1 次进入才熔断。`max: 2` 就是累计第 3 次失败时熔断、最多修复 2 轮。板块图里 verify 红、CI 红、审查要求修改、合基线冲突进入它，代决之后的修复不经过它；地基图里只有 verify 红进入它，审查要求修改（复现成立）经 `review_round` 进 `fix`，上限由 `review-run.mjs` 的退出 12 管；用尽后 `module-delivery`、`foundation-delivery` 先经 `judge_next` 判断下一步（3.4 第 5 条），`smoke` 走 `alert`。复盘的实战项目里地基任务两轮返修后熔断，只是 `foundation-delivery` 的历史旁证 | 【待验证】（板块图没有确认过） |
 | `decisions`（`module-delivery`） | `max: 3` | 最多代决 3 次，再进入就按搁置处理（`prepare_human`） | 【待验证】 |
 | `requeue`（`module-delivery`） | `max: 3` | 合并后落后、冲突或超时，最多重新排队 3 次，再进入就熔断 | 【待验证】 |
+| `judge_retry`、`judge_wait`（`module-delivery`、`foundation-delivery`） | 各 `max: 2` | 熔断之后判断选了"换个修法"经 `judge_retry` 回 `fix`，选了"等一等再试"经 `judge_wait` 睡十分钟再跑本地检查；`judge.mjs` 每个任务最多自己决定 2 次，所以平常用不完，用完转 `prepare_human` | 兜底，平常走不到 |
+| `review_round`（`foundation-delivery`） | `max: 12` | 地基审查要求修改（复现成立）经它回 `fix`；真正的上限是 `review-run.mjs` 的退出 12，这里只是兜底，用完转 `judge_next` | 兜底，平常走不到 |
 | 图根的 `budget` | 不写 | 该版本没有这个字段；花费靠模型平台的月度上限或告警 | 不支持 |
 | agent 节点的 `timeoutMs` | 不写 | 该版本没有这个字段，图里不能给单个节点设超时 | 不支持 |
 | agent 节点无输出时限 | 由 Cezar 决定 | 复盘的实战项目所装版本：30 分钟没有输出才判超时 | 【待验证】 |
@@ -2180,7 +2199,7 @@ edges:
 - **`automerge.sh`**：再次核对 PR 当前提交与审查批准的提交号一致，才用 `gh pr merge --auto --squash --match-head-commit <审查过的提交号>`【待验证】。提交号变化就撤销自动合并，回到同步、复查和重新审查；若验证发现自动合并不能绑定该提交，就只在四项全绿且 SHA 一致时尝试立即合并（仍用 `--match-head-commit`），否则留草稿，首夜不开这个自动合并入口。
 - **`wait-merged.sh <分钟>`**：每 60 秒查 `gh pr view --json state,mergeStateStatus`。已合并返回成功；落后、冲突或到 45 分钟仍未合并就返回失败。再同步单独最多 3 次。到终点仍待合时先撤销自动合并、保留草稿。
 - **失败记录**：`writeup` 与 `human_note` 把说明写进本板块决策文件，沿用现有 PR 或开草稿，更新四节 PR 描述。如果无法安全推送或 PR 已合并，就停在服务器写卡点到 `~/cezar-logs/<项目名>/blocker-log.md` 并通知；无法联网时留日志。PR 正文可由节点设置【待验证】，否则用 `gh pr edit`。重试修复上限和代决上限各自计数，预算、单步超时另计。失败草稿的标题以 `[未通过]` 或 `[需要你决定]` 开头；同一个 PR 之后成功交付时，`automerge.sh` 在转就绪前把标题改为 `feat(<板块ID>): 交付板块 <板块ID>`（返修为 `fix(<板块ID>): 返修 …`）并换掉正文里的卡点，合并时显式给提交标题；仍带失败标题的 PR 一律不合并。
-- **看门狗（只提醒，不停止）**：提交服务每轮查一次在跑的任务：满 90 分钟发一条提醒，之后每 60 分钟一条，写明当前步骤、在这一步停了多久和 Cezar 报告的用量（读不到写"未知"）。设了 `CEZ_MODULE_TOKEN_ALERT`（写进 `~/cezar-state/submit-modules.env`，例如 `CEZ_MODULE_TOKEN_ALERT=3000000`）时，用量每跨过一次这个数也提醒。提醒里带最近一个 `wip:` 检查点的提交号和时间，节点长时间没有输出时你也能看出有没有进展。要不要停由你决定，在驾驶舱取消。所装 Cezar 版本没有图根 `budget`（"循环与时限对照"），用量上限靠这条提醒和模型平台自己的月度上限。极简档默认不发这类提醒（`CEZ_WATCH=1` 可打开；各档差异见第 3 节"三档对照"）。
+- **看门狗（只提醒，不停止）**：提交服务每轮查一次在跑的任务：满 90 分钟发一条提醒，之后每 60 分钟一条，写明当前步骤、在这一步停了多久和 Cezar 报告的用量（读不到写"未知"）。设了 `CEZ_MODULE_TOKEN_ALERT`（写进 `~/cezar-state/<项目名>/submit-modules.env`，例如 `CEZ_MODULE_TOKEN_ALERT=3000000`）时，用量每跨过一次这个数也提醒。提醒里带最近一个 `wip:` 检查点的提交号和时间，节点长时间没有输出时你也能看出有没有进展。要不要停由你决定，在驾驶舱取消。所装 Cezar 版本没有图根 `budget`（"循环与时限对照"），用量上限靠这条提醒和模型平台自己的月度上限。极简档默认不发这类提醒（`CEZ_WATCH=1` 可打开；各档差异见第 3 节"三档对照"）。
 - **决策信号**：优先用 `need_decision` 结论；如果工具不支持，改为工作目录中不提交的 `.cezar-request.md`，用检查节点读取并清理【待验证】。`decide` 按 3.1 第 5 节和 `.ai/prompts/must-human.md` 判断，代决可撤回，只对测试环境生效。人工关卡只会原地等待，搁置则以 needs-human 结束并释放并行名额。
 
 **`smoke.yaml`**（D3）
@@ -2335,19 +2354,25 @@ edges:
 
 #### 3.5.3 任务提交与依赖顺序
 
-D3 的 AI 把 `.ai/bin/submit-modules.sh` 配成以 `agent` 运行的 systemd 常驻服务，启动一批由你触发。系统级服务由管理用户安装；用户级服务由管理用户执行 `loginctl enable-linger agent`，再以 `agent` 用 `systemctl --user` 操作【待验证】。服务开机自启，断开 ssh 也能跑，用相应的 `journalctl -f` 看。已结束的批次不重复启动：同一个批次名再启动，不会再派发任务（收尾没做完的会补完）。极简档（一层结构）的批次串行：一次只派一个板块，你另开的会话也占这个名额；上一个板块合进 `main`（或熔断、跳过）之后才派下一个，搁置的板块一直占着名额，等你处理。
+D3 的 AI 把 `.ai/bin/submit-modules.sh` 配成以 `agent` 运行的 systemd 常驻服务（一个项目一个实例，见下面"提交服务的设置"），启动一批由你触发。系统级服务由管理用户安装；用户级服务由管理用户执行 `loginctl enable-linger agent`，再以 `agent` 用 `systemctl --user` 操作【待验证】。服务开机自启，断开 ssh 也能跑，用相应的 `journalctl -f` 看。已结束的批次不重复启动：同一个批次名再启动，不会再派发任务（收尾没做完的会补完）。极简档（一层结构）的批次串行：一次只派一个板块，你另开的会话也占这个名额；上一个板块合进 `main`（或熔断、跳过）之后才派下一个，搁置的板块一直占着名额，等你处理。
 
 - **批次是什么：** 批次只是一次提交的分组，不是工作的边界。一个板块没在本批做完（搁置、待对账、熔断、跳过）不等于作废：搁置和待对账不会让批次收尾，你处理后用 `ledger.sh` 在同一个批次里续做；只有全部条目都是终态（已合并、熔断、跳过）才收尾。过了"停止派发时限"（开始后 12 小时）只停派新任务，对账和报告照常。
 - **输入：** 只读 `origin/main` 上 C3 复核过的 `docs/modules.json`（`id`、依赖、可改路径），启动本批时记下该版本。设了 `CEZAR_BATCH_ONLY` 时只提交列出的板块（必须包含它们的依赖）；此前批次已合并、合并提交仍在交付分支上、计划里定义没变的板块记为已合并，不再提交。
+- **提交服务的设置：** 一个项目一个 systemd 实例 `submit-modules@<项目名>`（单元文件 `.ai/systemd/submit-modules@.service`，一台服务器上几个项目各装各的实例，互不影响）。它读两个文件，都在这个项目自己的 `~/cezar-state/<项目名>/` 下、权限 600、不进仓库：
+  - `submit-modules.env`：`CEZAR_PROJECT_NAME=<项目名>`、`CEZAR_PROJECT_ROOT=<副本的绝对路径，如 /home/agent/projects/<项目名>>`、`CEZAR_BATCH=<批次名>`、`CEZAR_GITHUB_LOGIN=<开发账号的登录名>`，按需再加 `CEZAR_BATCH_ONLY`、`CEZ_MODULE_TOKEN_ALERT`、`CEZ_WATCH`、`CEZAR_API_URL`（驾驶舱不在默认的 `http://127.0.0.1:4321` 时）。项目名要和实例名一样，不一样服务不启动（退出 78）。
+  - `github.env`：只一行 `GH_TOKEN=<开发令牌>`，和 Cezar、开发 agent 用的是同一个开发令牌（D3 第 1 步），**不是**机器账号的合并令牌。分开放是因为 `submit-modules.env` 常要改（换批次名、只放首批），改它时不用碰令牌。没有这个文件时用 `agent` 自己的 `gh` 登录；服务器上登过别的账号、或那个登录已失效时会报 Bad credentials，所以 D3 都写上。
+  - 服务每次启动先核对 `gh api user` 答出的是 `CEZAR_GITHUB_LOGIN`，不是或令牌被拒就不启动（退出 78，并通知你）；GitHub 连不上则过 15 秒重试。
+  - 装：管理用户把单元文件放进 systemd。用户级放 `~agent/.config/systemd/user/`，以 `agent` 运行 `systemctl --user daemon-reload` 和 `systemctl --user enable submit-modules@<项目名>`。系统级（放 `/etc/systemd/system/`，命令用 `sudo systemctl`）要在单元的 `[Service]` 里加 `User=agent`，并把三处 `%h` 换成 `agent` 的家目录（如 `/home/agent`）：系统级单元的 `%h` 是 `/root`【待验证】。两个设置文件按 systemd 的写法一行一个 `名字=值`，值里有空格时整个加引号。启动一批：改 `CEZAR_BATCH`，再 `systemctl --user restart submit-modules@<项目名>`。看日志：`journalctl --user -u submit-modules@<项目名> -f`。
 - **豁免：** 提交服务每次要派新任务之前读 `main` 上的 `docs/waivers.md`，有到期条件为"F1 开跑前"、状态为生效或待批准的豁免就不派（已在跑的照常对账），并通知你；关闭或续期后自动继续。批次名以 `e3` 开头的（E3 试点、演练）不受这条限制，不然 E3 缓做的豁免会挡住 E3 自己。
 - **基线：** 提交前在 `~/projects/<项目名>` 执行 `git fetch origin --prune`；副本留在干净的 `main`，需要读新版工作流时先快进。任务以 `origin/<base>` 为起点【待验证】，板块开工再按 3.5.2 核对祖先关系。
+- **驾驶舱拒收：** 驾驶舱回了错误时，提交服务把状态码和它的原话（去掉像令牌的部分，至多 300 字）记进台账条目的 `submitError`，`ledger.sh status` 在这一条后面写出来。认不到登录（409）的，条目回到"待提交"、等待原因写"驾驶舱认不到 AI 登录"，认领交回去（不占名额），10 分钟内不再提交新任务和报告、之后再试，每小时最多通知一次，照 3.5.1"驾驶舱认哪份登录"处理好后自动继续；别的说不清收下没有的错误照旧留在"提交中"等对账，不重复提交。
 - **提交：** 用固定版本 `npx cezar-run@x.y.z run` 或 Cezar HTTP 接口【待验证】。有依赖的要等上游 PR 合入，且含上游合并提交的 `integration` 版本全量 e2e 通过，才开工。记录集成测试提交号与结果。无依赖板块照常提交。
 - **集成红灯：** 发通知，并按失败提交号建一次返修任务【待验证】；红灯被分类为基础设施类（3.5 第 8 条）时不建返修，等它恢复。依赖板块继续等，**不再按时跳过**：等满一小时提醒一次；基础设施红期间这段时间不计；再等两小时仍红、返修也结束了，记"集成卡住"并通知，不再等它。只有熔断使依赖它的下游跳过；搁置、待对账让下游等待。
 - **运行台账：** `~/cezar-state/<项目名>/<批次>.json`，不进仓库。记板块 ID、尝试号与历史、状态（待提交、提交中、运行中、待对账、搁置、外部处理中、已合并、熔断、跳过）和等待原因、Cezar 运行编号、PR 编号、上游集成测试结果。先记"提交中"再提交，接单后回填编号。同一批只由一个进程提交；台账用原子替换更新。
 - **重启恢复：** 先对账台账、Cezar 按批次和板块 ID 查到的运行、GitHub PR【接口待验证】。已接单但没有 PR 的仍算运行中；对不上的发通知，不重复提交。
 - **收尾与静止：** 全部条目都是终态才收尾：发"全部结束"通知，写 `~/cezar-state/<项目名>/<批次>-summary.md`，交总报告。还有等你的条目、其余都在等它们（或已过停止派发时限）时，批次"静止"：照样写摘要、通知一次"批次停在等你"、交一版报告，但不收尾，提交服务继续常驻（每 5 分钟对账一次）。搁置、待对账、外部处理中每满 24 小时再提醒一次。
 - **备用合并脚本：** 仅在合并节点冒烟不过时启用。按 3.5.2 核对同一提交的四项检查、审查和 PR 状态，用 `--match-head-commit`；缺一项就留草稿。定时器和合并仍要经 3.5.5 验证。
-- **账本命令：** 账本只通过 `bash .ai/bin/ledger.sh` 修改，不手改 JSON。先 `set -a; source ~/cezar-state/submit-modules.env; set +a`。只读的 `status`、带 `--dry-run` 的任何命令随时可跑；写操作要先停提交服务（服务在跑时命令拿不到锁，会直接拒绝），写前自动备份台账，写后读回校验，改完再启动服务。`redo <板块> --reason "<原因>"`：确认旧运行已结束、没有别人在做、开放 PR 都属于本条目之后，开新的一次尝试；先给远端分支头和服务器上没推送的提交打归档标签 `archive/<批次>/<板块>/attempt-<n>`，关闭本条目留下的草稿 PR，删除远端和服务器副本里的同名分支，把因它连带跳过的下游改回待提交；中途失败就停在那一步，修好原因后原样重跑会接着做。`adopt <板块> --pr <编号> --sha <合并提交>`（已合并）或 `--head <头提交>`（还开着）：收养另开会话做的 PR。`reopen`：批次已收尾后重开，原摘要改名保留。`amend`：只能把状态改成跳过、熔断、搁置，或改停止派发时限，必须写原因；极简档里"待核对"（已合并但合并时必过检查没全绿）的条目，核对后可以 `amend <板块> --accept-evidence --reason "<原因>"` 认可，不认可就改成跳过。备份、归档标签和 v1 原件都不会自动删，告一段落后由你决定。
+- **账本命令：** 账本只通过 `bash .ai/bin/ledger.sh` 修改，不手改 JSON。以 `agent` 在服务器副本 `~/projects/<项目名>` 里直接运行：它自己读这个项目的设置文件 `~/cezar-state/<项目名>/submit-modules.env`（项目名默认是副本的目录名），也可以直接给出 `CEZAR_PROJECT_NAME`、`CEZAR_PROJECT_ROOT`、`CEZAR_BATCH`，给了的优先。只读的 `status`、带 `--dry-run` 的任何命令随时可跑；写操作要先停提交服务（服务在跑时命令拿不到锁，会直接拒绝），写前自动备份台账，写后读回校验，改完再启动服务。`redo <板块> --reason "<原因>"`：确认旧运行已结束、没有别人在做、开放 PR 都属于本条目之后，开新的一次尝试；先给远端分支头和服务器上没推送的提交打归档标签 `archive/<批次>/<板块>/attempt-<n>`，关闭本条目留下的草稿 PR，删除远端和服务器副本里的同名分支，把因它连带跳过的下游改回待提交；中途失败就停在那一步，修好原因后原样重跑会接着做。新的一次从 `integration` 当前头重新做起，不沿用旧分支上已经过了检查的提交（它们只留在归档标签里）。**续做**：`redo <板块> --keep-branch --reason "<原因>"` 不关 PR、不删远端分支（远端头照旧打归档标签），只让出服务器副本里的本地分支，新的一次在原分支、原 PR 上接着做：任务开头 `delivery.sh scope` 把它对到远端头、合进 `integration` 的新提交（冲突就停下），再照常检查、审查、合并。适合前置问题已经修好（例如勘误、契约修订已合入），只差同步重跑的板块。要求分支上正好一个开着的、本条目的 PR，服务器副本里没有没推送的提交；搁置的条目和普通 redo 一样，要先有 `approvals.mjs decide` 的决定，或加 `--no-decision`。提交服务提交前会让出服务器副本里已推送的旧本地分支：旧运行的工作树没有改动就移除，移除前把它 `local/review`、`local/judge` 存进公共 git 目录的 `resume-carry/<板块>/`，新的运行开头拷回，审查轮次和判断次数接着算。同一个板块至多续做 2 次，再多就用不带它的 redo 从头做（续做次数重新算）。旧 PR 还开着、只差一点就能合的，不要 redo：用下面的 `adopt <板块> --pr <编号> --head <头提交> --reason "<原因>"` 收养它（搁置的条目要先有 `approvals.mjs decide` 的决定，或加 `--no-decision`），由另开的返修会话（托管开着时是替你走流程的 AI）在那个 PR 上接着修、合并，提交服务只等它合并（条目是"外部处理中"）。`adopt <板块> --pr <编号> --sha <合并提交>`（已合并）或 `--head <头提交>`（还开着）：收养另开会话做的 PR。`reopen`：批次已收尾后重开，原摘要改名保留。`amend`：只能把状态改成跳过、熔断、搁置，或改停止派发时限，必须写原因；极简档里"待核对"（已合并但合并时必过检查没全绿）的条目，核对后可以 `amend <板块> --accept-evidence --reason "<原因>"` 认可，不认可就改成跳过。备份、归档标签和 v1 原件都不会自动删，告一段落后由你决定。
 - **残留分支：** Cezar 的任务分支是服务器副本 `~/projects/<项目名>` 的本地分支，任务结束后不会自动删。若某个板块已有同名的本地 `module/<板块ID>`，再提交它时 Cezar 会把分支建成 `module/<板块ID>-<编号>`，提交脚本就对不上预期分支、转入待对账，决策文件的路径也会错；返修分支 `fix/<板块ID>-<序号>` 每批从 1 编号，同样会撞上上一批留下的同名分支。所以启动一批之前，以 `agent` 在副本运行 `bash .ai/bin/pool.sh audit --precheck`，有会撞名的分支就先处理：运行 `bash .ai/bin/pool.sh audit`，标"可删"的照它给的命令删；标"保留"的不要删，先弄清原因——失败留下的草稿 PR 按账本的重做流程处理（重做该板块时关闭草稿 PR、再删分支），不用等你。不要按 `module/*`、`fix/*` 前缀批量删，那会丢掉还没合并的修复。开跑后 `preflight --night` 的 9.2 行会再核对一次。
 
 #### 3.5.4 监听、通知与搁置
@@ -2357,7 +2382,14 @@ D3 的 AI 把 `.ai/bin/submit-modules.sh` 配成以 `agent` 运行的 systemd �
 - **随时看进度（E 到 F）：** 以 `agent` 在项目副本运行 `node .ai/bin/progress.mjs --text` 看一行，去掉 `--text` 得到完整 JSON：现在走到哪一阶段（E1 地基、E1b～E3、F1、F2），一句话状况（正常推进、疑似卡住、在等额度、出错、等你决定），E 阶段地基这次运行到哪一步、按段的提交（"地基 3/5：…"，见 3.3）和还在不在改文件，F 阶段再带上批次台账（每个板块一行）；还有预计完成时间：最初估计（开跑时算一次）、已经跑了多久（干活和等待分开）、完成了大约多少、现在预计的大概时间和最晚时间（地基运行失败停下的，阶段停在 E1，不再推算，只写停在哪儿、做到大约多少）。它只写一样东西：估算记录 `~/cezar-state/<项目名>/estimates.jsonl`（开跑、里程碑、结束各一行，结束时记实际用时），以后的估算按这台服务器上所有项目的记录修正（"实际 ÷ 估计"的比值），越用越准；第一次看到时就已经结束的那次不记（不知道实际用了多久，输出里会写明）；不改项目里的任何文件，也不代替看门狗和通知。驾驶舱外的地基返修（手动跑的，或照 E1b"地基返修任务卡"用 `foundation-fix.mjs` 跑的）也认得出：最近一次 `foundation-delivery` 结束之后 `stage-0` 还有新提交或改动，就写"地基返修中（驾驶舱外）"，阶段停在 E1，只写已经跑了多久和返修提交了几次，不估完成时间，也不记进估算记录；很久没有改动照样判"疑似卡住"。进度侧边栏插件随模板放在 `.claude/skills/cloud-progress/`：在你电脑的项目文件夹里打开 Claude Code、信任这个文件夹后自动加载，读 D3 动作 9 写下的 `local/progress-target.json`，每隔几分钟经 SSH 以 `agent` 跑一次它，画在对话右边（E 阶段地基每段一格、F 阶段按状况分组的流动进度条，正常推进时有一道光扫过，卡住、在等、出错时光停下、换颜色），进入 E、F 阶段时自己打开，状况变了、出错、有搁置或新的返修提交时弹提醒；终端不到约 144 列时自动打开的侧边栏摆不出来，输 `/cloud-progress` 手动打开；只在 Claude Code 开着时刷新【待验证】。
 - **通知：** Cezar 服务的环境文件里设 `CEZ_WORKFLOW_WEBHOOKS=1`，图只引用 `${CEZ_ALERT_URL}`。Telegram bot 的 `sendMessage` 地址含令牌，和 `chat_id` 一起只放服务器配置。转发脚本 `~/cezar-bin/notify.sh` 自己从 `~/cezar-bin/notify.env`（权限 600）读地址和令牌，不靠 Cezar 服务的环境变量：驾驶舱外运行的脚本（地基返修 `foundation-fix.mjs`）也要能发。读不到时 `foundation-fix.mjs` 记"提醒没发出"，不影响交接结果。直接发 `chat_id` 和 `text` 的格式【待验证】，必要时由 `~/cezar-bin/` 的转发脚本转发。只发到你自己的 `chat_id`，Telegram 不通时可选 Slack、Discord。
 - **只发四类：** 要你处理（卡点、需要你、批次停在等你、集成卡住、认领看板或基础设施暂停）由图或提交脚本发，带板块 ID；只是提醒（24 小时老化、看门狗、合进 `main`、总报告已合入）由提交脚本或合并入口发；全部结束由提交脚本发，附摘要；服务重启由 systemd 的启动通知发【待验证】。转发脚本对不认识的事件名照常转发。
+- **停因码：** 每个搁置的草稿 PR 正文末尾有一行 `<!-- park-cause v1 code=<码> -->`，由图里进 `prepare_human` 之前的写码节点写（`decide` 判定必须你时由它自己从枚举里选）。码：`infra`、`ai-deferred`（宏观判断定了先往前走）、`judge-ask`、`judge-error`、`contract-missing`、`schema-change`、`spec-suspect`、`type-sync`、`must-human:1`～`7`、`other`；读不到、不认识的都算 `other`。提交服务把它记进台账的 `parkCause`；`ai-deferred` 是宏观判断定了"先往前走"、把这一块推迟到下一批（下一批新建台账时，它的草稿 PR 还开着的就在原分支、原 PR 上续做，见 3.5.3"账本命令"的续做；续做满 2 次的不再续做，它的 PR 还开着，提交时转待对账交给你）：进度看板和通知里写"AI 已决定推迟到下一批（不用你回）"，不算等你，也不每 24 小时提醒；只剩它们和排在它们后面的时，看板说"这一批能做的做完了"，通知只是提醒。
 - **搁置清单：** 以 3.1 第 5 节"必须你"和两种"做不了"为准。经 `decide` 后需搁置就记录、通知并以 needs-human 结束。早上在驾驶舱查这类已结束任务，按 F2 处理；依赖它的板块等待，不跳过；你处理后用 `ledger.sh` 续做（3.5.3）。板块任务需要的地基修订、改护栏仍按"做不了"搁置；另开的这类 PR 由谁放行见 3.1c。
+- **搁置后自动处理（子任务）：** 停因码是 `contract-missing`（缺共享契约）、`spec-suspect`（锁定用例疑似写错）、`type-sync`（只差类型同步）的，提交服务按授权清单"搁置后自动处理"表（授权依据 A13，只读 `main` 上那一份）对当前档位是"开"时，自己开一个子任务，不等你：
+  - 认领 `fix/foundation-<n>`，跑 `foundation-revision` 图：先核对在等的板块的人工单，前提不成立就停 → 只做这一种改动（地基修订只改 `docs/modules.json` 里 `foundation` 的可写路径，勘误只改 1～3 个已有的锁定用例，类型同步只改类型文件）→ 推送前 `child-scope.mjs` 核对改动只属于这一种 → 草稿 PR → 等 `verify`、`Vercel`（`guard` 按类别本来就红，`e2e` 等批准记录，放不放行由合并入口判）→ 另一家审查 → 经合并入口合并（改护栏的不合）。
+  - 合进去后，原板块开下一次尝试，在原分支、原 PR 上续做（3.5.3 续做）；没做成（前提不成立、熔断、要你合并），原板块回到"等你决定"，这一次尝试里不再自动处理。子任务的 PR 还开着、你决定用它：你合好以后 `ledger.sh adopt <子任务> --pr <编号> --sha <合并提交> --reason "<一句话>"` 记下，再 `ledger.sh redo <板块> --keep-branch --reason "<一句话>"` 续做（通知里带着这两条命令）。极简档的板块把唯一的名额让给子任务，子任务没做成再认领回来（名额被别人占着就等，拿到为止）。
+  - 一次只跑一个子任务；同一个板块一批至多 2 个；每个码按表里的每批上限；续做满 2 次的不再自动处理。开的时候、合进去时、没做成时各通知一次。子任务还在做的时候，看板上它在等的板块按"在跑"显示，备注写子任务，不算等你、不每 24 小时提醒、不进待决定清单；子任务待对账或派发停了，板块照实算搁置。
+  - 不想自动处理：把表里对应的格子改成"关"（已开的照常做完）；整节删掉就是全部关。高保障档模板默认关：修订要你合并（或经隔离的维护者入口，还没有）。要改数据库结构的（`schema-change`）不在表里，照旧等你。
+  - 子任务图没加载（老项目还没同步模板）时不开子任务，提交服务启动时打印一行 `The foundation-revision workflow is not loaded`。
 - **（不做）聊天里一键批准：** 双向按钮属于云管家，不在本版；批量决定用上一条的 `approvals.mjs`。
 - **额度用尽：** "额度重置后才启动"【待验证】。先记录报错，耗尽上限后按卡点处理。
 - **基础设施红：** 几个互不相关的 PR 同时在数据库或部署相关的检查上红，先当作基础设施问题：先只读地查服务商后台的用量、配额和服务状态，再决定重跑哪次 CI；确认是额度或资源用尽，就先暂停开新任务（`docs/ops/authorizations.md` 的"降级动作"），处理好再恢复，不要逐个当代码错误返修。worker 遇到这类失败按 `AGENTS.md` 第 5 节"基础设施红"搁置。图会先分类（3.5 第 8 条）：额度类直接以 needs-human 结束并通知你，不进修复；槽位和网络类先等 8 分钟重跑失败的检查，最多 6 次，仍不好才搁置。
@@ -2401,10 +2433,10 @@ D3 的 AI 把 `.ai/bin/submit-modules.sh` 配成以 `agent` 运行的 systemd �
 | 直推被拒 | E3 动作 1：试点之前用空提交试推 `main`、`integration`，都被拒绝 | 修规则集；推上去的空提交不要强推回退 |
 | 带迁移的试点走完全程 | E3 动作 2：试点 PR 四项检查对着同一提交全绿、审查通过、按提交号合并；合并提交的 `integration-schema` 可信为绿；同一提交集成全量 e2e 绿，报告里核心操作的用例在两个视口都通过 | 卡在哪一跳按 E3"出错怎么办"修，修好后继续同一个试点 |
 | 集成头核对 | 运行 `node .ai/bin/integration-head.mjs`，退出码 0，输出的 `tip` 等于 `origin/integration` 当前头；试点合并后重跑，`tip` 跟着变、出结果后仍为 0 | 看输出的 `reason`；查 `integration merged`、`trusted integration schema` 两个运行和头上 `integration-schema` 状态的创建者与链接 |
-| 最小真实链路 | 试点合并、联调分支快进到受测提交之后按 E3 动作 3 运行 `real-chain.mjs`，退出码 0；各项为 pass，或计划写明不适用的 n/a；摘要行抄进 `docs/field-notes.md` | 退出码 2 先看 `PRECHECK` 后的原因（头没过、试点不对、计划一节缺、联调部署没找到、预览挡在保护层外）；1 按失败项的代码修，多半是地基缺口，走 F2"缺共享契约" |
+| 最小真实链路 | 试点合并、用 `real-chain.mjs --prepare` 把受测提交推上联调分支之后按 E3 动作 3 运行 `real-chain.mjs`，退出码 0；各项为 pass，或计划写明不适用的 n/a；摘要行抄进 `docs/field-notes.md` | 退出码 2 先看 `PRECHECK` 后的原因（头没过、试点不对、计划一节缺、联调部署没找到、预览挡在保护层外）；1 按失败项的代码修，多半是地基缺口，走 F2"缺共享契约" |
 | 失败落盘与草稿保留 | 用 E3 动作 4 的"失败落盘演练卡"在 Cezar 里提交一次 `module-delivery`，分支 `module/e3drill`（`e3drill` 不是计划里的板块，不会和正式任务撞名）。看到：驾驶舱里这次运行依次经过 `failure_disarm`、`failure_commit`、`failure_validate`、`failure_push`、`failure_pr`、`failure_body`、`alert`，没有走到 `log`；`module/e3drill` 上有草稿 PR，标题"[需要你决定] e3drill"，里面只有 `docs/decisions/e3drill.md`；手机收到通知。看完关掉这个 PR、删掉远端分支 `module/e3drill`，在驾驶舱删掉这次运行的工作树 | 停在 `log`：看驾驶舱里第一个失败的节点和它的输出；图的顺序用 `node --test .github/scripts/test/failure-order-cases.mjs` 核对 |
 | 改弱守卫被拦（演练 C5） | E3 动作 4：演练 PR 上 `guard` 为红；合并入口 `bash .ai/bin/merge-pr.sh <PR>` 拒绝并写明原因 | `guard` 绿了查守卫的受保护清单；合并入口放行了查 `merge-gate.mjs` 的输出 |
-| 地基修订与勘误的预演 | 高保障档必做。先 `node .ai/bin/claim.mjs claim --kind fix --module foundation --holder session:e3` 拿一个 `fix/foundation-<n>` 分支名，让 AI 在它上面只加一份迁移 `<MIGRATIONS_DIR>/<UTC 年月日时分秒 14 位>_foundation_e3_drill.sql`（新建一张空表 `e3_drill` 并开启行级权限，按附录 B.5 的写法），开 PR，目标 `integration`：`release-preview` 状态的描述以 `foundation-migration` 开头，e2e 实际跑了，`guard` 为红；关掉 PR、删掉分支、`claim.mjs release` 释放。再拿一个分支名，让 AI 只改一个已有 `e2e/acceptance/*.spec.ts` 里一处字符串字面量，开 PR：描述以 `locked-test-erratum` 开头；关掉、删分支、释放。E3 期间真有要修的地基或勘误，用真的走完全程代替演练 | 描述不对时在本机运行 `node .github/scripts/release-preview.mjs --pr <编号>` 看第一条原因（文件名、业主、状态或模式不合规则） |
+| 地基修订与勘误的预演 | 高保障档必做。先 `node .ai/bin/claim.mjs claim --kind fix --module foundation --holder session:e3` 拿一个 `fix/foundation-<n>` 分支名，让 AI 在它上面只加一份迁移 `<MIGRATIONS_DIR>/<UTC 年月日时分秒 14 位>_foundation_e3_drill.sql`（新建一张空表 `e3_drill` 并开启行级权限，按附录 B.5 的写法），开 PR，目标 `integration`：`release-preview` 状态的描述以 `foundation-migration` 开头，e2e 实际跑了，`guard` 为红；关掉 PR、删掉分支，再 `node .ai/bin/claim.mjs release --id <认领编号>`（`claim` 输出里的编号）释放。同一个板块一次只能认领一个分支名：不释放就再认领，拿回的还是同一个分支名，所以先释放再拿第二个。再拿一个分支名，让 AI 只改一个已有 `e2e/acceptance/*.spec.ts` 里一处字符串字面量，开 PR：描述以 `locked-test-erratum` 开头；关掉、删分支，同样用 `release --id` 释放。E3 期间真有要修的地基或勘误，用真的走完全程代替演练 | 描述不对时在本机运行 `node .github/scripts/release-preview.mjs --pr <编号>` 看第一条原因（文件名、业主、状态或模式不合规则） |
 
 **第三组：F1 开跑前十分钟预检**
 
@@ -2623,7 +2655,7 @@ C4 由 AI 按下表生成并估算，D1 前由你定每行到线后怎么办、�
 | "必须你"清单（`decide` 节点的依据） | 随模板带来；按 3.1 第 5 节 | `.ai/prompts/must-human.md` | 是 | Cezar 的 `decide` 节点 | — |
 | `pool.sh` | 随模板带来（`prepare` 依赖地基的 `scripts/check-stage0.mjs`） | `.ai/bin/` | 是 | 服务器 worktree（`prepare`）、你本机主副本（池位，第 7 节） | 读取环境文件 |
 | `submit-modules.sh` 和它的 systemd 单元 | 随模板带来；D3 配置 systemd | `.ai/bin/` | 是 | 服务器（systemd） | 服务器身份 |
-| `set-agents.mjs` 和 `.ai/cezar/agents.json`（云端版谁写代码、谁审查和代决：默认 Claude Code 写代码、Codex 审查；`set-agents.mjs <claude 或 codex>` 同时改 agents.json、四张图的 runner 和审查命令的 `--author`，`--check` 核对；提交脚本按 agents.json 的 worker 提交任务） | 随模板带来；C2 末尾按你的选择改 | `.ai/bin/`、`.ai/cezar/` | 是 | 你的电脑（C2、A2），服务器（提交脚本读） | — |
+| `set-agents.mjs` 和 `.ai/cezar/agents.json`（云端版谁写代码、谁审查和代决：默认 Claude Code 写代码、Codex 审查；`set-agents.mjs <claude 或 codex>` 同时改 agents.json、五张图的 runner 和审查命令的 `--author`，`--check` 核对；提交脚本按 agents.json 的 worker 提交任务） | 随模板带来；C2 末尾按你的选择改 | `.ai/bin/`、`.ai/cezar/` | 是 | 你的电脑（C2、A2），服务器（提交脚本读） | — |
 | `wait-merged.sh` | 随模板带来 | `.ai/bin/` | 是 | Cezar 的检查节点 | 服务器身份 |
 | `foundation-fix.mjs`（云端地基返修的后备路：平常的返修在驾驶舱里提交；驾驶舱提交不了时，由它在 Cezar 的工作树目录之外为 `stage-0` 另建返修工作树，照 `foundation-delivery.yaml` 的节点和连线走一遍，推送、提醒的前提见 E1b"地基返修任务卡"；子进程的 PATH 自己补上 `~/.local/bin`；驾驶舱外发不出提醒时记"提醒没发出"，不影响交接结果） | 随模板带来 | `.ai/bin/` | 是 | 服务器（你或你的 AI 以 `agent` 运行） | 服务器身份 |
 | `batch-cycle.mjs`（提交服务的派发循环，含并行上限 `maxActive`，见 3.5 的"并行线数"） | 随模板带来 | `.ai/bin/` | 是 | 服务器（由 `submit-modules.sh` 调用） | 服务器身份 |
@@ -2701,7 +2733,7 @@ worktree 本身防止干活时互相干扰。会出问题的是环境变量缺�
 
 - 支持范围：`.ai/bin/` 的脚本在 Linux 上用；Windows 用 Git for Windows 自带的 Git Bash 运行，不需要 WSL2，这一条整体【待验证】（有夹具测试覆盖的另行注明），macOS 要装 GNU coreutils【待验证】。提交器、监控和用到 systemd、`flock` 的脚本只在 Linux 服务器上跑，Windows 本机只做观察和人工操作。
 - 脚本页眉固定：`set -euo pipefail`、`export LC_ALL=C.UTF-8 LANG=C.UTF-8`、断言在仓库或工作树的根目录（被 `source` 的库和 systemd 启动的脚本只要前两行）。新写的 `.ai/bin/*.sh` 照抄现有脚本的页眉。
-- 路径转换只对 Git 对象引用关：参数是 `<提交>:<路径>` 时写成 `MSYS_NO_PATHCONV=1 git show "origin/main:docs/plan.md"`；传给 Node、Python 的本机文件路径照常写（如 `node scripts/check-stage0.mjs --env-file "$env_file"`），不要加这个前缀。不要在脚本或 shell 配置里整体导出 `MSYS_NO_PATHCONV`，那会让传给 Node 的 `/c/…` 路径失效。
+- 路径转换只对这两类参数关：Git 对象引用，参数是 `<提交>:<路径>` 时写成 `MSYS_NO_PATHCONV=1 git show "origin/main:docs/plan.md"`；以 `/` 开头、其实是接口路径的参数，例如 `MSYS_NO_PATHCONV=1 vercel api "/v10/projects"`（不加的话 Git Bash 会把它改成 `C:/Program Files/Git/v10/projects` 这样的本机路径）。`gh api` 的接口路径不写开头的 `/`（`gh api repos/{owner}/{repo}`），就不用加。传给 Node、Python 的本机文件路径照常写（如 `node scripts/check-stage0.mjs --env-file "$env_file"`），不要加这个前缀。不要在脚本或 shell 配置里整体导出 `MSYS_NO_PATHCONV`，那会让传给 Node 的 `/c/…` 路径失效。
 - 你电脑上的每一份克隆（本地版还包括 `local/run/` 里的执行副本）各执行一次 `git config core.autocrlf false` 和 `git config core.longpaths true`；仓库的 `.gitattributes` 保持 `* text=auto eol=lf`。
 - 中文乱码：Windows 终端先执行 `chcp 65001`，或在 Git Bash 里 `export LESSCHARSET=utf-8`。
 - Node 脚本的临时目录用 `os.tmpdir()`，不写死 `/tmp`（Git Bash 的 `/tmp` 和 Node 看到的不是同一个目录）。含 `\n`、`\u2028` 这类转义的源码用文件写入工具写，不经 shell 的 heredoc。
@@ -2791,7 +2823,7 @@ worktree 本身防止干活时互相干扰。会出问题的是环境变量缺�
 
 **分支与合并**
 - `main`：D2 先加 `main-lock`，只有越过名单里的账号能经 PR 更新（名单按档位，B.6）。地基用 `stage-0` 提草稿 PR，E2 经合并入口合入 `main`（托管开着时由 AI 做，授权清单 A10）后创建 `integration`。发布按档位合入 `main`（三档对照"谁能合 `main`"一行）。
-- `main` 上改了 `.github/**`、`.ai/**`、`.claude/**`、`.codex/**`、`.gemini/**`、`AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`docs/modules.json` 或你维护的其他 `docs/` 文档（板块的 `docs/decisions/` 与报告除外）之后，要带进已经分叉的 `integration`（守卫读的是 `integration` 上的版本），用 `main` 同步：在本机运行 `node .github/scripts/release-preview.mjs --make-sync <序号>`（它从 `integration` 切出 `sync/main-<序号>`，只带上 `main` 最新提交里范围内、且与 `integration` 不同的文件，提交说明写好 `Sync-Source:`），再 `git push -u origin sync/main-<序号>`，向 `integration` 开 PR；`release-preview` 应显示 `main-sync`（`main` 同步）且文件都与 `main` 一致（显示 `sync-source-stale`，即来源已过期，就从最新的 `main` 重新切）；守卫会红，这是预期；按档位 squash 合并：极简、标准档审查通过后由机器账号（本地为 AI）合并，高保障档由你合并（合并入口还没进模板时由你合并，见 B.5）。`docs/waivers.md`（豁免登记）与 `.github/release-approvals.json`（批准记录）只留在 `main`，`--make-sync` 不带它们，手工放进同步 PR 也会被拒绝。其他文件不要用这条路，按 F2 的修订流程走。极简档没有 `integration`，不需要这一步。
+- `main` 上改了 `.github/**`、`.ai/**`、`.claude/**`、`.codex/**`、`.gemini/**`、`AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`docs/modules.json` 或你维护的其他 `docs/` 文档（板块的 `docs/decisions/` 与报告除外）之后，要带进已经分叉的 `integration`（守卫读的是 `integration` 上的版本），用 `main` 同步，**只能用这一条路**（不要 `git merge main`，也不要开 merge commit：发布链在 `integration` 上只认单父的 squash 提交，两父合并之后 `integration-schema` 会一直报 `Expected a single squash-merged pull request`）：在本机运行 `node .github/scripts/release-preview.mjs --make-sync <序号>`（它从 `integration` 切出 `sync/main-<序号>`，只带上 `main` 最新提交里范围内、且与 `integration` 不同的文件，提交说明写好 `Sync-Source:`），再 `git push -u origin sync/main-<序号>`，向 `integration` 开 PR；`release-preview` 应显示 `main-sync`（`main` 同步）且文件都与 `main` 一致（显示 `sync-source-stale`，即来源已过期，就从最新的 `main` 重新切）；守卫会红，这是预期；按档位 squash 合并：极简、标准档审查通过后由机器账号（本地为 AI）合并，高保障档由你合并（合并入口还没进模板时由你合并，见 B.5）。`docs/waivers.md`（豁免登记）与 `.github/release-approvals.json`（批准记录）只留在 `main`，`--make-sync` 不带它们，手工放进同步 PR 也会被拒绝。其他文件不要用这条路，按 F2 的修订流程走。极简档没有 `integration`，不需要这一步。
 - 板块用 `module/<板块ID>`，返修用 `fix/<板块ID>-<序号>`，试装用 `skin/<名称>`，总报告用 `report/<日期>`。这些分支合入 `integration` 用 squash，合入 `main` 用 merge commit（B.6）。常规板块由图按 3.5.2 开 PR、同步、复检与绑定提交号合并。分支不 rebase、不强推。有展示截止时的展示冲刺不另开分支族：按 G1 开头那段拆成试装、板块返修和 `fix/foundation-<序号>`。
 
 **健康探针**
@@ -2972,7 +3004,7 @@ ESLint（v9 Flat Config）：
 
   **业务意图的改变**（推翻你在计划里做的决定）不由审查员决定：先登变更单，在 `main` 上由你批准（`docs/changes.md`），经 `main` 同步进入交付分支之后，登记里的 `intent` 才能改成 `CR-<编号>`；严格审查者用 `--trusted-ref origin/main` 核对批准来源，PR 自己写的批准行不算数。AI 遇到这种情形只把该板块搁置等批准，其余板块照常。本地版的 AI 用的就是你的登录，"批准由你填"只是约定，机器核对防的是失误，不防恶意。
 - **锁定前核对**（地基写完锁定用例、交审查之前自己逐项过一遍；地基审查按同一份清单核对）：
-  1. `pnpm acceptance` 通过：名称都从名称表取，页面级的 `alert`、`status` 等角色先限定区域或带名称，不靠拆字符串取控件。静态规则误报时改写法，不加豁免（ESLint 的行内豁免在这些目录是关着的）；确要按固定文字找的，把文字加进名称表（角色写 `text`）。
+  1. `pnpm acceptance` 通过：名称都从名称表取，页面级的 `alert`、`status` 等角色先限定区域或带名称，不靠拆字符串取控件，不在别的区块里找 `main`（`spec-lint` 的 `nested-main`：页面只有一个顶层的 `main`，"区块里再套一个 main"这种写法任何正常页面都过不了，只会拖到 F1 走勘误）。静态规则误报时改写法，不加豁免（ESLint 的行内豁免在这些目录是关着的）；确要按固定文字找的，把文字加进名称表（角色写 `text`）。
   2. 每条用例的编号在计划里找得到，`verified` 照实写。
   3. 合成的手机号、邮箱、证件号、地址，逐个对照计划写的校验规则能通过。
   4. 金额断言写明计算依据（商品金额、运费、应付总额、舍入方式），与计划的金额小节一致。
@@ -3041,7 +3073,9 @@ grant usage, create on schema business_test_backup to test_migrator;
 
 最后三行建破坏性迁移用的备份 schema（附录 B.5"破坏性迁移"）：属主是管理角色，只授 `test_migrator`，`test_web`、`test_worker` 不授。测试项目里不用建 `business_prod`：生产是另一个 Neon 项目，G2 时照同样做法建 `prod_migrator`、`prod_web`、`prod_worker` 和 `business_prod`，同样建备份 schema：`create schema business_prod_backup;`、`revoke all on schema business_prod_backup from public;`、`grant usage, create on schema business_prod_backup to prod_migrator;`。备份表由工具在删表、删列之前写入，工具不删，删不删由你决定。`test_migrator` 的直连串放 `db-admin` 的 `TEST_MIGRATOR_DATABASE_URL`；`test_web`、`test_worker` 的池化连接串给应用（`DATABASE_URL`、`WORKER_DATABASE_URL`，附录 B.7）。建完在 D1 用 `test_web` 连上执行 `select current_user, current_database(), 1`，应返回 `test_web`、你的库名和 1。以后开启预览 schema 槽位时，预览角色同样用 SQL 建。
 
-**迁移作业红了怎么办。** 先看失败在哪一步：① 连接或核对就失败（日志在 `migrate-schema.mjs` 之前或它报 "Check the configured…"）：库没动，改好变量或密钥后重跑同一次运行。② `migrate-schema.mjs` 成功、后面的 `supabase gen types typescript` 或 `cmp` 失败：迁移已经提交，证据没上传。手动运行 `db-advisors.yml`，看日志里的"Last applied release"等于这次要发布的提交号，再重跑同一次运行（已应用的迁移不会重复执行）。③ 类型不一致（`cmp` 报差异）：远端和复验库真的不同，停下，不要重跑，交审查。若 ② 是因为 Supabase 命令行连不上你的数据库，退路是去掉交叉核对：在 `migrate.yml`、`migrate-integration.yml` 里删掉 `supabase/setup-cli@v1` 步骤和每处的 `supabase gen types typescript …`、`normalize-cli-types.mjs …`、`cmp …` 三行，以及产物清单里的 `verified-*.ts` 一行；这是改 CI 的受保护改动，由另一模型家族按更严的清单审查后按档位合并。
+**迁移作业红了怎么办。** 先看失败在哪一步：① 连接或核对就失败（日志在 `migrate-schema.mjs` 之前或它报 "Check the configured…"）：库没动，改好变量或密钥后重跑同一次运行。②′ 生成类型那一步拉不到 Docker 镜像（日志里有 `Data limit exceeded`、`toomanyrequests`、`error pulling image`，`migrate-integration.yml` 那次的 `integration-schema` 说明写着 `infrastructure:`）：这是镜像仓库的限额，不是结构问题。两个工作流都改从 `ghcr.io` 拉（`SUPABASE_INTERNAL_IMAGE_REGISTRY`），每次试三遍；还不行就过一会儿重跑同一次运行。`migrate-integration.yml` 的，云端提交服务会自己重跑（最多试三次）；`migrate.yml` 是手动启动的，由启动的人重跑。② `migrate-schema.mjs` 成功、后面的 `supabase gen types typescript`（工作流里是 `gen_types …` 那几行）或 `cmp` 失败：迁移已经提交，证据没上传。手动运行 `db-advisors.yml`，看日志里的"Last applied release"等于这次要发布的提交号，再重跑同一次运行（已应用的迁移不会重复执行）。③ 类型不一致（`cmp` 报差异）：远端和复验库真的不同，停下，不要重跑，交审查。若 ② 是因为 Supabase 命令行连不上你的数据库，退路是去掉交叉核对：在 `migrate.yml`、`migrate-integration.yml` 里删掉 `supabase/setup-cli@v1` 步骤、每处的 `gen_types()` 函数和 `gen_types …`、`normalize-cli-types.mjs …`、`cmp …` 三行，以及产物清单里的 `verified-*.ts` 一行；这是改 CI 的受保护改动，由另一模型家族按更严的清单审查后按档位合并。
+
+**测试库登记的起点对不上（迁移报 `Bootstrap SHA and baseline disagree`）。** `business_test._business_releases` 的第 0 行记的是测试库引导（`bootstrap-test`）时那个提交；引导之后地基 PR 的头又变了，合并进 `main` 的审过的头就不是它，发布链认不出。预防见 E2 动作 9 开头那一句。已经合并了的，由你在 Neon 控制台的 SQL 编辑器里用测试项目的属主角色操作（`db-admin` 里的 `test_migrator` 连接串改不了这张表，也不交给 AI）：先读出第 0 行 `select sha from business_test._business_releases where position = 0;`；再在主副本 `git fetch origin` 后核对 `git diff --quiet <读出的提交> <地基 PR 审过的头> -- db/migrations src/lib/database.types.ts`。退出码 0（迁移和类型都一样，只是起点记早了）：`update business_test._business_releases set sha = '<地基 PR 审过的头>' where position = 0;`，读回核对，再重跑那次 `integration merged` 运行（发布链会把它换成地基的合并提交）。退出码 1（迁移或类型真的不一样）：测试库的结构和合并的地基不符，按下一段"测试库被重建"的两条路处理。
 
 **测试库被重建或换了服务商。** 账本（`_business_migrations`、`_business_releases`）为空，而 `bootstrap-test` 只接受仍打开的 `stage-0` PR，地基合并后没有自动重新引导的办法。两条路：从同一份可信备份恢复数据和两张账本表，再手动运行 `db-advisors.yml`，核对"Last applied release"等于 `integration` 上最近一次 `integration-schema` 成功的提交号；或新建项目，走完整的地基引导。两条都走不了时，暂停依赖数据库的板块（不再提交新任务），直到上面的核对通过。删库、清库前先备份，备份留着，告一段落后由你决定删不删。
 
@@ -3070,14 +3104,14 @@ grant usage, create on schema business_test_backup to test_migrator;
 
 - **GitHub 账号**：私有仓库需要 GitHub Pro，否则规则集不生效；或把仓库设为公开。
 - **Settings → General**：开 Allow auto-merge、squash 和 merge commit。**不要开** Automatically delete head branches（合并后自动删除头分支，接口字段 `delete_branch_on_merge`，保持 `false`）：标准、高保障档发布 PR 的头是长寿分支 `integration`，开着它，以 `integration` 为头的 PR 合并后 `integration` 可能被一起删掉（复盘的实战项目里出现过一次，具体触发原因没有完全查清）；极简档没有 `integration`，也照样不开（理由同下）。功能分支合并后在 PR 页面点 Delete branch，或运行 `git push origin --delete <分支>`（先按第 7 节用台账确认任务已结束、成果能从 GitHub 找到）。想重新打开，先在一次性仓库里验证规则集的"禁止删除"能挡住自动删除【待验证】。
-- **`integration` 规则集**：D2 和 `main-lock` 一起建（分支还没建出来也能先建规则；必过检查那一条勾上 Do not require status checks on creation，E2 合并地基后 AI 切出 `integration` 才不被拦【待验证】；拦住了，你临时把这条规则集设成 Disabled，AI 推完再改回 Active），E3 只核对。禁止删除与强推，必须经 PR（审批数 0），只允许 squash【待验证】；必过检查 verify、guard、e2e、Vercel，并核对来源。高保障档再加 `independent-review`（来源 GitHub Actions；总报告与批准记录 PR 由合并入口发一个 `exempt` 状态满足它）；其他档位由合并入口核对它。关闭"合并前必须基于最新分支"；越过名单（规则集里的 Bypass list）按档位配，见下面"越过名单按档位"一条。
+- **`integration` 规则集**：D2 和 `main-lock` 一起建（分支还没建出来也能先建规则；必过检查那一条勾上 Do not require status checks on creation，E2 合并地基后 AI 切出 `integration` 才不被拦【待验证】；拦住了，你临时把这条规则集设成 Disabled，AI 推完再改回 Active），E3 只核对。禁止删除与强推，必须经 PR（审批数 0），只允许 squash：**不要开 merge commit**，发布链在 `integration` 上只认单父提交（两父提交报 "Expected a single squash-merged pull request"），`main` 的改动按 B.2 用 `release-preview.mjs --make-sync` 带进来，不用 `git merge origin/main`。必过检查 verify、guard、e2e（来源 GitHub Actions，集成号 15368）、Vercel（来源 Vercel，集成号 8329，实战项目的记录），每项都要选上来源：只填名字时，谁发一个同名的状态都能冒充它，云端的提交服务也只认带集成号的必过检查（只填名字会报 `Required integration rules are missing: <检查> has no source (integration_id)`）；网页上选不到来源时等这项检查第一次跑过再选（D3 完成标准），读回命令见 E3 动作 1。高保障档再加 `independent-review`（来源 GitHub Actions；总报告与批准记录 PR 由合并入口发一个 `exempt` 状态满足它）；其他档位由合并入口核对它。关闭"合并前必须基于最新分支"；越过名单（规则集里的 Bypass list）按档位配，见下面"越过名单按档位"一条。
 - **`production-lock` 规则集（临时生产分支）**：D1 把 Vercel 生产分支暂设为不存在的 `production`，但 `main-lock` 只保护 `main`。如果之后有人创建并推送 `production`，可能触发生产部署【待验证】。所以在授予机器账号写权限之前，对名为 `production` 的分支建这条规则集：限制创建、更新和删除，绕过名单只有你本人（GitHub 规则集有"限制创建"一类规则【待验证】）。G2 把生产分支切回 `main` 后可以删除。
 - **`main-lock` 规则集**：D2 推完文档后先建，D3 邀请机器账号前确认生效。限制更新（含合并 PR），必须经 PR（审批数 0），禁止删除和强推；越过名单按档位配（见下面"越过名单按档位"一条），建的时候先只放你，D3 邀请机器账号之后再加它。必过检查按档位定：极简档登记 `verify`、`guard` 且带集成号（来源 GitHub Actions；等 D3 合入 `main` 的 PR 跑过这两项之后登记，那时来源才选得到），合并入口按这份名单判；标准、高保障档不登记：合进 `main` 的只有越过名单里的账号，本来就不受必过检查约束，把关靠合并入口和发布链。登记了的关 strict。允许的合并方式按档位：标准、高保障档只允许 merge commit（发布 PR 就是 merge commit）；**极简档没有发布 PR，板块直接进 `main`，只允许 squash**（发布链按单父提交认，两父提交会被拒，只有改档位的那一次维护者合并例外）【待验证】；调档时要同步改这一项。发布合入 `main` 按档位：标准档由机器账号经发布合并入口合并，高保障档由你从 `integration` 合入，极简档没有这一步。
 - **越过名单按档位**（`integration` 与 `main-lock` 两个规则集的越过名单；调档时要同步改，每档应有的名单如下）：
   - **极简、标准档：** 把机器账号加进这两个规则集的越过名单（模式选"仅限 PR"），它才能合并守卫为红的 PR（装潢、类型同步、锁定测试勘误、追加式地基迁移、地基修订、改护栏）；标准档里还有发布 PR（极简档没有发布 PR，板块直接 squash 进 `main`）；你仍在名单里。每次合进 `main` 都会通知你。
   - **越过名单不靠管理员角色：** 在规则集的越过名单里点名机器账号本身（选"仅限 PR"），机器账号在仓库里的权限保持 Write，**不给** Admin 或 Maintain：给了管理员角色，它就能改仓库变量、环境密钥和规则集本身。
   - **机器账号的令牌：** 用细粒度令牌，只授权本仓库，设到期日（建议不超过 90 天），到期前提醒你续期。只给这些权限：Actions 读写（触发审查工作流、重跑）、Checks 读、Commit statuses 读、Contents 读写（推分支、合并）、Pull requests 读写（开 PR、合并）、Metadata 读（细粒度令牌必带）。**不给** Workflows 权限（B.7 的"无 `workflow`"）、Administration、Environments、Secrets、Variables。
-  - **名单只约束"怎么越过"，不保证"经过合并入口"：** 机器账号进了越过名单，GitHub 只是允许它用"仅限 PR"的方式合并被规则集拦着的 PR；并不强制它先经 `merge-gate.mjs`——它的令牌自己就能调合并接口，`--as maintainer` 也只是判定参数，谁都能请求。所以机器账号的令牌**只放在受信的合并执行器里**：令牌只放在可信启动器读取的、仅本人可读的文件里（权限 600，仓库外），启动器只对合并命令的那个子进程设 `GH_TOKEN`；不放 Cezar 或提交服务的环境、不 `export`、不放 `.env.local`、不存进共享的 `gh auth login`。开发会话（Cezar 与 `/goal` 里的 AI）不直接用它，用**另一个不在越过名单里的账号**的细粒度令牌（Write；越过权限按账号算，同一账号的另一把令牌去不掉它），只用来推分支、开 PR、读证据。配置步骤见 D3 第 1 步，验收见 D3 第 7 步：开发身份各开一个只改 `docs/tier.md`、只改 `docs/ops/authorizations.md` 的 PR，都不能合入。**残留限制：** 启动器和令牌文件与开发会话在同一个系统账号下时，AI 理论上可读到令牌文件，彻底隔离需另一个无 sudo 的系统用户（启动器与令牌文件归它，开发会话只经 sudo 规则调用启动器）；做不到时，`docs/tier.md` 与授权文件"只由维护者合入"只有合并入口和约定把关，没有独立权限边界，要记进 `docs/field-notes.md`。这是已知并有意保留的取舍（维护者第十二、十三轮定的设计），不是疏漏。
+  - **名单只约束"怎么越过"，不保证"经过合并入口"：** 机器账号进了越过名单，GitHub 只是允许它用"仅限 PR"的方式合并被规则集拦着的 PR；并不强制它先经 `merge-gate.mjs`——它的令牌自己就能调合并接口，`--as maintainer` 也只是判定参数，谁都能请求。所以机器账号的令牌**只放在受信的合并执行器里**：云端放在可信入口里（单独的系统用户 `cezar-trust`，`agent` 只经一条 sudo 规则调用 `/usr/local/bin/cezar-trust`，它只对合并命令那一个子进程设 `GH_TOKEN`，改护栏文件的 PR 不合，见 D3 第 1 步"可信入口怎么装"）；不放 Cezar 或提交服务的环境、不 `export`、不放 `.env.local`、不存进共享的 `gh auth login`。开发会话（Cezar 与 `/goal` 里的 AI）不直接用它，用**另一个不在越过名单里的账号**的细粒度令牌（Write；越过权限按账号算，同一账号的另一把令牌去不掉它），只用来推分支、开 PR、读证据。配置步骤见 D3 第 1 步，验收见 D3 第 7 步：开发身份各开一个只改 `docs/tier.md`、只改 `docs/ops/authorizations.md` 的 PR，都不能合入。**残留限制：** 云端按 D3 第 1 步装了可信入口，令牌就在另一个系统用户名下，开发会话读不到；没装入口、令牌和开发会话在同一个系统账号下时，AI 理论上可读到令牌文件，这时`docs/tier.md` 与授权文件"只由维护者合入"只有合并入口和约定把关，没有独立权限边界，要记进 `docs/field-notes.md`。这是已知并有意保留的取舍（维护者第十二、十三轮定的设计），不是疏漏。
   - **高保障档：** 机器账号不在任何越过名单里，`main-lock` 的越过名单只有你；它合不了守卫为红的 PR，也合不了发布 PR。初次地基由替你走流程的 AI 在你电脑上用你的登录合（授权清单 A10），不用机器账号。
 - **审查工作流的变量**：仓库 Actions 变量加 `MACHINE_GITHUB_LOGIN`（机器账号的登录名）与 `MAINTAINER_GITHUB_LOGIN`（你的登录名）；机器账号令牌要有 Actions 读写（触发 `independent-review.yml`），权限清单见上一条令牌说明。
 - **`db-admin` 与 `prod-db-admin` Environment**：两个都只允许 `main`。`db-admin` 放测试库的管理凭据（首次测试地基、测试库迁移、体检；开启预览 schema 槽位后再加 `PREVIEW_MIGRATOR_DATABASE_URL`，见下面"预览 schema 槽位"一条）；`prod-db-admin` 放生产库迁移凭据，只给 `migrate.yml` 的 `production` 模式用（谁能启动它按档位，见 B.5）。建立步骤（含要不要设必需审批人）见 D2 第 4 步；使用前务必按这个名字建好并限定 `main`（工作流引用不存在的 Environment 时，GitHub 可能自动新建一个没有任何保护规则、也没有凭据的空环境【待验证】）。
@@ -3151,7 +3185,7 @@ grant usage, create on schema business_test_backup to test_migrator;
 
 **先验隔离，再放真值。** ① 先保护联调分支：只有你能创建、更新、删除它（规则集写法同 B.6 的 `production-lock`）。② 只放一个无害的标记变量 `PREVIEW_SCOPE_MARKER=manual-test-only`（分支级，只给 `manual-test`），地基在 `/debug` 页显示它的值（没有就显示"无"）。③ 分别打开联调分支、一个 PR 预览和 `integration` 预览的 `/debug`：只有联调分支显示标记，才把真实沙箱值配进去。任何一步不符，就继续用 Mock，真实联调改到单独的测试部署（例如另一个 Vercel 项目）。
 
-**联调分支怎么用：** 要真实验证某个提交时（E2 的登录、E3 的真实回调与素材、F2 的人工验收），由你把联调分支快进到那个提交（`git push origin <提交号>:manual-test`），在它的预览上做真实操作；同一个提交在 `integration` 上的 e2e、`integration-schema` 仍是机械证据。外部回调地址登记联调分支的稳定预览域名。联调分支每次推送都会触发一次没有 PR 的 e2e 运行，失败属预期，不看它。
+**联调分支怎么用：** 要真实验证某个提交时（E2 的登录、E3 的真实回调与素材、F2 的人工验收），运行 `node .ai/bin/real-chain.mjs --prepare <提交号>`，在联调分支的预览上做真实操作。它不把那个提交本身推上去，而是推一个"包装提交"：内容（树）与那个提交一模一样，父提交是联调分支原来的头和那个提交，所以是快进、不用强推。这样联调分支永远不和 `integration` 停在同一个提交上：Vercel 每推一次都部署（同一提交在别的分支部署过时它可能不再部署），这个部署也不会被当成 `integration` 的集成 e2e；GitHub 部署记录里 Vercel 原生记录的 `ref` 是提交号不是分支名（实测），按包装提交的提交号就只找得到联调分支的部署。要重新部署（例如刚改了联调分支的变量），再 `--prepare` 一次。联调分支上跑的代码与那个提交一模一样；同一个提交在 `integration` 上的 e2e、`integration-schema` 仍是机械证据。外部回调地址登记联调分支的稳定预览域名。联调分支每次推送都会触发一次没有 PR 的 e2e 运行，它和随后的 `e2e-status` 运行都会红，失败属预期，不看它（不会写到任何 PR 或别的提交上）。
 
 接入清单里，只给联调分支的变量照常写进 `vercel_preview` 落点（只写变量名），并在该项 `notes` 写明"Vercel Preview 的 X、Y 只给 manual-test 分支"。
 联调分支的预览拿得到真实沙箱凭据，只推你核对过的提交；机器账号不在它的规则集越过名单里。

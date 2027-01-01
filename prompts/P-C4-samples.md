@@ -8,3 +8,4 @@
 5. 最晚真实核对时点为 D1、E3、F2 的行：在 docs/intake-checklist.json 里该服务对应项的 contract_smoke 写上（when 取那个时点；how 写要核对哪些编号和怎么核对；sample 写"docs/provider-variants.md 的<服务>一节"；evidence 写 null）；一个服务有几个时点就按最早的那个写，how 里列全编号。写完运行 python3 -I .ai/bin/validate_intake.py docs/intake-checklist.json 和 python3 -I .ai/bin/intake_md.py docs/intake-checklist.json。
 6. 自动测试和 CI 只用这些合成样例和 Mock；真实调用只在表里写的真实核对时点、在获准的测试范围里做。
 写完只告诉我：样例总数、其中反例和降级例各几个、写进 contract_smoke 的有几项、哪些行还没有样例及原因。
+本阶段不叫用户做 D 阶段的事，前置事项记进接入清单，见 docs/reply-style.md 阶段边界。回复按 docs/reply-style.md。
