@@ -1,9 +1,10 @@
-import { easternInstant, isTradingDay, nextTradingDay } from "@/lib/calendar";
+import { easternDate, easternInstant } from "@/lib/calendar";
 import { IsoDate } from "@/lib/contracts/common";
 import { factsForRules } from "@/lib/contracts/fact";
 import type { Position } from "@/lib/contracts/position";
 import type { TierId } from "@/lib/policy/rules";
 import type { JobContext, JobResult } from "@/lib/runner/types";
+import { nextTrading, tradingOn } from "./calendar";
 import { type FlagRecord, plusDays } from "./conditions";
 import { DECIDE_AT, decisionDay } from "./decide";
 import { decideDay, type Round } from "./engine";
@@ -27,7 +28,8 @@ function rangeOf(ctx: JobContext): { from: string; to: string } | null {
 export async function runReplay(ctx: JobContext): Promise<JobResult> {
   const range = rangeOf(ctx);
   if (!range) return { status: "failed", reason: "replay-range-missing" };
-  const last = decisionDay(ctx.now);
+  // 交易日历覆盖不到今天时决策日定不下来，回放到今天为止；日历外的日子下面逐日跳过（第 5 轮审查 F1）。
+  const last = decisionDay(ctx.now) ?? easternDate(ctx.now);
   const to = range.to < last ? range.to : last;
   return ctx.db(async (db): Promise<JobResult> => {
     const { rules, scope } = ctx;
@@ -39,8 +41,12 @@ export async function runReplay(ctx: JobContext): Promise<JobResult> {
     const history = new Map<string, FlagRecord>();
     const triggers: Array<{ date: string; tier: string; ratio: string; chaseCap: string }> = [];
     let days = 0;
+    let outside = 0;
     for (let day = range.from; day <= to; day = plusDays(day, 1)) {
-      if (!isTradingDay(day)) continue;
+      const open = tradingOn(day);
+      // 交易日历覆盖不到的日子分不清是不是交易日：不重算，记个数。
+      if (open === null) outside += 1;
+      if (!open) continue;
       days += 1;
       const cutoff = easternInstant(day, DECIDE_AT);
       const book = new FactBook(facts, cutoff);
@@ -56,13 +62,18 @@ export async function runReplay(ctx: JobContext): Promise<JobResult> {
       const c = o.candidate;
       if (!c || flags.length > 0) continue;
       triggers.push({ date: day, tier: c.tier, ratio: c.ratio, chaseCap: c.chaseCap });
-      const filledOn = nextTradingDay(day);
+      const filledOn = nextTrading(day);
+      // 下一个交易日在日历外：成交日定不下来，只记触发日，不模拟成交。
+      if (filledOn === null) continue;
       positions.push({ scope, tier: c.tier, shares: "1", cost: (await closeOn(day)) ?? "0", boughtOn: filledOn, lastBoughtOn: filledOn, conditionsAtBuy: [] });
       rounds.set(c.tier, { ...c.round, status: "filled" });
     }
     return {
       status: "ok",
-      details: { from: range.from, to, days, triggers, redFlags: [...history.values()].map((h) => ({ date: h.detectedOn, code: h.code, basis: h.basis })) },
+      details: {
+        from: range.from, to, days, triggers, redFlags: [...history.values()].map((h) => ({ date: h.detectedOn, code: h.code, basis: h.basis })),
+        ...(outside > 0 ? { outsideCalendarDays: outside } : {}),
+      },
     };
   }, { readOnly: true });
 }

@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
-import { easternDate, easternInstant, isTradingDay, previousTradingDay } from "@/lib/calendar";
+import { DateTime } from "luxon";
+import { easternDate, easternInstant, ZONE } from "@/lib/calendar";
 import { markCommandExecuted, verifiedCommands } from "@/lib/contracts/command";
 import { checkCompletion, factsVersion, recordCompletion } from "@/lib/contracts/completion";
 import { readComplete } from "@/lib/contracts/disclosure";
@@ -14,6 +15,7 @@ import { type TierId, tierRule } from "@/lib/policy/rules";
 import type { JobContext, JobResult } from "@/lib/runner/types";
 import { effectivePause } from "@/lib/state/pending-pause";
 import { acknowledged, loadState, transition } from "@/lib/state/system-state";
+import { previousTrading, tradingOn } from "./calendar";
 import { type ConditionInput, evaluateTier, todaysReading } from "./conditions";
 import { type Candidate, type DayOutcome, decideDay } from "./engine";
 import { FactBook } from "./facts-book";
@@ -41,17 +43,26 @@ export const WAIT_READING_UNTIL = "22:00";
 /** 卖出建议多久没回复就过期；理由还在的话当晚重新提。 */
 const PROPOSAL_DAYS = 60;
 
-/** 决策日：交易日美东 20:30 之后是当天，否则是上一个交易日。 */
-export function decisionDay(now: Date): string {
+/** 决策日：交易日美东 20:30 之后是当天，否则是上一个交易日。交易日历覆盖不到、定不下来为 null（第 5 轮审查 F1）。 */
+export function decisionDay(now: Date): string | null {
   const today = easternDate(now);
-  return isTradingDay(today) && now >= easternInstant(today, DECIDE_AT) ? today : previousTradingDay(today);
+  const open = tradingOn(today);
+  if (open === null) return null;
+  return open && now >= easternInstant(today, DECIDE_AT) ? today : previousTrading(today);
 }
 
+/**
+ * 排程（由 run-cycle 对每个任务调用，这里抛错会拖垮整轮，所以不抛）。
+ * 交易日历覆盖不到今天时分不清是不是交易日：周一到周五仍在查新披露的四个时刻和 20:30 各跑一次，红线和卖出照常判断；决策日定不下来，不写决策（runDecide）。
+ */
 export function isDue(now: Date): boolean {
   const today = easternDate(now);
-  if (!isTradingDay(today)) return false;
-  if (now >= easternInstant(today, DECIDE_AT)) return true;
-  return RED_FLAG_TIMES.some((t) => {
+  const open = tradingOn(today);
+  if (open === false) return false;
+  if (open === true && now >= easternInstant(today, DECIDE_AT)) return true;
+  if (open === null && DateTime.fromISO(today, { zone: ZONE }).weekday >= 6) return false;
+  const times: readonly string[] = open === null ? [...RED_FLAG_TIMES, DECIDE_AT] : RED_FLAG_TIMES;
+  return times.some((t) => {
     const at = easternInstant(today, t).getTime();
     return now.getTime() >= at && now.getTime() < at + 5 * 60_000;
   });
@@ -151,15 +162,29 @@ async function writeDecision(db: Queryable, ctx: JobContext, day: string, o: Day
   return { id, conclusion };
 }
 
-/** 决策之后又有新披露：它的条件不再全部满足就让它失效，不等到晚上（plan 2.6 第 5 项）。 */
-async function recheck(db: Queryable, ctx: JobContext, input: ConditionInput): Promise<boolean> {
+/** 盘前复核作废的一轮：哪一档、哪一轮、为什么（条件键，写进任务记录）。 */
+type VoidedRound = { tier: TierId; roundId: string; reason: string };
+
+/**
+ * 决策之后又有新披露：它的条件不再全部满足就让它失效，不等到晚上（plan 2.6 第 5 项）。
+ * 有条件明确不满足（unmet）时，同一事务里把这一档开着的那一轮作废（第 5 轮审查 F3）：条件之后恢复，按新的一轮重新起算有效期（engine.ts 见 void 就重开）。
+ * 待核实、无法判断只撤回决策，不动轮次（和 engine.ts 当晚的口径一样）。中断原因（不满足的条件键）由调用方写进任务记录。
+ */
+async function recheck(db: Queryable, ctx: JobContext, input: ConditionInput): Promise<{ withdrawn: boolean; voided: VoidedRound[] }> {
   const d = (await db.query<{ id: string; tier: string }>(
     "select id, tier from decisions where scope = $1 and conclusion = 'buy' and decision_date = $2::date and valid_until > decision_date",
     [ctx.scope, input.day],
   )).rows[0];
-  if (!d || evaluateTier(input, d.tier as TierId).every((c) => c.state === "met")) return false;
+  if (!d) return { withdrawn: false, voided: [] };
+  const tier = d.tier as TierId;
+  const results = evaluateTier(input, tier);
+  if (results.every((c) => c.state === "met")) return { withdrawn: false, voided: [] };
   await db.query("update decisions set valid_until = decision_date where scope = $1 and id = $2", [ctx.scope, d.id]);
-  return true;
+  const unmet = results.filter((c) => c.state === "unmet").map((c) => c.key);
+  if (unmet.length === 0) return { withdrawn: true, voided: [] };
+  const reason = `condition-unmet:${unmet.join(",")}`;
+  const rows = (await db.query<{ id: string }>("update buy_rounds set status = 'void' where scope = $1 and tier = $2 and status = 'open' returning id", [ctx.scope, tier])).rows;
+  return { withdrawn: true, voided: rows.map((r) => ({ tier, roundId: r.id, reason })) };
 }
 
 /**
@@ -235,6 +260,8 @@ async function proposeSells(db: Queryable, ctx: JobContext, input: SellInput): P
 export async function runDecide(ctx: JobContext): Promise<JobResult> {
   const day = decisionDay(ctx.now);
   const today = easternDate(ctx.now);
+  // 交易日历覆盖不到今天（第 5 轮审查 F1）：决策日定不下来，不写决策；红线停买、卖出建议（红线与基本面理由）照常判断并提交，按今天算。
+  const judgeDay = day ?? today;
   return ctx.db(async (db): Promise<JobResult> => {
     // 先锁住状态行：同一范围的两次判断排队，当天只会有一条决策。
     await loadState(db, ctx.scope, JOB, true);
@@ -252,18 +279,23 @@ export async function runDecide(ctx: JobContext): Promise<JobResult> {
     await raise(db, ctx, flags, notices);
 
     const { readingOn, closeOn } = readingReader(db, ctx.scope);
-    const reading = await readingOn(day);
+    const reading = await readingOn(judgeDay);
     const positions = await positionsOf(db, ctx.scope);
     const mismatchWithdrawn = positions ? 0 : await withdrawExecutable(db, ctx.scope, today);
-    const input: ConditionInput = { rules: ctx.rules, day, book, reading, positions, flags, flagHistory: await flagHistory(db, ctx.scope) };
-    const sells = positions ? await proposeSells(db, ctx, { rules: ctx.rules, day, book, reading, readingOn, positions, flags }) : 0;
+    const input: ConditionInput = { rules: ctx.rules, day: judgeDay, book, reading, positions, flags, flagHistory: await flagHistory(db, ctx.scope) };
+    const sells = positions ? await proposeSells(db, ctx, { rules: ctx.rules, day: judgeDay, book, reading, readingOn, positions, flags }) : 0;
 
-    const existing = (await db.query<{ id: string }>("select id from decisions where scope = $1 and decision_date = $2::date", [ctx.scope, day])).rows[0];
     const details = { decisionDate: day, redFlags: flags.map((f) => `${f.code}:${f.basis}`), sellProposals: sells };
+    if (day === null) {
+      // 任务记失败、原因写明，事务照常提交（红线停买、卖出建议留在库里）；不写判断凭据，等日历补上后再判断。
+      const failed: JobResult = { status: "failed", reason: "calendar-unavailable", details: { ...details, today } };
+      return positions ? failed : { ...failed, details: { ...failed.details, mismatchWithdrawn } };
+    }
+    const existing = (await db.query<{ id: string }>("select id from decisions where scope = $1 and decision_date = $2::date", [ctx.scope, day])).rows[0];
     let result: JobResult;
     if (existing) {
-      const withdrawn = await recheck(db, ctx, input);
-      result = { status: "ok", reason: `decision-exists:${day}`, details: { ...details, decisionId: existing.id, withdrawn } };
+      const { withdrawn, voided } = await recheck(db, ctx, input);
+      result = { status: "ok", reason: `decision-exists:${day}`, details: { ...details, decisionId: existing.id, withdrawn, ...(voided.length ? { roundsVoided: voided } : {}) } };
     } else if (day !== today) {
       // 盘前（交易日 20:30 之前）补不了上一个交易日的决策：只判红线、提卖出、撤掉没核对过的旧买入。
       const withdrawn = (await withdrawUnchecked(db, ctx, day, today)) > 0;

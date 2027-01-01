@@ -54,7 +54,7 @@ describe("条件的数值边界", () => {
   });
   it("第二笔窗口：满 28 天那天休市就从下一个交易日算", () => {
     expect(scoutSecondWindow(rules, "2027-01-05")).toEqual({ from: "2027-02-02", to: "2027-02-16" });
-    expect(scoutSecondWindow(rules, "2027-01-18").from).toBe("2027-02-16");
+    expect(scoutSecondWindow(rules, "2027-01-18")?.from).toBe("2027-02-16");
   });
 });
 
@@ -217,7 +217,7 @@ describe("日期", () => {
     expect(["2027-01-05T13:00:00Z", "2027-01-05T13:05:00Z", "2027-01-06T01:30:00Z", "2027-01-06T02:10:00Z", "2027-01-10T01:30:00Z"].map((t) => isDue(at(t)))).toEqual([true, false, true, true, false]);
   });
   it("周收盘日：周五休市取周四；只算买入以来走完的周", () => {
-    expect(weekEnd("2027-03-24")).toBe("2027-03-25");
+    expect(weekEnd("2027-03-24")).toEqual({ end: "2027-03-25" });
     expect(completedWeeks("2027-01-05", "2027-01-21")).toEqual(["2027-01-15", "2027-01-08"]);
     expect(completedWeeks("2027-01-08", "2027-01-08")).toEqual(["2027-01-08"]);
   });

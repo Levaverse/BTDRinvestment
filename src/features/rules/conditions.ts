@@ -1,12 +1,12 @@
 import Decimal from "decimal.js";
 import { DateTime } from "luxon";
 import { z } from "zod";
-import { addTradingDays, isTradingDay, nextTradingDay } from "@/lib/calendar";
 import type { Unavailable } from "@/lib/contracts/common";
 import type { RuleFact } from "@/lib/contracts/fact";
 import type { Position } from "@/lib/contracts/position";
 import type { PriceReading } from "@/lib/contracts/price-reading";
 import type { Rules, TierId } from "@/lib/policy/rules";
+import { nextTrading, shiftTrading, tradingOn } from "./calendar";
 import { type FactBook, numberOf } from "./facts-book";
 import { offeringsWithin, type RedFlag } from "./red-flags";
 
@@ -47,12 +47,14 @@ export function passes(test: string, value: string | null): boolean | null {
   return null;
 }
 
-/** 先锋仓第二笔的买入窗口：第一笔最后一次成交满 28 天后的 10 个交易日（含两端）。 */
-export function scoutSecondWindow(rules: Rules, filledOn: string): { from: string; to: string } {
+/** 先锋仓第二笔的买入窗口：第一笔最后一次成交满 28 天后的 10 个交易日（含两端）。交易日历覆盖不到、窗口算不出为 null（第 5 轮审查 F1）。 */
+export function scoutSecondWindow(rules: Rules, filledOn: string): { from: string; to: string } | null {
   const t = rules.tiers.find((x) => x.id === "scout-2");
   const due = plusDays(filledOn, t?.afterFirstFillDays ?? 28);
-  const from = isTradingDay(due) ? due : nextTradingDay(due);
-  return { from, to: addTradingDays(from, (t?.withinTradingDays ?? 10) - 1) };
+  const open = tradingOn(due);
+  const from = open === null ? null : open ? due : nextTrading(due);
+  const to = from === null ? null : shiftTrading(from, (t?.withinTradingDays ?? 10) - 1);
+  return from !== null && to !== null ? { from, to } : null;
 }
 
 type Verdict = Pick<ConditionOutcome, "state" | "basis"> & { since?: RuleFact | null };
@@ -83,6 +85,8 @@ function firstScoutFilled(input: ConditionInput): Verdict {
   if (!p?.lastBoughtOn) return { state: "unmet", basis: "先锋仓第一笔还没有成交" };
   if (new Decimal(p.shares).lte(0)) return { state: "unmet", basis: "先锋仓第一笔已经卖出" };
   const w = scoutSecondWindow(input.rules, p.lastBoughtOn);
+  // 窗口算不出：这一项证据缺失，按无法判断，不买第二笔。
+  if (!w) return { state: "unknown", basis: `第一笔 ${p.lastBoughtOn} 成交，交易日历覆盖不到，第二笔的窗口算不出` };
   const text = `第一笔 ${p.lastBoughtOn} 成交，窗口 ${w.from} 到 ${w.to}`;
   if (input.day < w.from) return { state: "unmet", basis: `未满 28 天：${text}` };
   if (input.day > w.to) return { state: "unmet", basis: `窗口已过：${text}` };

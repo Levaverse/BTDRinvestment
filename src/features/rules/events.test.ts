@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { tradingDaysBetween } from "@/lib/calendar";
 import { checkCompletion, recordCompletion } from "@/lib/contracts/completion";
@@ -5,12 +6,14 @@ import { activeDecision } from "@/lib/contracts/decision";
 import type { Queryable } from "@/lib/db/types";
 import { loadRules } from "@/lib/policy/rules";
 import type { JobContext } from "@/lib/runner/types";
+import { insertSeed } from "@/lib/debug/seed";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 import { runDecide } from "./decide";
+import { runReplay } from "./replay";
 import { lookbackStart } from "./red-flags";
-import { find, play, type Result, type RulesRun, workerMock } from "./scenario-run";
+import { dayOf, find, newRun, play, type Result, type RulesRun, workerMock } from "./scenario-run";
 
-// 第 1、2、3、4 轮审查各条在 PGlite（Mock 适配器）上经 rules.decide 走一遍：场景灌好起点，按时间追加披露，每次都由任务自己判断、写库。
+// 第 1 到 5 轮审查各条在 PGlite（Mock 适配器）上经 rules.decide 走一遍：场景灌好起点，按时间追加披露，每次都由任务自己判断、写库。
 let tdb: TestDb;
 vi.mock("@/lib/db/admin", () => workerMock(() => tdb));
 beforeAll(async () => {
@@ -279,4 +282,77 @@ describe("第 4 轮审查回归（PGlite）", () => {
     expect(await decide(confirmed, "2027-02-27T01:30:00Z")).toMatchObject({ status: "ok" });
     expect(await upgradeSells(confirmed)).toEqual([`upgrade/condition:current-ratio:${low}`]);
   }, 120_000);
+});
+
+describe("第 5 轮审查回归（PGlite）", () => {
+  const seedOf = (name: string) => (JSON.parse(readFileSync(`e2e/fixtures/scenarios/${name}.json`, "utf8")) as { seed: Record<string, Record<string, unknown>[]> }).seed;
+  const rounds = async (run: RulesRun) =>
+    (await run.mine("buy_rounds")).map((r) => ({ tier: String(r.tier), openedOn: dayOf(r.opened_on), expiresOn: dayOf(r.expires_on), status: String(r.status) })).sort((a, b) => (a.openedOn < b.openedOn ? -1 : 1));
+
+  it("F1：先锋仓事件早于交易日历，防追高基准不可用只拦先锋仓；同一事务里的红线停买照常提交", async () => {
+    const run = await newRun("r5-f1");
+    await worker((db) => insertSeed(db, run.scope, seedOf("rules-scout")));
+    await disclose(run, 61, "2025-12-30T13:00:00Z", [
+      { key: "phase1_delivered", value: "true", period: "2025-Q4" }, { key: "financing_effective_rate_pct", value: "8.50", period: "2025-Q4" }, { key: "large_low_offering", value: "false", period: "2025-Q4" },
+    ]);
+    const red = await disclose(run, 62, "2027-01-05T13:00:00Z", [{ key: "year10_unpaid_pct", value: "40", period: "2026-Q4" }]);
+    expect(await decide(run, "2027-01-06T01:30:00Z")).toMatchObject({ status: "ok" });
+    expect(await flags(run, "R2")).toEqual([red]);
+    expect(await pauses(run, "R2")).toBe(1);
+    expect((await run.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
+    expect(await state(run, "2027-01-05", "scout-1", "chase-cap")).toMatchObject({ state: "unmet", basis: expect.stringContaining("算不出") });
+  }, 60_000);
+
+  it("F2：2030-12-30 的周收盘日跨到日历外，不抛错；红线卖出建议照常生成，不提周线理由", async () => {
+    const run = await play("rules-sell-others", "never-above");
+    await worker((db) => db.query("delete from sell_proposals where scope = $1", [run.scope]));
+    const red = await disclose(run, 61, "2030-12-30T13:00:00Z", [{ key: "year10_unpaid_pct", value: "40", period: "2030-Q3" }]);
+    expect(await decide(run, "2030-12-31T03:05:00Z")).toMatchObject({ status: "ok" });
+    // 到 2030 年 R1 的各期限也已过，一并提；周线理由证据缺失，不提。
+    const sells = (await run.mine("sell_proposals")).filter((p) => p.tier === "confirm").map((p) => String(p.reason_key).split("|"));
+    expect(sells).toHaveLength(1);
+    expect(sells[0]).toContain(`confirm/R2:${red}`);
+    expect(sells[0]?.some((k) => k.includes("below-10w-ma"))).toBe(false);
+    expect(await pauses(run, "R2")).toBe(1);
+  }, 60_000);
+
+  it("决策日定不下来（今天不在交易日历里）：任务记失败和原因，不写决策，红线停买照常提交", async () => {
+    const run = await play("rules-confirm");
+    const before = (await run.rows("decisions")).length;
+    const red = await disclose(run, 61, "2031-01-06T12:00:00Z", [{ key: "year10_unpaid_pct", value: "40", period: "2030-Q4" }]);
+    expect(await decide(run, "2031-01-06T13:00:00Z")).toMatchObject({ status: "failed", reason: "calendar-unavailable", details: { decisionDate: null, redFlags: expect.arrayContaining([`R2:${red}`]) } });
+    expect(await flags(run, "R2")).toEqual([red]);
+    expect((await run.rows("system_state"))[0]).toMatchObject({ pause_level: "buy" });
+    expect((await run.rows("decisions")).length).toBe(before);
+  }, 60_000);
+
+  it("F3：盘前复核发现确认仓条件明确不满足，同一事务里作废开放轮次并记原因；条件当晚恢复，按新的一轮重新起算有效期", async () => {
+    const run = await play("rules-confirm");
+    expect(await rounds(run)).toEqual([{ tier: "confirm", openedOn: "2027-01-05", expiresOn: "2027-01-19", status: "open" }]);
+    await disclose(run, 61, "2027-01-06T12:00:00Z", [{ key: "tydal_rent_collected", value: "false", period: "2026-Q4" }]);
+    expect(await decide(run, "2027-01-06T13:00:00Z")).toMatchObject({ status: "ok", details: { withdrawn: true, roundsVoided: [{ tier: "confirm", reason: "condition-unmet:rent-collected" }] } });
+    expect((await rounds(run)).map((r) => r.status)).toEqual(["void"]);
+    await disclose(run, 62, "2027-01-06T20:00:00Z", [{ key: "tydal_rent_collected", value: "true", period: "2026-Q4" }]);
+    expect(await decide(run, "2027-01-07T01:30:00Z")).toMatchObject({ status: "ok" });
+    expect(await rounds(run)).toEqual([
+      { tier: "confirm", openedOn: "2027-01-05", expiresOn: "2027-01-19", status: "void" },
+      { tier: "confirm", openedOn: "2027-01-06", expiresOn: "2027-01-20", status: "open" },
+    ]);
+  }, 60_000);
+
+  it("回放区间跨到日历外：日历里的交易日照常重算，日历外的日子跳过并记个数，不抛错", async () => {
+    const run = await play("rules-confirm");
+    const at = new Date("2031-01-08T03:00:00Z");
+    const r = await runReplay({ scope: run.scope, cycleId: "replay", now: at, clock: { now: () => at }, rules, db: worker, scenario: { data: { replay: { from: "2030-12-29", to: "2031-01-06" } } } } as unknown as JobContext);
+    expect(r).toMatchObject({ status: "ok", details: { from: "2030-12-29", to: "2031-01-06", days: 2, outsideCalendarDays: 6 } });
+  }, 60_000);
+
+  it("F3：盘前复核只是待核实时只撤回决策，不作废轮次，当晚在原有效期里接着走", async () => {
+    const run = await play("rules-confirm");
+    await disclose(run, 61, "2027-01-06T12:00:00Z", [{ key: "tydal_rent_collected", value: "false", period: "2026-Q4", status: "pending" }]);
+    const r = await decide(run, "2027-01-06T13:00:00Z");
+    expect(r).toMatchObject({ status: "ok", details: { withdrawn: true } });
+    expect(r.details).not.toHaveProperty("roundsVoided");
+    expect(await rounds(run)).toEqual([{ tier: "confirm", openedOn: "2027-01-05", expiresOn: "2027-01-19", status: "open" }]);
+  }, 60_000);
 });

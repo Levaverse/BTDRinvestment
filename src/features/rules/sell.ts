@@ -1,11 +1,11 @@
 import Decimal from "decimal.js";
 import { DateTime } from "luxon";
-import { tradingDay } from "@/lib/calendar";
 import type { Unavailable } from "@/lib/contracts/common";
 import type { RuleFact } from "@/lib/contracts/fact";
 import type { Position } from "@/lib/contracts/position";
 import type { PriceReading } from "@/lib/contracts/price-reading";
 import type { Rules, TierId } from "@/lib/policy/rules";
+import { CALENDAR_RANGE, tradingOn } from "./calendar";
 import { passes, todaysReading } from "./conditions";
 import type { FactBook } from "./facts-book";
 import type { RedFlag } from "./red-flags";
@@ -22,21 +22,32 @@ export type SellInput = {
   flags: readonly RedFlag[];
 };
 
-/** 这一天所在那周的最后一个交易日（周五休市就是周四）；整周休市为 null。 */
-export function weekEnd(day: string): string | null {
+/**
+ * 这一天所在那周的最后一个交易日（周五休市就是周四）：{ end }，整周休市时 end 为 null。
+ * 从周五往前查，查到交易日历覆盖不到的一天、还没找到交易日时定不下来，返回 null（不可用，第 5 轮审查 F2）。
+ */
+export function weekEnd(day: string): { end: string | null } | null {
   const monday = DateTime.fromISO(day, { zone: "utc" }).startOf("week");
   for (let i = 4; i >= 0; i--) {
     const d = monday.plus({ days: i }).toISODate() as string;
-    if (tradingDay(d).isTradingDay) return d;
+    const open = tradingOn(d);
+    if (open === null) return null;
+    if (open) return { end: d };
   }
-  return null;
+  return { end: null };
 }
 
-/** 买入以来已经走完的各周的周收盘日，新的在前。 */
-export function completedWeeks(boughtOn: string, day: string): string[] {
+/**
+ * 买入以来已经走完的各周的周收盘日，新的在前。交易日历覆盖不到时（第 5 轮审查 F2）：
+ *   - 最近的周（这一周或之后）定不下来：周线证据缺失，返回 null，调用方不提周线理由；
+ *   - 更早的周在日历起点之前：那几周算不出，到此为止，只用日历里的周（少了更早的周只会少提，不会多提）。
+ */
+export function completedWeeks(boughtOn: string, day: string): string[] | null {
   const out: string[] = [];
   for (let d = DateTime.fromISO(day, { zone: "utc" }); ; d = d.minus({ weeks: 1 })) {
-    const end = weekEnd(d.toISODate() as string);
+    const week = weekEnd(d.toISODate() as string);
+    if (week === null) return (d.startOf("week").toISODate() as string) < CALENDAR_RANGE.first ? out : null;
+    const { end } = week;
     if (end !== null && end < boughtOn) return out;
     if (end !== null && end <= day) out.push(end);
     if (d.toISODate() as string < boughtOn) return out;
@@ -46,6 +57,7 @@ export function completedWeeks(boughtOn: string, day: string): string[] {
 /** 买入后周收盘曾站上 10 周均线，之后连续两周收在其下。缺读数的那周证明不了什么，连续两周里有一周缺就不建议。 */
 async function belowWeeklyMa(input: SellInput, boughtOn: string): Promise<SellReason | null> {
   const weeks = completedWeeks(boughtOn, input.day);
+  if (weeks === null) return null;
   const side = async (day: string): Promise<number | null> => {
     const r = todaysReading(await input.readingOn(day), day);
     return r?.closePrimary && r.ma10w ? new Decimal(r.closePrimary).comparedTo(r.ma10w) : null;

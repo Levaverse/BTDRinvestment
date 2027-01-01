@@ -1,9 +1,10 @@
 import Decimal from "decimal.js";
 import { DateTime } from "luxon";
 import { z } from "zod";
-import { addTradingDays, BUILTIN, CalendarUnavailableError, easternDate } from "@/lib/calendar";
+import { easternDate } from "@/lib/calendar";
 import type { RuleFact } from "@/lib/contracts/fact";
 import type { Rules } from "@/lib/policy/rules";
+import { CALENDAR_RANGE, covered, shiftTrading } from "./calendar";
 import { type FactBook, type FactEvent, isTrue, numberOf } from "./facts-book";
 import { compareQuarter, noticeKey, parseQuarter, type Quarter, quarterLabel, quarterText, sameQuarter } from "./quarter";
 
@@ -46,18 +47,13 @@ const filedOrder = (f: RuleFact) => (f.filedAt === null ? Infinity : Date.parse(
 const byFiled = (a: RuleFact, b: RuleFact) => filedOrder(a) - filedOrder(b) || (a.accession < b.accession ? -1 : a.accession > b.accession ? 1 : 0);
 
 /**
- * 最近 tradingDays 个交易日（含 day）的起点（第 4 轮审查 F1）。内置交易日历从 BUILTIN.first 起才有：
+ * 最近 tradingDays 个交易日（含 day）的起点（第 4 轮审查 F1）。经 calendar.ts 查日历，内置日历从 CALENDAR_RANGE.first 起才有：
  *   - 往前数越过日历起点时，从日历起点起算（可用起点），不抛错；
  *   - day 本身不在日历里（早于起点或晚于终点）时算不出窗口，返回 null，调用方按缺数处理。
  */
 export function lookbackStart(day: string, tradingDays: number): string | null {
-  if (day < BUILTIN.first || day > BUILTIN.last) return null;
-  try {
-    return addTradingDays(day, -(tradingDays - 1));
-  } catch (e) {
-    if (e instanceof CalendarUnavailableError) return BUILTIN.first;
-    throw e;
-  }
+  if (!covered(day)) return null;
+  return shiftTrading(day, -(tradingDays - 1)) ?? CALENDAR_RANGE.first;
 }
 
 const isDate = (v: string | null): v is string => v !== null && /^\d{4}-\d{2}-\d{2}$/.test(v) && DateTime.fromISO(v, { zone: "utc" }).isValid;
