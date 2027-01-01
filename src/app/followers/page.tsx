@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic";
 // 跟投人页（plan 2.9、4.6 第二段）：批准与撤销跟投人、指定待核实的转账归谁、标记"已转入子账户"、结束跟投。
 // 都只写指令（要动态码），由 console.commands 核验、follow.commands 执行（W-10）；页面显示名单、每人本金和跟投登记。
 // 名单和登记各占一个列表项；列表外面不套 section/article，每一项就是一条记录。
+// 页面不显示登录邮箱（审查 r4 F2，plan 第 5 节：只用来发到账邮件）：名单和登记都用跟投人编号对上。
 export default async function FollowersPage() {
   const owner = await pageGuard(await requireOwner());
   if (!owner) return <Denied />;
@@ -49,10 +50,10 @@ export default async function FollowersPage() {
                     签名钱包：<span className="font-mono">{f.signerAddress}</span>
                   </p>
                   <p className="break-all text-sm text-muted-foreground">
-                    {f.privyUserId}，{f.email}，批准于 {easternMinute(f.approvedAt)}
+                    跟投人编号 <span className="font-mono">{f.id}</span>，Privy 账号 {f.privyUserId}，批准于 {easternMinute(f.approvedAt)}
                   </p>
                   <p>本金：{amountText(f.principal)} USDC</p>
-                  {f.revocable ? <RevokeFollowerForm followerId={f.id} privyUserId={f.privyUserId} /> : <Muted>已经登记过跟投或已有本金，不能撤销批准。</Muted>}
+                  {f.revocable ? <RevokeFollowerForm followerId={f.id} /> : <Muted>已经登记过跟投或已有本金，不能撤销批准。</Muted>}
                 </li>
               );
             })}
@@ -69,7 +70,8 @@ export default async function FollowersPage() {
                   {amountText(c.amount)} USDC，链 {c.chainId}，{CLAIM_STATUS_TEXT[c.status] ?? c.status}
                 </p>
                 <p className="break-all text-sm text-muted-foreground">
-                  {c.followerEmail ?? "（不在名单里）"}，登记于 {easternMinute(c.registeredAt)}
+                  跟投人编号 <span className="font-mono">{c.followerId}</span>
+                  {c.followerListed ? "" : "（不在名单里）"}，登记于 {easternMinute(c.registeredAt)}
                   {c.txHash ? `，交易 ${c.txHash}` : ""}
                   {c.reason ? `，原因 ${c.reason}` : ""}
                 </p>

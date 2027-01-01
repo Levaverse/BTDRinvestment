@@ -140,7 +140,8 @@
 ## C16 第 3 步复核（`must_human`，B 类锁定测试勘误）
 
 - 问题：PR #70 的 `console:status` 在桌面和手机上都停在同一条定位断言。复核运行 53027338823 的报告，页面快照已显示「暂停级别：停买」，测试却要求在对应 `section` 内再找一个 `main`。C15 的一行补丁符合计划第 4.6 节和第 14 节，以及接线表「状态页的块」约定。
-- 决定：console 搁置，PR #70 保持草稿。推荐由维护者安排单独的 `locked-test-erratum` PR，只应用 C15 第 21 行的补丁，按手册第 3.1c 节和附录 B.4 收齐勘误证据，经另一模型家族严格审查通过后，由维护者按高保障档放行。当前工作树没有本分支的 `local/review/*/latest.md`，PR #70 也没有审查回执。本次判断依据为 CI 报告、锁定用例和仓库规范。
+- 结果（已结）：勘误 #74 已合入 `integration`（`7f4bda2`），本分支已同步（`263d327`），不再待维护者决定；下面是当时的记录。
+- 决定（当时）：console 搁置，PR #70 保持草稿。推荐由维护者安排单独的 `locked-test-erratum` PR，只应用 C15 第 21 行的补丁，按手册第 3.1c 节和附录 B.4 收齐勘误证据，经另一模型家族严格审查通过后，由维护者按高保障档放行。当前工作树没有本分支的 `local/review/*/latest.md`，PR #70 也没有审查回执。本次判断依据为 CI 报告、锁定用例和仓库规范。
 - 理由：预计维护者会选择推荐方案。业务要求和补丁范围已经明确，仍需维护者安排独立勘误并放行受保护的锁定测试。此权限属于《必须你》⑥和 `AGENTS.md` 第 5 节。本板块无法完成该勘误。
 - 备选：把勘误排入下一批，PR #70 继续保持草稿。勘误合入 `integration` 后，同步 console，再由 CI 跑完桌面和手机的 19 条锁定用例，随后独立审查。
 - 撤回：勘误合入前可撤回单独的提案，继续按 `spec_suspect` 搁置。若审查复现推翻判断，按 C15 重新归因。
@@ -225,6 +226,22 @@
 - F5–F8 按本轮要求不做（F5 证据由 CI 产生；F6 要等共用单选组件；F7 各页加载与可重试错误态另排；F8 首页"处理已超期"改读名称表另排）。F9：本文件"人工单""卡点核对"两节改为已结，"PR #70 描述"按当前状态更新。
 - 撤回：删掉 `snapshot.ts`，`read.ts`、`submit.ts` 改回各自直接读；`verify.ts`、`execute.ts` 去掉 `lockConsoleScope` 与执行前复核；`controls/page.tsx`、`sell/[id]/page.tsx` 改回；`review-r3.test.ts`、`controls-page.test.ts` 随之删掉。
 
+## C20 PR #70 审查 r4 的修法（F1–F4 必修，F11 建议）
+审查基线 `7f4bda2`，被审提交 `7168774`（CI 运行 53085619136：19 条锁定用例在桌面、手机各通过一次）。四条必修都按回执的 repro 先在代码里核对属实，再修，各补 PGlite 回归（`review-r4.test.ts`：页面经 `readAsOwner` 读 PGlite 库渲染）。
+
+| 条目 | 核对到的问题 | 修法 | 文件 |
+|---|---|---|---|
+| F1 付款页不诱导重复付款（P1） | 凭证没核销的"金额不符"一律提示"按付款单重新转账"，读不出金额或时间（`unreadable`）时原款可能已经到账 | 提示改由 `payout-hint.ts#payoutHint` 按情形给：读不出——先核对原转账，核对无误就用同一个交易编号重新提交凭证，给出原交易编号；地址、链、币种不对，早于付款单——先核对，填错编号的改填那一笔，已经到收款地址的不要再转；待付单上次凭证没通过（动态码、核验复核、链上核对失败）——写原因，已经转出的不要再转、重新提交即可。补转只出现在"只有确认原款没有按付款单到账"之后（plan 2.9"算账与付款"；名称表只有"提交付款凭证""等待链上核对""金额不符"等，补转不是名称表用语，按计划的流程写成句子）。页首说明补"已经转出的不要再转"。同类检查：付款指令历史里执行失败的、原因认不出的，也先提醒核对原转账（`command-status.ts#failureText`）；网络出错不再说"没有提交成功"，改为"不确定，刷新看提交记录"（付款凭证重复提交会被查重挡下） | `payout-hint.ts`、`app/payouts/page.tsx`、`command-status.ts`、`ui/forms.tsx` |
+| F2 不渲染登录邮箱 | 名单行和登记行显示登录邮箱（plan 第 5 节：只用来发到账邮件） | `FollowerView` 改为 `Omit<Follower, "email">` 并显式挑字段；`ClaimView` 去掉 `followerEmail`，改 `followerListed`；页面名单和登记都显示跟投人编号（登记按编号对上名单） | `read.ts`、`app/followers/page.tsx` |
+| F3 核验状态与执行结果分开 | 指令历史只看 `verify_status`，主动卖出已核验、执行失败（全停、持仓变了）仍只显示"已核验" | `command-status.ts`：`verifyLine`（待核验、已核验仍用名称表原文）与 `execLine` 两行；执行失败按 `commands.reason` 给能照着做的原因（`blocked`→全停，恢复后再提交；`exceeds-position`→持仓变了，按现在的持仓重填；认不出的原样给代码和下一步）。核验时复核不通过的（`tx-already-used` 等）写明原因，不再说"动态码没有通过核验"。读指令时带上 `reason`（`read.ts#toRecord`；console 是 `commands` 的提供者） | `command-status.ts`、`ui/command-list.tsx`、`read.ts`、`app/sell/[id]/page.tsx` |
+| F4 撤销批准的 Privy 编号 | `revoke-follower` 按跟投人编号校验，却存请求里只验格式的 `privyUserId` | 在同一份读里取 `revocationCheck` 与名单记录，指令的 `privyUserId` 从名单记录生成；请求另带的 `followerId`、`privyUserId` 与这个人对不上时 400 `follower-mismatch`，两张表都不写。页面撤销表单只带跟投人编号 | `submit.ts`、`ui/forms.tsx` |
+| F11 交接 | PR 材料仍把 #74 列为待决定 | C16、"PR #70 描述"写明 #74 已合入、被审提交的验收结果 | 本文件 |
+
+- 新原因代码（可撤回）：提交 400 `follower-mismatch`（页面有提示）。
+- 跨板块提示（不是地基变更）：`trading`、`follow` 执行指令失败时写的原因代码目前没有契约清单。console 对常见代码给了说明（`blocked`、`paused`、`exceeds-position`、`position-changed`、`expired`、`not-confirmed` 等），其余原样显示代码并给通用下一步。两板块交付时若用了别的代码，在 `command-status.ts` 的表里补一行即可。
+- F5–F10 按本轮要求不做。
+- 撤回：删 `payout-hint.ts`、`command-status.ts` 与 `review-r4.test.ts`，`command-list.tsx`、`payouts/page.tsx`、`followers/page.tsx`、`read.ts`、`submit.ts`、`forms.tsx` 改回 `7168774`。
+
 ## 需要地基变更
 - ~~`console:status` 的定位勘误~~：已由 #74 合入，卡点解除（C15）。
 - ~~W-03 恢复时核对暂停快照~~：已由地基修订 5（#69）合入，本板块的重复核对已删（C17 F7）。
@@ -241,7 +258,8 @@
 - 第 5 阶段（完成）：勘误 #74、地基修订 5（#69）合入后同步（`263d327`）；CI 运行 53031277319 上 19 条在桌面、手机都通过；独立审查 r1 给出 F1–F3 必修。
 - 第 6 阶段（完成）：按 C17 修 r1 的 F1–F3、F7，补 PGlite 回归（`7034f0c`）；CI 上 19 条在两个视口都通过，独立审查 r2 给出 F1–F3 必修。
 - 第 7 阶段（完成）：按 C18 修 r2 的 F1–F3、F8，补 PGlite 回归（`367ba36`）；独立审查 r3 给出 F1–F4 必修。
-- 第 8 阶段（本次，返修最后一轮）：按 C19 按类别修 r3 的 F1–F4 和同类问题，做 F9；全量 `install --frozen-lockfile` 与 `verify` 通过后提交，等 CI 重跑与复审。
+- 第 8 阶段（完成）：按 C19 按类别修 r3 的 F1–F4 和同类问题，做 F9（`7168774`）；CI 运行 53085619136 上 19 条在两个视口都通过，独立审查 r4 给出 F1–F4 必修。
+- 第 9 阶段（本次，返修第 4 轮）：按 C20 修 r4 的 F1–F4、F11，补 PGlite 回归；全量 `install --frozen-lockfile` 与 `verify` 通过后提交，等 CI 重跑与复审。
 - 卡点：无。`console:status` 的勘误 #74 已合入、已同步，不再是卡点（C15）。"需要地基变更"里 r3 的两项都不阻塞本板块。
 
 ### 卡点核对（PR #70，被测提交 `241921b`；已解除：#74 合入后，`263d327` 上 19 条在两个视口都通过）
@@ -258,8 +276,8 @@
 
 ## PR #70 描述（交接用；推送时照这一节更新 PR 正文）
 
-- 完成内容：console 板块的状态页、卖出确认、主动卖出、暂停与恢复、跟投人、付款单各页与 W-36 `POST /api/commands`，`console.commands` 核验与执行、`console.codes-cleanup`；交付开关打开。审查 r1（C17）、r2（C18）、r3（C19）的必修都已修，并有 PGlite 回归。r3 按类别检查了全部页面读取、提交入口和 runner 路径：每页一起看的对象和指令核对成同一份，付款凭证查重在提交和核验两处都按同一份依据查，核验、清码、执行共用一把范围锁并按固定次序锁行。
-- 决策：见本文件 C0–C19。
+- 完成内容：console 板块的状态页、卖出确认、主动卖出、暂停与恢复、跟投人、付款单各页与 W-36 `POST /api/commands`，`console.commands` 核验与执行、`console.codes-cleanup`；交付开关打开。审查 r1（C17）、r2（C18）、r3（C19）、r4（C20）的必修都已修，并有 PGlite 回归。r4：付款单页读不出或判断不了时先提示核对原转账，确认原款没到账才提示补转；名单与登记不再带登录邮箱，按跟投人编号关联；指令历史分开显示核验状态和执行结果，执行失败写明能照着做的原因；撤销批准的 Privy 编号从名单记录生成。
+- 决策：见本文件 C0–C20。
 - 需要地基变更：两项建议，都不阻塞。① 只读 repeatable read 事务选项，可换掉 `consistentRead`；② 在 `ci.yml` 点名一个 console 的双连接并发用例文件（守卫 r13-F2）。共用单选组件仍是建议。
-- 卡点：无。勘误 #74 早已合入并同步，不再是待决定事项；只等 CI 在新提交上重跑与复审。
-- 交接（给 `follow`）：执行付款单指令前复核 `payoutVersion`、没被换版、状态仍合这种指令；收"凭证没核销的 `mismatch`"的更正凭证（C18）；执行付款凭证前再确认这个交易编号没被别的付款单核销，撞唯一索引 `payouts_tx_applied_once` 时记失败；执行撤销批准前用 `revocationCheck` 加锁再查（C19）。
+- 卡点：无。`console:status` 的勘误 #74 已合入 `integration`（`7f4bda2`）并同步（`263d327`），不是待维护者决定的事项。上一个被审提交 `7168774` 在 CI 运行 53085619136 上 19 条锁定用例桌面、手机各通过一次；本提交等 CI 重跑与复审。
+- 交接（给 `follow`）：执行付款单指令前复核 `payoutVersion`、没被换版、状态仍合这种指令；收"凭证没核销的 `mismatch`"的更正凭证（C18）；执行付款凭证前再确认这个交易编号没被别的付款单核销，撞唯一索引 `payouts_tx_applied_once` 时记失败；执行撤销批准前用 `revocationCheck` 加锁再查（C19）；撤销指令的 `payload.privyUserId` 由 console 从名单记录生成，与 `target` 是同一个人（C20）。执行失败的原因代码写简短英文代码，console 对常见的给说明（C20）。

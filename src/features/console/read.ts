@@ -14,6 +14,7 @@ import { jobIssues } from "@/lib/runner/job-runs";
 import { readSystemState } from "@/lib/state/system-state";
 import type { Kind } from "./kinds";
 import { readPauseSnapshot, type PauseSnapshot } from "./pause-snapshot";
+import type { CommandRecord } from "./command-status";
 import { consistentRead, type Watch } from "./snapshot";
 import { inFlightCommands } from "./submit";
 import { occupiedTx, type Occupied } from "./tx-use";
@@ -39,9 +40,12 @@ export async function readState(db: Queryable, scope: string): Promise<SystemSta
   return r.found ? r.state : null;
 }
 
-export async function recentCommands(db: Queryable, scope: string, kinds: ReadonlyArray<Kind>, limit = 20): Promise<Command[]> {
+/** 指令加上 commands.reason（核验或执行的简短原因代码），页面分别显示核验状态和执行结果（审查 r4 F3）。 */
+export const toRecord = (scope: string, r: Row): CommandRecord => ({ ...toCommand(scope, r), reason: typeof r.reason === "string" && r.reason !== "" ? r.reason : null });
+
+export async function recentCommands(db: Queryable, scope: string, kinds: ReadonlyArray<Kind>, limit = 20): Promise<CommandRecord[]> {
   const r = await db.query<Row>("select * from commands where scope = $1 and kind = any($2::text[]) order by submitted_at desc, id desc limit $3", [scope, [...kinds], limit]);
-  return r.rows.map((x) => toCommand(scope, x));
+  return r.rows.map((x) => toRecord(scope, x));
 }
 
 export { readPauseSnapshot };
@@ -97,7 +101,7 @@ export async function readStatus(db: Queryable, scope: string): Promise<StatusDa
 
 // ---------- 卖出 ----------
 /** validUntil：显示的有效期，已确认的取建议和担保它的那条指令两者较早的。sellLapsed：最近一条卖出确认已核验，但有效期已过。 */
-export type ProposalView = { proposal: SellProposal | null; validUntil: string | null; invalid: boolean; sellLapsed: boolean; candidateFloor: string | null; commands: Command[] };
+export type ProposalView = { proposal: SellProposal | null; validUntil: string | null; invalid: boolean; sellLapsed: boolean; candidateFloor: string | null; commands: CommandRecord[] };
 
 /** 卖出确认的有效期（payload.expiresAt）；没写或读不出为 null，按已失效算（W-10 verifiedCommands 同样不返回）。 */
 function confirmationExpiry(c: Command): Date | null {
@@ -121,7 +125,7 @@ export async function readProposal(db: Queryable, scope: string, id: string): Pr
 async function readProposalAt(db: Queryable, scope: string, id: string, now: Date): Promise<ProposalView> {
   const opened = await openProposal(db, scope, id, now);
   const r = await db.query<Row>("select * from commands where scope = $1 and target = $2 and kind in ('sell', 'later', 'reject') order by submitted_at desc, id desc", [scope, id]);
-  const commands = r.rows.map((x) => toCommand(scope, x));
+  const commands = r.rows.map((x) => toRecord(scope, x));
   const latestSell = commands.find((c) => c.kind === "sell");
   const sellLapsed = latestSell?.verifyStatus === "verified" && lapsed(latestSell, now);
   if (opened.status === "invalid") return { proposal: opened.proposal, validUntil: opened.proposal?.validUntil ?? null, invalid: true, sellLapsed, candidateFloor: null, commands };
@@ -173,7 +177,7 @@ async function readSellPageAt(db: Queryable, scope: string, now: Date) {
 
 // ---------- 暂停与恢复 ----------
 const CONTROL_KINDS = ["pause", "resume"] as const satisfies ReadonlyArray<Kind>;
-export type ControlsData = PauseSnapshot & { commands: Command[]; resumeInFlight: boolean };
+export type ControlsData = PauseSnapshot & { commands: CommandRecord[]; resumeInFlight: boolean };
 
 /**
  * 暂停恢复页（审查 r3 F4）：和首页用同一个 readPauseSnapshot（系统状态与未处理的暂停指令同一条语句），显示实际生效的级别；
@@ -190,8 +194,13 @@ export async function readControls(db: Queryable, scope: string): Promise<Contro
 
 // ---------- 跟投人 ----------
 export type Candidate = { txHash: string; amount: string; blockTime: string | null };
-export type ClaimView = FollowClaim & { candidates: Candidate[]; followerEmail: string | null };
-export type FollowerView = Follower & { principal: string; revocable: boolean };
+// 名单和登记页不带登录邮箱（审查 r4 F2）：plan 第 5 节 Follower 的登录邮箱只用来发到账邮件（由 follow 写进通知），控制台用跟投人编号关联登记。
+/** followerListed：这条登记的跟投人在不在批准名单里。 */
+export type ClaimView = FollowClaim & { candidates: Candidate[]; followerListed: boolean };
+export type FollowerView = Omit<Follower, "email"> & { principal: string; revocable: boolean };
+
+/** 名单上给页面的字段：不含登录邮箱。 */
+const withoutEmail = ({ scope, id, privyUserId, signerAddress, approvedAt, status, testAccount }: Follower): Omit<Follower, "email"> => ({ scope, id, privyUserId, signerAddress, approvedAt, status, testAccount });
 
 const FOLLOWER_KINDS = ["approve-follower", "revoke-follower", "end-follow", "assign-transfer", "moved-in"] as const satisfies ReadonlyArray<Kind>;
 const FOLLOWER_WATCH: ReadonlyArray<Watch> = [{ table: "followers" }, { table: "follow_claims" }, { table: "follow_deposits" }, { table: "commands", kinds: FOLLOWER_KINDS }];
@@ -206,7 +215,7 @@ async function readFollowersOnce(db: Queryable, scope: string) {
   // 本金与能不能撤销批准经 W-31 followerFunding（plan 2.9：有过任何一条跟投登记、或已计入本金，就不能撤销）。
   const funding = new Map((await followerFunding(db, scope)).map((f) => [f.followerId, f]));
   const claims = await openClaims(db, scope);
-  const emails = new Map(followers.map((f) => [f.id, f.email]));
+  const listed = new Set(followers.map((f) => f.id));
   const views: ClaimView[] = [];
   for (const c of claims) {
     let candidates: Candidate[] = [];
@@ -214,11 +223,11 @@ async function readFollowersOnce(db: Queryable, scope: string) {
       const found = await claimCandidates(db, scope, c.id);
       if ("candidates" in found) candidates = found.candidates;
     }
-    views.push({ ...c, candidates, followerEmail: emails.get(c.followerId) ?? null });
+    views.push({ ...c, candidates, followerListed: listed.has(c.followerId) });
   }
   const commands = await recentCommands(db, scope, FOLLOWER_KINDS, 20);
   return {
-    followers: followers.map<FollowerView>((f) => ({ ...f, principal: funding.get(f.id)?.creditedPrincipal ?? "0", revocable: funding.get(f.id)?.revocable ?? false })),
+    followers: followers.map<FollowerView>((f) => ({ ...withoutEmail(f), principal: funding.get(f.id)?.creditedPrincipal ?? "0", revocable: funding.get(f.id)?.revocable ?? false })),
     claims: views,
     commands,
   };
@@ -226,7 +235,7 @@ async function readFollowersOnce(db: Queryable, scope: string) {
 
 // ---------- 付款单 ----------
 export const PAYOUT_KINDS = ["payout-proof", "payout-readdress", "settle-manually"] as const satisfies ReadonlyArray<Kind>;
-export type PayoutsData = { payouts: Payout[]; commands: Command[]; inFlight: Command[]; occupied: Occupied };
+export type PayoutsData = { payouts: Payout[]; commands: CommandRecord[]; inFlight: Command[]; occupied: Occupied };
 
 /**
  * 付款单页（审查 r3 F1）：付款单只读一次（W-29 payoutHistory，全部版本），待付与历史由页面从这同一份记录划分（tx-use.ts#splitPayouts），

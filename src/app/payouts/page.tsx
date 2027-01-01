@@ -2,6 +2,8 @@ import { Denied } from "@/components/shell/denied";
 import { CardTitle } from "@/components/ui/card";
 import { Panel } from "@/features/console/ui/panel";
 import { Muted, PageBody, PageTitle } from "@/components/ui/page";
+import type { CommandRecord } from "@/features/console/command-status";
+import { MISMATCH_TEXT, payoutHint } from "@/features/console/payout-hint";
 import { readPayouts } from "@/features/console/read";
 import { acceptsProof, splitPayouts, type Occupied } from "@/features/console/tx-use";
 import { easternMinute } from "@/features/console/time";
@@ -20,15 +22,7 @@ export const dynamic = "force-dynamic";
 // 待付的填交易编号、输动态码"提交付款凭证"；凭证没核销的"金额不符"（地址、链、币种不对等）同样可以更正凭证（审查 r2 F1，少付走补付单）；
 // 冻结的"登记新收款地址"；多付的"人工结清"。都要动态码，由 runner 核验后 follow 执行。
 // 已经出现在付款历史里的交易编号，页面直接拒绝，不写指令。每张付款单一个列表项，列表外面不套 section/article。
-const MISMATCH_TEXT: Record<string, string> = {
-  short: "少付，已按差额生成补付单",
-  "wrong-address": "收款地址不对",
-  "wrong-chain": "链不对",
-  "wrong-token": "币种不对",
-  "before-sheet": "转账早于付款单生成",
-  unreadable: "金额或时间读不出",
-};
-
+// 凭证没核销、读不出或判断不了的，提示先核对原转账，不提示再转；确认原款没到账才提示补转（审查 r4 F1，payout-hint.ts）。
 function statusOf(p: Payout, proofPending: boolean) {
   if (proofPending && acceptsProof(p)) return <span className="font-medium">{text("payouts.waitingChain")}</span>;
   if (p.status === "paid") return <span className="font-medium">{text("payouts.paid")}</span>;
@@ -39,10 +33,11 @@ function statusOf(p: Payout, proofPending: boolean) {
   return <span className="font-medium">{other[p.status] ?? p.status}</span>;
 }
 
-function PayoutItem({ p, proofOpen, inFlight, occupied }: { p: Payout; proofOpen: boolean; inFlight: Command[]; occupied: Occupied }) {
+function PayoutItem({ p, proofOpen, inFlight, occupied, commands }: { p: Payout; proofOpen: boolean; inFlight: Command[]; occupied: Occupied; commands: CommandRecord[] }) {
   // 这张付款单有没有还没处理完的指令（待核验，或已核验、等后台执行）：有就不再给表单，免得重复提交。
   const pendingOf = (kind: Command["kind"]) => inFlight.some((c) => c.kind === kind && c.target === p.id);
   const waiting = pendingOf("payout-proof");
+  const hint = payoutHint(p, proofOpen, waiting, commands);
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border p-3">
       <p>
@@ -73,7 +68,7 @@ function PayoutItem({ p, proofOpen, inFlight, occupied }: { p: Payout; proofOpen
           </>
         ) : null}
       </dl>
-      {proofOpen && p.status === "mismatch" && !waiting ? <Muted>这次凭证没有核销，应付金额还在；转账有误的请按付款单重新转账，再填正确的交易编号。</Muted> : null}
+      {hint ? <Muted className="break-all">{hint}</Muted> : null}
       {proofOpen && !waiting ? <MarkPaidForm payoutId={p.id} chainId={p.chainId} occupied={occupied} /> : null}
       {p.status === "frozen" ? pendingOf("payout-readdress") ? <Muted>新收款地址已提交，等后台处理。</Muted> : <ReaddressForm payoutId={p.id} /> : null}
       {p.status === "overpaid" ? pendingOf("settle-manually") ? <Muted>人工结清已提交，等后台处理。</Muted> : <SettleForm payoutId={p.id} /> : null}
@@ -94,11 +89,11 @@ export default async function PayoutsPage() {
       <PageTitle>{text("nav.payouts")}</PageTitle>
       <Panel>
         <CardTitle>待付款单</CardTitle>
-        <Muted>先在币安把收款地址加进提现白名单，按付款单提现转账，再回到这里填交易编号。</Muted>
+        <Muted>还没转的：先在币安把收款地址加进提现白名单，按付款单提现转账，再回到这里填交易编号。已经转出的不要再转，直接填那一笔的交易编号。</Muted>
         {open.length === 0 ? <Muted>没有待付的付款单。</Muted> : null}
         <ul className="flex flex-col gap-3">
           {open.map((p) => (
-            <PayoutItem key={p.id} p={p} proofOpen={proofOpen(p)} inFlight={data.inFlight} occupied={data.occupied} />
+            <PayoutItem key={p.id} p={p} proofOpen={proofOpen(p)} inFlight={data.inFlight} occupied={data.occupied} commands={data.commands} />
           ))}
         </ul>
       </Panel>
@@ -107,7 +102,7 @@ export default async function PayoutsPage() {
         {history.length === 0 ? <Muted>还没有付款历史。</Muted> : null}
         <ul className="flex flex-col gap-3">
           {history.map((p) => (
-            <PayoutItem key={p.id} p={p} proofOpen={proofOpen(p)} inFlight={data.inFlight} occupied={data.occupied} />
+            <PayoutItem key={p.id} p={p} proofOpen={proofOpen(p)} inFlight={data.inFlight} occupied={data.occupied} commands={data.commands} />
           ))}
         </ul>
       </Panel>

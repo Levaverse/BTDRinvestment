@@ -36,6 +36,7 @@ const REJECTION_TEXT: Record<string, string> = {
   "quote-future": "报价时间不对，请稍后再试。",
   "follower-has-claims": "这位跟投人已经登记过跟投或已有本金，不能撤销批准。",
   "follower-not-approved": "这位跟投人不在批准名单里。",
+  "follower-mismatch": "撤销对象和名单里的记录对不上，页面已刷新，请看过最新的名单再操作。",
   "not-a-candidate": "所选交易不是这条登记的候选转账。",
   "bad-tx-hash": "交易编号格式不对。",
   "claim-unavailable": "这条登记现在不能指定归属。",
@@ -47,9 +48,11 @@ const REJECTION_TEXT: Record<string, string> = {
   "run-not-active": "这次测试运行已经结束，不能再提交。",
   forbidden: text("login.denied"),
   unauthenticated: "登录已失效，请重新登录。",
-  network: "网络出错，没有提交成功，请再试一次。",
+  // 网络出错时不知道服务端收没收到（审查 r4 F1"读不出不诱导重复"）：请先刷新看提交记录；付款凭证重复提交会被查重挡下，不会重复付款。
+  network: "网络出错，不确定有没有提交成功。请刷新页面，看过提交记录再决定要不要重新提交。",
 };
-export const rejectionText = (reason: unknown): string => `没有提交：${(typeof reason === "string" && REJECTION_TEXT[reason]) || "内容不完整或格式不对。"}`;
+export const rejectionText = (reason: unknown): string =>
+  reason === "network" ? (REJECTION_TEXT.network ?? "") : `没有提交：${(typeof reason === "string" && REJECTION_TEXT[reason]) || "内容不完整或格式不对。"}`;
 
 /**
  * 发一条指令。同一个表单在请求返回之前不会再发第二条（连点只算一次）；成功之后也不再发，直到调用方 rearm（例如改了动态码）。
@@ -344,8 +347,9 @@ export function ApproveFollowerForm() {
   );
 }
 
-export function RevokeFollowerForm({ followerId, privyUserId }: { followerId: string; privyUserId: string }) {
-  return <FollowerCommandForm id={`revoke-${followerId}`} kind="revoke-follower" target={followerId} payload={{ followerId, privyUserId }} ready submitKey="followers.revoke" />;
+// 撤销批准只带跟投人编号（审查 r4 F4）：Privy 账号编号由服务端从已校验的跟投人记录生成，不从页面带。
+export function RevokeFollowerForm({ followerId }: { followerId: string }) {
+  return <FollowerCommandForm id={`revoke-${followerId}`} kind="revoke-follower" target={followerId} payload={{ followerId }} ready submitKey="followers.revoke" />;
 }
 
 const TX = /^0x[0-9a-fA-F]{64}$/;

@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { CommandKind, toCommand, type Command } from "@/lib/contracts/command";
 import { Address, PrivyUserId, TxHash, Uuid } from "@/lib/contracts/common";
 import { confirmPriceFloor, latestConfirmQuote } from "@/lib/contracts/confirm-quote";
-import { assignmentPath, claimCandidates, revocationCheck } from "@/lib/contracts/follow";
+import { approvedFollowers, assignmentPath, claimCandidates, revocationCheck } from "@/lib/contracts/follow";
 import { readPositions } from "@/lib/contracts/position";
 import { openProposal } from "@/lib/contracts/sell-proposal";
 import { payoutHistory, type Payout } from "@/lib/contracts/payout";
@@ -228,10 +228,18 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
       if (!id || !Uuid.safeParse(id).success) return reject("follower-required");
       // plan 2.9"还没登记跟投的人，发起人可以撤销批准"：有过任何一条登记、充值或已计入本金的拒绝（W-31 revocationCheck，W-36 补充 409）。
       // W-31 revocationCheck 先读名单、再读登记与充值两条语句：核对成同一份（审查 r3），不会按半新半旧的数据放行。执行方 follow 执行前仍要复核。
-      const check = await consistentRead(db, scope, REVOKE_WATCH, () => revocationCheck(db, scope, id));
+      // 撤销对象只认跟投人编号（审查 r4 F4）：指令里的 Privy 账号编号从同一份读到的名单记录生成，不存请求里带来的；
+      // 请求另带了 payload.followerId 或 payload.privyUserId（W-36 允许可选）却和这个人对不上，400 follower-mismatch，什么都不写。
+      const { check, follower } = await consistentRead(db, scope, REVOKE_WATCH, async () => ({
+        check: await revocationCheck(db, scope, id),
+        follower: (await approvedFollowers(db, scope)).find((f) => f.id.toLowerCase() === id.toLowerCase()) ?? null,
+      }));
       if (!check.revocable) return reject(check.reason === "not-approved" ? "follower-not-approved" : "follower-has-claims", 409);
-      const privy = str(payload.privyUserId);
-      return done(id, privy && PrivyUserId.safeParse(privy).success ? { followerId: id, privyUserId: privy } : { followerId: id });
+      if (!follower) return reject("follower-not-approved", 409);
+      const seenId = str(payload.followerId);
+      const seenPrivy = str(payload.privyUserId);
+      if ((seenId !== null && seenId.toLowerCase() !== follower.id.toLowerCase()) || (seenPrivy !== null && seenPrivy !== follower.privyUserId)) return reject("follower-mismatch");
+      return done(follower.id, { followerId: follower.id, privyUserId: follower.privyUserId });
     }
     case "assign-transfer": {
       const id = target ?? str(payload.claimId);

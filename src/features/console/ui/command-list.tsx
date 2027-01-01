@@ -1,25 +1,21 @@
-import type { Command } from "@/lib/contracts/command";
-import { text } from "@/lib/ui/labels";
+import { execLine, verifyLine, type CommandRecord, type StatusLine } from "../command-status";
 import { KIND_TEXT } from "../kinds";
 import { easternMinute } from "../time";
 
-// 已提交的指令和它们的核验状态（plan 4.6）。页面只显示状态，不显示码。
-export function CommandStatus({ command }: { command: Command }) {
-  switch (command.verifyStatus) {
-    case "pending":
-      return <span>{text("sell.submitted")}</span>;
-    case "verified":
-      return <span>{text("sell.verified")}</span>;
-    case "locked":
-      return <span className="text-destructive">动态码连错次数过多，已锁定</span>;
-    case "expired":
-      return <span className="text-destructive">动态码在提交时已过期，没有通过核验</span>;
-    default:
-      return <span className="text-destructive">动态码没有通过核验</span>;
-  }
+// 已提交的指令：核验状态和执行结果分开显示（plan 4.6；审查 r4 F3，见 command-status.ts）。页面只显示状态，不显示码。
+const Line = ({ line }: { line: StatusLine }) => <span className={line.alert ? "text-destructive" : undefined}>{line.text}</span>;
+
+export function CommandStatus({ command }: { command: CommandRecord }) {
+  const exec = execLine(command);
+  return (
+    <>
+      <Line line={verifyLine(command)} />
+      {exec ? <Line line={exec} /> : null}
+    </>
+  );
 }
 
-export function CommandList({ title, commands, describe }: { title: string; commands: Command[]; describe?: (c: Command) => string }) {
+export function CommandList({ title, commands, describe }: { title: string; commands: CommandRecord[]; describe?: (c: CommandRecord) => string }) {
   return (
     <div className="flex flex-col gap-2">
       <h2 className="font-heading text-lg font-semibold">{title}</h2>

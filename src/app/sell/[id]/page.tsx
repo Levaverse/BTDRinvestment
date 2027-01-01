@@ -56,7 +56,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
         {view.invalid ? <p className="font-medium">{text("sell.invalid")}</p> : null}
         {/* 确认已过有效期的不再显示"已核验"：建议也失效的上面已写"已失效"，建议还开着的可以重新确认。 */}
         {latestSell && !view.sellLapsed ? (
-          <p>
+          <p className="flex flex-wrap gap-x-3">
             <CommandStatus command={latestSell} />
           </p>
         ) : null}
