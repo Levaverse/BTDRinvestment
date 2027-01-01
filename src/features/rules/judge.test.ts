@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import type { RuleFact } from "@/lib/contracts/fact";
+import { loadRules } from "@/lib/policy/rules";
+import { passes, scoutSecondWindow } from "./conditions";
+import { decisionDay, isDue } from "./decide";
+import { FactBook, periodEnd } from "./facts-book";
+import { annualPayment, evaluateRedFlags } from "./red-flags";
+import { completedWeeks, weekEnd } from "./sell";
+
+const rules = loadRules();
+const acc = (n: number) => `0001899123-27-${String(n).padStart(6, "0")}`;
+const fact = (key: string, value: string, n: number, filedAt: string | null, over: Partial<RuleFact> = {}): RuleFact => ({
+  scope: "e2e-rules-unit", key, value, unit: null, period: "2026-Q4", asOf: null, accession: acc(n), quote: null, method: "code", status: "confirmed", producedBy: "fixture", filedAt, reason: null, ...over,
+});
+const at = (iso: string) => new Date(iso);
+const flagsOn = (day: string, facts: RuleFact[]) => evaluateRedFlags(rules, new FactBook(facts, at(`${day}T23:59:00Z`), "newest"), day);
+
+describe("事实的取用", () => {
+  it("按季度的键先比期间：后来重述旧季度的文件不盖过新季度；事件类的键只比公布时间", () => {
+    const book = new FactBook([
+      fact("current_ratio", "1.20", 2, "2027-02-10T13:00:00Z"), fact("current_ratio", "0.80", 3, "2027-03-01T13:00:00Z", { period: "2026-Q3" }),
+      fact("phase1_delivered", "false", 4, "2027-02-01T13:00:00Z", { period: "2027-Q1" }), fact("phase1_delivered", "true", 5, "2027-02-02T13:00:00Z", { period: "2026-Q4" }),
+    ], at("2027-03-02T00:00:00Z"));
+    expect(book.latest("current_ratio")?.accession).toBe(acc(2));
+    expect(book.latest("phase1_delivered")?.accession).toBe(acc(5));
+  });
+
+  it("最新一条待核实就按待核实；作废的、截止后公布的、公布时间不明的不看（红线照看不明的）", () => {
+    const facts = [
+      fact("phase1_delivered", "true", 1, "2027-01-04T13:00:00Z"), fact("phase1_delivered", "true", 2, "2027-01-05T13:00:00Z", { status: "pending" }),
+      fact("phase1_delivered", "false", 3, "2027-01-06T13:00:00Z", { status: "void" }), fact("phase1_delivered", "false", 4, "2027-02-06T13:00:00Z"), fact("phase1_delivered", "false", 5, null),
+    ];
+    expect(new FactBook(facts, at("2027-01-10T00:00:00Z")).latest("phase1_delivered")?.status).toBe("pending");
+    expect(new FactBook(facts, at("2027-01-10T00:00:00Z"), "newest").latest("phase1_delivered")?.accession).toBe(acc(5));
+  });
+
+  it("一直成立的那一段从最早那份披露算起，中间断过就从断开之后算", () => {
+    const book = new FactBook([
+      fact("phase1_delivered", "true", 1, "2027-01-04T13:00:00Z"), fact("phase1_delivered", "false", 2, "2027-01-05T13:00:00Z"),
+      fact("phase1_delivered", "true", 3, "2027-01-06T13:00:00Z"), fact("phase1_delivered", "true", 4, "2027-01-07T13:00:00Z"),
+    ], at("2027-02-01T00:00:00Z"));
+    expect(book.since("phase1_delivered", (f) => f.value === "true")?.accession).toBe(acc(3));
+  });
+
+  it("期间写法", () => {
+    expect(["2027-Q1", "2026-H2", "FY2026", "2027-02", "2027-02-10", "上季度"].map(periodEnd)).toEqual(["2027-03-31", "2026-12-31", "2026-12-31", "2027-02-28", "2027-02-10", null]);
+  });
+});
+
+describe("条件的数值边界", () => {
+  it("利率 9.5 不满足、流动比率 1 满足、股本 15 满足；读不出的值不当作满足", () => {
+    expect([passes("lt:9.5", "9.5"), passes("lt:9.5", "9.49"), passes("gte:1", "1"), passes("lte:15", "15.01"), passes("eq:true", "yes"), passes("lt:9.5", "约 8%"), passes("lt:9.5", null)])
+      .toEqual([false, true, true, false, null, null, null]);
+  });
+  it("第二笔窗口：满 28 天那天休市就从下一个交易日算", () => {
+    expect(scoutSecondWindow(rules, "2027-01-05")).toEqual({ from: "2027-02-02", to: "2027-02-16" });
+    expect(scoutSecondWindow(rules, "2027-01-18").from).toBe("2027-02-16");
+  });
+});
+
+describe("红线口径", () => {
+  it("R1：到期当天不算，第二天起算；之后的披露重复没交付不是新依据；推迟超过 90 天才算", () => {
+    expect(flagsOn("2027-03-31", []).flags).toEqual([]);
+    const again = [fact("phase1_delivered", "false", 1, "2027-01-04T13:00:00Z"), fact("phase1_delivered", "false", 2, "2027-04-02T13:00:00Z")];
+    expect(flagsOn("2027-04-01", again).flags.map((f) => f.basis)).toEqual(["phase1-due-2027-03-31"]);
+    expect(flagsOn("2027-04-05", again).flags.map((f) => f.basis)).toEqual(["phase1-due-2027-03-31"]);
+    expect(flagsOn("2027-01-05", [fact("phase1_delay_days", "90", 3, "2027-01-04T13:00:00Z")]).flags).toEqual([]);
+    expect(flagsOn("2027-01-05", [fact("phase1_delay_days", "91", 3, "2027-01-04T13:00:00Z")]).flags).toMatchObject([{ code: "R1", basis: acc(3) }]);
+    expect(flagsOn("2027-11-01", [fact("phase1_delivered", "true", 1, "2027-01-04T13:00:00Z")]).flags.map((f) => f.basis)).toEqual(["phase2-due-2027-06-30", "lc-due-2027-10-31"]);
+  });
+
+  it("R2：利率 9.5 触发；还本节奏缺时只通知；年付款按等额本息算", () => {
+    const rate = flagsOn("2027-01-05", [fact("financing_effective_rate_pct", "9.5", 1, "2027-01-04T13:00:00Z")]);
+    expect(rate.flags).toMatchObject([{ code: "R2", basis: acc(1) }]);
+    expect(rate.notices).toHaveLength(1);
+    expect(annualPayment("1000000000", "8", 10).toFixed(0)).toBe("149029489");
+    const total = (v: string) => flagsOn("2027-01-05", [fact("financing_total_usd", v, 1, "2027-01-04T13:00:00Z"), fact("year10_unpaid_pct", "30", 1, "2027-01-04T13:00:00Z")]);
+    expect(total("1400000000")).toEqual({ flags: [], notices: [] });
+    expect(total("1410000000").flags).toMatchObject([{ code: "R2" }]);
+    expect(flagsOn("2027-01-05", [fact("year10_unpaid_pct", "30.1", 1, "2027-01-04T13:00:00Z")]).flags).toHaveLength(1);
+  });
+
+  it("R3：同一季度才比；维护支出没披露只比利息并注明；缺现金流、缺利息只通知", () => {
+    const filed = "2027-01-04T13:00:00Z";
+    const base = [fact("rent_full_quarters", "2", 1, filed), fact("other_offering", "true", 1, filed)];
+    const r = flagsOn("2027-01-05", [...base, fact("operating_cash_ex_prepayments_usd", "10", 1, filed), fact("interest_expense_usd", "20", 1, filed)]);
+    expect(r.flags).toMatchObject([{ code: "R3", reason: expect.stringContaining("只比利息") }]);
+    expect(flagsOn("2027-01-05", base)).toMatchObject({ flags: [], notices: [{ eventKey: expect.stringContaining("r3-cash") }] });
+    expect(flagsOn("2027-01-05", [...base, fact("operating_cash_ex_prepayments_usd", "10", 1, filed)])).toMatchObject({ flags: [], notices: [{ eventKey: expect.stringContaining("r3-interest") }] });
+    const q3 = [fact("rent_full_quarters", "2", 1, filed), fact("other_offering", "true", 1, filed, { period: "2026-Q3" }), fact("operating_cash_ex_prepayments_usd", "10", 1, filed), fact("interest_expense_usd", "20", 1, filed)];
+    expect(flagsOn("2027-01-05", q3).flags).toEqual([]);
+  });
+
+  it("R4：窗口正好 60 个交易日；同一次公告再出现在别的文件里不算新依据；随市增发正好 1 亿不算", () => {
+    const one = [fact("offering_announced_on", "2027-01-04", 1, "2027-01-04T13:00:00Z"), fact("offering_announced_on", "2027-01-04", 2, "2027-01-08T13:00:00Z")];
+    expect(flagsOn("2027-01-11", one).flags).toMatchObject([{ code: "R4", basis: acc(1) }]);
+    expect(flagsOn("2027-03-31", one).flags.map((f) => f.code)).toEqual(["R4"]);
+    expect(flagsOn("2027-04-01", one).flags.map((f) => f.code)).toEqual(["R1"]);
+    expect(flagsOn("2027-01-05", [fact("atm_quarter_net_usd", "100000000", 1, "2027-01-04T13:00:00Z")]).flags).toEqual([]);
+  });
+});
+
+describe("日期", () => {
+  it("决策日与排程：20:30 起是当天；查新披露的四个时刻只判断红线；周末不跑", () => {
+    expect(decisionDay(at("2027-01-06T01:30:00Z"))).toBe("2027-01-05");
+    expect(decisionDay(at("2027-01-06T01:29:00Z"))).toBe("2027-01-04");
+    expect(["2027-01-05T13:00:00Z", "2027-01-05T13:05:00Z", "2027-01-06T01:30:00Z", "2027-01-06T02:10:00Z", "2027-01-10T01:30:00Z"].map((t) => isDue(at(t)))).toEqual([true, false, true, true, false]);
+  });
+  it("周收盘日：周五休市取周四；只算买入以来走完的周", () => {
+    expect(weekEnd("2027-03-24")).toBe("2027-03-25");
+    expect(completedWeeks("2027-01-05", "2027-01-21")).toEqual(["2027-01-15", "2027-01-08"]);
+    expect(completedWeeks("2027-01-08", "2027-01-08")).toEqual(["2027-01-08"]);
+  });
+});

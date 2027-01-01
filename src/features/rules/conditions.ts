@@ -1,0 +1,110 @@
+import Decimal from "decimal.js";
+import { DateTime } from "luxon";
+import { addTradingDays, isTradingDay, nextTradingDay } from "@/lib/calendar";
+import type { Unavailable } from "@/lib/contracts/common";
+import type { RuleFact } from "@/lib/contracts/fact";
+import type { Position } from "@/lib/contracts/position";
+import type { PriceReading } from "@/lib/contracts/price-reading";
+import type { Rules, TierId } from "@/lib/policy/rules";
+import type { FactBook } from "./facts-book";
+import type { RedFlag } from "./red-flags";
+
+// 三档条件逐条判断（plan 2.2、2.3）。只有"确认"的事实算数：缺项按不满足，待核实记 pending，行情读不到记 unknown，都不买。
+export type State = "met" | "unmet" | "pending" | "unknown";
+export type ConditionOutcome = { tier: TierId; key: string; state: State; basis: string; /** 这条条件从哪份披露起一直满足。 */ since: RuleFact | null };
+/** 红线记录里的一行：哪天发现的、发起人知晓了没有。 */
+export type FlagRecord = { code: string; basis: string; detectedOn: string; acknowledged: boolean };
+
+export type ConditionInput = {
+  rules: Rules;
+  day: string;
+  book: FactBook;
+  /** 决策日当天的读数；不是当天的按无法判断。 */
+  reading: PriceReading | Unavailable;
+  /** null 表示成交与订单对不上，持仓待核实。 */
+  positions: readonly Position[] | null;
+  flags: readonly RedFlag[];
+  flagHistory: readonly FlagRecord[];
+};
+
+export const plusDays = (day: string, n: number): string => DateTime.fromISO(day, { zone: "utc" }).plus({ days: n }).toISODate() ?? day;
+export const todaysReading = (r: PriceReading | Unavailable, day: string): PriceReading | null => ("status" in r || r.tradingDay !== day ? null : r);
+export const readingProblem = (r: PriceReading | Unavailable): string => ("status" in r ? r.reason : `最近一条读数是 ${r.tradingDay}`);
+
+/** test 的写法见 rules.v1.json：eq、lt、lte、gte。值读不出返回 null。 */
+export function passes(test: string, value: string | null): boolean | null {
+  const at = test.indexOf(":");
+  const op = test.slice(0, at);
+  const want = test.slice(at + 1);
+  const got = value?.trim() ?? "";
+  if (op === "eq") return want === "true" || want === "false" ? (got === "true" || got === "false" ? got === want : null) : got === want;
+  if (!/^-?\d+(\.\d+)?$/.test(got)) return null;
+  const v = new Decimal(got);
+  if (op === "lt") return v.lt(want);
+  if (op === "lte") return v.lte(want);
+  if (op === "gte") return v.gte(want);
+  return null;
+}
+
+/** 先锋仓第二笔的买入窗口：第一笔最后一次成交满 28 天后的 10 个交易日（含两端）。 */
+export function scoutSecondWindow(rules: Rules, filledOn: string): { from: string; to: string } {
+  const t = rules.tiers.find((x) => x.id === "scout-2");
+  const due = plusDays(filledOn, t?.afterFirstFillDays ?? 28);
+  const from = isTradingDay(due) ? due : nextTradingDay(due);
+  return { from, to: addTradingDays(from, (t?.withinTradingDays ?? 10) - 1) };
+}
+
+type Verdict = Pick<ConditionOutcome, "state" | "basis"> & { since?: RuleFact | null };
+
+function fromFact(input: ConditionInput, c: { fact: string; test: string; requiresV13?: boolean }): Verdict {
+  if (c.requiresV13 && !input.rules.v13) return { state: "unmet", basis: "V-13 未完成" };
+  const f = input.book.latest(c.fact);
+  if (!f) return { state: "unmet", basis: `没有已确认的披露：${c.fact}` };
+  const where = `${f.accession}（${f.period}）${c.fact} = ${f.value ?? "空"}`;
+  if (f.status !== "confirmed") return { state: "pending", basis: `待核实：${where}` };
+  const ok = passes(c.test, f.value);
+  if (ok === null) return { state: "unknown", basis: `值读不出：${where}` };
+  return { state: ok ? "met" : "unmet", basis: `${where}，要求 ${c.test}`, since: ok ? input.book.since(c.fact, (x) => passes(c.test, x.value) === true) : null };
+}
+
+function trend(input: ConditionInput): Verdict {
+  const r = todaysReading(input.reading, input.day);
+  if (!r) return { state: "unknown", basis: `${input.day} 的行情无法判断：${readingProblem(input.reading)}` };
+  const on = [r.signals.weekly ? "周线信号" : "", r.signals.monthly ? "月线信号" : ""].filter(Boolean);
+  if (on.length === 0) return { state: "unmet", basis: `${input.day} 周线、月线都没有信号` };
+  if (r.breakout === null) return { state: "unknown", basis: `${input.day} 有${on.join("、")}，但没有突破点` };
+  return { state: "met", basis: `${input.day} ${on.join("、")}，突破点 ${r.breakout}` };
+}
+
+function firstScoutFilled(input: ConditionInput): Verdict {
+  if (!input.positions) return { state: "unknown", basis: "成交与订单对不上，持仓待核实" };
+  const p = input.positions.find((x) => x.tier === "scout-1");
+  if (!p?.lastBoughtOn) return { state: "unmet", basis: "先锋仓第一笔还没有成交" };
+  if (new Decimal(p.shares).lte(0)) return { state: "unmet", basis: "先锋仓第一笔已经卖出" };
+  const w = scoutSecondWindow(input.rules, p.lastBoughtOn);
+  const text = `第一笔 ${p.lastBoughtOn} 成交，窗口 ${w.from} 到 ${w.to}`;
+  if (input.day < w.from) return { state: "unmet", basis: `未满 28 天：${text}` };
+  if (input.day > w.to) return { state: "unmet", basis: `窗口已过：${text}` };
+  return { state: "met", basis: text };
+}
+
+/** 第二笔要"没有红线"：今天成立的、还没知晓的、第一笔成交以来发现过的（知晓了也算，plan 4.4"期间有红线都不买"）。 */
+function noRedFlag(input: ConditionInput): Verdict {
+  const bought = input.positions?.find((x) => x.tier === "scout-1")?.boughtOn ?? null;
+  const hits = [
+    ...input.flags.map((f) => `${f.code} ${f.basis}`),
+    ...input.flagHistory.filter((h) => !h.acknowledged || (bought !== null && h.detectedOn >= bought)).map((h) => `${h.code} ${h.basis}`),
+  ];
+  return hits.length ? { state: "unmet", basis: `有红线：${[...new Set(hits)].join("、")}` } : { state: "met", basis: "没有红线" };
+}
+
+export function evaluateTier(input: ConditionInput, tier: TierId): ConditionOutcome[] {
+  return (input.rules.conditions[tier] ?? []).map((c) => {
+    let v: Verdict;
+    if (c.fact && c.test) v = fromFact(input, { fact: c.fact, test: c.test, requiresV13: c.requiresV13 });
+    else if (c.source === "price_readings") v = trend(input);
+    else if (c.source === "positions") v = firstScoutFilled(input);
+    else v = noRedFlag(input);
+    return { tier, key: c.key, state: v.state, basis: v.basis, since: v.since ?? null };
+  });
+}
