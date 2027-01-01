@@ -1,26 +1,7 @@
 {
   "version": 1,
-  "lastOp": "ca43138d-187e-4840-a689-e555cb659136",
+  "lastOp": "451e2d43-5a41-4479-951f-d0b19ffc27ea",
   "claims": [
-    {
-      "id": "c-b3fc7dd72a44",
-      "ref": "cezar:btdrinvestment/f1b2:facts:attempt-1",
-      "module": "facts",
-      "kind": "module",
-      "branch": "module/facts",
-      "holder": "cezar:btdrinvestment/f1b2",
-      "base": null,
-      "paths": [
-        "src/features/facts/**",
-        "src/features/facts/jobs.ts",
-        "e2e/features/facts/**",
-        "docs/decisions/facts.md"
-      ],
-      "startedAt": "2027-01-01T06:00:05.354Z",
-      "heartbeatAt": "2027-01-01T06:00:05.354Z",
-      "expiresAt": "2027-01-01T12:00:05.354Z",
-      "pr": null
-    },
     {
       "id": "c-608136da99e4",
       "ref": "cezar:btdrinvestment/f1b2:rules:attempt-1",
@@ -169,6 +150,14 @@
       "holder": "cezar:btdrinvestment/f1b1",
       "releasedAt": "2026-12-31T19:55:44.333Z",
       "reason": "parked"
+    },
+    {
+      "id": "c-b3fc7dd72a44",
+      "module": "facts",
+      "branch": "module/facts",
+      "holder": "cezar:btdrinvestment/f1b2",
+      "releasedAt": "2027-01-01T06:39:16.283Z",
+      "reason": "reconcile"
     }
   ],
   "seq": {
