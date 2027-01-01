@@ -13,11 +13,10 @@ import { watchRound } from './batch-watch.mjs';
 import { assertNoOpenWaivers, cachedAssert } from './waivers-check.mjs';
 import { maybeNotifyDigest, listPending, openApprovalsIo } from './approvals.mjs';
 import {
-  appendInfraEvent, archiveInfraEvents, classifyIntegrationRed, gitCommonDir, infraSummary, listProjectLedgers, openCezar, openForge,
-  readAgents, readInfraEvents, verifyCarried,
-} from './batch-io.mjs';
+  GITHUB_LOGIN_PROBLEM, LOGIN_PROBLEM, appendInfraEvent, checkGithubLogin, archiveInfraEvents, classifyIntegrationRed, gitCommonDir, infraSummary, listProjectLedgers, openCezar, openForge,
+  readAgents, readInfraEvents, verifyCarried, verifyResumable } from './batch-io.mjs';
 
-// Errors the operator has to fix; restarting every 15 seconds cannot help (exit code 78, see submit-modules.service).
+// Errors the operator has to fix; restarting every 15 seconds cannot help (exit code 78, see .ai/systemd/submit-modules@.service).
 const configurationErrors = new Set([
   'The ledger belongs to a different batch',
   'Integration does not contain the main baseline for this batch',
@@ -86,6 +85,8 @@ async function runBatch() {
 
   // The delivery branch comes from the tier on origin/main (the server checkout is clean main, so this code is trusted); an unreadable
   // tier stops the service (never a default), and a batch cannot change tier half way (finish it first).
+  // The GitHub account first: everything below reads GitHub, and the claim board is written with this login.
+  checkGithubLogin(process.env.CEZAR_GITHUB_LOGIN, repo);
   const { base, tier } = await readDeliveryBase({ root: repo });
   if (ledger && ledger.deliveryBase !== base) throw new Error('The tier changed during this batch');
   const forge = openForge(repo, undefined, { deliveryBase: base });
@@ -93,8 +94,14 @@ async function runBatch() {
   if (!ledger) {
     const plan = readPlan(repo);
     // The minimal tier has no integration branch: there is no foundation to look for there.
-    if (base === 'integration' && !forge.includesFoundation(plan.sha)) {
-      throw new Error('Integration does not contain the main baseline for this batch');
+    // Integration must carry this main: an ancestor, or (after a --make-sync or a release) the same "main first" files. Never a two-parent
+    // merge of main into integration: the release chain only accepts single squash commits there (manual B.2).
+    const synced = base === 'integration' ? forge.mainSync(plan.sha) : { ok: true };
+    if (!synced.ok) {
+      throw new Error('Integration does not contain the main baseline for this batch: ' + (synced.how === 'unrelated'
+        ? 'main and integration share no history'
+        : synced.differing.slice(0, 5).join(', ') + (synced.differing.length > 5 ? ', …' : '') +
+          ' differ from main; sync them with node .github/scripts/release-preview.mjs --make-sync <n> (manual B.2)'));
     }
     // New batches only: the head of integration needs a trusted integration-schema success (E3 batches and the minimal tier are skipped inside startGate).
     const gate = startGate({ batch, base, readSchema: () => forge.integrationSchema('integration') });
@@ -106,7 +113,10 @@ async function runBatch() {
     const proposed = carryOver(ledgers, plan);
     const { carried, rejected } = await verifyCarried(proposed.carried, forge, base);
     for (const { id, why } of [...proposed.skipped, ...rejected]) console.error('Not carried over: ' + id + ' (' + why + ')');
-    ledger = newLedger({ project, batch, plan, now: new Date().toISOString(), deliveryBase: base, only, carried });
+    // Modules the last batch deferred to this one, whose draft PR is still open: resumed on their branch (manual 3.5.3 续做).
+    const resumed = await verifyResumable(proposed.resumable ?? [], forge, base);
+    for (const { id, why } of resumed.rejected) console.error('Not resumed: ' + id + ' (' + why + ')');
+    ledger = newLedger({ project, batch, plan, now: new Date().toISOString(), deliveryBase: base, only, carried, resumable: resumed.resumable });
     save(ledger);
   }
   forge.verifyDeliveryRules(base);
@@ -114,12 +124,18 @@ async function runBatch() {
   const cezar = await openCezar(address, repo);
   const config = await cezar.configuration();
   const local = JSON.parse(fs.readFileSync(join(repo, '.ai/cezar/config.json'), 'utf8'));
-  const { worker } = readAgents(repo); // 开发用哪款：.ai/cezar/agents.json
+  const { worker, reviewer } = readAgents(repo); // 开发用哪款：.ai/cezar/agents.json
   if (![base, 'origin/' + base].includes(config.baseBranch) || config.defaultRunner !== worker ||
       !config.branchNaming?.includes('Task branch:') || !local.namerModels?.[worker]) {
     throw new Error('The Cezar project is missing the verified integration branch naming settings'); // 默认 runner 和命名模型都要是 agents.json 的 worker
   }
-  await cezar.verifyWorkflows();
+  // 可选的子任务图（搁置后自动处理）：没加载就不开子任务，搁置的板块照旧等你（老项目同步模板之前就是这样）。
+  const optional = await cezar.verifyWorkflows();
+  const childGraph = Array.isArray(optional) && optional.includes('foundation-revision');
+  if (!childGraph) console.log('The foundation-revision workflow is not loaded: parked modules wait for the maintainer (no child tasks).');
+  // 图里两款命令行驾驶舱都要认得登录，否则它拒收运行（HTTP 409）。只读；读不到状态时不拦，提交时的 409 仍会说清楚（手册 3.5.1）。
+  const logins = await cezar.agentLogins([worker, reviewer]);
+  if (logins.length > 0) throw Object.assign(new Error(LOGIN_PROBLEM + ': ' + logins.join('; ')), { clis: logins.map(line => line.split(' ', 1)[0]) });
 
   const commonDir = gitCommonDir(repo);
   // Who this service is: every re-read of the ledger file must still show the same project, batch and scope (a changed one stops the
@@ -128,6 +144,9 @@ async function runBatch() {
   const services = {
     cezar, forge, save, notify, summaryPath, commonDir, now: new Date().toISOString(), launch: { batch, only },
     board: openBoardIo(invokeIn(repo)), claimCap: effectiveCap(tier, process.env),
+    // 搁置后自动处理：档位、子任务图在不在、main 上的策略表和板块表（最多 10 分钟读一次，读失败下一轮再读）。
+    tier, childGraph,
+    parkFiles: cachedAssert(async () => forge.readMainFiles(['docs/ops/authorizations.md', 'docs/modules.json'])),
     // Read at most once per 10 minutes, and only when a new task is about to be submitted; deliverModules skips it for E3 batches.
     assertNoOpenWaivers: cachedAssert(() => assertNoOpenWaivers({ root: repo })),
     infraSummary: now => infraSummary(readInfraEvents(commonDir), now, infraWindowMs),
@@ -161,8 +180,8 @@ async function runBatch() {
     let skipDispatch = false;
     try {
       await deliverModules(ledger, services);
-    } catch {
-      console.error('Batch reconciliation is temporarily unavailable.');
+    } catch (error) {
+      console.error('Batch reconciliation is temporarily unavailable.' + (error?.cezarStatus ? ' ' + error.message : ''));
       // Read the durable state before retrying. An accepted submission or
       // partial in-memory update must never become a new "pending" attempt.
       skipDispatch = reread();
@@ -218,11 +237,19 @@ async function runBatch() {
 
 await runBatch().catch(error => {
   // agents.json 读不到或写错也是要使用者改的：重启救不了
-  const configuration = configurationErrors.has(error.message) || error.message.includes('.ai/cezar/agents.json');
-  console.error(configuration ? error.message : 'The batch service could not safely start.');
+  // A message may carry details after a colon ("Required integration rules are missing: Vercel has no source (integration_id)").
+  const configuration = configurationErrors.has(error.message) || configurationErrors.has(error.message.split(': ', 1)[0]) ||
+    error.message.includes('.ai/cezar/agents.json') ||
+    error.message.startsWith(LOGIN_PROBLEM) || error.message.startsWith(GITHUB_LOGIN_PROBLEM);
+  // What Cezar answered is safe to print (refusalDetail cleaned it); other failures may carry command text, so they stay generic.
+  console.error(configuration ? error.message : 'The batch service could not safely start.' + (error.cezarStatus ? ' ' + error.message : ''));
   if (configuration) {
     try {
-      notify('blocked', '提交服务拒绝启动：' + error.message);
+      // The login check's message carries what Cezar showed; the notification only names the CLIs.
+      notify('blocked', '提交服务拒绝启动：' + (error.clis ? '驾驶舱显示 ' + error.clis.join('、') +
+        ' 的登录没连上，按手册 3.5.1"驾驶舱认哪份登录"处理后重启提交服务。'
+        : error.message.startsWith(GITHUB_LOGIN_PROBLEM) ? '它的 GitHub 登录不对（令牌失效，或不是设置文件里写的开发账号），按手册 3.5.3"提交服务的设置"检查 github.env 后重启。'
+        : error.message));
     } catch {
       // The exit code is what matters.
     }

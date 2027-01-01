@@ -138,11 +138,12 @@ describe("走图", () => {
     assert.equal(agent.env.PATH, "/home/agent/.local/bin:/usr/bin", "非登录的 SSH 会话里也找得到 ~/.local/bin 下的 pnpm、codex");
     assert.ok(w.files.has(FIX + "/local/foundation-fix/003-implement.log"), "每一步的输出存进 local/foundation-fix/");
   });
-  test("FF-05 审查要改（10）→ 宏观判断（继续修）→ 复现成功 → 直接返修（不经 retry）续用 implement 的会话（--resume），提示词带上一次检查的输出 → 再审通过 → 交接", () => {
+  test("FF-05 审查要改（10）→ 宏观判断（继续修）→ 复现成功 → 经 review_round（循环节点，不占 retry 的次数）返修，续用 implement 的会话（--resume），提示词带上一次检查的输出 → 再审通过 → 交接", () => {
     const w = prepared({ script: { review: [10, 0], repro: [0] } });
     assert.equal(runFix(w.io, {}), 0);
     const trail = trailOf(w);
     assert.deepEqual(trail.slice(5, 14), ["review.fail", "review_changes.true", "judge_round.pass", "repro_check.pass", "review_round.repeat", "fix.done", "verify.pass", "commit.done", "review.pass"]);
+    assert.ok(!trail.some((step) => step.startsWith("retry.")));
     const agents = w.calls.filter((c) => c.command === "claude");
     assert.equal(agents.length, 2);
     assert.deepEqual(agents[1].args.slice(-2), ["--resume", agents[0].args.at(-1)]);
@@ -177,6 +178,7 @@ describe("走图", () => {
     const trail = trailOf(w);
     assert.equal(trail.filter((t) => t === "fix.done").length, 3, "熔断之后判断让再修一轮");
     assert.equal(trail.filter((t) => t === "retry.exhausted").length, 2);
+    assert.equal(trail[trail.indexOf("judge_next.pass") + 1], "judge_retry.repeat", "换个修法经循环节点 judge_retry 回 fix");
     assert.ok(trail.includes("judge_next.pass") && trail.includes("prepare_human.pass") && !trail.includes("prepare_blocked.pass") && trail.at(-1) === "blocked");
     const broke = prepared({ script: { verify: [1], judge: [20] } });
     assert.equal(runFix(broke.io, {}), 10);
@@ -200,8 +202,8 @@ describe("走图", () => {
     const trail = trailOf(w);
     assert.ok(trail.includes("next_wait.true") && trail.includes("judge_pause.pass") && trail.at(-1) === "ok");
     assert.ok(w.bashCommands().includes("sleep 600"));
-    assert.equal(trail[trail.indexOf("judge_pause.pass") + 1], "judge_wait.repeat");
-    assert.equal(trail[trail.indexOf("judge_pause.pass") + 2], "verify.pass");
+    assert.equal(trail[trail.indexOf("judge_pause.pass") + 1], "verify.pass");
+    assert.equal(trail[trail.indexOf("next_wait.true") + 1], "judge_wait.repeat", "等一等再试经循环节点 judge_wait");
   });
   test("FF-08 --from：从某个节点接着走（例如人工修好之后从 verify 起）；没准备过就运行 → 退出 2", () => {
     const w = prepared();

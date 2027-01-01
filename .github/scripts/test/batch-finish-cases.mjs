@@ -53,6 +53,30 @@ describe("收尾与静止", () => {
     assert.equal(quiet().length, 1);
   });
 
+  test("F-2c 停着的只有 AI 已决定推迟到下一批的（和等它的）：摘要、通知照实写不用你回，通知只是提醒（aging），不是 needs-human；也不每 24 小时提醒；别的原因停着的照旧算等你", async () => {
+    const ledger = makeLedger({ deps: { admin: [], cart: ["admin"], shop: [] } });
+    settle(ledger, "shop");
+    Object.assign(entryOf(ledger, "admin"), { status: "parked", parkedAt: T0, parkCause: "ai-deferred" });
+    entryOf(ledger, "cart").waitReason = "upstream:admin";
+    const svc = finishServices("f2c", 10);
+    assert.equal(await finishBatch(ledger, svc), false);
+    assert.match(fs.readFileSync(svc.summaryPath, "utf8"), /admin · AI 已决定推迟到下一批（不用你回）/);
+    assert.match(fs.readFileSync(svc.summaryPath, "utf8"), /本批能做的都做完了/);
+    assert.equal(svc.notices.filter((item) => item.event === "needs-human").length, 0);
+    const reminder = svc.notices.filter((item) => item.event === "aging");
+    assert.equal(reminder.length, 1);
+    assert.match(reminder[0].text, /AI 已决定推迟到下一批，不用你回/);
+    const later = finishServices("f2c-later", 60 * 50);
+    await finishBatch(ledger, { ...later, summaryPath: svc.summaryPath });
+    assert.equal(later.notices.filter((item) => /已超过/.test(item.text)).length, 0, "不做 24 小时老化提醒");
+    const stalled = makeLedger({ deps: { admin: [], shop: [] } });
+    Object.assign(entryOf(stalled, "admin"), { status: "parked", parkedAt: T0, parkCause: "ai-deferred" });
+    entryOf(stalled, "shop").waitReason = "provider-login";
+    const other = finishServices("f2c-login", 10);
+    await finishBatch(stalled, other);
+    assert.equal(other.notices.filter((item) => item.event === "needs-human").length, 1, "另有板块因为登录停着：照旧要你处理");
+  });
+
   test("F-2b 只剩一个 parked，其余全部已合并：quiet，不是 final，不写 closedAt", async () => {
     const ledger = makeLedger({ deps: { admin: [], shop: [] } });
     settle(ledger, "shop");
@@ -62,6 +86,31 @@ describe("收尾与静止", () => {
     assert.equal(await finishBatch(ledger, svc), false);
     assert.equal(ledger.closedAt, undefined);
     assert.equal(svc.notices.filter((item) => item.event === "complete").length, 0);
+  });
+
+  test("F-L1 静止时交报告被拒（409 认不到登录）：报告回到 pending，不卡在提交中；暂停 10 分钟后同一版再交", async () => {
+    const ledger = makeLedger({ deps: { admin: [], cart: ["admin"] } });
+    Object.assign(entryOf(ledger, "admin"), { status: "parked", parkedAt: T0 });
+    entryOf(ledger, "cart").waitReason = "upstream:admin";
+    const svc = finishServices("fl1", 10);
+    svc.cezar = fakeCezar({ submitError: Object.assign(new Error('Cezar returned HTTP 409 while submitting: {"error":"Codex credentials are unavailable"}'),
+      { cezarStatus: 409, cezarDetail: '{"error":"Codex credentials are unavailable"}' }) });
+    await finishBatch(ledger, svc);
+    assert.equal(ledger.report.status, "pending");
+    assert.equal(ledger.report.submittedAt, undefined);
+    assert.match(ledger.report.submitError, /Codex credentials are unavailable/);
+    assert.ok(svc.notices.some((item) => /驾驶舱认不到 Codex 的登录/.test(item.text)));
+    const version = ledger.report.version;
+    svc.cezar = fakeCezar();
+    svc.now = at(15);
+    await finishBatch(ledger, svc);
+    assert.equal(svc.cezar.submitted.length, 0, "暂停中不交");
+    svc.now = at(21);
+    await finishBatch(ledger, svc);
+    assert.equal(svc.cezar.submitted.length, 1);
+    assert.equal(ledger.report.status, "running");
+    assert.equal(ledger.report.version, version, "还是同一版");
+    assert.equal(ledger.report.submitError, undefined);
   });
 
   test("F-3 接 F-2：redo 之后全部合并 → final；quiescentAt 被删；报告到 done 后有 completedAt，事件文件被归档", async () => {

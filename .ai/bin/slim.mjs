@@ -29,7 +29,7 @@ export const GROUPS = [
     ".ai/", ".claude/skills/cloud-progress/",
     "docs/intake-checklist.sample.json", "docs/intake-checklist.sample.md",
     "docs/intake-checklist.schema.json", "docs/intake-checklist.schema.md",
-    "docs/ops/authorizations.md", "docs/fix-entry.md", "docs/waivers.md",
+    "docs/ops/authorizations.md", "docs/fix-entry.md", "docs/waivers.md", "docs/review-scope.md",
   ] },
   { name: "模板说明", paths: [
     "START.md", "docs/workflow-manual.md", "docs/template-inventory.md",

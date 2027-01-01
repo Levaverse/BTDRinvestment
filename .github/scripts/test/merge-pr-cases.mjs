@@ -64,6 +64,73 @@ const noAs = (w) => w.gateLog().every((argv) => !argv.includes("--as"));
 const index = (list, prefix) => list.findIndex((line) => line.startsWith(prefix));
 const SHOP_TITLE = "[未通过] shop";
 
+describe("merge-pr.sh：门禁路径正要合并时交给可信入口；入口里不合改护栏的 PR", { skip }, () => {
+  // 假的可信入口和 sudo（放进夹具自己的 bin，PATH 里它在最前面；不另改 PATH：Windows 上环境变量名不分大小写，另写一个 PATH 会和 Path 打架）。
+  // sudo 把调用记进 $MP_STATE/sudo.log；has 按 FAKE_TRUST_HAS 退出，merge 打印一行结果 JSON
+  function withEntry(w) {
+    const stateDir = w.env().MP_STATE;
+    const entry = join(stateDir, "cezar-trust");
+    writeFileSync(entry, "#!/usr/bin/env bash\n");
+    const bin = join(dirname(stateDir), "bin");
+    writeFileSync(join(bin, "sudo"), '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$MP_STATE/sudo.log"\ncase "$5" in\n  has) exit "${FAKE_TRUST_HAS:-0}" ;;\n  merge) printf \'{"result":"merged","pr":%s,"reason":"via-entry"}\\n\' "$7"; exit 0 ;;\nesac\nexit 2\n');
+    execFileSync("chmod", ["+x", join(bin, "sudo")]);
+    return entry;
+  }
+  const sudoLog = (w) => { const file = join(w.env().MP_STATE, "sudo.log"); return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n") : []; };
+
+  test("MP-T1 门禁允许（foundation-repair，守卫为红的修订也要机器账号越过）：正要合并时整个交给入口（sudo -n -u cezar-trust <入口> merge o/r <PR>），透传它的结果，自己不发合并请求", () => {
+    const w = world("mp-t1");
+    w.addPr(12, { head: "fix/foundation-2", title: "[未通过] foundation" });
+    w.gate("default", { decision: "allow", classId: "foundation-repair", mergeMethod: "merge" }, { pr: 12 });
+    const entry = withEntry(w);
+    const got = w.run([12], { cwd: "home", env: { CEZAR_TRUST_ENTRY: posix(entry) } });
+    assert.equal(got.code, 0, JSON.stringify(got.json) + " " + got.err);
+    assert.deepEqual([got.json.result, got.json.reason], ["merged", "via-entry"]);
+    assert.deepEqual(sudoLog(w), ["-n -u cezar-trust " + posix(entry) + " has o/r", "-n -u cezar-trust " + posix(entry) + " merge o/r 12"]);
+    assert.deepEqual(w.puts(), [], "没有用自己的登录发合并请求");
+  });
+
+  test("MP-T2 入口没存令牌（退出 3）：照旧自己合；入口坏了（退出 1）：停下说清楚，不合；等待中（审查、检查）的不转", () => {
+    const none = world("mp-t2a");
+    none.addPr(12, { head: "fix/foundation-2", title: "[未通过] foundation" });
+    none.gate("default", { decision: "allow", classId: "foundation-repair", mergeMethod: "merge" }, { pr: 12 });
+    const entry = withEntry(none);
+    const merged = none.run([12], { cwd: "home", env: { CEZAR_TRUST_ENTRY: posix(entry), FAKE_TRUST_HAS: "3" } });
+    assert.equal(merged.code, 0, merged.err);
+    assert.deepEqual(puts(none), ["12"]);
+    assert.ok(sudoLog(none).some((line) => line.endsWith(" has o/r")), "问过入口");
+    const broken = world("mp-t2b");
+    broken.addPr(12, { head: "fix/foundation-2", title: "[未通过] foundation" });
+    broken.gate("default", { decision: "allow", classId: "foundation-repair", mergeMethod: "merge" }, { pr: 12 });
+    const got = broken.run([12], { cwd: "home", env: { CEZAR_TRUST_ENTRY: posix(withEntry(broken)), FAKE_TRUST_HAS: "1" } });
+    assert.deepEqual([got.code, got.json.reason], [1, "trust-entry"]);
+    assert.deepEqual(broken.puts(), []);
+    const waiting = world("mp-t2c");
+    waiting.addPr(12, { head: "fix/foundation-2", title: "[未通过] foundation" });
+    waiting.gate("default", { decision: "wait", reason: "checks-pending", classId: "foundation-repair" }, { pr: 12 });
+    waiting.run([12], { cwd: "home", env: { CEZAR_TRUST_ENTRY: posix(withEntry(waiting)) } });
+    assert.deepEqual(sudoLog(waiting), [], "还在等的不转");
+  });
+
+  test("MP-T3 在入口里（CEZAR_TRUST_INSIDE）：不再转回入口；PR 改了护栏文件（.ai/…）退出 6 交给你，不发合并请求；只改批准记录那一个文件的照常合", () => {
+    const guard = world("mp-t3a");
+    guard.edit("fix/foundation-2", { ".ai/bin/evil.sh": "echo evil\n" }, "touch a guardrail");
+    guard.addPr(12, { head: "fix/foundation-2", title: "[未通过] foundation" });
+    guard.gate("default", { decision: "allow", classId: "foundation-repair", mergeMethod: "merge" }, { pr: 12 });
+    const refused = guard.run([12], { cwd: "home", env: { CEZAR_TRUST_ENTRY: posix(withEntry(guard)), CEZAR_TRUST_INSIDE: "1" } });
+    assert.deepEqual([refused.code, refused.json.result, refused.json.reason], [6, "maintainer", "guardrail-change"], refused.err);
+    assert.deepEqual(guard.puts(), []);
+    assert.deepEqual(sudoLog(guard), [], "入口里不再转回入口");
+    const fine = world("mp-t3b");
+    fine.edit("fix/foundation-2", { "src/lib/shared.ts": "export const x = 1;\n" }, "foundation repair");
+    fine.addPr(12, { head: "fix/foundation-2", title: "[未通过] foundation" });
+    fine.gate("default", { decision: "allow", classId: "foundation-repair", mergeMethod: "merge" }, { pr: 12 });
+    const ok = fine.run([12], { cwd: "home", env: { CEZAR_TRUST_INSIDE: "1" } });
+    assert.equal(ok.code, 0, ok.err);
+    assert.deepEqual(puts(fine), ["12"]);
+  });
+});
+
 describe("merge-pr.sh：普通路径、门禁路径、等待与人工", { skip }, () => {
   test("MP-1 module/shop → integration，门禁 ordinary-path，在任务工作树里：调用可信副本里的 automerge.sh（工作树里改坏的那份没被运行），透传 0、3、5", () => {
     const w = world("mp-1");

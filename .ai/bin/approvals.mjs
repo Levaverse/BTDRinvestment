@@ -255,7 +255,9 @@ export async function listPending({ executor, ledger = null, io } = {}) {
   const byNumber = new Map(prs.map((pr) => [pr.number, pr]));
   const parkedRows = (rows ?? []).filter((row) => row.cls === "parked");
   // 决定项（有 PR）：标题以 [需要你决定] 开头的打开 PR，加台账里 parked 且有 PR 号的行。
-  const decisionPrs = new Set(prs.filter((pr) => String(pr.title ?? "").startsWith("[需要你决定]")).map((pr) => pr.number));
+  // 搁置后开了子任务、子任务还在做的板块（row.child）：AI 在处理，它的草稿 PR 先不算要你决定
+  const handled = new Set((rows ?? []).filter((row) => row.child && row.prNumber !== null).map((row) => row.prNumber));
+  const decisionPrs = new Set(prs.filter((pr) => String(pr.title ?? "").startsWith("[需要你决定]") && !handled.has(pr.number)).map((pr) => pr.number));
   for (const row of parkedRows) if (row.prNumber !== null) decisionPrs.add(row.prNumber);
   for (const number of decisionPrs) {
     const pr = byNumber.get(number);

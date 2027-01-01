@@ -123,8 +123,6 @@
       "dependsOn": [
         "foundation",
         "prices",
-        "rules",
-        "console",
         "notify"
       ],
       "writablePaths": [

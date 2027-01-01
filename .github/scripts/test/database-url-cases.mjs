@@ -403,7 +403,10 @@ describe("migrate.yml 与 migrate-integration.yml：新变量、证书按需", (
   test("类型交叉核对的 Supabase 命令行步骤与遥测开关保留（M7A-D05）；产物文件名已改成 cli，旧名不再出现（第二段）", () => {
     for (const text of [manual, integration]) {
       assert.ok(text.includes("supabase/setup-cli@v1"));
-      assert.ok(text.includes("supabase gen types typescript --db-url"));
+      assert.ok(text.includes('supabase gen types typescript "$@"'), "生成类型经 gen_types 函数（重试、ghcr.io）");
+      assert.match(text, /^          gen_types \S+ --db-url /m);
+      assert.ok(text.includes("SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io"));
+      assert.ok(!/toomanyrequests\|[^']*\bi\/o timeout/.test(text), "连接数据库的超时不算拉镜像被拒");
       assert.ok(text.includes("SUPABASE_TELEMETRY_DISABLED: '1'"));
       assert.ok(!text.includes("supabase.ts"), "旧产物名 expected-supabase.ts / expected/supabase.ts / verified-supabase.ts 不再出现");
       assert.ok(text.includes("verified-cli.ts"));

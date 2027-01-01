@@ -7,7 +7,7 @@ import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { deliveryBase, main, pinOriginMain, readRequiredChecks, requiredChecks } from "../../../.ai/bin/delivery-base.mjs";
+import { deliveryBase, main, mainSyncedInto, pinOriginMain, readRequiredChecks, requiredChecks } from "../../../.ai/bin/delivery-base.mjs";
 import { requiredChecksFromRules } from "../tier.mjs";
 import { createRepo } from "./helpers/fake-repo.mjs";
 import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
@@ -155,6 +155,76 @@ describe("DB-1 到 DB-7 档位文件：从 origin/main 读，读不到退出 1",
       });
     }
   }
+});
+
+describe("DB-11 --main-synced：integration 带没带上 main（squash 同步之后不再是祖先）", () => {
+  // main 上有地基和一份护栏文件，integration 从它切出，又合进了一个板块
+  function split(name, tier = "tier: standard\n") {
+    const repo = repoWith(name, tier);
+    repo.commit({ ".ai/goals/x.md": "v1\n", "src/app.ts": "base\n" }, "foundation", "main");
+    repo.git("branch", "integration", "main");
+    repo.commit({ "src/module.ts": "module\n" }, "module a (#3)", "integration");
+    return repo;
+  }
+  const run = (repo) => cli(repo, ["--main-synced"]);
+
+  test("integration 从 main 切出：main 是祖先，退出 0", () => {
+    const r = run(split("db-11-ancestor"));
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /in sync \(main is an ancestor/);
+  });
+
+  test("main 改了护栏文件、已用 --make-sync 同样的内容带进 integration：不是祖先也算同步，退出 0", () => {
+    const repo = split("db-11-synced");
+    repo.commit({ ".ai/goals/x.md": "v2\n", "docs/decisions/m.md": "main only\n" }, "guard change", "main");
+    repo.commit({ ".ai/goals/x.md": "v2\n" }, "Sync main (1 files)", "integration");
+    const r = run(repo);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(r.out, /no main-first file differs/);
+  });
+
+  test("main 改了 docs/modules.json 还没同步：退出 1，列出文件并给出 --make-sync", () => {
+    const repo = split("db-11-behind");
+    repo.commit({ "docs/modules.json": "{}\n" }, "plan", "main");
+    const r = run(repo);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /not in sync: 1 main-first file\(s\) differ: docs\/modules\.json/);
+    assert.match(r.out, /release-preview\.mjs --make-sync/);
+  });
+
+  test("只差板块代码和不同步的文件（docs/decisions/、发布合并带回 main 的代码）：不算没同步", () => {
+    const repo = split("db-11-release");
+    repo.mergeCommit("main", "integration", "release", {});
+    repo.commit({ "docs/decisions/a.md": "x\n", "src/other.ts": "main side\n" }, "after release", "main");
+    const r = run(repo);
+    assert.equal(r.code, 0, r.out + r.err);
+  });
+
+  test("两边没有共同历史：退出 1", () => {
+    const repo = repoWith("db-11-unrelated", "tier: standard\n");
+    repo.commit({ "README.md": "other\n" }, "root", "integration");
+    const r = run(repo);
+    assert.equal(r.code, 1);
+    assert.match(r.out, /share no history/);
+  });
+
+  test("极简档没有 integration：退出 0", () => {
+    const r = run(repoWith("db-11-minimal", "tier: minimal\n"));
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /no integration branch/);
+  });
+
+  test("git 出错（不是退出 1）时抛错，不当作同步或没同步", () => {
+    const a = "a".repeat(40), b = "b".repeat(40);
+    const broken = { git: () => { const error = new Error("boom"); error.status = 128; throw error; } };
+    assert.throws(() => mainSyncedInto(broken, a, b), /Could not compare main with integration/);
+    assert.throws(() => mainSyncedInto(broken, "main", b), /two commit ids/);
+  });
+
+  test("命令行：--main-synced 不能和别的参数一起用", () => {
+    const r = cli(repoWith("db-11-usage", "tier: standard\n"), ["--main-synced", "--json"]);
+    assert.equal(r.code, 2);
+  });
 });
 
 describe("DB-8 必过检查：与 M5 的 requiredChecksFromRules 同口径", () => {

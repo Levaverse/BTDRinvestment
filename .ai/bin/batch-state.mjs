@@ -57,6 +57,9 @@ export function readPlan(repo) {
 }
 
 export const dispatchHours = 12;
+// 同一个板块在原分支上续做（上一批推迟过来，或 ledger.sh redo --keep-branch）至多这么多次；再多就交给你。
+// 同一板块最多在原分支、原 PR 上续做几次。发起人 2027-01-01 从 2 调到 10：先实际量出一个板块要续做几次。
+export const resumeLimit = 10;
 export const agingAlertHours = 24;
 export const STATUSES = Object.freeze(['pending', 'submitting', 'running', 'reconcile', 'parked', 'external', 'merged', 'blocked', 'skipped']);
 export const FINAL = new Set(['merged', 'blocked', 'skipped']);
@@ -76,6 +79,27 @@ export function attemptKey(project, batch, id, attempt) {
   return 'Cezar batch ' + project + '/' + batch + ' module ' + id + (attempt === 1 ? '' : ' attempt ' + attempt);
 }
 
+// 子任务（搁置后自动处理）：ledger.repairs 里 kind 'child'，ref 是 child-<序号>，分支由认领给出 fix/foundation-<n>。
+export const CHILD_KINDS = Object.freeze(['repair', 'erratum', 'type-sync']);
+export const childRef = sequence => 'child-' + sequence;
+export const childrenPerModule = 2;
+
+// 开了子任务、子任务还在做（在跑、正在接单、待开工且派发没停）的板块：按"AI 在处理"显示，不算等你。子任务待对账、派发停了、
+// 已经结束的，板块照实算搁置。看板（status.mjs）和摘要、老化提醒（batch-finish.mjs）都用它。
+export function workingParents(ledger) {
+  const working = new Set();
+  for (const child of ledger?.repairs ?? []) {
+    if (child?.kind !== 'child') continue;
+    const busy = ['submitting', 'running'].includes(child.status) || (child.status === 'pending' && child.waitReason !== 'dispatch-stopped');
+    if (!busy) continue;
+    for (const ref of child.parents ?? []) {
+      const parent = (ledger.modules ?? []).find(entry => entry.ref === ref);
+      if (parent?.status === 'parked' && parent.handling === 'child:' + child.ref) working.add(ref);
+    }
+  }
+  return working;
+}
+
 export function repairRef(id, failedSha) {
   if (!shaPattern.test(failedSha ?? '')) throw new Error('Invalid failed revision');
   return id + '@' + failedSha.slice(0, 12);
@@ -84,7 +108,7 @@ export function repairRef(id, failedSha) {
 // `only`: null (every module of the plan) or the ids a first batch is limited to (CEZAR_BATCH_ONLY). `carried`: modules an earlier batch
 // already merged and the caller has verified (see carryOver); they become "carried" entries that are never dispatched. A carried item is
 // { id, mergeSha, prNumber, fromBatch, fromPlanSha, evidence }; `evidence` is what readMergeEvidence returned (minimal tier only).
-export function newLedger({ project, batch, plan, now, deliveryBase = 'integration', only = null, carried = [] }) {
+export function newLedger({ project, batch, plan, now, deliveryBase = 'integration', only = null, carried = [], resumable = [] }) {
   requireSlug(project, 'project name');
   requireSlug(batch, 'batch name');
   if (!shaPattern.test(plan.sha) || !Number.isFinite(Date.parse(now)) || !deliveryBases.has(deliveryBase)) {
@@ -109,6 +133,16 @@ export function newLedger({ project, batch, plan, now, deliveryBase = 'integrati
       throw new Error('Invalid carried modules');
     }
     carriedById.set(item.id, item);
+  }
+  // 上一批推迟到这一批的板块（verifyResumable 核对过 PR 还开着）：在原分支、原 PR 上续做，不从头重写。
+  if (!Array.isArray(resumable)) throw new Error('Invalid resumable modules');
+  const resumeById = new Map();
+  for (const item of resumable) {
+    if (!known.has(item?.id) || carriedById.has(item.id) || resumeById.has(item.id) || !isPositiveInt(item.prNumber) ||
+        !shaPattern.test(item.head ?? '') || !Number.isSafeInteger(item.resumes) || item.resumes < 0) {
+      throw new Error('Invalid resumable modules');
+    }
+    resumeById.set(item.id, item);
   }
   if (only !== null) {
     for (const module of planned) {
@@ -152,6 +186,10 @@ export function newLedger({ project, batch, plan, now, deliveryBase = 'integrati
         prNumber: null,
         headSha: null,
         waitReason: null,
+        ...(resumeById.has(module.id) ? {
+          resumeOf: { pr: resumeById.get(module.id).prNumber, head: resumeById.get(module.id).head, branch: 'module/' + module.id },
+          resumes: resumeById.get(module.id).resumes + 1,
+        } : {}),
       };
     }),
   };
@@ -198,10 +236,18 @@ export function carryOver(otherLedgers, plan) {
   }
   const carried = [];
   const skipped = [];
+  const resumable = [];
   for (const [id, module] of wanted) {
     const best = latest.get(id);
     if (!best) continue;
     const { entry, ledger } = best;
+    // 推迟到下一批（停因码 ai-deferred）、草稿 PR 还开着的：这一批续做它。续做满 resumeLimit 次的、计划改了的不续做：
+    // 它的 PR 还开着，提交时会转待对账，交给你（关掉 PR 从头做，或 ledger.sh adopt）。
+    if (entry.status === 'parked' && entry.parkCause === 'ai-deferred' && isPositiveInt(entry.prNumber) &&
+        (entry.resumes ?? 0) < resumeLimit && sameSet(entry.dependsOn, module.dependsOn) && sameSet(entry.writablePaths, module.writablePaths)) {
+      resumable.push({ id, prNumber: entry.prNumber, resumes: entry.resumes ?? 0, fromBatch: ledger.batch });
+      continue;
+    }
     if (entry.status !== 'merged' || !shaPattern.test(entry.mergeSha ?? '') || !isPositiveInt(entry.prNumber)) continue;
     if (!sameSet(entry.dependsOn, module.dependsOn) || !sameSet(entry.writablePaths, module.writablePaths)) {
       skipped.push({ id, why: 'plan-changed' });
@@ -210,7 +256,7 @@ export function carryOver(otherLedgers, plan) {
     const from = entry.kind === 'carried' ? entry.carriedFrom : { batch: ledger.batch, planSha: ledger.planSha };
     carried.push({ id, mergeSha: entry.mergeSha, prNumber: entry.prNumber, fromBatch: from.batch, fromPlanSha: from.planSha });
   }
-  return { carried, skipped };
+  return { carried, skipped, resumable };
 }
 
 function utcStamp(now) {
@@ -270,9 +316,11 @@ export function hasMergeEvidence(entry) {
   const evidence = entry?.mergeEvidence;
   if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) return false;
   if (evidence.source === 'maintainer') return typeof evidence.reason === 'string' && evidence.reason.trim() !== '';
+  // 子任务的凭据不要 guard 绿（guardExempt，见 merge-evidence.mjs），别的条目一律要
+  const guardOk = entry.kind === 'child' && evidence.guardExempt === true;
   return ['merge', 'adopt', 'carried'].includes(evidence.source) &&
     [evidence.headSha, evidence.targetSha, evidence.mergeSha].every(sha => shaPattern.test(sha ?? '')) &&
-    Array.isArray(evidence.checks) && evidence.checks.includes('verify') && evidence.checks.includes('guard');
+    Array.isArray(evidence.checks) && evidence.checks.includes('verify') && (guardOk || evidence.checks.includes('guard'));
 }
 
 // The only way an entry becomes "merged". `result` is what merge-evidence.mjs returned (only read on the minimal tier).
@@ -292,10 +340,11 @@ export function settleMerged(entry, { prNumber, mergeSha, result, source, now, d
   };
 }
 
-const attemptFields = ['runId', 'prNumber', 'headSha', 'mergeSha', 'mergeEvidence', 'submittedAt', 'reason', 'reconcileReason',
+const attemptFields = ['runId', 'prNumber', 'headSha', 'mergeSha', 'mergeEvidence', 'submittedAt', 'reason', 'reconcileReason', 'parkCause', 'resumeOf',
+  'handling', 'childNote', 'reclaimSlot',
   'parkedAt', 'reconcileSince', 'waitReason', 'skipCause', 'claimId', 'claimIntent', 'externalSince', 'prUrl', 'adopted',
   'decisionNote', 'integrationWaitSince', 'integrationWaitPausedMs', 'integrationWaitPausedSince', 'integrationWaitPauseEnd',
-  'integrationNotice', 'integrationSha'];
+  'integrationNotice', 'integrationSha', 'submitError'];
 
 // Starts the next attempt of a module that stopped. The previous one is kept in `history`.
 export function startAttempt(entry, { project, batch, now }) {
@@ -362,6 +411,16 @@ function validateEntry(entry, where, ledger) {
         entry.ref !== repairRef(entry.id, entry.failedSha) || entry.workflowRun == null ||
         typeof entry.key !== 'string' || !isPositiveInt(entry.attempt) || !Array.isArray(entry.history) ||
         (entry.expectedBranch !== null && !new RegExp('^fix/' + entry.id + '-[1-9][0-9]*$').test(entry.expectedBranch ?? '')) ||
+        entry.status === 'external') fail();
+    if (entry.status === 'merged' && !evidenced()) fail();
+    return;
+  }
+  if (entry.kind === 'child') {
+    if (entry.id !== 'foundation' || !/^child-[1-9][0-9]*$/.test(entry.ref) || !CHILD_KINDS.includes(entry.childKind) ||
+        typeof entry.cause !== 'string' || !Array.isArray(entry.parents) || entry.parents.length === 0 ||
+        entry.parents.some(ref => !ledger.modules.some(module => module.kind === 'module' && module.ref === ref)) ||
+        !Array.isArray(entry.writablePaths) || typeof entry.key !== 'string' || !isPositiveInt(entry.attempt) || !Array.isArray(entry.history) ||
+        (entry.expectedBranch !== null && !/^fix\/foundation-[1-9][0-9]*$/.test(entry.expectedBranch ?? '')) ||
         entry.status === 'external') fail();
     if (entry.status === 'merged' && !evidenced()) fail();
     return;
@@ -487,5 +546,6 @@ export function reconcile(entry, runs, workflow, now) {
   entry.status = 'running';
   delete entry.reconcileReason;
   delete entry.reconcileSince;
+  delete entry.submitError;
   return true;
 }
