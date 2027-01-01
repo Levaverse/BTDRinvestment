@@ -39,7 +39,7 @@ function PayoutItem({ p, g, data }: { p: Payout; g: PayoutGuide; data: PayoutsDa
         </dd>
         {p.txHash ? (
           <>
-            <dt className="text-muted-foreground">链上核销的交易编号</dt>
+            <dt className="text-muted-foreground">{g.txLabel}</dt>
             <dd className="break-all font-mono">{p.txHash}</dd>
           </>
         ) : null}

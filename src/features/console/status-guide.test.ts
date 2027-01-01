@@ -99,7 +99,7 @@ const SELL_CASES: Record<SellState, SellCase> = {
   open: { facts: facts(), label: "待确认", actions: ["approve", "later", "reject"] },
   later: { facts: facts({ proposal: proposal({ status: "later" }) }), label: "稍后再提醒", actions: ["approve", "later", "reject"] },
   "answer-submitted": { facts: facts({ pendingAnswer: "later" }), label: "已提交「稍后」", actions: ["approve"] },
-  "confirm-submitted": { facts: facts({ command: verified({ verifyStatus: "pending" }) }), label: "已提交，等待核验", actions: [] },
+  "confirm-submitted": { facts: facts({ command: verified({ verifyStatus: "pending" }), commandExpiry: new Date(at(60)) }), label: "已提交，等待核验", actions: [] },
   "confirm-rejected": { facts: facts({ command: verified({ verifyStatus: "expired", execStatus: "skipped" }) }), label: "动态码在提交时已过期，没有通过核验", actions: ["approve", "later", "reject"] },
   "confirm-failed": { facts: facts({ command: verified({ execStatus: "failed", reason: "confirmation-mismatch" }), commandExpiry: new Date(at(60)) }), label: "执行失败", actions: ["approve", "later", "reject"] },
   "confirm-lapsed": { facts: facts({ command: verified(), commandExpiry: new Date(at(-1)) }), label: "上一次确认已失效", actions: ["approve", "later", "reject"] },

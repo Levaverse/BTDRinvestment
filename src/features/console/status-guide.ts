@@ -122,6 +122,8 @@ type PayoutEntry = {
   alert: boolean;
   group: PayoutGroup;
   addressLabel: string;
+  /** 付款单上记的交易编号怎么称呼：核销过的、还在链上核对的、其余的分开（docs/decisions/console.md C23）。 */
+  txLabel: string;
   actions: ReadonlyArray<PayoutAction>;
   next: (f: PayoutFacts) => string | null;
   forbid: ReadonlyArray<Forbid>;
@@ -148,14 +150,18 @@ function proofLines(f: PayoutFacts): string {
 
 const MISMATCH_NEXT = (f: PayoutFacts) => `这次凭证没有核销，应付金额还在。不要急着再转。${proofLines(f)}${CHECK_FIRST}`;
 
+const APPLIED_TX = "链上核销的交易编号";
+const CHECKING_TX = "待链上核对的交易编号";
+const PLAIN_TX = "交易编号";
+
 export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
   payable: {
-    label: "待付", detail: () => null, alert: false, group: "pay", addressLabel: PAYEE, actions: ["mark-paid"],
+    label: "待付", detail: () => null, alert: false, group: "pay", addressLabel: PAYEE, txLabel: PLAIN_TX, actions: ["mark-paid"],
     next: () => "还没转的：先在币安把收款地址加进提现白名单，按付款单提现转账，再回到这里填交易编号、输动态码提交付款凭证。已经转出的不要再转，直接填那一笔的交易编号。",
     forbid: [],
   },
   "payable-retry": {
-    label: "待付", detail: () => "上次凭证没有通过", alert: true, group: "pay", addressLabel: PAYEE, actions: ["mark-paid"],
+    label: "待付", detail: () => "上次凭证没有通过", alert: true, group: "pay", addressLabel: PAYEE, txLabel: PLAIN_TX, actions: ["mark-paid"],
     next: (f) => {
       const last = f.last;
       const why = !last ? "没有记下原因" : last.verifyStatus !== "verified" ? verifyGuide(last).text : reached(last) ? "链上核对后付款单仍是待付" : `后台没有处理成功（${last.reason ?? "没有记下原因"}）`;
@@ -166,61 +172,61 @@ export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
     forbid: ["blind-retransfer", "unchecked-tx"],
   },
   "proof-checking": {
-    label: text("payouts.waitingChain"), detail: () => null, alert: false, group: "hold", addressLabel: PAYEE, actions: [],
+    label: text("payouts.waitingChain"), detail: () => null, alert: false, group: "hold", addressLabel: PAYEE, txLabel: PLAIN_TX, actions: [],
     next: () => "付款凭证已提交，等动态码核验和链上核对。结果出来之前不要再转，也不要另填交易编号。",
     forbid: ["pay-steps", "resubmit"],
   },
   "awaiting-chain": {
-    label: text("payouts.waitingChain"), detail: () => null, alert: false, group: "hold", addressLabel: PAYEE, actions: [],
+    label: text("payouts.waitingChain"), detail: () => null, alert: false, group: "hold", addressLabel: PAYEE, txLabel: CHECKING_TX, actions: [],
     next: () => "链上核对中。结果出来之前不要再转，也不要另填交易编号。",
     forbid: ["pay-steps", "resubmit"],
   },
   frozen: {
-    label: "冻结", detail: () => "跟投人要换赎回收款地址", alert: true, group: "hold", addressLabel: "冻结前的收款地址（已停用，不要向它转账）", actions: ["readdress"],
+    label: "冻结", detail: () => "跟投人要换赎回收款地址", alert: true, group: "hold", addressLabel: "冻结前的收款地址（已停用，不要向它转账）", txLabel: PLAIN_TX, actions: ["readdress"],
     next: () =>
       "这张付款单已冻结，停止付款：不要向冻结前的地址转账，也不要提交付款凭证。请用原来就认识的渠道（电话或当面）核实跟投人身份，再在这里登记新收款地址（要动态码）；等新版本付款单生成、出现在待付款单里，再按新版本付款。",
     forbid: ["pay-steps", "payee-address"],
   },
   "frozen-readdressing": {
-    label: "冻结", detail: () => "新收款地址已提交", alert: true, group: "hold", addressLabel: "冻结前的收款地址（已停用，不要向它转账）", actions: [],
+    label: "冻结", detail: () => "新收款地址已提交", alert: true, group: "hold", addressLabel: "冻结前的收款地址（已停用，不要向它转账）", txLabel: PLAIN_TX, actions: [],
     next: () => "新收款地址已提交，等核验和后台生成新版本付款单。新版本出现在待付款单之前，不要付款。",
     forbid: ["pay-steps", "payee-address", "resubmit"],
   },
   unreadable: {
-    label: text("payouts.mismatch"), detail: () => MISMATCH_TEXT.unreadable ?? null, alert: true, group: "pay", addressLabel: PAYEE, actions: ["mark-paid"],
+    label: text("payouts.mismatch"), detail: () => MISMATCH_TEXT.unreadable ?? null, alert: true, group: "pay", addressLabel: PAYEE, txLabel: PLAIN_TX, actions: ["mark-paid"],
     next: (f) =>
       `链上读不出这笔转账的金额或时间，还判断不了钱到没到，这次凭证没有核销，应付金额还在。不要急着再转。${proofLines(f)}${CHECK_FIRST}核对无误的，稍后用同一个交易编号重新提交付款凭证，等链上再核对一次；${TOP_UP_LAST}`,
     forbid: ["blind-retransfer", "unchecked-tx"],
   },
   mismatch: {
-    label: text("payouts.mismatch"), detail: (f) => (f.payout.mismatchReason && MISMATCH_TEXT[f.payout.mismatchReason]) || "转账和付款单对不上", alert: true, group: "pay", addressLabel: PAYEE, actions: ["mark-paid"],
+    label: text("payouts.mismatch"), detail: (f) => (f.payout.mismatchReason && MISMATCH_TEXT[f.payout.mismatchReason]) || "转账和付款单对不上", alert: true, group: "pay", addressLabel: PAYEE, txLabel: PLAIN_TX, actions: ["mark-paid"],
     next: (f) => `${MISMATCH_NEXT(f)}填错交易编号的，改填付这张单的那一笔；原款已经到了这张单的收款地址的，不要再转；${TOP_UP_LAST}`,
     forbid: ["blind-retransfer", "unchecked-tx"],
   },
   short: {
-    label: text("payouts.mismatch"), detail: () => MISMATCH_TEXT.short ?? null, alert: false, group: "history", addressLabel: PAYEE, actions: [],
+    label: text("payouts.mismatch"), detail: () => MISMATCH_TEXT.short ?? null, alert: false, group: "history", addressLabel: PAYEE, txLabel: APPLIED_TX, actions: [],
     next: () => "这笔转账已按实到金额核销，差额另生成了一张补付单：到待付款单里处理补付单，这张不要再转。",
     forbid: ["pay-steps"],
   },
   superseded: {
-    label: "已被新版本取代", detail: () => null, alert: false, group: "history", addressLabel: "旧版本的收款地址（不要向它转账）", actions: [],
+    label: "已被新版本取代", detail: () => null, alert: false, group: "history", addressLabel: "旧版本的收款地址（不要向它转账）", txLabel: PLAIN_TX, actions: [],
     next: () => "这一版已被新版本取代，不要按这一版付款，按待付款单里的新版本处理。",
     forbid: ["pay-steps", "payee-address"],
   },
   overpaid: {
-    label: text("payouts.overpaid"), detail: () => null, alert: true, group: "history", addressLabel: PAYEE, actions: ["settle"],
+    label: text("payouts.overpaid"), detail: () => null, alert: true, group: "history", addressLabel: PAYEE, txLabel: APPLIED_TX, actions: ["settle"],
     next: () => "多付了，不要再转：请线下联系跟投人退回多付的部分，退回之后写明原因、输动态码点人工结清。",
     forbid: ["pay-steps"],
   },
   "overpaid-settling": {
-    label: text("payouts.overpaid"), detail: () => "人工结清已提交", alert: false, group: "history", addressLabel: PAYEE, actions: [],
+    label: text("payouts.overpaid"), detail: () => "人工结清已提交", alert: false, group: "history", addressLabel: PAYEE, txLabel: APPLIED_TX, actions: [],
     next: () => "人工结清已提交，等核验和后台处理。",
     forbid: ["pay-steps", "resubmit"],
   },
-  paid: { label: text("payouts.paid"), detail: () => null, alert: false, group: "history", addressLabel: PAYEE, actions: [], next: () => null, forbid: ["pay-steps"] },
-  settled: { label: "已人工结清", detail: () => null, alert: false, group: "history", addressLabel: PAYEE, actions: [], next: () => null, forbid: ["pay-steps"] },
+  paid: { label: text("payouts.paid"), detail: () => null, alert: false, group: "history", addressLabel: PAYEE, txLabel: APPLIED_TX, actions: [], next: () => null, forbid: ["pay-steps"] },
+  settled: { label: "已人工结清", detail: () => null, alert: false, group: "history", addressLabel: PAYEE, txLabel: APPLIED_TX, actions: [], next: () => null, forbid: ["pay-steps"] },
   void: {
-    label: "已作废", detail: (f) => f.payout.voidReason, alert: false, group: "history", addressLabel: "作废版本的收款地址（不要向它转账）", actions: [],
+    label: "已作废", detail: (f) => f.payout.voidReason, alert: false, group: "history", addressLabel: "作废版本的收款地址（不要向它转账）", txLabel: PLAIN_TX, actions: [],
     next: () => "这一版已作废，不要按这一版付款。",
     forbid: ["pay-steps", "payee-address"],
   },
@@ -235,7 +241,7 @@ export type PayoutContext = {
   inFlight: ReadonlyArray<Pick<Command, "kind" | "target">>;
 };
 
-export type PayoutGuide = { state: PayoutState; label: string; detail: string | null; alert: boolean; group: PayoutGroup; addressLabel: string; actions: ReadonlyArray<PayoutAction>; next: string | null; forbid: ReadonlyArray<Forbid>; facts: PayoutFacts };
+export type PayoutGuide = { state: PayoutState; label: string; detail: string | null; alert: boolean; group: PayoutGroup; addressLabel: string; txLabel: string; actions: ReadonlyArray<PayoutAction>; next: string | null; forbid: ReadonlyArray<Forbid>; facts: PayoutFacts };
 
 /** 付款单现在是哪一种状态（只看付款单自己、它有没有被取代、它的付款指令）。 */
 export function payoutState(p: PayoutFacts["payout"], ctx: PayoutContext): { state: PayoutState; facts: PayoutFacts } {
@@ -271,7 +277,7 @@ export function payoutState(p: PayoutFacts["payout"], ctx: PayoutContext): { sta
 export function payoutGuide(p: PayoutFacts["payout"], ctx: PayoutContext): PayoutGuide {
   const { state, facts } = payoutState(p, ctx);
   const e = PAYOUT_GUIDE[state];
-  return { state, label: e.label, detail: e.detail(facts), alert: e.alert, group: e.group, addressLabel: e.addressLabel, actions: e.actions, next: e.next(facts), forbid: e.forbid, facts };
+  return { state, label: e.label, detail: e.detail(facts), alert: e.alert, group: e.group, addressLabel: e.addressLabel, txLabel: e.txLabel, actions: e.actions, next: e.next(facts), forbid: e.forbid, facts };
 }
 
 /**
@@ -536,15 +542,18 @@ export function sellState(f: SellFacts, now: Date): SellState {
     return "invalid";
   }
   if (!answerable) return "invalid";
-  if (cmd?.verifyStatus === "pending") return "confirm-submitted";
+  // 待核验的确认过了自己的有效期，W-10 不会再交出它：不能一直显示等待核验（C23）。
+  const pendingLive = cmd?.verifyStatus === "pending" && f.commandExpiry !== null && f.commandExpiry >= now;
+  if (pendingLive) return "confirm-submitted";
   if (f.pendingAnswer) return "answer-submitted";
+  if (cmd?.verifyStatus === "pending") return "confirm-lapsed";
   if (cmd) return "confirm-rejected";
   return p.status === "later" ? "later" : "open";
 }
 
-/** 显示的有效期：确认已核验、还作数（或已有结果）时取建议和确认两者较早的；确认没通过、已失效而建议还开着时取建议自己的。 */
+/** 显示的有效期：确认还在等核验、已核验还作数（或已有结果）时取建议和确认两者较早的；确认没通过、已失效而建议还开着时取建议自己的。 */
 const shownUntil = (state: SellState, f: SellFacts): string =>
-  f.command?.verifyStatus === "verified" && state !== "confirm-lapsed" && state !== "confirm-failed" ? until(f) : new Date(f.proposal.validUntil).toISOString();
+  state === "confirm-submitted" || (f.command?.verifyStatus === "verified" && state !== "confirm-lapsed" && state !== "confirm-failed") ? until(f) : new Date(f.proposal.validUntil).toISOString();
 
 export type SellGuide = {
   state: SellState; label: string; detail: string | null; alert: boolean; result: StatusLine | null;
@@ -625,7 +634,7 @@ export const COMMAND_GUIDE: Record<CommandState, CommandEntry> = {
     exec: (f) => {
       if (isSell(f)) return resultLine("failed-unknown", commandResult(f));
       const code = codeOf(f.command.reason);
-      if (PAYOUT_KINDS.includes(f.command.kind)) return { text: `执行失败：${code}付款单的应付还在时，不要直接再转：先核对原转账是否已经到账，只有确认原款没有按付款单到账，才按付款单补转。`, alert: true };
+      if (PAYOUT_KINDS.includes(f.command.kind)) return { text: `执行失败：${code}不要直接再转：先核对原转账是否已经到账。能不能付款、下一步怎么做，只看当前的付款单。`, alert: true };
       return { text: `执行失败：${code}先看状态页的问题列表，需要的话重新提交。`, alert: true };
     },
     forbid: ["claim-sold", "claim-not-sold", "blind-retransfer"],
