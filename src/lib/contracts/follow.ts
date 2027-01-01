@@ -2,6 +2,8 @@ import Decimal from "decimal.js";
 import { z } from "zod";
 import type { Queryable } from "@/lib/db/types";
 import { plain } from "@/lib/money";
+import { followOpenTo, readFollowSwitch } from "@/lib/state/system-state";
+import { FollowGateClosed, lockFollowGate, lockFollowGateShared, requireReadCommitted } from "./follow-gate";
 import { Address, dec, DecimalString, iso, IsoTime, PrivyUserId, Scope } from "./common";
 
 // 跟投相关契约（CR-002、CR-003）：函数由地基交付，数据分别由 follow、trading 写。
@@ -165,6 +167,8 @@ export async function closeLockOnFirstMet(tx: Queryable, scope: string, decision
   )).rows[0];
   if (!d) throw new LockCloseRejected("decision-not-found");
   if (d.conclusion !== "buy" || d.tier !== "scout-1" || Number(d.tranche) !== 1) throw new LockCloseRejected("not-first-scout-buy");
+  // 地基修订 8（F12）：截止和正在写的跟投登记串行（src/lib/contracts/follow-gate.ts），在锁 follow_locks 行之前取。
+  await lockFollowGate(tx, scope);
   const lock = (await tx.query<{ id: string; state: string; decision_id: string | null; closed_at: Date | string | null }>(
     "select id, state, decision_id, closed_at from follow_locks where scope = $1 and is_current for update",
     [scope],
@@ -325,6 +329,12 @@ function revocationBasis(x: { registered: boolean; credited: string; deposited: 
 }
 
 export async function revocationCheck(db: Queryable, scope: string, followerId: string, opts: { forUpdate?: boolean } = {}): Promise<RevocationCheck> {
+  // 地基修订 8（F12）：执行撤销（forUpdate）时先取跟投门禁的排他锁，再锁 followers 行、判断有没有登记：
+  // 正在写的登记提交之前这里等着，之后用新快照读得到那条登记，判为不能撤销；撤销提交之前新的登记等着，之后读到已撤销，被拒。
+  if (opts.forUpdate) {
+    await lockFollowGate(db, scope);
+    await requireReadCommitted(db);
+  }
   const f = (await db.query<{ id: string }>(
     `select id from followers where scope = $1 and id::text = $2 and status = 'approved'${opts.forUpdate ? " for update" : ""}`,
     [scope, followerId],
@@ -490,4 +500,24 @@ export async function holderBoughtAfterLock(db: Queryable, scope: string, holder
     [scope, holder, lockVersion ?? null],
   );
   return r.rows.length > 0;
+}
+
+// ── 地基修订 8（follow 审查 r1 F12）：W-35 登记的门禁判断 ──
+// 在调用方的网页事务里（要绑定 system 身份：follow_locks 对跟投人不可见）先取跟投门禁的共享锁，再判断：
+//   这位跟投人仍是 approved（revoked 或没有 → not-approved）；跟投开关对他开放（followOpenTo：on，或 test 且是测试账号，否则 follow-switch-off）；
+//   当前锁定存在且为 open（没有当前锁定 → lock-missing，follow 审查 F3"登记要求已有开放锁"；closed、frozen、ended → lock-<状态>）。
+// 任一不满足抛 FollowGateClosed(reason)，调用方事务随之回滚。通过时只返回开关、锁定版本和测试账号标记，不返回快照里的本金和份额。
+// 网页只经 src/lib/auth/session.ts#withFollowClaimGate 调用（它在判断之后把身份改绑为会话的跟投人，再执行写登记的回调）。
+export type FollowGatePass = { followSwitch: "on" | "test"; lockVersion: number; testAccount: boolean };
+
+export async function checkFollowGateTx(db: Queryable, scope: string, followerId: string): Promise<FollowGatePass> {
+  await lockFollowGateShared(db, scope);
+  const f = (await db.query<{ status: string; test_account: boolean }>("select status, test_account from followers where scope = $1 and id::text = $2", [scope, followerId])).rows[0];
+  if (!f || f.status !== "approved") throw new FollowGateClosed("not-approved");
+  const { followSwitch } = await readFollowSwitch(db, scope);
+  if (followSwitch === "off" || !followOpenTo(followSwitch, { testAccount: f.test_account === true })) throw new FollowGateClosed("follow-switch-off");
+  const lock = (await db.query<{ state: string; version: number }>("select state, version from follow_locks where scope = $1 and is_current", [scope])).rows[0];
+  if (!lock) throw new FollowGateClosed("lock-missing");
+  if (lock.state !== "open") throw new FollowGateClosed(lock.state === "closed" ? "lock-closed" : lock.state === "frozen" ? "lock-frozen" : "lock-ended");
+  return { followSwitch, lockVersion: Number(lock.version), testAccount: f.test_account === true };
 }

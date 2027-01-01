@@ -1,0 +1,138 @@
+import Decimal from "decimal.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Queryable } from "@/lib/db/types";
+import { createTestDb, type TestDb } from "@/lib/testing/pglite";
+import { credit, creditSaleProceeds, LedgerRejected, oddLotSettlement, readLedger, recordSale, reserve, settle, settleOddLot } from "./holder-ledger";
+
+// 地基修订 8（follow 审查 r1 F9，plan 2.9"赎回""算账与付款"）：发起人按当天收盘价买下跟投人卖完整步长后剩下的零头，折成现金记进他的赎回应付。
+// 要证明：两边股数合计、现金合计守恒；同一赎回重复执行只过账一次；任一边过账失败（发起人现金不够、股数对不上）整笔回滚，两边都不写；
+// 卖出所得还没到账、赎回不属于这位跟投人都拒绝。
+const A = "00000000-0000-4000-8000-0000000000a1";
+const B = "00000000-0000-4000-8000-0000000000b2";
+const move = (scope: string, holder: string, ref: string) => ({ scope, holder, ref, reason: "fixture", lockVersion: 1, producedBy: "fixture" });
+
+describe("持有人账本：零头折现（W-33 补充，地基修订 8 F9）", () => {
+  let db: TestDb;
+  beforeAll(async () => {
+    db = await createTestDb("test");
+  }, 120_000);
+  afterAll(() => db.close());
+
+  const worker = <T,>(fn: (q: Queryable) => Promise<T>) => db.as("test_worker", fn);
+  /** 发起人可用 ownerCash；A 先入金再买进 aShares 股（预留 → 结算），名下剩 aCash 现金；建一条 A 的赎回。 */
+  const seed = async (scope: string, opts: { ownerCash: string; aShares: string; aCash: string; redemptionOf?: string }) =>
+    worker(async (q) => {
+      await credit(q, { ...move(scope, "owner", "owner-principal"), amount: opts.ownerCash });
+      const cost = new Decimal(opts.aShares).times(3).toFixed(6);
+      await credit(q, { ...move(scope, A, "a-principal"), amount: new Decimal(cost).plus(opts.aCash).toFixed(6) });
+      await reserve(q, { ...move(scope, A, "buy-1"), amount: cost });
+      await settle(q, { ...move(scope, A, "buy-1"), reserved: cost, spent: cost, sharesDelta: opts.aShares });
+      const r = await q.query<{ id: string }>(
+        "insert into redemptions (scope, produced_by, follower_id, trigger_kind, exec_status) values ($1, 'fixture', $2, 'self', 'selling') returning id::text as id",
+        [scope, opts.redemptionOf ?? A],
+      );
+      return r.rows[0]!.id;
+    });
+  const totals = async (scope: string) => {
+    const rows = await worker((q) => readLedger(q, scope));
+    const cash = (h: string) => {
+      const r = rows.find((x) => x.holder === h);
+      return r ? (["available", "reserved", "payable", "pendingReview", "paidOut"] as const).reduce((acc, k) => acc.plus(r[k]), new Decimal(0)) : new Decimal(0);
+    };
+    const get = (h: string) => rows.find((x) => x.holder === h);
+    return {
+      shares: rows.reduce((acc, r) => acc.plus(r.shares), new Decimal(0)).toFixed(8),
+      cash: (cash("owner").plus(cash(A))).toFixed(6),
+      owner: { available: get("owner")?.available, shares: get("owner")?.shares },
+      a: { available: get(A)?.available, payable: get(A)?.payable, shares: get(A)?.shares },
+    };
+  };
+  const oddMoves = async (scope: string, id: string) =>
+    (await worker((q) => q.query<{ holder: string; kind: string; amount: string; shares: string }>(
+      "select holder, kind, amount::text as amount, shares::text as shares from holder_ledger_moves where scope = $1 and ref = $2 order by holder, kind",
+      [scope, `odd-lot:${id}`],
+    ))).rows;
+  const code = async (p: Promise<unknown>) => {
+    try {
+      await p;
+      return "ok";
+    } catch (error) {
+      return error instanceof LedgerRejected ? error.code : String(error);
+    }
+  };
+
+  it("0.25 股按收盘价 3.013 折现：发起人可用 −0.753250、股数 +0.25；A 股数归零、赎回应付 +0.753250；两边股数与现金合计都不变；重复执行只过账一次", async () => {
+    const s = "e2e-f9-odd-lot";
+    const id = await seed(s, { ownerCash: "1000", aShares: "0.25", aCash: "0" });
+    const before = await totals(s);
+    const input = { scope: s, follower: A, redemptionId: id, shares: "0.25", closePrice: "3.013", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" };
+    const first = await worker((q) => settleOddLot(q, input));
+    expect(first).toEqual({ applied: true, settlement: { redemptionId: id, follower: A, shares: "0.25000000", closePrice: "3.013000", tradingDay: "2027-01-05", amount: "0.753250", lockVersion: 1 } });
+    const after = await totals(s);
+    expect(after.shares).toBe(before.shares);
+    expect(after.cash).toBe(before.cash);
+    expect(after.owner).toEqual({ available: "999.246750", shares: "0.25000000" });
+    expect(after.a).toEqual({ available: "0.000000", payable: "0.753250", shares: "0.00000000" });
+    expect(await oddMoves(s, id)).toEqual([
+      { holder: A, kind: "credit", amount: "0.753250", shares: "0.00000000" },
+      { holder: A, kind: "move_to_payable", amount: "0.753250", shares: "0.00000000" },
+      { holder: A, kind: "settle", amount: "0.000000", shares: "-0.25000000" },
+      { holder: "owner", kind: "settle", amount: "0.753250", shares: "0.25000000" },
+    ]);
+    // 重跑（哪怕入参换了收盘价）：返回第一次记下的明细，不再过账。
+    const again = await worker((q) => settleOddLot(q, { ...input, closePrice: "9.99" }));
+    expect(again).toEqual({ applied: false, duplicate: true, settlement: first.applied ? first.settlement : null });
+    expect(await totals(s)).toEqual(after);
+    expect(await oddMoves(s, id)).toHaveLength(4);
+    expect(await worker((q) => oddLotSettlement(q, s, id))).toEqual({ status: "settled", ...(first.applied ? first.settlement : {}) });
+  });
+
+  it("折现金额向下取到 6 位：0.33333333 股 × 3.01 = 1.0033333233 → 1.003333", async () => {
+    const s = "e2e-f9-odd-lot-round";
+    const id = await seed(s, { ownerCash: "1000", aShares: "0.33333333", aCash: "0" });
+    const r = await worker((q) => settleOddLot(q, { scope: s, follower: A, redemptionId: id, shares: "0.33333333", closePrice: "3.01", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" }));
+    expect(r).toMatchObject({ applied: true, settlement: { amount: "1.003333" } });
+  });
+
+  it("发起人可用不够买下零头：整笔拒绝 insufficient，两边都不写（A 的股数、应付不变，没有任何 odd-lot 流水）", async () => {
+    const s = "e2e-f9-odd-lot-poor-owner";
+    const id = await seed(s, { ownerCash: "0.5", aShares: "0.25", aCash: "0" });
+    const before = await totals(s);
+    expect(await code(worker((q) => settleOddLot(q, { scope: s, follower: A, redemptionId: id, shares: "0.25", closePrice: "3.013", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" })))).toBe("insufficient");
+    expect(await totals(s)).toEqual(before);
+    expect(await oddMoves(s, id)).toEqual([]);
+    expect(await worker((q) => oddLotSettlement(q, s, id))).toEqual({ status: "unsettled" });
+  });
+
+  it("跟投人一边对不上（零头股数不是他名下剩下的全部股数）：整笔拒绝 odd-lot-mismatch，发起人的可用与股数都不动", async () => {
+    const s = "e2e-f9-odd-lot-mismatch";
+    const id = await seed(s, { ownerCash: "1000", aShares: "1.25", aCash: "0" });
+    const before = await totals(s);
+    expect(await code(worker((q) => settleOddLot(q, { scope: s, follower: A, redemptionId: id, shares: "0.25", closePrice: "3", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" })))).toBe("odd-lot-mismatch");
+    expect(await totals(s)).toEqual(before);
+    expect(await oddMoves(s, id)).toEqual([]);
+  });
+
+  it("卖出已扣股、所得还没到账：拒绝 proceeds-pending；所得到账之后才能折现", async () => {
+    const s = "e2e-f9-odd-lot-pending";
+    const id = await seed(s, { ownerCash: "1000", aShares: "1.25", aCash: "0" });
+    await worker((q) => recordSale(q, { scope: s, holder: A, executionId: "exec-1", shares: "1", lockVersion: 1, producedBy: "follow.redemptions" }));
+    const input = { scope: s, follower: A, redemptionId: id, shares: "0.25", closePrice: "3", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" };
+    expect(await code(worker((q) => settleOddLot(q, input)))).toBe("proceeds-pending");
+    expect(await oddMoves(s, id)).toEqual([]);
+    await worker((q) => creditSaleProceeds(q, { scope: s, holder: A, executionId: "exec-1", amount: "2.97", lockVersion: 1, producedBy: "follow.redemptions", redemptionId: id }));
+    expect(await worker((q) => settleOddLot(q, input))).toMatchObject({ applied: true, settlement: { amount: "0.750000" } });
+    expect((await totals(s)).a).toEqual({ available: "0.000000", payable: "3.720000", shares: "0.00000000" });
+  });
+
+  it("赎回不属于这位跟投人、名下已没有股数：分别拒绝 odd-lot-mismatch、返回 zero，都不写", async () => {
+    const s = "e2e-f9-odd-lot-owner-of";
+    const other = await seed(s, { ownerCash: "1000", aShares: "0.25", aCash: "0", redemptionOf: B });
+    expect(await code(worker((q) => settleOddLot(q, { scope: s, follower: A, redemptionId: other, shares: "0.25", closePrice: "3", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" })))).toBe("odd-lot-mismatch");
+    expect(await oddMoves(s, other)).toEqual([]);
+    const z = "e2e-f9-odd-lot-zero";
+    const id = await seed(z, { ownerCash: "1000", aShares: "0", aCash: "1" });
+    expect(await worker((q) => settleOddLot(q, { scope: z, follower: A, redemptionId: id, shares: "0", closePrice: "3", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" }))).toEqual({ applied: false, zero: true });
+    expect(await oddMoves(z, id)).toEqual([]);
+  });
+});

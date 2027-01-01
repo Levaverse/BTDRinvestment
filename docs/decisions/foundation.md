@@ -405,3 +405,32 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 ## 地基修订 5：恢复指令的暂停快照统一由 W-03 核对（console 审查 r1 F1，P1，2026-12-31，可撤回）
 
 - W-03 `transition` 的 `resume` 分支在锁住系统状态行和这条指令之后，先照旧比时刻（`resume-older-than-pause`），再把 `payload.pauseSnapshot` 和按当前状态重算的快照比（`src/lib/contracts/pause-snapshot.ts`：暂停级别加每条原因的级别、文字、时刻、红线、依据，SHA-256，格式第 1 版，与 console 原有写法逐字节一致）；缺快照或写法认不出（包括没有快照的旧指令；plan 1.5、问卷 Q11、S3 都没另作规定）拒绝为 `resume-needs-pause-snapshot`，不一致拒绝为 `pause-changed`，两种都维持暂停，原因、已知晓记录、指令状态都不动。场景 `state`、`rules-red-flag-ack-resume` 预置的恢复指令补上按预置状态算好的快照，场景结果不变；回归见 `src/lib/state/state.test.ts` 的两条"直接调用 W-03"（撤掉核对后第一条实跑失败，已恢复）。console 的 `execute.ts` 不改，板块以后可删掉重复核对；`docs/wiring.md`"已核验的恢复指令"与"恢复指令的 `payload.pauseSeenAt`"两条要补写 `pauseSnapshot` 为必填，不在本次可写范围，待 `main` 同步时补。撤回：`git revert` 本次提交。
+
+## 地基修订 8：follow 审查 r1 的 F9、F11、F12（钱与权限，2027-01-01，可撤回）
+
+依据：`local/review/follow/r1/result.md`（PR #90 第 1 轮）的 F9、F11、F12，以及 `origin/module/follow` 的 `docs/decisions/follow.md`"需要地基变更"表。计划条目：2.9"赎回""算账与付款"（F9）、1.2 与 2.9"赎回"（F11）、2.9"谁能做什么""锁定与份额"与 Q9（F12）。
+
+- **F9 零头折现**：`src/lib/ledger/holder-ledger.ts#settleOddLot`（读回 `oddLotSettlement`）。一个保存点里两边一起记，关联单号 `odd-lot:<赎回编号>`：发起人可用 − 金额、股数 + 零头；跟投人股数 − 零头，金额经 credit、move_to_payable 直接进赎回应付。金额 = 零头 × 收盘价，向下取到 6 位。重跑返回第一次的明细，只过账一次；发起人现金不够、零头不等于跟投人剩下的全部股数、赎回不属于他都整笔回滚；还有所得没到账的卖出拒绝 `proceeds-pending`。**follow 调用**：`follow.redemptions` 等卖单全到终态、所得都经 `creditSaleProceeds` 到账后，按 W-05 当天读数的收盘价调 `settleOddLot`，再调 `settleRedemptionLedger`，所得里算上 `settlement.amount`。回归：`src/lib/ledger/holder-ledger-oddlot.test.ts`。
+- **F11 本次操作认证**：`src/lib/auth/step-up.ts`，配新表 `action_auth_challenges`（迁移 `db/migrations/20270101130000_foundation_action_auth.sql`）。**follow 调用**三步：
+  1. 新开一个发挑战的入口，调 `beginActionAuth(跟投人, "follow-claim" | "follow-redeem", {method, relyingParty})`，把 `options`（Mock 下另有 `mockProof`）交给页面。
+  2. W-35、W-37 先照旧核对正文；W-37 还要先核对签名专用钱包的签名（W-30 不变）。然后调 `verifyActionAuth(跟投人, 操作, 正文.actionAuth)`。
+  3. 在写登记（`withFollowClaimGate` 的回调里）或赎回（`withSessionWrite` 的回调里）的同一事务里先调 `consumeActionAuth(db, 跟投人, 已核验, 操作)`。
+  拒绝抛 `ActionAuthRejected`，带 `reason` 和 `status`（服务端核验不了是 503，其余 403）。方式只收 passkey、totp；sms、email、只登录了邮箱（没带认证）都拒。挑战绑定账号、会话摘要和操作，5 分钟有效，只能用一次；同一份凭证不认第二次。Mock 适配器 `mockStepUp`：开通了哪些方式按 `MOCK_STEP_UP_METHODS`，认证器由服务端代做（同 Mock 登录的赎回代签）。Privy 适配器 `privyStepUp`：走 Privy 的 `mfa/passkey/verification/{init,verify}`、`mfa/totp/verification/verify`，路径与请求头取自锁定的 `@privy-io/node` 0.43.0 类型，**还没对真实接口核对过**。回归：`src/lib/auth/step-up.test.ts`（Mock 流程、Privy 脚本化接口、live 行级权限）。
+- **F12 登记与关闭的事务门禁**：`src/lib/contracts/follow-gate.ts` 的事务级咨询锁 `follow-gate:<范围>`（照 `admitAccountTx` 的写法：生产网页角色锁不住 live 状态行），两侧都要 read committed。登记一侧：`src/lib/auth/session.ts#withFollowClaimGate(跟投人, fn)`。它先以 system 身份取共享锁，经 `checkFollowGateTx` 判断批准、开关与当前锁定，再把身份改绑为跟投人、执行 fn。gate 只带开关、版本、测试账号标记。关闭一侧在改状态之前取排他锁：`transition`（follow-switch）、`closeLockOnFirstMet`、`revocationCheck({forUpdate: true})` 已接上。**follow 调用**：W-35 的写入整个放进 `withFollowClaimGate`，`FollowGateClosed.reason` 回 409，取代原来单独的只读判断；"结束跟投"改锁定为 ended 之前先调 `lockFollowGate(db, scope)`。回归：`src/lib/auth/follow-gate.test.ts`（单连接顺序、隔离级别）；`src/lib/db/run-gate-concurrency.test.ts` 新增 4 条两连接用例（关开关、截止、撤销先拿锁时登记等待后被拒；登记先拿锁时撤销等待后判为不能撤销，且跟投人读不到锁定份额）。这个文件已在 CI 的 PostgreSQL 步骤里点名，不用改 `ci.yml`。
+
+### 这次的小决定（可撤回）
+
+- 零头折现金额向下取到 6 位（和账本其他"向下取"的口径一致，差额小于 0.000001 USDC）；收盘价由 follow 传入，账本只原样记进明细。撤回：改 `settleOddLot` 的取整一行。
+- 没有当前锁定时门禁拒绝 `lock-missing`（照 follow 决策 F3"登记要求已有开放锁"）；原来网页把缺锁当开放。撤回：`checkFollowGateTx` 改回放行。
+- 验证器动态码的重放按"同一位跟投人的同一个码只认一次"（唯一索引 `action_auth_proof_once`）。同一码日后碰巧再出现的概率约百万分之一，碰上时拒 `proof-reused`，用户等下一个码再试。撤回：把摘要改为带时间步。
+- `src/lib/database.types.ts` 不手改，由可信迁移运行生成后另行同步（同 #75 的做法）。
+
+### 需要地基变更
+
+- **`PRIVY_APP_SECRET` 的落点（要维护者决定，属新密钥落点）**：Privy 的多重验证接口要应用密钥，计划第 9 节把它放在"只在 runner"。网页（Vercel Production、manual-test）没有它，真实 Privy 登录下 `privyStepUp` 一律回 `step-up-unavailable`（503）。这是失败即拒，跟投登记和赎回在真实登录下暂时做不成。要放开，需要维护者在第 9 节给网页加这个密钥（或另配一个权限更窄的凭据），并把 V-9a 扩到这几个接口的真实核对。在此之前 Mock 登录的流程完整可用。
+- `docs/wiring.md` 的 W-35、W-37 契约要补写：正文的 `actionAuth` 一段、新的 403/503 原因、发挑战的入口，以及 W-35 的 409 原因 `lock-missing`、`not-approved`。文件不在本次可写范围，待 `main` 同步。
+
+### 验证
+
+- 本机在 `local/` 下解出 Ubuntu 的 PostgreSQL 16 服务端（不进仓库），按 CI 那一步的文件清单跑 `TEST_POSTGRES_URL` 用例：6 个文件、46 条全过。新的三份测试在 PostgreSQL 上也跑过：20 条全过。
+- 故意去掉 `transition` 里的排他锁后，"关开关先拿到门禁"一条实跑失败（登记没有等待），恢复后通过。

@@ -1,0 +1,278 @@
+import "server-only";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { createAdapters } from "@/lib/adapters";
+import type { PasskeyCredential, PrivyAdapter } from "@/lib/adapters/privy";
+import { loadVerificationKey, verifyAccessToken } from "@/lib/adapters/privy/token";
+import type { Queryable } from "@/lib/db/types";
+import { MOCK_USERS, PRIVY_COOKIE, SESSION_COOKIE } from "./identities";
+import { bindingFor, mockLoginAvailable, withSessionWrite, withViewer, type FollowerRecord, type Resolved, type Viewer } from "./session";
+
+// ── 地基修订 8（follow 审查 r1 F11）：动钱操作的本次操作认证（plan 1.2"登记跟投、赎回签名还要通行密钥或验证器，不接受短信"） ──
+// 登录会话只证明"是这个账号"；W-35 登记、W-37 赎回另要这一次操作的强认证，由服务端核验，绑定账号、会话和操作：
+//   1. beginActionAuth(跟投人, 操作, {method, relyingParty?})：在 action_auth_challenges 里记一条 5 分钟有效的一次性挑战
+//      （跟投人、Privy 账号、会话摘要、操作、方式）；method 只收 passkey、totp，sms、email 和别的一律 method-not-allowed。
+//      通行密钥的挑战由 Privy 的 passkey/verification/init 生成（WebAuthn 认证选项原样交给浏览器）；验证器的挑战由服务端随机生成。
+//   2. 浏览器完成通行密钥或验证器之后，随登记或赎回请求带上 {challengeId, method, credential | code}。
+//      verifyActionAuth(跟投人, 操作, 这一段)：挑战要是本人、本会话、本操作、同一方式、没用过、没过期（数据库时间）的；
+//      通行密钥还要 clientDataJSON 里的 challenge 正好是这条挑战、type 是 webauthn.get；再由适配器核验（Privy 的 verify 接口，或 Mock 认证器）。
+//      没带这一段（只登录了邮箱）→ step-up-required。网络核验在事务之外做。
+//   3. consumeActionAuth(db, 跟投人, 已核验, 操作)：在写登记或赎回的同一个事务里把挑战记成已用（used_at = 数据库时间、proof_digest = 凭证摘要）；
+//      挑战已用过 → challenge-used；同一份凭证（同一个通行密钥签名、同一个验证器动态码）已被这位跟投人用过 → proof-reused。事务回滚时挑战也不算用过。
+// 赎回的签名专用钱包签名（W-30、W-37）照旧另行核对，这里不代替它。
+// 适配器：Privy 登录用 privyStepUp（经 Privy 的多重验证接口，要应用密钥 PRIVY_APP_SECRET；缺了一律 step-up-unavailable，不回落成不核验）；
+// Mock 登录用 mockStepUp（只在 Mock 登录可用时，生产里没有）：按 MOCK_STEP_UP_METHODS 判断开通了哪些方式，认证器由服务端代做（同赎回签名在 Mock 登录下由服务端代签），
+// beginActionAuth 的返回里带 mockProof；核验照样要求挑战、会话、账号、操作都对得上，凭证改一个字节就不认。
+export const ACTION_KINDS = ["follow-claim", "follow-redeem"] as const;
+export type ActionKind = (typeof ACTION_KINDS)[number];
+export type StepUpMethod = "passkey" | "totp";
+export type ActionAuthReason =
+  | "step-up-required" | "method-not-allowed" | "method-not-enrolled" | "no-strong-mfa" | "step-up-unavailable"
+  | "challenge-not-found" | "challenge-expired" | "challenge-used" | "proof-invalid" | "proof-reused";
+
+export class ActionAuthRejected extends Error {
+  readonly reason: ActionAuthReason;
+  /** 接口回的状态码：服务端这次核验不了是 503，其余都是 403（没有通过本次操作认证）。 */
+  readonly status: 403 | 503;
+  constructor(reason: ActionAuthReason) {
+    super(reason);
+    this.reason = reason;
+    this.status = reason === "step-up-unavailable" ? 503 : 403;
+    this.name = "ActionAuthRejected";
+  }
+}
+
+/** 这一次请求所在的会话：ref 是会话的摘要（Privy 是账号加令牌的 sid，Mock 是签名 Cookie），accessToken 只有 Privy 登录才有。 */
+export type ActionSession = { via: "mock" | "privy"; ref: string; accessToken: string | null };
+export type StepUpBegin = { ok: true; challenge: string; options: Record<string, unknown> | null } | { ok: false; reason: ActionAuthReason };
+export type StepUpProof = { method: "passkey"; credential: PasskeyCredential } | { method: "totp"; code: string };
+export type StepUpVerify = { ok: true; digest: string } | { ok: false; reason: ActionAuthReason };
+export type StepUpAdapter = {
+  readonly kind: "mock" | "privy";
+  begin(input: { userId: string; session: ActionSession; method: StepUpMethod; relyingParty: string | null }): Promise<StepUpBegin>;
+  verify(input: { userId: string; session: ActionSession; challenge: string; proof: StepUpProof }): Promise<StepUpVerify>;
+  /** 只有 Mock：服务端代做认证器，给出这条挑战的凭证。 */
+  mockAuthenticate?(input: { userId: string; session: ActionSession; method: StepUpMethod; challenge: string }): StepUpProof;
+};
+
+const sha256 = (x: string) => createHash("sha256").update(x).digest("hex");
+const b64url = (buf: Buffer) => buf.toString("base64url");
+const sameText = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const proofDigest = (proof: StepUpProof) => sha256(proof.method === "passkey" ? `passkey:${proof.credential.response.signature}` : `totp:${proof.code}`);
+
+/** 通行密钥断言的 clientDataJSON：type 要是 webauthn.get、challenge 要正好是这条挑战。 */
+export function assertionMatches(credential: PasskeyCredential, challenge: string): boolean {
+  try {
+    const data = JSON.parse(Buffer.from(credential.response.client_data_json, "base64url").toString("utf8")) as { type?: unknown; challenge?: unknown };
+    return data.type === "webauthn.get" && typeof data.challenge === "string" && sameText(data.challenge, challenge);
+  } catch {
+    return false;
+  }
+}
+
+// ── Privy ──
+export function privyStepUp(privy: PrivyAdapter): StepUpAdapter {
+  const guard = async <T,>(fn: () => Promise<T>, fallback: T): Promise<T> => {
+    try {
+      return await fn();
+    } catch {
+      return fallback;
+    }
+  };
+  return {
+    kind: "privy",
+    begin: ({ userId, session, method, relyingParty }) => guard(async (): Promise<StepUpBegin> => {
+      if (session.via !== "privy" || !session.accessToken) return { ok: false, reason: "step-up-unavailable" };
+      if (method === "totp") return { ok: true, challenge: b64url(randomBytes(32)), options: null };
+      if (!relyingParty || !/^https?:\/\/[a-z0-9.-]+(:\d+)?$/.test(relyingParty)) return { ok: false, reason: "step-up-unavailable" };
+      const init = await privy.mfaPasskeyInit(userId, session.accessToken, relyingParty);
+      return init.ok ? { ok: true, challenge: init.challenge, options: init.options } : { ok: false, reason: init.reason === "rejected" ? "no-strong-mfa" : "step-up-unavailable" };
+    }, { ok: false, reason: "step-up-unavailable" }),
+    verify: ({ userId, session, challenge, proof }) => guard(async (): Promise<StepUpVerify> => {
+      if (session.via !== "privy" || !session.accessToken) return { ok: false, reason: "step-up-unavailable" };
+      if (proof.method === "passkey" && !assertionMatches(proof.credential, challenge)) return { ok: false, reason: "proof-invalid" };
+      const r = proof.method === "passkey" ? await privy.mfaPasskeyVerify(userId, session.accessToken, proof.credential) : await privy.mfaTotpVerify(userId, session.accessToken, proof.code);
+      if (r.ok) return { ok: true, digest: proofDigest(proof) };
+      return { ok: false, reason: r.reason === "unavailable" ? "step-up-unavailable" : "proof-invalid" };
+    }, { ok: false, reason: "step-up-unavailable" }),
+  };
+}
+
+// ── Mock ──
+/** Mock 登录的各身份开通了哪些多重验证方式（只有 passkey、totp 算强认证；sms 不算）。 */
+export const MOCK_STEP_UP_METHODS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  [MOCK_USERS.owner]: ["passkey"],
+  [MOCK_USERS.follower]: ["passkey", "totp"],
+  [MOCK_USERS.followerB]: ["passkey", "totp"],
+  [MOCK_USERS.other]: [],
+});
+
+const mockCredentialId = (userId: string) => `mock-passkey-${sha256(userId).slice(0, 16)}`;
+const mockSignature = (secret: string, userId: string, sessionRef: string, challenge: string) =>
+  b64url(createHmac("sha256", secret).update(`mock-passkey|${userId}|${sessionRef}|${challenge}`).digest());
+
+/** Mock 验证器的动态码：按 30 秒一步，由服务端密钥和账号推出 6 位数字（不是真实的 TOTP，只在 Mock 登录里用）。 */
+export function mockTotpCode(secret: string, userId: string, atMs: number): string {
+  const step = Math.floor(atMs / 30_000);
+  const mac = createHmac("sha256", secret).update(`mock-totp|${userId}|${step}`).digest();
+  return String(mac.readUInt32BE(0) % 1_000_000).padStart(6, "0");
+}
+
+/** Mock 通行密钥断言：clientDataJSON 带挑战，签名按服务端密钥绑定账号、会话与挑战。 */
+export function mockPasskeyAssertion(secret: string, userId: string, sessionRef: string, challenge: string): PasskeyCredential {
+  const id = mockCredentialId(userId);
+  return {
+    id, raw_id: id, type: "public-key", client_extension_results: {},
+    response: {
+      authenticator_data: b64url(Buffer.from(`mock-authenticator|${userId}`)),
+      client_data_json: b64url(Buffer.from(JSON.stringify({ type: "webauthn.get", challenge, origin: "http://localhost" }))),
+      signature: mockSignature(secret, userId, sessionRef, challenge),
+    },
+  };
+}
+
+export function mockStepUp(secret: string, opts: { enrolled?: Readonly<Record<string, readonly string[]>>; now?: () => number } = {}): StepUpAdapter {
+  const enrolled = opts.enrolled ?? MOCK_STEP_UP_METHODS;
+  const now = opts.now ?? Date.now;
+  return {
+    kind: "mock",
+    begin: async ({ userId, session, method }) => {
+      if (session.via !== "mock") return { ok: false, reason: "step-up-unavailable" };
+      const methods = enrolled[userId] ?? [];
+      if (!methods.some((m) => m === "passkey" || m === "totp")) return { ok: false, reason: "no-strong-mfa" };
+      if (!methods.includes(method)) return { ok: false, reason: "method-not-enrolled" };
+      const challenge = b64url(randomBytes(32));
+      const options = method === "passkey" ? { challenge, rpId: "localhost", userVerification: "required", allowCredentials: [{ id: mockCredentialId(userId), type: "public-key" }] } : null;
+      return { ok: true, challenge, options };
+    },
+    verify: async ({ userId, session, challenge, proof }) => {
+      if (session.via !== "mock") return { ok: false, reason: "step-up-unavailable" };
+      if (!(enrolled[userId] ?? []).includes(proof.method)) return { ok: false, reason: "method-not-enrolled" };
+      if (proof.method === "passkey") {
+        const c = proof.credential;
+        const ok = assertionMatches(c, challenge) && c.id === mockCredentialId(userId) && sameText(c.response.signature, mockSignature(secret, userId, session.ref, challenge));
+        return ok ? { ok: true, digest: proofDigest(proof) } : { ok: false, reason: "proof-invalid" };
+      }
+      const t = now();
+      const ok = [t - 30_000, t, t + 30_000].some((at) => sameText(proof.code, mockTotpCode(secret, userId, at)));
+      return ok ? { ok: true, digest: proofDigest(proof) } : { ok: false, reason: "proof-invalid" };
+    },
+    mockAuthenticate: ({ userId, session, method, challenge }) =>
+      method === "passkey" ? { method, credential: mockPasskeyAssertion(secret, userId, session.ref, challenge) } : { method, code: mockTotpCode(secret, userId, now()) },
+  };
+}
+
+// ── 会话与适配器的选择 ──
+/** 从这一次请求的 Cookie 得出会话摘要（和 currentViewer 同一个来源）；Privy 令牌没有 sid、或不是这位用户的，返回 null。 */
+export async function currentActionSession(viewer: Viewer, env: Record<string, string | undefined> = process.env): Promise<ActionSession | null> {
+  const { cookies } = await import("next/headers");
+  const jar = await cookies();
+  if (viewer.via === "mock") {
+    const value = jar.get(SESSION_COOKIE)?.value;
+    return value && mockLoginAvailable(env) ? { via: "mock", ref: sha256(`mock-session:${value}`), accessToken: null } : null;
+  }
+  const token = jar.get(PRIVY_COOKIE)?.value;
+  const key = loadVerificationKey(env.PRIVY_VERIFICATION_KEY);
+  if (!token || !key.ok) return null;
+  const r = verifyAccessToken(token, { key: key.key, appId: env.NEXT_PUBLIC_PRIVY_APP_ID });
+  if (!r.ok || r.claims.userId !== viewer.userId || !r.claims.sessionId) return null;
+  return { via: "privy", ref: sha256(`privy-session:${r.claims.userId}:${r.claims.sessionId}`), accessToken: token };
+}
+
+export function stepUpAdapterFor(session: ActionSession, env: Record<string, string | undefined> = process.env): StepUpAdapter | null {
+  if (session.via === "mock") return mockLoginAvailable(env) && env.MOCK_SESSION_SECRET ? mockStepUp(env.MOCK_SESSION_SECRET) : null;
+  return privyStepUp(createAdapters({ env }).privy);
+}
+
+// ── 给 follow 的三个入口 ──
+type Follower = Resolved & { follower: FollowerRecord };
+export type ActionAuthDeps = { session?: ActionSession | null; adapter?: StepUpAdapter | null };
+export type ActionAuthChallenge = {
+  challengeId: string; action: ActionKind; method: StepUpMethod; challenge: string; expiresAt: string;
+  options: Record<string, unknown> | null; mockProof?: StepUpProof;
+};
+export type VerifiedActionAuth = { readonly challengeId: string; readonly action: ActionKind; readonly followerId: string; readonly sessionRef: string; readonly digest: string };
+
+const METHOD = z.enum(["passkey", "totp"]);
+const BeginBody = z.object({ method: z.string(), relyingParty: z.string().max(200).optional() });
+const CredentialBody = z.object({
+  id: z.string().min(1).max(1024), raw_id: z.string().min(1).max(1024), type: z.literal("public-key"),
+  response: z.object({ authenticator_data: z.string().max(4096), client_data_json: z.string().max(4096), signature: z.string().min(1).max(4096), user_handle: z.string().max(1024).optional() }),
+  client_extension_results: z.record(z.string(), z.unknown()), authenticator_attachment: z.string().max(64).optional(),
+});
+const ProofBody = z.object({ challengeId: z.string().uuid(), method: z.string(), credential: CredentialBody.optional(), code: z.string().regex(/^\d{6}$/).optional() });
+
+async function resolveDeps(resolved: Follower, deps: ActionAuthDeps): Promise<{ session: ActionSession; adapter: StepUpAdapter }> {
+  const session = deps.session === undefined ? await currentActionSession(resolved.viewer) : deps.session;
+  if (!session) throw new ActionAuthRejected("step-up-unavailable");
+  const adapter = deps.adapter === undefined ? stepUpAdapterFor(session) : deps.adapter;
+  if (!adapter) throw new ActionAuthRejected("step-up-unavailable");
+  return { session, adapter };
+}
+
+const isoOf = (v: unknown) => new Date(v instanceof Date ? v.getTime() : String(v)).toISOString();
+
+/** 第 1 步：发一条本次操作的挑战。input 是请求正文里的 {method, relyingParty?}（通行密钥要 relyingParty，即页面的源）。 */
+export async function beginActionAuth(resolved: Follower, action: ActionKind, input: unknown, deps: ActionAuthDeps = {}): Promise<ActionAuthChallenge> {
+  const body = BeginBody.safeParse(input);
+  const method = METHOD.safeParse(body.success ? body.data.method : undefined);
+  if (!method.success) throw new ActionAuthRejected(body.success ? "method-not-allowed" : "step-up-required");
+  const { session, adapter } = await resolveDeps(resolved, deps);
+  const started = await adapter.begin({ userId: resolved.viewer.userId, session, method: method.data, relyingParty: body.success ? (body.data.relyingParty ?? null) : null });
+  if (!started.ok) throw new ActionAuthRejected(started.reason);
+  const row = await withSessionWrite(resolved, async (db) => (await db.query<{ id: string; expires_at: unknown }>(
+    `insert into action_auth_challenges (scope, produced_by, follower_id, privy_user_id, session_ref, action, method, challenge, expires_at)
+     values ($1, 'foundation.step-up', $2, $3, $4, $5, $6, $7, now() + interval '5 minutes') returning id, expires_at`,
+    [resolved.viewer.scope, resolved.follower.id, resolved.viewer.userId, session.ref, action, method.data, started.challenge],
+  )).rows[0]);
+  if (!row) throw new Error("挑战没写进去");
+  const out: ActionAuthChallenge = { challengeId: row.id, action, method: method.data, challenge: started.challenge, expiresAt: isoOf(row.expires_at), options: started.options };
+  if (adapter.kind === "mock" && adapter.mockAuthenticate) out.mockProof = adapter.mockAuthenticate({ userId: resolved.viewer.userId, session, method: method.data, challenge: started.challenge });
+  return out;
+}
+
+/** 第 2 步：核验请求里带来的本次操作认证（input 是正文里的那一段；没带就是 undefined）。成功返回给 consumeActionAuth 的凭据。 */
+export async function verifyActionAuth(resolved: Follower, action: ActionKind, input: unknown, deps: ActionAuthDeps = {}): Promise<VerifiedActionAuth> {
+  if (input === undefined || input === null) throw new ActionAuthRejected("step-up-required");
+  const parsed = ProofBody.safeParse(input);
+  if (!parsed.success) throw new ActionAuthRejected("step-up-required");
+  const method = METHOD.safeParse(parsed.data.method);
+  if (!method.success) throw new ActionAuthRejected("method-not-allowed");
+  const proof: StepUpProof | null = method.data === "passkey"
+    ? (parsed.data.credential ? { method: "passkey", credential: parsed.data.credential } : null)
+    : (parsed.data.code ? { method: "totp", code: parsed.data.code } : null);
+  if (!proof) throw new ActionAuthRejected("step-up-required");
+  const { session, adapter } = await resolveDeps(resolved, deps);
+  const row = await withViewer(bindingFor(resolved), async (db) => (await db.query<{ privy_user_id: string; session_ref: string; action: string; method: string; challenge: string; used: boolean; expired: boolean }>(
+    `select privy_user_id, session_ref, action, method, challenge, used_at is not null as used, expires_at <= now() as expired
+       from action_auth_challenges where scope = $1 and id::text = $2 and follower_id::text = $3`,
+    [resolved.viewer.scope, parsed.data.challengeId, resolved.follower.id],
+  )).rows[0], { readOnly: true });
+  if (!row || row.privy_user_id !== resolved.viewer.userId || !sameText(row.session_ref, session.ref) || row.action !== action || row.method !== method.data) {
+    throw new ActionAuthRejected("challenge-not-found");
+  }
+  if (row.used) throw new ActionAuthRejected("challenge-used");
+  if (row.expired) throw new ActionAuthRejected("challenge-expired");
+  const checked = await adapter.verify({ userId: resolved.viewer.userId, session, challenge: row.challenge, proof });
+  if (!checked.ok) throw new ActionAuthRejected(checked.reason);
+  return Object.freeze({ challengeId: parsed.data.challengeId, action, followerId: resolved.follower.id, sessionRef: session.ref, digest: checked.digest });
+}
+
+/** 第 3 步：在写登记或赎回的同一个事务里（跟投人身份）把挑战记成已用。用过、过期、换了人或操作都抛 ActionAuthRejected，调用方事务随之回滚。 */
+export async function consumeActionAuth(db: Queryable, resolved: Follower, verified: VerifiedActionAuth, action: ActionKind): Promise<void> {
+  if (verified.action !== action || verified.followerId !== resolved.follower.id) throw new ActionAuthRejected("challenge-not-found");
+  let updated: number;
+  try {
+    updated = (await db.query(
+      `update action_auth_challenges set used_at = now(), proof_digest = $5
+        where scope = $1 and id::text = $2 and follower_id::text = $3 and session_ref = $4 and action = $6 and used_at is null and expires_at > now()`,
+      [resolved.viewer.scope, verified.challengeId, verified.followerId, verified.sessionRef, verified.digest, action],
+    )).rowCount ?? 0;
+  } catch (error) {
+    if (error && typeof error === "object" && (error as { code?: string }).code === "23505") throw new ActionAuthRejected("proof-reused");
+    throw error;
+  }
+  if (updated === 1) return;
+  const r = (await db.query<{ used: boolean }>("select used_at is not null as used from action_auth_challenges where scope = $1 and id::text = $2 and follower_id::text = $3", [resolved.viewer.scope, verified.challengeId, verified.followerId])).rows[0];
+  throw new ActionAuthRejected(!r ? "challenge-not-found" : r.used ? "challenge-used" : "challenge-expired");
+}

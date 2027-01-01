@@ -28,7 +28,10 @@ vi.mock("@/lib/db/admin", () => ({
   workerConnectionUrl: () => undefined,
 }));
 
-const { RunClosedError, withSessionWrite } = await import("@/lib/auth/session");
+const { RunClosedError, withFollowClaimGate, withSessionWrite } = await import("@/lib/auth/session");
+const { closeLockOnFirstMet, revocationCheck } = await import("@/lib/contracts/follow");
+const { FollowGateClosed } = await import("@/lib/contracts/follow-gate");
+const { transition } = await import("@/lib/state/system-state");
 const { cleanupRun, readBack, registerRun } = await import("@/lib/debug/run");
 type Resolved = Parameters<typeof withSessionWrite>[0];
 const owner = (scope: string): Resolved => ({ viewer: { userId: "mock-owner", scope, via: "mock", debug: false }, role: "owner", follower: null });
@@ -108,6 +111,117 @@ describe.skipIf(!URL)("网页写入与清理在两条连接上并发（只在 TE
     expect(back.status).toBe("cleaned");
     await expect(withSessionWrite(owner(s), async (q) => q.query("insert into commands (scope, produced_by, kind, payload) values ($1, 'console.web', 'moved-in', '{}'::jsonb)", [s]))).rejects.toBeInstanceOf(RunClosedError);
     expect(await count(s)).toEqual({ commands: 0, secrets: 0 });
+  }, 60_000);
+
+  // ── 地基修订 8（follow 审查 r1 F12）：W-35 登记与关开关、截止、撤销批准在两条连接上争同一个协调点（跟投门禁的咨询锁） ──
+  // 网页连接（第一条）经 withFollowClaimGate 写登记；后台连接（第二条）改开关、截止、撤销批准，先拿到锁的那一边提交之前另一边在等。
+  const follower = (scope: string, id: string): Parameters<typeof withFollowClaimGate>[0] => ({
+    viewer: { userId: "did:privy:mockfollowera000000000000", scope, via: "mock", debug: false }, role: "follower",
+    follower: { id, privyUserId: "did:privy:mockfollowera000000000000", signerAddress: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", testAccount: false },
+  });
+  /** 开关 on；锁定 v1 已冻结（快照里有 B 的本金）、当前 v2 开放；A、B 在批准名单里。 */
+  const seedFollow = (scope: string) =>
+    db.as("test_worker", async (q) => {
+      const ids = { A: crypto.randomUUID(), B: crypto.randomUUID() };
+      await q.query("insert into system_state (scope, produced_by, updated_by, follow_switch, follow_ever_on) values ($1, 'fixture', 'fixture', 'on', true)", [scope]);
+      for (const [id, user] of [[ids.A, "did:privy:mockfollowera000000000000"], [ids.B, "did:privy:mockfollowerb000000000000"]] as const) {
+        await q.query(
+          "insert into followers (id, scope, produced_by, privy_user_id, signer_address, email, approved_at, status) values ($1, $2, 'fixture', $3, '0x00000000000000000000000000000000000000d1', 'a@example.com', now(), 'approved')",
+          [id, scope, user],
+        );
+      }
+      await q.query(
+        "insert into follow_locks (scope, produced_by, version, is_current, state, frozen_at, owner_principal, total_principal, shares) values ($1, 'fixture', 1, false, 'frozen', now(), 1000, 1500, $2::jsonb)",
+        [scope, JSON.stringify([{ holder: ids.B, principal: "500.000000", numerator: "500", denominator: "1500", share: "1/3" }])],
+      );
+      await q.query("insert into follow_locks (scope, produced_by, version, is_current, state) values ($1, 'fixture', 2, true, 'open')", [scope]);
+      return ids;
+    });
+  const insertClaim = (q: Queryable, scope: string, id: string) =>
+    q.query("insert into follow_claims (scope, produced_by, follower_id, chain_id, amount, payout_address, status) values ($1, 'follow.web', $2, 8453, 500, '0x00000000000000000000000000000000000000c3', 'searching')", [scope, id]);
+  const claimCount = (scope: string) => db.as("test_worker", async (q) => (await q.query("select 1 from follow_claims where scope = $1", [scope])).rows.length);
+  const outcome = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e instanceof FollowGateClosed ? e.reason : String(e)));
+  const settledAfter = async (p: Promise<unknown>, ms: number) => {
+    let done = false;
+    void p.finally(() => (done = true)).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, ms));
+    return done;
+  };
+  /** 后台连接上的关闭一侧：执行 close 之后不提交，等 release 再提交。 */
+  const holdClosing = (close: (q: Queryable) => Promise<unknown>) => {
+    const locked = deferred();
+    const release = deferred();
+    const done = h.worker!(async (q) => {
+      await close(q);
+      locked.resolve();
+      await release.promise;
+    });
+    return { locked: locked.promise, release: release.resolve, done };
+  };
+  const claimWhileClosing = async (scope: string, id: string, close: (q: Queryable) => Promise<unknown>) => {
+    const closing = holdClosing(close);
+    await closing.locked;
+    const attempt = outcome(withFollowClaimGate(follower(scope, id), (q) => insertClaim(q, scope, id)));
+    expect(await settledAfter(attempt, 500), "关闭一侧没提交时登记应在等门禁").toBe(false);
+    closing.release();
+    await closing.done;
+    return attempt;
+  };
+
+  it("F12 关开关先拿到门禁：登记等它提交，之后被拒 follow-switch-off，没有新登记", async () => {
+    const s = "e2e-f12-race-switch";
+    const { A } = await seedFollow(s);
+    const r = await claimWhileClosing(s, A, (q) => transition(q, { kind: "follow-switch", scope: s, to: "off", actor: "operator", reason: "race", producedBy: "fixture", now: new Date() }));
+    expect(r).toBe("follow-switch-off");
+    expect(await claimCount(s)).toBe(0);
+  }, 60_000);
+
+  it("F12 截止（closeLockOnFirstMet）先拿到门禁：登记等它提交，之后被拒 lock-closed，没有新登记", async () => {
+    const s = "e2e-f12-race-cutoff";
+    const { A } = await seedFollow(s);
+    const decision = await db.as("test_worker", async (q) => String((await q.query<{ id: string }>(
+      "insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, tranche) values ($1, 'rules.decide', '2027-01-05', 'v1', '{}'::jsonb, '{}'::jsonb, 'buy', 'scout-1', 1) returning id",
+      [s],
+    )).rows[0]?.id));
+    const r = await claimWhileClosing(s, A, async (q) => expect(await closeLockOnFirstMet(q, s, decision, "rules.decide")).toMatchObject({ closed: true }));
+    expect(r).toBe("lock-closed");
+    expect(await claimCount(s)).toBe(0);
+  }, 60_000);
+
+  it("F12 撤销批准先拿到门禁：登记等它提交，之后被拒 not-approved，没有新登记", async () => {
+    const s = "e2e-f12-race-revoke";
+    const { A } = await seedFollow(s);
+    const r = await claimWhileClosing(s, A, async (q) => {
+      expect(await revocationCheck(q, s, A, { forUpdate: true })).toEqual({ revocable: true, followerId: A });
+      await q.query("update followers set status = 'revoked', revoked_at = now() where scope = $1 and id = $2", [s, A]);
+    });
+    expect(r).toBe("not-approved");
+    expect(await claimCount(s)).toBe(0);
+  }, 60_000);
+
+  it("F12 登记先拿到门禁：撤销等登记提交，之后读到这条登记、判为不能撤销；登记的回调里跟投人读不到任何锁定行（含 B 的份额）", async () => {
+    const s = "e2e-f12-race-claim-first";
+    const { A } = await seedFollow(s);
+    const inserted = deferred();
+    const release = deferred();
+    const claimed = withFollowClaimGate(follower(s, A), async (q, gate) => {
+      const locks = (await q.query("select shares from follow_locks where scope = $1", [s])).rows;
+      await insertClaim(q, s, A);
+      inserted.resolve();
+      await release.promise;
+      return { gate, locks };
+    });
+    await inserted.promise;
+    const revoking = h.worker!(async (q) => {
+      const check = await revocationCheck(q, s, A, { forUpdate: true });
+      if (check.revocable) await q.query("update followers set status = 'revoked' where scope = $1 and id = $2", [s, A]);
+      return check;
+    });
+    expect(await settledAfter(revoking, 500), "登记没提交时撤销应在等门禁").toBe(false);
+    release.resolve();
+    expect(await claimed).toEqual({ gate: { followSwitch: "on", lockVersion: 2, testAccount: false }, locks: [] });
+    expect(await revoking).toMatchObject({ revocable: false, reason: "follower-has-claims", basis: ["claims"] });
+    expect(await claimCount(s)).toBe(1);
   }, 60_000);
 });
 

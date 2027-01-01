@@ -1,7 +1,7 @@
 import "server-only";
 // next/headers、next/navigation 按需加载：生产 runner（src/runner/）也用这里的 bindViewer，它不在 Next 里运行。
 import { loadVerificationKey, verifyAccessToken } from "@/lib/adapters/privy/token";
-import { followerProjectionTx, type FollowerProjection } from "@/lib/contracts/follow";
+import { checkFollowGateTx, followerProjectionTx, type FollowerProjection, type FollowGatePass } from "@/lib/contracts/follow";
 import { withWebTransaction } from "@/lib/db/server";
 import type { Queryable } from "@/lib/db/types";
 import { isE2eScope, isProduction, LIVE_SCOPE } from "@/lib/runtime";
@@ -259,4 +259,21 @@ export async function withSessionWrite<T>(resolved: Resolved, fn: (db: Queryable
 // followerId 只取会话绑定的跟投人（requireFollower 的结果），不接受请求里的参数。
 export async function readFollowerProjection(resolved: Resolved & { follower: FollowerRecord }): Promise<FollowerProjection> {
   return withViewer({ kind: "system" }, (db) => followerProjectionTx(db, resolved.viewer.scope, resolved.follower.id), { readOnly: true });
+}
+
+// ── 地基修订 8（follow 审查 r1 F12）：W-35 登记写入的事务门禁 ──
+// 同一个网页事务里：先绑定 system（follow_locks 对跟投人不可见）、核对运行门禁（assertRunWritable），
+// 再经 src/lib/contracts/follow.ts#checkFollowGateTx 取跟投门禁的共享锁、判断批准状态、开关与锁定；通过之后把身份改绑为会话的跟投人，
+// 再执行 fn（写 follow_claims，仍经跟投人身份的行级权限）。关开关、截止、撤销批准、结束跟投在改状态之前取同一把锁的排他锁
+// （src/lib/contracts/follow-gate.ts），所以两边在同一个协调点上串行：先提交的关闭让这次登记被拒（FollowGateClosed，调用方回 409 reason），
+// 先拿到锁的登记提交之前关闭一侧等着。fn 里读不到 follow_locks（跟投人身份），gate 也只带开关、锁定版本和测试账号标记，不带任何人的本金与份额。
+// 运行已清理抛 RunClosedError（409 run-not-active）；事务不是 read committed 抛 FollowGateIsolationError。
+export async function withFollowClaimGate<T>(resolved: Resolved & { follower: FollowerRecord }, fn: (db: Queryable, gate: FollowGatePass) => Promise<T>): Promise<T> {
+  const scope = resolved.viewer.scope;
+  return withWebTransaction(async (db) => {
+    await assertRunWritable(db, scope);
+    const gate = await checkFollowGateTx(db, scope, resolved.follower.id);
+    await bindViewer(db, { kind: "follower", followerId: resolved.follower.id });
+    return fn(db, gate);
+  }, { prepare: (db) => bindViewer(db, { kind: "system" }) });
 }
