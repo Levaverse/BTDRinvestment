@@ -90,6 +90,13 @@ const TOPUP_FIRST =
   "这是补付单。转账前先核对原单、已有的补付单和还没厘清的转账（包括补付单生成之前就已到账的款）：这些款要先人工对账，不能当作这张补付单的凭证。" +
   "确认仍然欠这个差额才按下面操作；查到的到账不止一笔、或还有没厘清的，暂停转账。";
 const CHECK_FIRST = "请先在区块浏览器逐笔核对可能付给这张单的转账：收款地址、链、USDC 合约、实到金额和转账时间。";
+// 换过版本的单（C27）：钱可能已经按旧版本付出去了，新版本自己的记录里看不到。放在这张单的任何付款步骤之前。
+function priorFirst(revised: boolean, tx: ReadonlyArray<string>): string {
+  if (!revised && tx.length === 0) return "";
+  const where = revised ? "这张单换过版本。转账前先核对旧版本收款地址上的到账和退款（旧版本和它的地址在下面“历史”栏）。" : "";
+  const proofs = tx.length > 0 ? `${revised ? "旧版本" : "之前的付款单"}上提交过、没有核销的凭证交易编号：${tx.join("、")}，在区块浏览器逐笔核对。` : "";
+  return `${where}${proofs}确认仍然欠这笔钱才按下面操作；钱已经到账而没有退回的，暂停转账，先人工对账，那一笔不能直接当作这一版的凭证。`;
+}
 // 金额不符（未核销）和上次凭证没通过的单共用这一条（C24）。
 const PAY_RULE =
   "如果查到给这张单的到账不止一笔，或还有没厘清的款项：先逐笔人工核对清楚，暂停转账，也不要任选一笔提交后就照补付单付款。" +
@@ -200,7 +207,7 @@ export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
   frozen: {
     label: "冻结", detail: () => "跟投人要换赎回收款地址", alert: true, group: "hold", addressLabel: "冻结前的收款地址（已停用，不要向它转账）", txLabel: PLAIN_TX, actions: ["readdress"],
     next: () =>
-      "这张付款单已冻结，停止付款：不要向冻结前的地址转账，也不要提交付款凭证。请用原来就认识的渠道（电话或当面）核实跟投人身份，再在这里登记新收款地址（要动态码）；等新版本付款单生成、出现在待付款单里，再按新版本付款。",
+      "这张付款单已冻结，停止付款：不要向冻结前的地址转账，也不要提交付款凭证。请用原来就认识的渠道（电话或当面）核实跟投人身份，再在这里登记新收款地址（要动态码）；等新版本付款单生成、出现在待付款单里，再按新版本付款，付款前先核对冻结前地址的到账和退款。",
     forbid: ["pay-steps", "payee-address"],
   },
   "frozen-readdressing": {
@@ -255,6 +262,8 @@ export type PayoutContext = {
   commands: ReadonlyArray<ProofAttempt>;
   /** 还没处理完的付款指令。 */
   inFlight: ReadonlyArray<Pick<Command, "kind" | "target">>;
+  /** 沿 previousId 往前的全部旧版本（换地址作废的、少付的原单）。 */
+  ancestors?: ReadonlyArray<Pick<Payout, "id" | "status" | "txHash">>;
 };
 
 export type PayoutGuide = { state: PayoutState; label: string; detail: string | null; alert: boolean; group: PayoutGroup; addressLabel: string; txLabel: string; actions: ReadonlyArray<PayoutAction>; next: string | null; forbid: ReadonlyArray<Forbid>; facts: PayoutFacts };
@@ -290,11 +299,24 @@ export function payoutState(p: PayoutFacts["payout"], ctx: PayoutContext): { sta
   return { state, facts };
 }
 
+/** 旧版本上提交过、而那一版没有核销的编号，连同"换过版本"的提示。 */
+function priorStep(ctx: PayoutContext): string {
+  const ancestors = ctx.ancestors ?? [];
+  const ids = new Set(ancestors.map((a) => a.id));
+  const applied = new Set(ancestors.flatMap((a) => (a.txHash ? [a.txHash.toLowerCase()] : [])));
+  const tx = ctx.commands.flatMap((c) => {
+    const t = c.kind === "payout-proof" && ids.has(c.target ?? "") ? txOf(c) : null;
+    return t && !applied.has(t.toLowerCase()) ? [t] : [];
+  });
+  return priorFirst(ancestors.some((a) => a.status === "void"), [...new Set(tx)]);
+}
+
 export function payoutGuide(p: PayoutFacts["payout"], ctx: PayoutContext): PayoutGuide {
   const { state, facts } = payoutState(p, ctx);
   const e = PAYOUT_GUIDE[state];
   const step = e.next(facts);
-  const next = p.kind === "topup" && e.group === "pay" ? `${TOPUP_FIRST}${step ?? ""}` : step;
+  const before = e.group === "pay" ? `${p.kind === "topup" ? TOPUP_FIRST : ""}${priorStep(ctx)}` : "";
+  const next = before ? `${before}${step ?? ""}` : step;
   return { state, label: e.label, detail: e.detail(facts), alert: e.alert, group: e.group, addressLabel: e.addressLabel, txLabel: e.txLabel, actions: e.actions, next, forbid: e.forbid, facts };
 }
 
@@ -306,7 +328,13 @@ export function payoutBoard<P extends PayoutFacts["payout"] & Pick<Payout, "prev
   payouts: ReadonlyArray<P>, commands: PayoutContext["commands"], inFlight: PayoutContext["inFlight"],
 ): Array<{ payout: P; guide: PayoutGuide }> {
   const replaced = new Set(payouts.flatMap((p) => (p.previousId ? [p.previousId] : [])));
-  return payouts.map((p) => ({ payout: p, guide: payoutGuide(p, { replaced: replaced.has(p.id), commands, inFlight }) }));
+  const byId = new Map(payouts.map((p) => [p.id, p]));
+  const ancestorsOf = (p: P): P[] => {
+    const chain = new Set<P>();
+    for (let a = byId.get(p.previousId ?? ""); a && !chain.has(a); a = byId.get(a.previousId ?? "")) chain.add(a);
+    return [...chain];
+  };
+  return payouts.map((p) => ({ payout: p, guide: payoutGuide(p, { replaced: replaced.has(p.id), commands, inFlight, ancestors: ancestorsOf(p) }) }));
 }
 
 /** 检查用：这张单上不能称作已核对凭证的编号（提交过、没进入链上核对的）。 */
@@ -572,25 +600,34 @@ export function sellState(f: SellFacts, now: Date): SellState {
   return p.status === "later" ? "later" : "open";
 }
 
-/** 这一状态是否按已提交的确认算期限：还在等核验、已核验还作数（或已有结果）的算；确认没通过、已失效而建议还开着的不算。 */
-const countsConfirmation = (state: SellState, f: SellFacts): boolean =>
-  state === "confirm-submitted" || (f.command?.verifyStatus === "verified" && state !== "confirm-lapsed" && state !== "confirm-failed");
+/** 还能回答的状态：建议开着，期限是建议自己的。 */
+const ANSWERABLE: ReadonlyArray<SellState> = ["open", "later", "answer-submitted", "confirm-rejected", "confirm-failed", "confirm-lapsed"];
+/** 确认还在路上的状态：期限取建议和确认两者较早的。 */
+const CONFIRMING: ReadonlyArray<SellState> = ["confirm-submitted", "awaiting-sell"];
 
-/** 显示的有效期和它的说明只从这里出（C25）：按确认算时取建议和确认两者较早的，否则是建议自己的。 */
-function sellTerm(state: SellState, f: SellFacts): { validUntil: string; term: string } {
-  if (countsConfirmation(state, f)) {
-    const validUntil = until(f);
-    return { validUntil, term: `你提交的确认到 ${easternMinute(validUntil)}（美东）为止：以建议和确认两者中较早的期限为准，建议先到期时确认同时失效。` };
+/**
+ * 显示的有效期和它的说明只从这里出（C25、C27）。只有还能确认、等待核验、等待卖出时说成仍有效的期限；
+ * 作废、失败、已用、已到期的说明那只是原定期限，不是授权。
+ */
+function sellTerm(state: SellState, f: SellFacts): { validUntil: string; term: string; live: boolean } {
+  const own = new Date(f.proposal.validUntil).toISOString();
+  if (ANSWERABLE.includes(state)) {
+    return { validUntil: own, live: true, term: "上面显示的是建议有效期。确认以建议有效期和提交之后下一个常规时段结束两者中较早的为准，建议先到期时确认同时失效。" };
   }
-  return {
-    validUntil: new Date(f.proposal.validUntil).toISOString(),
-    term: "上面显示的是建议有效期。确认以建议有效期和提交之后下一个常规时段结束两者中较早的为准，建议先到期时确认同时失效。",
-  };
+  if (CONFIRMING.includes(state)) {
+    const validUntil = until(f);
+    return { validUntil, live: true, term: `你提交的确认到 ${easternMinute(validUntil)}（美东）为止：以建议和确认两者中较早的期限为准，建议先到期时确认同时失效。` };
+  }
+  // 有已核验的确认的（到期、已用、失败），原定期限是两者较早的那个。
+  const validUntil = f.command?.verifyStatus === "verified" ? until(f) : own;
+  return { validUntil, live: false, term: "上面的时间只是原定期限，不是仍然有效的卖出授权。" };
 }
 
 export type SellGuide = {
   state: SellState; label: string; detail: string | null; alert: boolean; result: StatusLine | null;
   actions: ReadonlyArray<SellAction>; next: string | null; forbid: ReadonlyArray<Forbid>; validUntil: string; term: string;
+  /** 上面的期限还作数：还能确认，或已提交的确认还在等核验、等待卖出。否则只是原定期限（C27）。 */
+  live: boolean;
 };
 
 export function sellGuide(f: SellFacts, now: Date): SellGuide {
@@ -606,7 +643,7 @@ export const proposalListText = (p: Pick<SellProposal, "status" | "source">): st
 export const SELL_NO_FLOOR = "这条建议还没有价格下限，后台也没有两分钟内的确认报价，暂时不能确认，请稍后再打开。";
 
 // ---------- 指令历史 ----------
-export type CommandState = "verify-pending" | "verify-failed" | "exec-pending" | "exec-lapsed" | "exec-done" | "exec-failed-known" | "exec-failed-unknown" | "exec-skipped";
+export type CommandState = "verify-pending" | "verify-failed" | "exec-pending" | "exec-void" | "exec-lapsed" | "exec-done" | "exec-failed-known" | "exec-failed-unknown" | "exec-skipped";
 
 // 核验没放行的原因（verify.ts）：动态码本身的，和核验时复核付款单、交易编号的（submit.ts#payoutCommandStale）。
 const VERIFY_FAILED: Record<string, string> = {
@@ -638,7 +675,7 @@ export function verifyGuide(c: Pick<CommandRecord, "verifyStatus" | "reason">): 
 const PAYOUT_KINDS: ReadonlyArray<Command["kind"]> = ["payout-proof", "payout-readdress", "settle-manually"];
 
 /** 卖出类指令在历史里需要的额外事实：确认到没到期、它建的建议的订单结果（read.ts 读出）。 */
-export type CommandContext = { expired: boolean; order: OrderOutcome | null; shares: string | null };
+export type CommandContext = { expired: boolean; order: OrderOutcome | null; shares: string | null; voided?: boolean };
 type CommandFacts = { command: Pick<CommandRecord, "kind" | "verifyStatus" | "execStatus" | "reason">; ctx: CommandContext | null };
 type CommandEntry = { exec: (f: CommandFacts) => StatusLine | null; forbid: ReadonlyArray<Forbid> };
 
@@ -649,6 +686,7 @@ export const COMMAND_GUIDE: Record<CommandState, CommandEntry> = {
   "verify-pending": { exec: none, forbid: ["resubmit", "claim-sold", "claim-not-sold"] },
   "verify-failed": { exec: none, forbid: ["claim-sold"] },
   "exec-pending": { exec: (f) => ({ text: isSell(f) ? `执行结果：${WAITING_SELL}` : "执行结果：等后台处理", alert: false }), forbid: ["claim-sold", "claim-not-sold", "resubmit"] },
+  "exec-void": { exec: () => ({ text: `执行结果：${text("sell.invalid")}（这条建议已作废，确认不再有效）`, alert: true }), forbid: ["claim-sold", "waiting-sell"] },
   "exec-lapsed": {
     exec: () => ({ text: `执行结果：${text("sell.invalid")}（${LAPSED_DETAIL}）`, alert: true }),
     forbid: ["claim-sold", "waiting-sell"],
@@ -680,7 +718,8 @@ export function commandState(c: CommandFacts["command"], ctx: CommandContext | n
   if (c.verifyStatus !== "verified") return "verify-failed";
   switch (c.execStatus) {
     case "pending":
-      return SELL_KINDS.includes(c.kind) && ctx?.expired ? "exec-lapsed" : "exec-pending";
+      if (!SELL_KINDS.includes(c.kind)) return "exec-pending";
+      return ctx?.voided ? "exec-void" : ctx?.expired ? "exec-lapsed" : "exec-pending";
     case "done":
       return "exec-done";
     case "failed":

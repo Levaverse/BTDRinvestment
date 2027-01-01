@@ -185,11 +185,11 @@ export async function readSellPage(db: Queryable, scope: string) {
 async function manualSellContext(db: Queryable, scope: string, commands: ReadonlyArray<CommandRecord>, now: Date): Promise<Record<string, CommandContext>> {
   const out: Record<string, CommandContext> = {};
   for (const c of commands) {
-    const p = (await db.query<{ id: string; shares: string; valid_until: Date | string }>("select id, shares::text as shares, valid_until from sell_proposals where scope = $1 and command_id = $2", [scope, c.id])).rows[0];
+    const p = (await db.query<{ id: string; shares: string; valid_until: Date | string; status: string }>("select id, shares::text as shares, valid_until, status from sell_proposals where scope = $1 and command_id = $2", [scope, c.id])).rows[0];
     const expiry = confirmationExpiry(c);
     const proposalEnd = p ? new Date(p.valid_until) : null;
     const expired = expiry === null || expiry < now || (proposalEnd !== null && proposalEnd < now);
-    out[c.id] = { expired, order: p ? await orderOutcome(db, scope, p.id) : null, shares: p?.shares ?? (typeof c.payload.shares === "string" ? c.payload.shares : null) };
+    out[c.id] = { expired, voided: p?.status === "void", order: p ? await orderOutcome(db, scope, p.id) : null, shares: p?.shares ?? (typeof c.payload.shares === "string" ? c.payload.shares : null) };
   }
   return out;
 }

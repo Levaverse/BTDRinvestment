@@ -160,6 +160,7 @@ const COMMAND_CASES: Record<CommandState, CommandCase> = {
   "verify-pending": { command: manual({ verifyStatus: "pending" }), ctx: live, verify: "已提交，等待核验", exec: null },
   "verify-failed": { command: manual({ verifyStatus: "failed", execStatus: "skipped", reason: "code-wrong" }), ctx: live, verify: "动态码没有通过核验", exec: null },
   "exec-pending": { command: manual({}), ctx: live, verify: "已核验", exec: "执行结果：等待卖出" },
+  "exec-void": { command: manual({}), ctx: { ...live, voided: true }, verify: "已核验", exec: "执行结果：已失效（这条建议已作废" },
   "exec-lapsed": { command: manual({}), ctx: { ...live, expired: true }, verify: "已核验", exec: "执行结果：已失效" },
   "exec-done": { command: manual({ execStatus: "done" }), ctx: { ...live, order: { status: "filled", quantity: "10", filled: "10" } }, verify: "已核验", exec: "执行结果：全部成交（10 股）" },
   "exec-failed-known": { command: manual({ execStatus: "failed", reason: "exceeds-position" }), ctx: live, verify: "已核验", exec: "执行失败：这一档的持仓变了" },

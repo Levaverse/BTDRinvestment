@@ -44,10 +44,10 @@ export default async function ProposalPage({ params }: { params: Promise<{ id: s
           <dd>{p.reason}</dd>
           <dt className="text-muted-foreground">价格下限</dt>
           <dd>{p.priceFloor ? amountText(p.priceFloor) : view.candidateFloor ? `${view.candidateFloor}（按现在的确认报价算，98% 向上取到分）` : "—"}</dd>
-          <dt className="text-muted-foreground">有效期</dt>
+          <dt className="text-muted-foreground">{g.live ? "有效期" : "原定期限"}</dt>
           <dd>到 {easternMinute(g.validUntil)}（美东）</dd>
         </dl>
-        <Muted>同意后只对这一条建议有效：按上面的股数和价格下限卖出。{g.term}</Muted>
+        <Muted>{g.live ? "同意后只对这一条建议有效：按上面的股数和价格下限卖出。" : ""}{g.term}</Muted>
       </Panel>
       <Panel>
         <p className="flex flex-wrap gap-x-3">
