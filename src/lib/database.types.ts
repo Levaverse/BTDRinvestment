@@ -1138,6 +1138,103 @@ export type Database = {
           "void_reason"?: string | null;
         };
       };
+      "price_bars": {
+        Row: {
+          "adj_close": number;
+          "close": number | null;
+          "created_at": string;
+          "id": string;
+          "produced_by": string;
+          "scope": string;
+          "source": string;
+          "trading_day": string;
+          "updated_at": string;
+        };
+        Insert: {
+          "adj_close": number;
+          "close"?: number | null;
+          "created_at"?: string;
+          "id"?: string;
+          "produced_by": string;
+          "scope": string;
+          "source": string;
+          "trading_day": string;
+          "updated_at"?: string;
+        };
+        Update: {
+          "adj_close"?: number;
+          "close"?: number | null;
+          "created_at"?: string;
+          "id"?: string;
+          "produced_by"?: string;
+          "scope"?: string;
+          "source"?: string;
+          "trading_day"?: string;
+          "updated_at"?: string;
+        };
+      };
+      "price_readings": {
+        Row: {
+          "breakout": number | null;
+          "close_primary": number | null;
+          "close_secondary": number | null;
+          "created_at": string;
+          "high_13w": number | null;
+          "id": string;
+          "ma_10m": number | null;
+          "ma_10w": number | null;
+          "monthly_signal": boolean;
+          "produced_by": string;
+          "reason": string | null;
+          "scope": string;
+          "source_primary": string;
+          "source_secondary": string;
+          "trading_day": string;
+          "updated_at": string;
+          "usable": boolean;
+          "weekly_signal": boolean;
+        };
+        Insert: {
+          "breakout"?: number | null;
+          "close_primary"?: number | null;
+          "close_secondary"?: number | null;
+          "created_at"?: string;
+          "high_13w"?: number | null;
+          "id"?: string;
+          "ma_10m"?: number | null;
+          "ma_10w"?: number | null;
+          "monthly_signal"?: boolean;
+          "produced_by": string;
+          "reason"?: string | null;
+          "scope": string;
+          "source_primary"?: string;
+          "source_secondary"?: string;
+          "trading_day": string;
+          "updated_at"?: string;
+          "usable"?: boolean;
+          "weekly_signal"?: boolean;
+        };
+        Update: {
+          "breakout"?: number | null;
+          "close_primary"?: number | null;
+          "close_secondary"?: number | null;
+          "created_at"?: string;
+          "high_13w"?: number | null;
+          "id"?: string;
+          "ma_10m"?: number | null;
+          "ma_10w"?: number | null;
+          "monthly_signal"?: boolean;
+          "produced_by"?: string;
+          "reason"?: string | null;
+          "scope"?: string;
+          "source_primary"?: string;
+          "source_secondary"?: string;
+          "trading_day"?: string;
+          "updated_at"?: string;
+          "usable"?: boolean;
+          "weekly_signal"?: boolean;
+        };
+      };
       "privy_accounts": {
         Row: {
           "created_at": string;
