@@ -373,6 +373,33 @@ export async function snapshot({ root, repo, executor, project = null, io, log =
     }
   }
 
+  // 4b. F 阶段总览：侧边栏看整个 F 阶段，不只当前批次。计划里每个业务板块一行：当前批次有的照当前批次；
+  //     没有的按别的批次台账里最近的一次记（合并过就是已合并；停在搁置、熔断、跳过就是"推迟到下一批"）；哪个台账都没有就是"未开始"。
+  if (batch && executor === "cloud" && name) {
+    const planned = (safe(() => JSON.parse(io.read(join(repo, "docs", "modules.json"))).modules, []) ?? [])
+      .map((m) => m?.id).filter((id) => typeof id === "string" && id !== "foundation");
+    const dir = join(io.home, "cezar-state", name);
+    const others = (safe(() => io.list(dir), []) ?? [])
+      .filter((f) => /^[a-z0-9]+(?:-[a-z0-9]+)*\.json$/.test(f) && f !== batch.batch + ".json")
+      .map((f) => safe(() => JSON.parse(io.read(join(dir, f))), null))
+      .filter((l) => l && Array.isArray(l.modules))
+      .sort((a, b) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")));
+    const current = new Map((batch.rows ?? []).filter((r) => r.kind !== "event").map((r) => [r.ref, r]));
+    batch.rows = [
+      ...(batch.rows ?? []).filter((r) => r.kind === "event"),
+      ...planned.map((ref) => {
+        if (current.has(ref)) return current.get(ref);
+        const seen = others.map((l) => l.modules.find((m) => m?.ref === ref)).filter(Boolean);
+        const merged = seen.find((m) => m.status === "merged");
+        if (merged) return { ref, kind: "carried", cls: "merged", rawStatus: "merged", attempt: merged.attempt ?? 0, prNumber: merged.prNumber ?? null, since: null };
+        if (seen.length) return { ref, kind: "module", cls: "deferred", rawStatus: seen[0].status, attempt: seen[0].attempt ?? 0, prNumber: seen[0].prNumber ?? null, since: null };
+        return { ref, kind: "module", cls: "todo", rawStatus: "todo", attempt: 0, prNumber: null, since: null };
+      }),
+      ...[...current.values()].filter((r) => !planned.includes(r.ref)),
+    ];
+    batch.view = "stage";
+  }
+
   // 5. 估算
   let work = null;
   if (batch) {
@@ -382,7 +409,7 @@ export async function snapshot({ root, repo, executor, project = null, io, log =
       const run = runs.find((x) => x.workflow === "module-delivery" && ACTIVE.has(x.status) && x.task.includes(r.ref));
       return { ref: r.ref, state: r.cls, step: run?.step ?? null, size: sizeOf(r.ref) };
     });
-    const open = modules.some((m) => ["pending", "running", "reconcile", "parked"].includes(m.state));
+    const open = modules.some((m) => ["pending", "running", "reconcile", "parked", "deferred", "todo"].includes(m.state));
     work = {
       kind: "F", id: "F:" + batch.batch, startedAt: isTime(batch.startedAt) ? batch.startedAt : now, modules,
       parallel: executor === "cloud" ? Number(env.CEZ_MAX_ACTIVE) || 2 : 1,
