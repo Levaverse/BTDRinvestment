@@ -94,3 +94,22 @@
 
 - 核销过账换用 `payOutForPayoutSheet`：赎回单扣结算快照里的提现费；退款单、补付单跟投人一侧不扣，实际提现费记在发起人名下。上一节"待决定"一条由发起人 2026-12-30 的答复解决。
 - 退款单、补付单读不到提现设置时这一轮不核销（付款单显示等待链上核对），状态与账本过账一起提交。
+
+## 搁置：需要维护者决定（needs-human，2027-01-01）
+
+- **卡在哪**：PR #90 第一轮审查（被审提交 `3a1a184`，清单 standard，审查者 codex-cli）结论是 `human`。板块内能修的项（F1–F8、F10、F13–F15、F17）已列在上面"板块返修线索"，返修会话可以自己做。F9、F11、F12 缺的是共享契约（`holder-ledger.ts` 的零头转移、Privy 会话的本次操作认证、登记与关闭的事务协调点）。它们都在受保护路径里，本板块改不了，按 AGENTS.md 第 1 节和 must-human"缺共享契约"搁置。档位是高保障（`tier: high`），地基修订（B 类 `foundation-repair`）审查通过后要维护者批准，还要签发批准记录（手册 3.1c、附录里 `release-approvals.json` 一节）。
+- **已查过的**：`classify-failure.mjs --show 90` 没有报 `infra-` 事件，不是基础设施等待。`local/judge/` 下没有本分支的 `stop.md`。`origin/main` 的授权清单里没有覆盖地基修订或合并 `main` 的预授权。
+- **要维护者决定**：是否安排一次独立的地基修订（`foundation-repair`），补上 F9、F11、F12 三个共享出口（要证明的行为见上面"需要地基变更"表），而 follow 在修订合入、同步进 `integration` 之后再返修、交付。
+- **推荐**：安排这次修订，三项放在同一个修订 PR，经另一模型家族用更严清单审查，再由你按高保障档放行。理由：F11、F12 是资金与权限门禁，F9 是计划 2.9 写明的结算规则。不补的话，跟投无论怎么返修都过不了审查。
+- **如果不批（暂缓或推迟交付）**：follow 留在 `module/follow` 草稿 PR #90，`delivered/follow.json` 仍为 `false`。批次里依赖 follow 的板块（`trading` 按快照下单、赎回卖出）照样等待，不跳过。不依赖 follow 的板块照常推进。返修会话可以先在本板块内修 F1–F8、F10、F13–F15、F17，一共 2 轮，先不碰三个共享缺口。`follow:lock` 的完整锁定验收还要等 `rules.decide` 交付（见"卡点"）。
+
+## 人工单
+
+- 类别：B 类 `foundation-repair`（带批准记录的地基修订，高保障档审查通过后由你放行）
+- 待决定事项：是否安排独立地基修订，补上 F9 零头折现的原子过账（`holder-ledger.ts`）、F11 本次操作二次认证（共享 Privy 会话）、F12 登记与关闭的事务门禁，然后再恢复 follow 交付；也可以推迟跟投交付
+- 推荐：安排修订，三项合成一个 `foundation-repair` PR，经另一模型家族用更严清单审查通过后，由你签发批准记录并放行
+- 证据：`local/review/follow/latest.md`（PR #90 第 1 轮，被审提交 3a1a184，结论 human）；本文件"需要地基变更"表；`classify-failure.mjs --show 90` 没有 infra 事件
+- 最迟决定时间：2027-01-15（研报买点在 2027 年一季度以后，跟投要在第一次先锋仓决策之前就绪）
+- 暂缓时继续项：返修会话在本板块内修 F1–F8、F10、F13–F15、F17（最多 2 轮）；不依赖 follow 的板块照常推进；`trading` 等依赖 follow 的板块继续等待
+- 恢复条件：修订 PR 合入 `main`，并经 `main` 同步进 `integration`，`node .ai/bin/overlap.mjs <头提交号>` 报 `sync-needed` 后 follow 同步、返修；`rules.decide` 交付后，由 CI 在两个视口跑完整锁定验收
+- 撤销办法：这张单只是排程建议，不改代码；修订发布之后按它自己那个 PR 的回退流程撤回；如果选推迟交付，关闭这张单，`delivered/follow.json` 保持 `false`
