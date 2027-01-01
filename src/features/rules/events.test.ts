@@ -70,12 +70,12 @@ describe("第 1 轮审查回归（PGlite）", () => {
   it("F4：起租满两季之前的旧季度不拿来比，只通知缺这一季的现金流", async () => {
     const run = await play("rules-confirm");
     await disclose(run, 61, "2027-01-06T13:00:00Z", [
-      { key: "operating_cash_flow_usd", value: "10", period: "2026-Q4" }, { key: "deferred_revenue_change_usd", value: "0", period: "2026-Q4" }, { key: "interest_expense_usd", value: "20", period: "2026-Q4" }, { key: "other_offering", value: "true", period: "2026-Q4" },
+      { key: "operating_cash_flow_usd", value: "10", period: "2026-Q3" }, { key: "deferred_revenue_change_usd", value: "0", period: "2026-Q3" }, { key: "interest_expense_usd", value: "20", period: "2026-Q3" }, { key: "other_offering", value: "true", period: "2026-Q3" },
     ]);
     await disclose(run, 62, "2027-01-07T13:00:00Z", [{ key: "rent_full_quarters", value: "2", period: "2027-Q1" }]);
     await decide(run, "2027-01-07T13:05:00Z");
     expect(await flags(run, "R3")).toEqual([]);
-    expect((await run.mine("notifications")).map((n) => n.event_key)).toContain("rules.unknown:r3-cash:2027-q1");
+    expect((await run.mine("notifications")).map((n) => n.event_key)).toContain("rules.unknown:r3-cash:2026-q4");
   }, 60_000);
 });
 
@@ -172,7 +172,7 @@ describe("第 3 轮审查回归（PGlite）", () => {
 
   it("F2：Q2 2027 写法的 R3 缺数通知键合 W-04，同一事务里的 R2 停买不回滚；通知正文保留原期间", async () => {
     const run = await play("rules-confirm");
-    const a = await disclose(run, 61, "2027-01-06T13:00:00Z", [{ key: "rent_full_quarters", value: "2", period: "Q2 2027" }, { key: "financing_effective_rate_pct", value: "10", period: "Q2 2027" }]);
+    const a = await disclose(run, 61, "2027-01-06T13:00:00Z", [{ key: "rent_full_quarters", value: "2", period: "Q2 2027" }, { key: "interest_expense_usd", value: "20", period: "Q2 2027" }, { key: "financing_effective_rate_pct", value: "10", period: "Q2 2027" }]);
     expect(await decide(run, "2027-01-06T13:05:00Z")).toMatchObject({ status: "ok" });
     expect(await flags(run, "R2")).toEqual([a]);
     expect(await pauses(run, "R2")).toBe(1);
@@ -420,5 +420,29 @@ describe("第 7 轮审查回归（PGlite，F3：各档最近一轮含已过期�
     await disclose(run, 61, "2027-01-21T12:00:00Z", [{ key: "tydal_rent_collected", value: "false", period: "2026-Q4" }]);
     expect(await decide(run, "2027-01-22T01:30:00Z")).toMatchObject({ status: "ok", details: { conclusion: "no-buy", roundsVoided: [{ tier: "confirm", was: "expired" }] } });
     expect(await confirmRounds(run)).toEqual([["2027-01-05", "void"]]);
+  }, 120_000);
+});
+
+describe("第 9 轮审查回归（PGlite，F3：过了有效期的触发不记成交）", () => {
+  type Seed = Record<string, Record<string, unknown>[]>;
+  const seed = (JSON.parse(readFileSync("e2e/fixtures/scenarios/rules-replay.json", "utf8")) as { seed: Seed }).seed;
+  /** 确认仓 01-11 开一轮，到 01-25 为止；firstCheap 之前收盘高于防追高上限。之后条件中断一天再恢复。 */
+  async function replayFrom(label: string, firstCheap: string) {
+    const run = await newRun(label);
+    const price_readings = (seed.price_readings ?? []).map((p) => (String(p.trading_day) >= "2027-01-11" && String(p.trading_day) < firstCheap ? { ...p, close_primary: "4.00", close_secondary: "4.00" } : p));
+    await worker((db) => insertSeed(db, run.scope, { ...seed, price_readings }));
+    await disclose(run, 61, "2027-01-27T13:00:00Z", [{ key: "tydal_rent_collected", value: "false", period: "2026-Q4" }]);
+    await disclose(run, 62, "2027-01-28T13:00:00Z", [{ key: "tydal_rent_collected", value: "true", period: "2026-Q4" }]);
+    const at = new Date("2027-02-27T03:00:00Z");
+    const r = await runReplay({ scope: run.scope, cycleId: "replay", now: at, clock: { now: () => at }, rules, db: worker, scenario: { data: { replay: { from: "2026-12-01", to: "2027-02-26" } } } } as unknown as JobContext);
+    return ((r.details?.triggers ?? []) as Array<{ date: string }>).map((t) => t.date);
+  }
+
+  it("有效期最后一晚才够到价格：记触发日、不记成交，条件中断后恢复可以重新触发", async () => {
+    expect(await replayFrom("r9-last-night", "2027-01-25")).toEqual(["2027-01-25", "2027-01-28"]);
+  }, 120_000);
+
+  it("下一个交易日正好是有效期最后一天：照常记成交，之后不再触发", async () => {
+    expect(await replayFrom("r9-last-day", "2027-01-22")).toEqual(["2027-01-22"]);
   }, 120_000);
 });

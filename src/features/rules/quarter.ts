@@ -37,6 +37,15 @@ export function factQuarter(key: string, period: string): Quarter | null {
 /** 规范写法 2027-Q2：事件编号、原因里用。 */
 export const quarterLabel = (x: Quarter): string => `${x.year}-Q${x.q}`;
 
+/** 往后（负数往前）数 n 季。 */
+export function addQuarters(x: Quarter, n: number): Quarter {
+  const i = x.year * 4 + (x.q - 1) + n;
+  return { year: Math.floor(i / 4), q: ((i % 4) + 1) as Quarter["q"] };
+}
+
+/** 某一天（ISO 日期）落在哪一季。 */
+export const quarterOfDate = (iso: string): Quarter => ({ year: Number(iso.slice(0, 4)), q: Math.ceil(Number(iso.slice(5, 7)) / 3) as Quarter["q"] });
+
 /** 先比年再比季。 */
 export const compareQuarter = (a: Quarter, b: Quarter): number => a.year - b.year || a.q - b.q;
 

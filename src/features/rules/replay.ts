@@ -79,8 +79,9 @@ export async function runReplay(ctx: JobContext): Promise<JobResult> {
       if (!c || paused) continue;
       triggers.push({ date: day, tier: c.tier, ratio: c.ratio, chaseCap: c.chaseCap });
       const filledOn = nextTrading(day);
-      // 下一个交易日在日历外：成交日定不下来，只记触发日，不模拟成交。
-      if (filledOn === null) continue;
+      // 下一个交易日在日历外：成交日定不下来，只记触发日，不模拟成交。过了有效期的同样不成交（第 9 轮审查 F3，
+      // 和 W-08 activeDecision 一致：到期日当天还能下单）：不记持仓、不把这一轮标成买完。
+      if (filledOn === null || filledOn > c.validUntil) continue;
       positions.push({ scope, tier: c.tier, shares: "1", cost: (await closeOn(day)) ?? "0", boughtOn: filledOn, lastBoughtOn: filledOn, conditionsAtBuy: [] });
       rounds.set(c.tier, { ...c.round, status: "filled" });
     }

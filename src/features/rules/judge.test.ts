@@ -396,3 +396,41 @@ describe("第 8 轮审查回归", () => {
     expect(reasons.map((r) => r.id)).toEqual([`condition:current-ratio:${acc(1)}`]);
   });
 });
+
+describe("第 9 轮审查回归（F1：没写日期的两笔越线融资；F2：起租门槛季）", () => {
+  const rate = (value: string, n: number, filed: string) => fact("financing_effective_rate_pct", value, n, filed);
+  const r2 = (facts: RuleFact[]) => flagsOn("2027-02-10", facts).flags.filter((f) => f.code === "R2").map((f) => f.basis);
+  const first = rate("10", 1, "2027-01-05T12:00:00Z");
+
+  it("数字不同、都越线：当作两笔，各自的依据和事件；同值重述不多停", () => {
+    const two = [first, rate("11", 2, "2027-01-20T12:00:00Z")];
+    expect(r2(two)).toEqual([acc(1), acc(2)]);
+    expect(new Set(flagsOn("2027-02-10", two).flags.flatMap((f) => f.events)).size).toBe(2);
+    expect(r2([...two, rate("10", 3, "2027-02-01T12:00:00Z"), rate("11", 4, "2027-02-02T12:00:00Z")])).toEqual([acc(1), acc(2)]);
+    expect(r2([...two, rate("12", 3, "2027-02-01T12:00:00Z")])).toEqual([acc(1), acc(2), acc(3)]);
+  });
+
+  it("改到线内的按更正归到原来那笔，之后再越线是这笔的新一段", () => {
+    const fixed = [first, rate("9", 2, "2027-01-20T12:00:00Z")];
+    expect(r2(fixed)).toEqual([]);
+    expect(r2([...fixed, rate("11", 3, "2027-02-01T12:00:00Z")])).toEqual([acc(3)]);
+  });
+
+  // 7 月发布的二季报确认满两季：流量行记 2027-Q2，起租季数和其他增发按发布日记 2027-Q3。
+  const july = "2027-07-12T12:00:00Z";
+  const q2 = { period: "2027-Q2" }, q3 = { period: "2027-Q3" };
+  const report = (interest: string) => [
+    fact("rent_full_quarters", "2", 1, july, q3), ...cash("10", 1, july, q2), fact("interest_expense_usd", interest, 1, july, q2), fact("other_offering", "true", 1, july, q3),
+  ];
+  const r3 = (facts: RuleFact[], day = "2027-07-13") => flagsOn(day, facts).flags.filter((f) => f.code === "R3");
+
+  it("7 月发布的二季报确认满两季：按二季度的现金流、利息、增发判断", () => {
+    expect(r3(report("20"))).toMatchObject([{ basis: acc(1), events: ["r3:2027-Q2"] }]);
+    expect(r3(report("5"))).toEqual([]);
+    const atm = [...report("20").slice(0, -1), fact("atm_quarter_net_usd", "200000000", 1, july, q2)];
+    expect(r3(atm)).toMatchObject([{ events: ["r3:2027-Q2"] }]);
+    // 写明的季度更早时照写明的；季数更多时按季数往前推。
+    const later = [fact("rent_full_quarters", "3", 1, "2027-10-12T12:00:00Z", { period: "2027-Q4" }), ...report("20").slice(1)];
+    expect(r3(later, "2027-10-13")).toMatchObject([{ events: ["r3:2027-Q2"] }]);
+  });
+});

@@ -8,7 +8,7 @@ import { CALENDAR_RANGE, covered, shiftTrading } from "./calendar";
 import { cashCoverage, type Need } from "./derived";
 import { type FactBook, type FactEvent, isTrue, numberOf } from "./facts-book";
 import { latestQuarter, readIn, readLatest } from "./periods";
-import { compareQuarter, noticeKey, parseQuarter, type Quarter, quarterLabel, quarterText, sameQuarter } from "./quarter";
+import { addQuarters, compareQuarter, noticeKey, parseQuarter, type Quarter, quarterLabel, quarterOfDate, quarterText, sameQuarter } from "./quarter";
 
 // 四条红线（plan 2.4）。纯函数：输入事实和日期，输出今天成立的红线。只认已确认的事实。
 //
@@ -52,20 +52,31 @@ const byFiled = (a: RuleFact, b: RuleFact) => filedOrder(a) - filedOrder(b) || (
  * R2 的一个数按融资分组（第 8 轮审查 F1）：事件日期不同是不同的融资，各自一个事件、各自的依据；每笔只看它最新的已确认值。
  * 按公布先后归组：写了日期的归到同一日期那笔（此前没写日期、同一个数的那笔补上这个日期）；没写日期的归到同一个数的那笔，
  * 只知道一笔时归到那一笔（更正、改数），说不清是哪笔时单独算。事件编号在这笔融资第一次出现时定下，之后不变。
+ * 例外（第 9 轮审查 F1，docs/decisions/rules.md"维护者决定"）：要归到的那笔和新的一条都没写日期、都越线、数字不同，
+ * 分不清是改数还是另一笔融资，按另一笔算，重新停买；改到线内的照旧归到原来那笔。
  */
-function financings(book: FactBook, key: string): Array<{ event: string; fact: RuleFact }> {
+function financings(book: FactBook, key: string, hit: (v: Decimal) => boolean): Array<{ event: string; fact: RuleFact }> {
   const groups: Array<{ event: string; date: string | null; fact: RuleFact }> = [];
   const same = (a: RuleFact, b: RuleFact) => {
     const x = numberOf(a), y = numberOf(b);
     return x && y ? x.eq(y) : a.value === b.value;
   };
+  const over = (f: RuleFact) => {
+    const v = numberOf(f);
+    return v !== null && hit(v);
+  };
   for (const fact of book.confirmed(key)) {
     const date = fact.asOf;
-    const g = date
+    let g = date
       ? groups.find((x) => x.date === date) ?? groups.find((x) => x.date === null && same(x.fact, fact))
-      : groups.find((x) => same(x.fact, fact)) ?? (groups.length === 1 ? groups[0] : groups.find((x) => x.date === null));
+      : groups.find((x) => same(x.fact, fact));
+    if (!g && !date) {
+      g = groups.length === 1 ? groups[0] : groups.find((x) => x.date === null);
+      if (g && g.date === null && over(fact) && over(g.fact)) g = undefined;
+    }
     if (g) Object.assign(g, { fact, date: g.date ?? date });
-    else groups.push({ event: date ? `on:${date}` : "", date, fact });
+    // 没写日期的第二笔起用第一次出现它的披露区分，免得和第一笔并成同一个事件。
+    else groups.push({ event: date ? `on:${date}` : groups.some((x) => x.event === "") ? `acc:${fact.accession}:${fact.value}` : "", date, fact });
   }
   return groups;
 }
@@ -113,6 +124,22 @@ export function atmExpansions(book: FactBook, day: string, tradingDays: number):
 // 直接给出的剔除值不参与计算（derived.ts），但它仍说明这一季报了：留在这里，免得退回旧季度。
 const R3_PERIOD_KEYS = ["rent_full_quarters", "operating_cash_ex_prepayments_usd", "operating_cash_flow_usd", "deferred_revenue_change_usd", "interest_expense_usd", "maintenance_capex_usd"];
 
+/** 定最新适用季度时不看起租季数：它是条款类事实，期间写的是发布那一季，不得挤掉财务数据所在的季度（第 9 轮审查 F2）。 */
+const R3_DATA_KEYS = R3_PERIOD_KEYS.filter((k) => k !== "rent_full_quarters");
+
+/**
+ * 一条起租季数从哪一季起算满门槛（第 9 轮审查 F2，docs/decisions/rules.md"维护者决定"）：取"写明的季度"和
+ * "公布日所在季度的上一季再往前推（季数 − 门槛）季"两者中较早的一个，宁可早查一季。公布时间不明的只看写明的季度。
+ */
+function thresholdQuarter(rent: RuleFact, minQuarters: Decimal.Value): Quarter {
+  const written = parseQuarter(rent.period) as Quarter;
+  const quarters = numberOf(rent);
+  if (!quarters || rent.filedAt === null) return written;
+  const back = quarters.minus(minQuarters).floor().toNumber();
+  const inferred = addQuarters(quarterOfDate(easternDate(rent.filedAt)), -1 - back);
+  return compareQuarter(inferred, written) < 0 ? inferred : written;
+}
+
 /** 这些键的事实里认得出的季度，去重、早的在前。 */
 function quartersOf(book: FactBook, keys: readonly string[]): Quarter[] {
   const out: Quarter[] = [];
@@ -131,8 +158,8 @@ const rawPeriods = (book: FactBook, keys: readonly string[], quarter: Quarter): 
 
 /**
  * R3 要核对的季度（plan 2.4，第 2 轮审查 F3、第 3 轮 F2–F5），全程只用规范化季度：
- *   1. 起租时长按季度取最新确认值（同季更正以最新为准），满两个完整季度的最早那一季起 R3 适用；
- *   2. 这一季及以后的最新适用季度由 periods.ts#latestQuarter 定（按披露定，待核实的也算"报了"，第 7 轮审查 F2）；
+ *   1. 起租时长按季度取最新确认值（同季更正以最新为准），满两个完整季度的最早那个门槛季（thresholdQuarter）起 R3 适用；
+ *   2. 这一季及以后的最新适用季度由 periods.ts#latestQuarter 按财务数据的各键定（按披露定，待核实的也算"报了"，第 7 轮审查 F2）；
  *   3. 之后只在这一季里取数（periods.ts#readIn、派生量经 derived.ts）；这一季的数值待核实或缺，按待核实或缺数通知，不退回旧季度。
  * 期间认不出的事实按缺数：不参与定季度，也不拿来比。
  */
@@ -142,11 +169,10 @@ function r3Quarter(book: FactBook, minQuarters: Decimal.Value): { quarter: Quart
     const r = readIn(book, "rent_full_quarters", q);
     if (r.state === "confirmed" && numberOf(r.fact)?.gte(minQuarters)) rents.push(r.fact);
   }
-  const first = rents[0];
-  if (!first) return null;
-  const from = parseQuarter(first.period) as Quarter;
-  const latest = latestQuarter(book, R3_PERIOD_KEYS, from) ?? from;
-  return { quarter: latest, rents: rents.filter((f) => compareQuarter(parseQuarter(f.period) as Quarter, latest) <= 0) };
+  const from = rents.map((f) => thresholdQuarter(f, minQuarters)).sort(compareQuarter)[0];
+  if (!from) return null;
+  const latest = latestQuarter(book, R3_DATA_KEYS, from) ?? from;
+  return { quarter: latest, rents: rents.filter((f) => compareQuarter(thresholdQuarter(f, minQuarters), latest) <= 0) };
 }
 
 /** R3 的全部输入键：定季度的、比较的、增发的。 */
@@ -199,9 +225,11 @@ function r3Inputs(p: Policy, book: FactBook): { label: string; shown: string; no
   const { cash, interest, maintenance } = coverage.value;
 
   const atm = readIn(book, "atm_quarter_net_usd", q);
-  const other = readIn(book, "other_offering", q);
-  const offering = atm.state === "confirmed" && numberOf(atm.fact)?.gt(p.R3.offeringUsd) ? atm.fact : other.state === "confirmed" && isTrue(other.fact) ? other.fact : null;
-  const offeringPending = offering ? null : [atm, other].find((r) => r.state === "pending")?.fact ?? null;
+  // 其他增发是条款类事实，期间写发布那一季：这一季的财报下一季才发布时，它记在下一季，两季都看，任一季确认"是"就算有。
+  const others = [readIn(book, "other_offering", q), readIn(book, "other_offering", addQuarters(q, 1))];
+  const other = others.find((r) => r.state === "confirmed" && isTrue(r.fact))?.fact ?? null;
+  const offering = atm.state === "confirmed" && numberOf(atm.fact)?.gt(p.R3.offeringUsd) ? atm.fact : other;
+  const offeringPending = offering ? null : [atm, ...others].find((r) => r.state === "pending")?.fact ?? null;
 
   const used = coverage.deps;
   const corrected = [...r3.rents.filter((f) => sameQuarter(parseQuarter(f.period), q)), ...used, ...(offering ? [offering] : [])]
@@ -251,7 +279,7 @@ function hitsOn(p: Policy, book: FactBook, day: string, families: ReadonlySet<Fa
   // R2：不等 V-13（plan 4.4）。同一笔融资的条款算一个事件，数字改了仍越线的不是新事件；另一笔融资是新事件（financings）。
   if (families.has("R2")) {
     const each = (key: string, name: string, hit: (v: Decimal) => boolean, reason: (value: string) => string) => {
-      for (const { event, fact } of financings(book, key)) {
+      for (const { event, fact } of financings(book, key, hit)) {
         const v = numberOf(fact);
         if (v && hit(v)) hits.push({ code: "R2", family: "R2", event: event ? `${name}:${event}` : name, deps: [fact], reason: reason(fact.value as string) });
       }
