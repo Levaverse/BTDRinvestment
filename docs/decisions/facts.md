@@ -23,14 +23,19 @@
 
 - **必须项，挡住 `pnpm verify`**：`.github/workflows/ci.yml`"权限测试与双连接并发测试"那一步的 `vitest run` 要点名 `src/features/facts/budget.test.ts`。
   - 原因：`docs/wiring.md` G2-g6-04 要求 `facts` 交付时带两条连接的并发单测（`TEST_POSTGRES_URL`）；`src/lib/db/run-gate-concurrency.test.ts` 的 r13-F2 又要求每个这样的测试文件都在 `ci.yml` 点名。两条都对，但 `ci.yml` 在 `.github/` 下，是受保护路径，本板块不能改。
-  - 最小补丁（只加一个文件名）：在该步命令的 `src/lib/testing/command-thread.test.ts` 后面、`--no-file-parallelism` 前面加 ` src/features/facts/budget.test.ts`。修订进入 `integration` 后，按 `AGENTS.md` 第 5 节的重叠检查决定是否同步，再确认本分支的 CI 步骤包含该文件，重跑 `verify`，并确认 PostgreSQL 中的并发与无锁对照均执行通过。
+  - 最小补丁（只加一个文件名）：在该步命令的 `src/lib/testing/command-thread.test.ts` 后面、`--no-file-parallelism` 前面加 ` src/features/facts/budget.test.ts`。`.github/` 只能先改 `main`（类别 `main-maintenance`，手册 F2“要改护栏”一行），再经 `main` 同步带进 `integration`；之后本分支要同步（`overlap.mjs` 会因受保护文件变动报 `sync-needed`），重跑 `verify`，并确认 CI 的 PostgreSQL 步骤里并发与无锁对照两条都实际执行且通过。
   - 没有采用的做法：删掉并发单测，或改写环境变量的取法让守卫认不出来。前者少了契约要求的证明，后者是绕过守卫。
 - `docs/wiring.md`"事实键"补登记第 7 条的键。
 
 ## 交付判定
 
-- **`must_human`（B 类，手册 3.1c）**：建议维护者安排单独的 CI 地基修订，审查通过后按高保障档放行。只重跑检查不能补上 CI 漏跑的并发证明。本轮用 Mock 单跑 `run-gate-concurrency.test.ts -t r13-F2`，同样报 `src/features/facts/budget.test.ts: expected false to be true`。本分支未找到 `local/review/*/latest.md`，判断依据是现有 `verify` 日志、定向复跑和仓库契约。
-- **预判与备选**：维护者可能会答“照推荐”。补跑单测的技术选项已明确，但受保护的 CI 文件须由单独的修订流程放行。可选“本批修订并恢复验收”（推荐）或“推迟 `facts`，让不依赖它的板块继续”。搁置可在修订进入交付分支后恢复。若另有经过审查的 PostgreSQL 测试接线替代点名配置，可通过单独 PR 撤回这一行。
+- **结论**：`needs-human`，B 类（手册 3.1c）。代码和测试已写完，唯一的红是 `verify` 里的 r13-F2；修它要改受保护的 `.github/workflows/ci.yml`。本项目是高保障档（`docs/tier.md`），这类 PR 审查通过后由维护者合并；授权文件里没有例外。
+- **已试过**：`fix` 步骤核对后没有改代码；`decide` 步骤单独重跑 r13-F2，同样报 `src/features/facts/budget.test.ts: expected false to be true`，不是偶发。本分支还没有 PR，也没有 `local/judge/*/stop.md`；不是额度、槽位或网络问题。
+- **要维护者定的**：同不同意在自动检查的清单里加一个测试文件名。它只多跑一个测试，不放松任何检查。
+  - ★ 同意：另开一个只改这一行的 PR，由另一模型家族按严格清单审查，维护者合并，再同步进 `integration`，`facts` 接着验收。
+  - 推迟 `facts` 到下一批：代码留在 `module/facts`。`rules` 不依赖 `facts`，照常做；`follow` 也不直接依赖它。`trading` 要等 `facts`，`watch` 进生产也要等（plan 1.3 的上线条件含 `facts`）。
+- **合并后还可能红**：两条连接的并发用例从没实跑过（本机没设 `TEST_POSTGRES_URL`），第一次实跑就在 CI。若失败，按 `facts` 自己的代码问题修，不撤这一行。
+- **续做的注意点**：`ledger.sh redo facts` 会从新分支重新开始，并把旧提交归档成标签 `archive/f1b2/facts/attempt-1`；新的一次要从这个标签取回现有代码，不要重写。
 
 ## 其他风险
 
@@ -46,3 +51,14 @@
 - 第 3 阶段（搁置，等地基变更）：全量 `verify` 1832 条通过、1 条失败，就是上面必须项的 r13-F2；没有改测试、守卫或代码。
 - 之后：工作流跑全量 `verify`；锁定 e2e 由 CI 在桌面、手机两个视口跑，本地没有跑。
 - 没有实跑：`budget.test.ts` 里两条连接的并发与对照（本机没有 PostgreSQL，已跳过）。
+
+## 人工单
+
+- 类别：B（改护栏，`main-maintenance`）；高保障档，审查通过后由你合并
+- 待决定事项：同不同意在自动检查的清单（`.github/workflows/ci.yml`）里加一个测试文件名，让“两份披露同时读，也不会一起超出每月 10 美元”这条测试真正跑起来？选项：★ 同意，本批修好接着验收；或推迟 `facts` 到下一批，先做别的
+- 推荐：★ 同意。只加 `src/features/facts/budget.test.ts` 一个文件名，不放松任何检查；另开 PR 合进 `main`，再同步进 `integration`
+- 证据：`local/logs/verify.log` 第 501–517 行：1832 条通过、1 条失败（r13-F2，报的就是这个文件没被点名），单独重跑结果相同。并发用例本身还没实跑过，要等 CI 第一次跑
+- 最迟决定时间：2027-01-01 18:00 UTC
+- 暂缓时继续项：`rules` 照常做，它不依赖 `facts`；`facts` 的代码留在 `module/facts`。`trading` 和 `watch` 进生产要等 `facts`
+- 恢复条件：这一行已合进 `main` 并同步进 `integration`；停提交服务后运行 `bash .ai/bin/ledger.sh redo facts --reason "ci.yml 已点名"`（过了最迟时间再加 `--extend-hours`），从归档标签取回现有代码，`verify` 与 CI 的并发用例全绿
+- 撤销办法：合并前关掉那个 PR 即可；合并后另开 PR 删掉这个文件名，但要先有别的经审查的并发测试接线，否则 r13-F2 会再变红
