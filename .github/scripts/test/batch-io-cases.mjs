@@ -89,6 +89,16 @@ describe("远端与本地分支读取、带旧值的删除", () => {
     assert.equal(forge.localBranchHead("module/side"), null);
   });
 
+  test("dropTrackingRef：只删本地的跟踪引用，远端分支不动；没有这个引用也不报错", () => {
+    const forge = openForge(work);
+    git(work, "push", "origin", "main:module/track");
+    git(work, "fetch", "origin");
+    forge.dropTrackingRef("module/track");
+    assert.throws(() => git(work, "show-ref", "--verify", "--quiet", "refs/remotes/origin/module/track"));
+    assert.match(git(work, "ls-remote", "origin", "refs/heads/module/track"), new RegExp(mainSha));
+    forge.dropTrackingRef("module/track");
+  });
+
   test("参数不合法时直接抛错", () => {
     const forge = openForge(work);
     assert.throws(() => forge.remoteBranchHead("main"), /Invalid task branch/);

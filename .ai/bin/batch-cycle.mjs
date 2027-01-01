@@ -107,6 +107,9 @@ export function prepareResume(entry, forge, runs = []) {
     forge.deleteLocalBranchAt(branch, local);
     if (forge.localBranchHead(branch) !== null) return 'Could not free the local branch ' + branch;
   }
+  // Cezar 起新分支名时，refs/heads/<分支> 或 refs/remotes/origin/<分支> 任一存在就加后缀；上面的 fetchBranch 刚建出跟踪引用，
+  // 删掉它（不动远端分支），新运行才和原来同名，delivery.sh 才能按名字接上原分支和原 PR。
+  forge.dropTrackingRef(branch);
   entry.resumeOf.head = remote;
   return null;
 }

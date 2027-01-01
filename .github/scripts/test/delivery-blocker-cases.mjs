@@ -323,4 +323,13 @@ describe("delivery.sh scope：续做（远端已有板块分支和一个开着�
     assert.equal(got.code, 1);
     assert.match(got.err, /already has commits that are not on the resumed branch/);
   });
+  test("R-6 分支名带 Cezar 的后缀、原分支还有开着的 PR：停下，不从头重写；原分支没有开着的 PR 就照常", () => {
+    const { w } = resumable();
+    w.git("switch", "-q", "-C", "module/shop-0abc1234", "origin/integration");
+    const suffixed = { CEZ_BRANCH: "module/shop-0abc1234", CEZ_BASE: "origin/integration" };
+    const got = w.run(["scope", "module"], { ...suffixed, FAKE_OPEN: "1" });
+    assert.equal(got.code, 1);
+    assert.match(got.err, /while module\/shop has an open pull request/);
+    assert.equal(w.run(["scope", "module"], { ...suffixed, FAKE_OPEN: "0" }).code, 0);
+  });
 });

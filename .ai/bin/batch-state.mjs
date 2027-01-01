@@ -58,7 +58,8 @@ export function readPlan(repo) {
 
 export const dispatchHours = 12;
 // 同一个板块在原分支上续做（上一批推迟过来，或 ledger.sh redo --keep-branch）至多这么多次；再多就交给你。
-export const resumeLimit = 2;
+// 同一板块最多在原分支、原 PR 上续做几次。发起人 2027-01-01 从 2 调到 10：先实际量出一个板块要续做几次。
+export const resumeLimit = 10;
 export const agingAlertHours = 24;
 export const STATUSES = Object.freeze(['pending', 'submitting', 'running', 'reconcile', 'parked', 'external', 'merged', 'blocked', 'skipped']);
 export const FINAL = new Set(['merged', 'blocked', 'skipped']);
