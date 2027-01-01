@@ -23,9 +23,9 @@ import { currentLock, JOB, type Row } from "./store";
 type Follower = Resolved & { follower: FollowerRecord };
 
 export class WebRejected extends Error {
-  readonly status: 400 | 409;
+  readonly status: 400 | 409 | 429;
   readonly reason: string;
-  constructor(status: 400 | 409, reason: string) {
+  constructor(status: 400 | 409 | 429, reason: string) {
     super(reason);
     this.status = status;
     this.reason = reason;
@@ -43,12 +43,16 @@ async function asFollower<T>(f: Follower, fn: (db: Queryable) => Promise<T>): Pr
   }
 }
 
-/** 收款地址这一块显示不显示（plan 1.3"跟投开关"、2.9"入金"）：开关为 on，或为 test 且是测试账号；锁定为开放（还没有锁定记录也算开放）。 */
+/**
+ * 收款地址这一块显示不显示（plan 1.3"跟投开关"、2.9"入金"）：开关为 on，或为 test 且是测试账号；锁定为开放。
+ * 审查 F3：还没有锁定记录时不开放（由 runner 的 follow.lock 先幂等建首条开放锁），免得登记落在截止与冻结都管不到的范围里。
+ */
 async function receiveOpen(db: Queryable, f: Follower): Promise<{ open: boolean; reason: string; chains: EnabledChain[] }> {
   const { followSwitch } = await readFollowSwitch(db, f.viewer.scope);
   if (!followOpenTo(followSwitch, f.follower)) return { open: false, reason: "follow-switch-off", chains: [] };
   const lock = await currentLock(db, f.viewer.scope);
-  if (lock && lock.state !== "open") return { open: false, reason: `lock-${lock.state}`, chains: [] };
+  if (!lock) return { open: false, reason: "lock-missing", chains: [] };
+  if (lock.state !== "open") return { open: false, reason: `lock-${lock.state}`, chains: [] };
   return { open: true, reason: "", chains: enabledChainsFor(f.viewer.scope, await readChecks(db, f.viewer.scope)) };
 }
 
@@ -59,6 +63,38 @@ const ClaimBody = z.object({
   payoutAddress: z.string().refine((x) => isAddress(x)),
 });
 
+// 审查 F13：资金入口的服务端上限（板块内的可撤回小决定，见 docs/decisions/follow.md）。按会话绑定的跟投人计，在写入事务里
+// 先取这位跟投人的事务级咨询锁再数，同一人并发提交也不会一起越过上限；数的是数据库 created_at（默认 now()），不看场景时钟。
+export const WEB_LIMITS = {
+  /** 还没有结果的登记（查找中、已看到、待核实）最多几条：每条都要 runner 按窗口去链上查。 */
+  openClaims: 3,
+  /** 10 分钟里最多写几条登记、用几个一次性编号（赎回）。 */
+  writesPer10Min: 6,
+} as const;
+
+async function serializeFollower(db: Queryable, f: Follower): Promise<void> {
+  await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`follow-web:${f.viewer.scope}:${f.follower.id}`]);
+}
+
+/**
+ * 审查 F12 的板块部分：在写入事务里按会话身份重查看得到的门禁——跟投人仍在批准名单里、开关仍对他开放（system_state 网页可读）。
+ * 锁定状态对跟投人身份不可见、关开关与撤销批准也还没有同一个协调点，这两样等地基修订（见决策记录"需要地基变更"F12）。
+ */
+async function recheckInWrite(db: Queryable, f: Follower): Promise<void> {
+  const me = (await db.query<{ status: string; test_account: boolean }>("select status, test_account from followers where scope = $1 and id = $2", [f.viewer.scope, f.follower.id])).rows[0];
+  if (!me || me.status !== "approved") throw new WebRejected(409, "not-approved");
+  const { followSwitch } = await readFollowSwitch(db, f.viewer.scope);
+  if (!followOpenTo(followSwitch, { testAccount: me.test_account === true })) throw new WebRejected(409, "follow-switch-off");
+}
+
+async function recentWrites(db: Queryable, table: "follow_claims" | "redeem_nonces", f: Follower): Promise<number> {
+  const r = (await db.query<{ n: string }>(
+    `select count(*)::text as n from ${table} where scope = $1 and follower_id = $2 and created_at > now() - interval '10 minutes'`,
+    [f.viewer.scope, f.follower.id],
+  )).rows[0];
+  return Number(r?.n ?? 0);
+}
+
 export async function submitClaim(f: Follower, body: unknown) {
   await asFollower(f, async () => undefined);
   const parsed = ClaimBody.safeParse(body);
@@ -68,13 +104,23 @@ export async function submitClaim(f: Follower, body: unknown) {
   const gate = await system(async (db) => ({ ...(await receiveOpen(db, f)), registeredAt: await claimRegisteredAt(db, f.viewer.scope) }));
   if (!gate.open) throw new WebRejected(409, gate.reason);
   if (!gate.chains.some((c) => c.chainId === chainId)) throw new WebRejected(409, "chain-not-open");
-  const row = await asFollower(f, async (db) => (await db.query<{ id: string; registered_at: unknown; window_start: unknown; window_end: unknown }>(
-    `insert into follow_claims (scope, produced_by, follower_id, chain_id, amount, payout_address, registered_at, window_start, window_end, status)
-     select $1, $2, $3, $4, $5, $6, t, t - make_interval(mins => $8), t + make_interval(mins => $9), 'searching'
-       from (select coalesce($7::timestamptz, now()) as t) as clock
-     returning id, registered_at, window_start, window_end`,
-    [f.viewer.scope, JOB.web, f.follower.id, chainId, amount, payoutAddress.toLowerCase(), gate.registeredAt, rules.follow.claimWindowBeforeMinutes, rules.follow.claimWindowAfterMinutes],
-  )).rows[0]);
+  const row = await asFollower(f, async (db) => {
+    await serializeFollower(db, f);
+    await recheckInWrite(db, f);
+    const open = Number((await db.query<{ n: string }>(
+      "select count(*)::text as n from follow_claims where scope = $1 and follower_id = $2 and status in ('searching', 'seen', 'pending_review')",
+      [f.viewer.scope, f.follower.id],
+    )).rows[0]?.n ?? 0);
+    if (open >= WEB_LIMITS.openClaims) throw new WebRejected(409, "too-many-open-claims");
+    if ((await recentWrites(db, "follow_claims", f)) >= WEB_LIMITS.writesPer10Min) throw new WebRejected(429, "rate-limited");
+    return (await db.query<{ id: string; registered_at: unknown; window_start: unknown; window_end: unknown }>(
+      `insert into follow_claims (scope, produced_by, follower_id, chain_id, amount, payout_address, registered_at, window_start, window_end, status)
+       select $1, $2, $3, $4, $5, $6, t, t - make_interval(mins => $8), t + make_interval(mins => $9), 'searching'
+         from (select coalesce($7::timestamptz, now()) as t) as clock
+       returning id, registered_at, window_start, window_end`,
+      [f.viewer.scope, JOB.web, f.follower.id, chainId, amount, payoutAddress.toLowerCase(), gate.registeredAt, rules.follow.claimWindowBeforeMinutes, rules.follow.claimWindowAfterMinutes],
+    )).rows[0];
+  });
   if (!row) throw new Error("登记没写进去");
   const at = (v: unknown) => new Date(String(v instanceof Date ? v.toISOString() : v)).toISOString();
   return { claimId: row.id, status: "searching", registeredAt: at(row.registered_at), windowStart: at(row.window_start), windowEnd: at(row.window_end) };
@@ -98,7 +144,10 @@ export async function submitRedemption(f: Follower, body: unknown) {
   const stepClock = await system((db) => webSubmittedAt(db, f.viewer.scope));
   try {
     return await asFollower(f, async (db) => {
-      // 提交时刻由数据库给（live 的写入策略要求 submitted_at = now()）；固定时钟的场景取最近一步的时钟（W-37）。
+      await serializeFollower(db, f);
+      // 提交时刻由数据库给（live 的写入策略要求 submitted_at = now()、used_at = now()）；固定时钟的场景取最近一步的时钟（W-37）。
+      // 审查 F1：两行的时刻都在 INSERT 里写 coalesce($n::timestamptz, now())（同一事务的 now() 相同），不把数据库时间读进 Date
+      // 再写回去——Date 只到毫秒，微秒被截掉后过不了 live 的两条写入策略。读进 Date 的这一份只用来判断签名时间新不新。
       const t = (await db.query<{ t: unknown }>("select coalesce($1::timestamptz, now()) as t", [stepClock])).rows[0]?.t;
       const submittedAt = new Date(String(t instanceof Date ? t.toISOString() : t));
       const verdict = await checkRedeemSignature({
@@ -113,14 +162,15 @@ export async function submitRedemption(f: Follower, body: unknown) {
         [f.viewer.scope, f.follower.id, OPEN_EXEC],
       )).rows.length > 0;
       if (busy) throw new WebRejected(409, "redemption-in-progress");
+      if ((await recentWrites(db, "redeem_nonces", f)) >= WEB_LIMITS.writesPer10Min) throw new WebRejected(429, "rate-limited");
       await db.query(
-        "insert into redeem_nonces (scope, produced_by, follower_id, nonce, used_at) values ($1, $2, $3, $4, $5)",
-        [f.viewer.scope, JOB.web, f.follower.id, message.nonce, submittedAt.toISOString()],
+        "insert into redeem_nonces (scope, produced_by, follower_id, nonce, used_at) values ($1, $2, $3, $4, coalesce($5::timestamptz, now()))",
+        [f.viewer.scope, JOB.web, f.follower.id, message.nonce, stepClock],
       );
       const inserted = (await db.query<{ id: string }>(
         `insert into redemptions (scope, produced_by, follower_id, trigger_kind, signature, typed_message, app_id, chain_id, nonce, signed_at, submitted_at, verify_status, exec_status)
-         values ($1, $2, $3, 'self', $4, $5::jsonb, $6, $7, $8, $9, $10, 'pending', 'pending') returning id`,
-        [f.viewer.scope, JOB.web, f.follower.id, signature, JSON.stringify(message), message.appId, chainId, message.nonce, message.signedAt, submittedAt.toISOString()],
+         values ($1, $2, $3, 'self', $4, $5::jsonb, $6, $7, $8, $9, coalesce($10::timestamptz, now()), 'pending', 'pending') returning id`,
+        [f.viewer.scope, JOB.web, f.follower.id, signature, JSON.stringify(message), message.appId, chainId, message.nonce, message.signedAt, stepClock],
       )).rows[0];
       if (!inserted) throw new Error("赎回没写进去");
       return { redemptionId: inserted.id, status: "pending" as const };
@@ -153,7 +203,13 @@ export async function signingTime(f: Follower): Promise<string> {
 }
 
 // ── 跟投页读数 ──
-export type ClaimView = { id: string; status: string; chainName: string; amount: string; eta: string | null };
+/** 付款单在跟投页上的样子（审查 F15）：状态按付款单原样（待付、等待链上核对、已付、金额不符、多付、冻结、人工结清），核销了的带交易编号。 */
+export type PayoutView = { id: string; kind: string; amount: string; status: string; txHash: string | null };
+/** 退款进度：done 只在退款单这条链（含补付）都核销、没有还欠着的单时为真（审查 F15：退款单刚生成不算已退款）。 */
+export type RefundView = { done: boolean; payouts: PayoutView[] };
+export type ClaimView = { id: string; status: string; chainName: string; amount: string; eta: string | null; refund: RefundView | null };
+/** 本人最近一条赎回（会话绑定身份读，刷新后照样看得到）：open 为处理中（待执行、卖出中、待付款）。 */
+export type RedemptionView = { id: string; trigger: string; execStatus: string; verifyStatus: string; open: boolean; paid: boolean; submittedAt: string; payouts: PayoutView[] };
 export type InvestView = {
   principal: string;
   share: string | null;
@@ -162,7 +218,13 @@ export type InvestView = {
   canRedeem: boolean;
   receive: { address: string; chains: Array<{ chainId: number; name: string; receiveAddress: string }> } | null;
   claims: ClaimView[];
+  redemption: RedemptionView | null;
 };
+
+const OWED = new Set(["pending", "awaiting_chain", "frozen"]);
+const owed = (p: { status: string; mismatchReason: string | null }) => OWED.has(p.status) || (p.status === "mismatch" && p.mismatchReason !== "short");
+const APPLIED_STATUS = new Set(["paid", "overpaid", "settled"]);
+const isoOf = (v: unknown) => new Date(String(v instanceof Date ? v.toISOString() : v)).toISOString();
 
 const money = (x: Decimal.Value) => new Decimal(x).toDecimalPlaces(2, Decimal.ROUND_DOWN).toFixed(2);
 
@@ -181,7 +243,36 @@ export async function investView(f: Follower, projection: { principal: string | 
   const mine = await withViewer({ kind: "follower", followerId: f.follower.id }, async (db) => ({
     ledger: (await db.query<Row>("select available::text, reserved::text, payable::text, shares::text from holder_ledger where scope = $1 and holder = $2", [scope, f.follower.id])).rows[0],
     claims: (await db.query<Row>("select id, status, chain_id, amount::text, registered_at from follow_claims where scope = $1 and follower_id = $2 order by registered_at desc, id", [scope, f.follower.id])).rows,
+    redemption: (await db.query<Row>(
+      "select id, trigger_kind, verify_status, exec_status, submitted_at from redemptions where scope = $1 and follower_id = $2 order by submitted_at desc, created_at desc, id limit 1",
+      [scope, f.follower.id],
+    )).rows[0],
+    payouts: (await db.query<Row>(
+      `select id, kind, amount::text as amount, status, mismatch_reason, tx_hash, redemption_id, refund_claim_id from payouts
+        where scope = $1 and follower_id = $2 and status <> 'void' order by created_at, version, id`,
+      [scope, f.follower.id],
+    )).rows,
   }), { readOnly: true });
+  const payouts = mine.payouts.map((p) => ({
+    view: { id: String(p.id), kind: String(p.kind), amount: money(String(p.amount)), status: String(p.status), txHash: APPLIED_STATUS.has(String(p.status)) || p.mismatch_reason === "short" ? ((p.tx_hash as string | null) ?? null) : null } satisfies PayoutView,
+    status: String(p.status), mismatchReason: (p.mismatch_reason as string | null) ?? null, redemptionId: (p.redemption_id as string | null) ?? null, claimId: (p.refund_claim_id as string | null) ?? null,
+  }));
+  const refundOf = (claimId: string): RefundView | null => {
+    const chain = payouts.filter((p) => p.redemptionId === null && p.claimId === claimId);
+    if (chain.length === 0) return null;
+    return { done: !chain.some(owed) && chain.some((p) => APPLIED_STATUS.has(p.status)), payouts: chain.map((p) => p.view) };
+  };
+  const red = mine.redemption;
+  const redemption: RedemptionView | null = red ? (() => {
+    const id = String(red.id);
+    const chain = payouts.filter((p) => p.redemptionId === id);
+    const exec = String(red.exec_status);
+    return {
+      id, trigger: String(red.trigger_kind), execStatus: exec, verifyStatus: String(red.verify_status), submittedAt: isoOf(red.submitted_at),
+      open: String(red.verify_status) !== "rejected" && ["pending", "selling", "payable"].includes(exec), paid: exec === "paid" || exec === "done",
+      payouts: chain.map((p) => p.view),
+    };
+  })() : null;
   const shared = await system(async (db) => ({ gate: await receiveOpen(db, f), reading: await latestReading(db, scope) }));
   const shares = new Decimal(String(mine.ledger?.shares ?? "0"));
   const close = "closePrimary" in shared.reading && shared.reading.closePrimary !== null ? new Decimal(shared.reading.closePrimary) : null;
@@ -203,8 +294,12 @@ export async function investView(f: Follower, projection: { principal: string | 
       const status = String(c.status);
       const at = new Date(String(c.registered_at instanceof Date ? c.registered_at.toISOString() : c.registered_at));
       const waiting = status === "searching" || status === "seen";
-      return { id: String(c.id), status, chainName: chainConf(scope, Number(c.chain_id))?.name ?? String(c.chain_id), amount: money(String(c.amount)), eta: waiting ? etaText(chainConf(scope, Number(c.chain_id))?.finalityMinutes ?? 30, at) : null };
+      return {
+        id: String(c.id), status, chainName: chainConf(scope, Number(c.chain_id))?.name ?? String(c.chain_id), amount: money(String(c.amount)),
+        eta: waiting ? etaText(chainConf(scope, Number(c.chain_id))?.finalityMinutes ?? 30, at) : null, refund: status === "refunded" ? refundOf(String(c.id)) : null,
+      };
     }),
+    redemption,
   };
 }
 

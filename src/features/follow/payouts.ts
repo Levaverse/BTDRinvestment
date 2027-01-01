@@ -10,7 +10,7 @@ import { LedgerRejected, PAYOUT_FEE_BEARER, payOutForPayoutSheet, redemptionSett
 import { receiveConfigFor } from "@/lib/policy/receive";
 import type { JobContext, JobResult } from "@/lib/runner/types";
 import { networkFor, payoutTarget, readBalances, readWithdrawConfig } from "./payout-target";
-import { isUuid, JOB, key, notifyOwner, type Row } from "./store";
+import { isUuid, JOB, key, notifyOwner, RetryLater, type Row } from "./store";
 
 // follow.payouts（plan 2.9"算账与付款"，docs/wiring.md W-29 契约补充）：付款单生成与链上核对。
 // 付款单生成后不能修改；要改就作废旧版本、生成新版本（follow.commands 的"登记新收款地址"）。
@@ -70,6 +70,13 @@ async function generate(ctx: JobContext): Promise<Record<string, string>> {
 // 收款地址、链、币种对得上，金额正好等于应付，转账时间晚于付款单生成时间，交易编号没用过；一笔链上转账只能核销一张付款单。
 // 判定用地基的 judgePayoutDetail：已付、多付、少付核销这笔转账（记交易编号）；少付另按差额生成补付单；其余"金额不符"不核销。
 const APPLIED = ["awaiting_chain", "paid", "mismatch", "overpaid", "settled"];
+// 能接新凭证的付款单（审查 F6）：待付、等待链上核对，以及没核销任何转账的"金额不符"（地址、链、币种不对，早于付款单，读不出）。
+// 少付（short）已核销那笔转账、差额另有补付单，不再接凭证。旧的核对结果留在那条指令的执行记录和 payout-result 通知里。
+const REPROOFABLE_SQL = "(status in ('pending', 'awaiting_chain') or (status = 'mismatch' and mismatch_reason <> 'short' and tx_hash is null))";
+const reproofable = (p: Row): boolean =>
+  ["pending", "awaiting_chain"].includes(String(p.status)) || (p.status === "mismatch" && p.mismatch_reason !== "short" && (p.tx_hash === null || p.tx_hash === undefined));
+// 还欠着的付款单（审查 F5）：待付、等待链上核对、冻结，和没核销的"金额不符"。少付的单已核销实付部分，差额看它的补付单。
+const OWED_SQL = "(status in ('pending', 'awaiting_chain', 'frozen') or (status = 'mismatch' and mismatch_reason <> 'short'))";
 
 async function verifyProofs(ctx: JobContext): Promise<Record<string, string>> {
   const cmds = await ctx.db((db) => verifiedCommands(db, ctx.scope, ctx.now, ["payout-proof"]), { readOnly: true });
@@ -102,7 +109,7 @@ async function verifyOne(ctx: JobContext, cmd: Command): Promise<string> {
   if (!isUuid(payoutId) || !/^0x[0-9a-fA-F]{64}$/.test(txHash)) return failCommand(ctx, cmd, "bad-payload");
   const p = await ctx.db(async (db) => (await db.query<Row>("select * from payouts where scope = $1 and id = $2", [ctx.scope, payoutId])).rows[0], { readOnly: true });
   if (!p) return failCommand(ctx, cmd, "no-payout");
-  if (!["pending", "awaiting_chain"].includes(String(p.status))) return failCommand(ctx, cmd, `payout-${String(p.status)}`);
+  if (!reproofable(p)) return failCommand(ctx, cmd, `payout-${String(p.status)}`);
   const chainId = Number(p.chain_id);
   const used = await ctx.db(
     async (db) => (await db.query("select 1 from payouts where scope = $1 and chain_id = $2 and lower(tx_hash) = lower($3) and id <> $4 and status = any($5::text[])", [ctx.scope, chainId, txHash, payoutId, APPLIED])).rows.length > 0,
@@ -136,53 +143,71 @@ async function verifyOne(ctx: JobContext, cmd: Command): Promise<string> {
     { to, chainId, usdc: String(p.usdc_contract), amount: new Decimal(String(p.amount)).toFixed(), createdAt: iso(p.created_at) ?? "" },
     { to: log.to, chainId: tx.chainId, usdc: log.contract, value: log.value ?? "0", blockTime: tx.blockTime },
   );
-  return ctx.db(async (db) => {
-    // 并发时由唯一索引 payouts_tx_applied_once 挡下；这里在同一事务里再核一次。
-    if (judged.applies) {
-      const again = (await db.query("select 1 from payouts where scope = $1 and chain_id = $2 and lower(tx_hash) = lower($3) and id <> $4 and status = any($5::text[])", [ctx.scope, chainId, txHash, payoutId, APPLIED])).rows.length > 0;
-      if (again) {
-        await markCommandExecuted(db, { scope: ctx.scope, commandId: cmd.id, status: "failed", reason: "tx-already-used", at: ctx.now });
-        return "failed:tx-already-used";
+  try {
+    return await ctx.db(async (db) => {
+      // 并发时由唯一索引 payouts_tx_applied_once 挡下；这里在同一事务里再核一次。
+      if (judged.applies) {
+        const again = (await db.query("select 1 from payouts where scope = $1 and chain_id = $2 and lower(tx_hash) = lower($3) and id <> $4 and status = any($5::text[])", [ctx.scope, chainId, txHash, payoutId, APPLIED])).rows.length > 0;
+        if (again) {
+          await markCommandExecuted(db, { scope: ctx.scope, commandId: cmd.id, status: "failed", reason: "tx-already-used", at: ctx.now });
+          return "failed:tx-already-used";
+        }
       }
-    }
-    const status = judged.verdict;
-    await db.query(
-      "update payouts set status = $3, mismatch_reason = $4, tx_hash = $5 where scope = $1 and id = $2 and status in ('pending', 'awaiting_chain')",
-      [ctx.scope, payoutId, status, status === "mismatch" ? judged.reason : null, judged.applies ? txHash : null],
-    );
-    const ledgerNote = judged.applies ? await postToLedger(db, ctx, p, txHash, log.value ?? "0", actualWithdrawFee) : null;
-    if (judged.verdict === "mismatch" && judged.reason === "short" && judged.topup) {
-      await db.query(
-        `insert into payouts (scope, produced_by, created_at, version, previous_id, follower_id, redemption_id, refund_deposit_id, refund_claim_id, payout_address, chain_id, usdc_contract, amount, status, kind)
-         values ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending', 'topup')`,
-        [ctx.scope, JOB.payouts, ctx.now.toISOString(), payoutId, p.follower_id ?? null, p.redemption_id ?? null, p.refund_deposit_id ?? null, p.refund_claim_id ?? null, String(p.payout_address), chainId, String(p.usdc_contract), new Decimal(judged.topup).toFixed(6)],
+      const status = judged.verdict;
+      const updated = await db.query(
+        `update payouts set status = $3, mismatch_reason = $4, tx_hash = $5 where scope = $1 and id = $2 and ${REPROOFABLE_SQL}`,
+        [ctx.scope, payoutId, status, status === "mismatch" ? judged.reason : null, judged.applies ? txHash : null],
       );
-    }
-    if (judged.verdict !== "mismatch" && p.redemption_id) {
-      const openLeft = (await db.query("select 1 from payouts where scope = $1 and redemption_id = $2 and status not in ('paid', 'overpaid', 'settled', 'void')", [ctx.scope, p.redemption_id])).rows.length > 0;
-      if (!openLeft) await db.query("update redemptions set exec_status = 'paid' where scope = $1 and id = $2 and exec_status = 'payable'", [ctx.scope, p.redemption_id]);
-    }
-    await notifyOwner(db, ctx, JOB.payouts, key("payout-result", payoutId, cmd.id), "payout-result", { payoutId, verdict: status, reason: judged.reason, ledger: ledgerNote });
-    await markCommandExecuted(db, { scope: ctx.scope, commandId: cmd.id, status: "done", at: ctx.now });
-    return status === "mismatch" ? `mismatch:${judged.reason ?? ""}` : status;
-  });
+      if ((updated.rowCount ?? 0) !== 1) {
+        await markCommandExecuted(db, { scope: ctx.scope, commandId: cmd.id, status: "failed", reason: "payout-changed", at: ctx.now });
+        return "failed:payout-changed";
+      }
+      // 审查 F2：账本拒绝过账时抛 RetryLater，付款单状态、交易编号、补付单、指令结果都随事务回滚，下一轮重试。
+      if (judged.applies) await postToLedger(db, ctx, p, txHash, log.value ?? "0", actualWithdrawFee);
+      if (judged.verdict === "mismatch" && judged.reason === "short" && judged.topup) {
+        // 审查 F5：补付单按同一笔赎回（或退款）往上编版本，连续少付也能再生成下一张，不撞 payouts_one_current。
+        const next = (await db.query<{ v: number }>(
+          `select coalesce(max(version), 0) + 1 as v from payouts
+            where scope = $1 and kind = 'topup' and coalesce(redemption_id, refund_deposit_id, refund_claim_id) = coalesce($2::uuid, $3::uuid, $4::uuid)`,
+          [ctx.scope, p.redemption_id ?? null, p.refund_deposit_id ?? null, p.refund_claim_id ?? null],
+        )).rows[0]?.v ?? 1;
+        await db.query(
+          `insert into payouts (scope, produced_by, created_at, version, previous_id, follower_id, redemption_id, refund_deposit_id, refund_claim_id, payout_address, chain_id, usdc_contract, amount, status, kind)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'pending', 'topup')`,
+          [ctx.scope, JOB.payouts, ctx.now.toISOString(), Number(next), payoutId, p.follower_id ?? null, p.redemption_id ?? null, p.refund_deposit_id ?? null, p.refund_claim_id ?? null, String(p.payout_address), chainId, String(p.usdc_contract), new Decimal(judged.topup).toFixed(6)],
+        );
+      }
+      if (judged.applies && p.redemption_id) {
+        // 审查 F5：按这笔赎回的付款单链判断完结——没有还欠着的单（少付的原单由它的补付单接着欠）才改为已付。
+        const owed = (await db.query(`select 1 from payouts where scope = $1 and redemption_id = $2 and ${OWED_SQL}`, [ctx.scope, p.redemption_id])).rows.length > 0;
+        if (!owed) await db.query("update redemptions set exec_status = 'paid' where scope = $1 and id = $2 and exec_status = 'payable'", [ctx.scope, p.redemption_id]);
+      }
+      await notifyOwner(db, ctx, JOB.payouts, key("payout-result", payoutId, cmd.id), "payout-result", { payoutId, verdict: status, reason: judged.reason, ...(p.status === "mismatch" ? { previous: `mismatch:${String(p.mismatch_reason)}` } : {}) });
+      await markCommandExecuted(db, { scope: ctx.scope, commandId: cmd.id, status: "done", at: ctx.now });
+      return status === "mismatch" ? `mismatch:${judged.reason ?? ""}` : status;
+    });
+  } catch (error) {
+    if (!(error instanceof RetryLater)) throw error;
+    // 整笔已回滚：另起一个事务只写一条给发起人的通知（事件键按付款单与指令，重试不重复），指令留在待执行，下一轮再核。
+    await ctx.db((db) => notifyOwner(db, ctx, JOB.payouts, key("payout-ledger-rejected", payoutId, cmd.id), "payout-result", { payoutId, verdict: "ledger-rejected", reason: error.reason }));
+    return `retry:${error.reason}`;
+  }
 }
 
 /**
  * 核销的付款过账（W-33 payOutForPayoutSheet：应付 → 已付出；提现费按付款单种类由跟投人或发起人承担）。
- * 账本对不上不挡核对结果，记进通知由发起人处理。没有归属跟投人的单不经账本。
+ * 审查 F2：账本拒绝就抛 RetryLater，由调用方整笔回滚（不再"账本对不上也照样核销"）。没有归属跟投人的单（指定不了归属的原路退款）不经账本。
  */
-async function postToLedger(db: Queryable, ctx: JobContext, p: Row, txHash: string, transferred: string, actualWithdrawFee: string): Promise<string | null> {
-  if (!p.follower_id) return null;
+async function postToLedger(db: Queryable, ctx: JobContext, p: Row, txHash: string, transferred: string, actualWithdrawFee: string): Promise<void> {
+  if (!p.follower_id) return;
   const settlement = p.redemption_id ? await redemptionSettlement(db, ctx.scope, String(p.redemption_id)) : null;
   try {
     await payOutForPayoutSheet(db, {
       scope: ctx.scope, holder: String(p.follower_id), payoutId: String(p.id), chainId: Number(p.chain_id), txHash, transferred: new Decimal(transferred).toFixed(6),
       actualWithdrawFee, lockVersion: settlement?.status === "settled" ? settlement.lockVersion : null, producedBy: JOB.payouts,
     });
-    return null;
   } catch (error) {
-    if (error instanceof LedgerRejected) return `ledger-${error.code}`;
+    if (error instanceof LedgerRejected) throw new RetryLater(`ledger-${error.code}`);
     throw error;
   }
 }

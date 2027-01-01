@@ -10,7 +10,7 @@ import { enabledChainsFor } from "@/lib/policy/receive";
 import { depositDestinationFor, matchesDestination } from "@/lib/policy/deposit";
 import type { JobContext, JobResult } from "@/lib/runner/types";
 import { confirmClaim, readChecks } from "./claims";
-import { chainConfig, isUuid, JOB, key, notifyOwner, type Row } from "./store";
+import { chainConfig, isUuid, JOB, key, lockTransfer, notifyOwner, RetryLater, transferRefunded, type Row } from "./store";
 
 // follow.commands（docs/wiring.md"任务名"）：执行已核验的跟投类指令（W-10 verifiedCommands 读，W-10 markCommandExecuted 回写）。
 // 批准跟投、撤销批准、指定归属、已转入子账户、登记新收款地址、人工结清在这里；结束跟投由 follow.redemptions 执行（它要在同一事务里生成被动赎回，
@@ -19,7 +19,33 @@ const KINDS = ["approve-follower", "revoke-follower", "assign-transfer", "moved-
 
 type Outcome = { status: "done" } | { status: "failed"; reason: string } | { status: "wait"; reason: string };
 
+/**
+ * 跟投开关为 test 时唯一放行的测试账号（plan 1.3、V-11；审查 F10）。live 取 runner 配置 FOLLOW_TEST_PRIVY_USER_ID（格式不对或没配按"没有"）；
+ * e2e- 范围只在场景数据给了 followTestPrivyUserId 时才同步，否则返回 undefined、不动夹具预置的标记。
+ */
+export function configuredTestUser(ctx: Pick<JobContext, "scope" | "scenario">, env: Record<string, string | undefined> = process.env): string | null | undefined {
+  if (ctx.scope === "live") {
+    const parsed = PrivyUserId.safeParse(env.FOLLOW_TEST_PRIVY_USER_ID ?? "");
+    return parsed.success ? parsed.data : null;
+  }
+  const given = ctx.scenario?.data.followTestPrivyUserId;
+  if (given === undefined) return undefined;
+  const parsed = PrivyUserId.safeParse(typeof given === "string" ? given : "");
+  return parsed.success ? parsed.data : null;
+}
+
+/** 按配置同步 test_account：只有配置的那一位为真，其余（包括配置换人后残留的旧标记）一律改回假。返回改了几行。 */
+export async function syncTestAccounts(db: Queryable, scope: string, testUser: string | null): Promise<number> {
+  const r = await db.query(
+    "update followers set test_account = coalesce(privy_user_id = $2, false) where scope = $1 and test_account is distinct from coalesce(privy_user_id = $2, false)",
+    [scope, testUser],
+  );
+  return r.rowCount ?? 0;
+}
+
 export async function runCommands(ctx: JobContext): Promise<JobResult> {
+  const testUser = configuredTestUser(ctx);
+  const synced = testUser === undefined ? 0 : await ctx.db((db) => syncTestAccounts(db, ctx.scope, testUser));
   const list = await ctx.db((db) => verifiedCommands(db, ctx.scope, ctx.now, [...KINDS]), { readOnly: true });
   const results: Record<string, string> = {};
   for (const cmd of list) {
@@ -48,7 +74,7 @@ export async function runCommands(ctx: JobContext): Promise<JobResult> {
     }
     results[cmd.id] = outcome.status === "done" ? "done" : `${outcome.status}:${outcome.reason}`;
   }
-  return { status: "ok", details: { commands: results } };
+  return { status: "ok", details: { commands: results, ...(synced > 0 ? { testAccountsSynced: synced } : {}) } };
 }
 
 /** 回写指令的执行结果；没有在别的事务里写过的才算数（重跑时第二次返回 not-pending，什么都不改）。 */
@@ -74,6 +100,7 @@ async function approve(ctx: JobContext, cmd: Command): Promise<Outcome> {
   // 跟投人自己的地址（签名钱包、赎回收款地址）按小写存，比对一律经 getAddress（docs/decisions/follow.md）。
   const signer = getAddress(user.signerAddress).toLowerCase();
   const email = user.email;
+  const testUser = configuredTestUser(ctx);
   return ctx.db(async (db) => {
     const existing = (await db.query<{ id: string; status: string; signer_address: string }>(
       "select id, status, signer_address from followers where scope = $1 and privy_user_id = $2 for update",
@@ -93,6 +120,8 @@ async function approve(ctx: JobContext, cmd: Command): Promise<Outcome> {
         [ctx.scope, JOB.commands, userId.data, signer, email, ctx.now.toISOString(), cmd.id],
       );
     }
+    // 审查 F10：批准时就按配置写测试标记（新建的行默认 false），与每轮开头的同步同一口径。
+    if (testUser !== undefined) await syncTestAccounts(db, ctx.scope, testUser);
     const chains = enabledChainsFor(ctx.scope, await readChecks(db, ctx.scope));
     await notifyOwner(db, ctx, JOB.commands, key("follower-approved", cmd.id), "follower-approved-info", {
       chains: chains.map((c) => `${c.name} (${c.chainId})`),
@@ -137,7 +166,10 @@ async function assignTransfer(ctx: JobContext, cmd: Command): Promise<Outcome> {
   if (!lookup.ok) return { status: "wait", reason: `chain-${lookup.reason}` };
   return ctx.db(async (db) => {
     const open = enabledChainsFor(ctx.scope, await readChecks(db, ctx.scope)).find((c) => c.chainId === chainId) ?? null;
-    const verdict = judgeAssignedTransfer({ claim: { chainId, amount }, lookup: lookup.value, chain: open, claimedBy: await transferClaimedBy(db, ctx.scope, chainId, txHash, claimId) });
+    // 审查 F8：已作为指定不了归属的款原路退回的转账，按"已被占用"拒绝（与退款在同一把转账咨询锁下核对）。
+    await lockTransfer(db, ctx.scope, chainId, txHash);
+    const claimedBy = (await transferClaimedBy(db, ctx.scope, chainId, txHash, claimId)) ?? ((await transferRefunded(db, ctx.scope, chainId, txHash)) ? "refunded" : null);
+    const verdict = judgeAssignedTransfer({ claim: { chainId, amount }, lookup: lookup.value, chain: open, claimedBy });
     if (!verdict.ok) return verdict.retryable ? { status: "wait", reason: verdict.reason } : finish(db, ctx, cmd, { status: "failed", reason: verdict.reason });
     const done = await confirmClaim(db, ctx, JOB.commands, { id: claimId, followerId, chainId, amount: verdict.amount, fromStatus: "pending_review" }, { txHash, blockTime: verdict.blockTime });
     return finish(db, ctx, cmd, done ? { status: "done" } : { status: "failed", reason: "claim-changed" });
@@ -148,56 +180,82 @@ async function assignTransfer(ctx: JobContext, cmd: Command): Promise<Outcome> {
 // runner 在币安充值记录里核对（W-25 depositHistory）：记录存在、status 1、travelRuleStatus 0、币种 USDC、充到这条链配置的子账户充值目的地
 // （deposit.ts#matchesDestination）、没被别的登记用过、金额不超过登记的到账金额。通过就按币安记录的到账金额计入本金（W-33 credit）；
 // 对不上记"待核实"并通知发起人。转账费由跟投人承担（按到账金额计入，不补）。
+// 审查 F7：只给已认领到链上转账的登记入账（有交易编号和区块时间；"待核实"只在它先前已认领、是入账核对没通过时才可重提）；
+// 入账事务里先锁住登记重新核对状态，并核对这条登记累计入账（已计入的充值记录加上这一笔）不超过登记的到账金额。
+// 审查 F2 同类：账本拒绝时整笔回滚（充值记录、登记状态、指令都不写），指令留着下一轮重试，原因写进任务记录。
 async function movedIn(ctx: JobContext, cmd: Command): Promise<Outcome> {
   const claimId = typeof cmd.payload.claimId === "string" ? cmd.payload.claimId : cmd.target;
   const binanceTxId = typeof cmd.payload.binanceTxId === "string" ? cmd.payload.binanceTxId.trim() : "";
   if (!isUuid(claimId) || binanceTxId === "") return ctx.db((db) => finish(db, ctx, cmd, { status: "failed", reason: "bad-payload" }));
   const claim = await ctx.db(async (db) => (await db.query<Row>("select * from follow_claims where scope = $1 and id = $2", [ctx.scope, claimId])).rows[0], { readOnly: true });
   if (!claim) return ctx.db((db) => finish(db, ctx, cmd, { status: "failed", reason: "no-claim" }));
-  if (claim.status !== "confirmed" && claim.status !== "pending_review") return ctx.db((db) => finish(db, ctx, cmd, { status: "failed", reason: `claim-${String(claim.status)}` }));
+  const unclaimed = movedInBlocker(claim);
+  if (unclaimed) return ctx.db((db) => finish(db, ctx, cmd, { status: "failed", reason: unclaimed }));
   const since = new Date(String(claim.registered_at)).getTime() - 24 * 3600_000;
   const history = await ctx.adapters.exchange.withPriority("deposit").depositHistory(since, ctx.now.getTime());
   if (!history.ok) return { status: "wait", reason: "deposit-history-unavailable" };
   const dep = history.value.find((d) => d.txId.toLowerCase() === binanceTxId.toLowerCase()) ?? null;
   const chainId = Number(claim.chain_id);
   const claimAmount = new Decimal(String(claim.amount));
-  return ctx.db(async (db) => {
-    const problem = await depositProblem(db, ctx.scope, claimId, chainId, claimAmount, dep);
-    const followerId = String(claim.follower_id);
-    if (problem === "used-by-other-claim" || !dep) {
-      // 这条充值记录已经由别的登记入账（或根本找不到）：follow_deposits 按充值编号唯一，不再写一行，"待核实"落在这条登记上。
-      await db.query("update follow_claims set status = 'pending_review', reason = $3 where scope = $1 and id = $2", [ctx.scope, claimId, problem ?? "deposit-not-found"]);
-      await notifyOwner(db, ctx, JOB.commands, key("moved-in-review", cmd.id), "deposit-pending-review", { claimId, reason: problem ?? "deposit-not-found" });
-      return finish(db, ctx, cmd, { status: "failed", reason: problem ?? "deposit-not-found" });
-    }
-    if (problem) {
-      await db.query(
-        `insert into follow_deposits (scope, produced_by, claim_id, follower_id, binance_deposit_id, credited_amount, status, reason)
-         values ($1, $2, $3, $4, $5, null, 'pending_review', $6)
-         on conflict (scope, binance_deposit_id) do update set status = 'pending_review', reason = excluded.reason where follow_deposits.claim_id = excluded.claim_id and follow_deposits.status = 'pending_review'`,
-        [ctx.scope, JOB.commands, claimId, followerId, dep.id, problem],
+  try {
+    return await ctx.db(async (db) => {
+      // 入账事务里锁住登记再核一遍（别的指令、退款可能在查充值记录期间改了它）。
+      const now = (await db.query<Row>("select * from follow_claims where scope = $1 and id = $2 for update", [ctx.scope, claimId])).rows[0];
+      const changed = now ? movedInBlocker(now) : "no-claim";
+      if (changed) return finish(db, ctx, cmd, { status: "failed", reason: changed });
+      const problem = await depositProblem(db, ctx.scope, claimId, chainId, claimAmount, dep);
+      const followerId = String(claim.follower_id);
+      if (problem === "used-by-other-claim" || !dep) {
+        // 这条充值记录已经由别的登记入账（或根本找不到）：follow_deposits 按充值编号唯一，不再写一行，"待核实"落在这条登记上。
+        await db.query("update follow_claims set status = 'pending_review', reason = $3 where scope = $1 and id = $2", [ctx.scope, claimId, problem ?? "deposit-not-found"]);
+        await notifyOwner(db, ctx, JOB.commands, key("moved-in-review", cmd.id), "deposit-pending-review", { claimId, reason: problem ?? "deposit-not-found" });
+        return finish(db, ctx, cmd, { status: "failed", reason: problem ?? "deposit-not-found" });
+      }
+      if (problem) {
+        await db.query(
+          `insert into follow_deposits (scope, produced_by, claim_id, follower_id, binance_deposit_id, credited_amount, status, reason)
+           values ($1, $2, $3, $4, $5, null, 'pending_review', $6)
+           on conflict (scope, binance_deposit_id) do update set status = 'pending_review', reason = excluded.reason where follow_deposits.claim_id = excluded.claim_id and follow_deposits.status = 'pending_review'`,
+          [ctx.scope, JOB.commands, claimId, followerId, dep.id, problem],
+        );
+        await notifyOwner(db, ctx, JOB.commands, key("moved-in-review", cmd.id), "deposit-pending-review", { claimId, depositId: dep.id, reason: problem });
+        return finish(db, ctx, cmd, { status: "failed", reason: problem });
+      }
+      const amount = new Decimal(dep.amount as string).toFixed(6);
+      const credited = (await db.query<{ total: string }>(
+        "select coalesce(sum(credited_amount), 0)::text as total from follow_deposits where scope = $1 and claim_id = $2 and status in ('credited', 'refunded') and binance_deposit_id <> $3",
+        [ctx.scope, claimId, dep.id],
+      )).rows[0]?.total ?? "0";
+      if (new Decimal(credited).plus(amount).gt(claimAmount)) return finish(db, ctx, cmd, { status: "failed", reason: "exceeds-claim-amount" });
+      const written = await db.query(
+        `insert into follow_deposits (scope, produced_by, claim_id, follower_id, binance_deposit_id, credited_amount, credited_at, status)
+         values ($1, $2, $3, $4, $5, $6, $7, 'credited')
+         on conflict (scope, binance_deposit_id) do update set status = 'credited', credited_amount = excluded.credited_amount, credited_at = excluded.credited_at, reason = null
+           where follow_deposits.claim_id = excluded.claim_id and follow_deposits.status = 'pending_review'`,
+        [ctx.scope, JOB.commands, claimId, followerId, dep.id, amount, ctx.now.toISOString()],
       );
-      await notifyOwner(db, ctx, JOB.commands, key("moved-in-review", cmd.id), "deposit-pending-review", { claimId, depositId: dep.id, reason: problem });
-      return finish(db, ctx, cmd, { status: "failed", reason: problem });
-    }
-    const amount = new Decimal(dep.amount as string).toFixed(6);
-    const written = await db.query(
-      `insert into follow_deposits (scope, produced_by, claim_id, follower_id, binance_deposit_id, credited_amount, credited_at, status)
-       values ($1, $2, $3, $4, $5, $6, $7, 'credited')
-       on conflict (scope, binance_deposit_id) do update set status = 'credited', credited_amount = excluded.credited_amount, credited_at = excluded.credited_at, reason = null
-         where follow_deposits.claim_id = excluded.claim_id and follow_deposits.status = 'pending_review'`,
-      [ctx.scope, JOB.commands, claimId, followerId, dep.id, amount, ctx.now.toISOString()],
-    );
-    if ((written.rowCount ?? 0) !== 1) return finish(db, ctx, cmd, { status: "failed", reason: "deposit-already-recorded" });
-    try {
-      await credit(db, { scope: ctx.scope, holder: followerId, ref: `deposit:${dep.id}`, reason: "跟投本金转入子账户", lockVersion: null, producedBy: JOB.commands, amount });
-    } catch (error) {
-      if (error instanceof LedgerRejected) throw new Error(`账本拒绝入账：${error.code}`);
-      throw error;
-    }
-    await db.query("update follow_claims set status = 'moved_in', reason = null where scope = $1 and id = $2", [ctx.scope, claimId]);
-    return finish(db, ctx, cmd, { status: "done" });
-  });
+      if ((written.rowCount ?? 0) !== 1) return finish(db, ctx, cmd, { status: "failed", reason: "deposit-already-recorded" });
+      try {
+        await credit(db, { scope: ctx.scope, holder: followerId, ref: `deposit:${dep.id}`, reason: "跟投本金转入子账户", lockVersion: null, producedBy: JOB.commands, amount });
+      } catch (error) {
+        if (error instanceof LedgerRejected) throw new RetryLater(`ledger-${error.code}`);
+        throw error;
+      }
+      await db.query("update follow_claims set status = 'moved_in', reason = null where scope = $1 and id = $2", [ctx.scope, claimId]);
+      return finish(db, ctx, cmd, { status: "done" });
+    });
+  } catch (error) {
+    if (error instanceof RetryLater) return { status: "wait", reason: error.reason };
+    throw error;
+  }
+}
+
+/** 这条登记现在能不能接"已转入子账户"：要已认领到链上转账（交易编号、区块时间都有），状态是"已确认到账"或入账核对没通过的"待核实"。 */
+function movedInBlocker(claim: Row): string | null {
+  const status = String(claim.status);
+  if (status !== "confirmed" && status !== "pending_review") return `claim-${status}`;
+  if (typeof claim.tx_hash !== "string" || claim.tx_hash === "" || claim.block_time === null || claim.block_time === undefined) return "claim-not-claimed";
+  return null;
 }
 
 /** 一条充值记录能不能计入这条登记；能就返回 null，否则返回原因（简短，写进 reason 与通知）。 */

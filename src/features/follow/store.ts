@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import Decimal from "decimal.js";
 import { iso } from "@/lib/contracts/common";
 import type { Queryable } from "@/lib/db/types";
@@ -109,6 +110,56 @@ export function chainConfig(scope: string, chainId: number): ChainConfig | null 
 export async function notifyOwner(db: Queryable, ctx: JobContext, producedBy: string, eventKey: string, template: NotificationInputType["template"], params: NotificationInputType["params"] = {}): Promise<boolean> {
   const r = await enqueueAt(db, { scope: ctx.scope, producedBy, eventKey, level: "immediate", template, params, recipient: "owner" }, ctx.now);
   return r.created;
+}
+
+/**
+ * 第一条开放锁（审查 F3）：范围里还没有任何锁定记录时，由 runner 建版本 1、状态"开放"的当前行；已有记录什么都不做（唯一索引
+ * follow_locks_one_current 与 (scope, version) 兜底并发）。登记入口只在已有开放锁时收下登记，closeLockOnFirstMet 才有行可截止。
+ */
+export async function ensureOpenLock(db: Queryable, scope: string, producedBy: string, at: Date): Promise<boolean> {
+  const r = await db.query(
+    `insert into follow_locks (scope, produced_by, created_at, version, is_current, state)
+     select $1, $2, $3, 1, true, 'open' where not exists (select 1 from follow_locks where scope = $1)
+     on conflict do nothing`,
+    [scope, producedBy, at.toISOString()],
+  );
+  return (r.rowCount ?? 0) === 1;
+}
+
+/**
+ * 同一笔链上转账（链编号 + 交易编号）的认领、指定归属与"指定不了归属"的原路退款互斥（审查 F8）：三条路径在各自的事务里先取这把事务级咨询锁，
+ * 再核对对方有没有占用这笔转账。
+ */
+export async function lockTransfer(db: Queryable, scope: string, chainId: number, txHash: string): Promise<void> {
+  await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`follow-transfer:${scope}:${chainId}:${txHash.toLowerCase()}`]);
+}
+
+/**
+ * 指定不了归属的来款，原路退款单的去重编号（审查 F8）：由"范围、链编号、交易编号（小写）"确定地算出，写进 payouts.refund_deposit_id，
+ * 同一笔转账按唯一索引 payouts_one_current 只生成一张（这一列没有外键，跟投人充值记录的退款单照旧写真实的充值记录编号）。
+ */
+export function unattributedRefundKey(scope: string, chainId: number, txHash: string): string {
+  const h = createHash("sha256").update(`follow-unattributed:${scope}:${chainId}:${txHash.toLowerCase()}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h.slice(16, 18), 16) & 0x3f) | 0x80).toString(16)}${h.slice(18, 20)}-${h.slice(20, 32)}`;
+}
+
+/** 这笔转账已作为"指定不了归属"的款生成过原路退款单（没作废的）：认领和指定归属都不能再用它。 */
+export async function transferRefunded(db: Queryable, scope: string, chainId: number, txHash: string): Promise<string | null> {
+  const r = (await db.query<{ id: string }>(
+    "select id::text as id from payouts where scope = $1 and kind = 'refund' and refund_deposit_id = $2::uuid and status <> 'void' order by version limit 1",
+    [scope, unattributedRefundKey(scope, chainId, txHash)],
+  )).rows[0];
+  return r?.id ?? null;
+}
+
+/** 账本拒绝或别的可重试失败：这一条整笔回滚、留到下一轮，原因只留简短代码（写进任务记录 job_runs 的 details）。 */
+export class RetryLater extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super(reason);
+    this.reason = reason;
+    this.name = "RetryLater";
+  }
 }
 
 /** 事件键只许小写字母、数字和 :._-。 */

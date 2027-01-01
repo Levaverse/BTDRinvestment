@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 // 展示页（plan 4.8"展示页"）：任何登录的人都能看；策略说明、三档条件进度、最近结论（已过期也显示）。
 // 只读 W-32 的展示视图：视图里没有金额、股数、地址列，页面上也不写这些。
 const TIER: Record<string, string> = { "scout-1": "先锋仓", scout: "先锋仓", confirm: "确认仓", upgrade: "升级仓" };
-const STATE: Record<string, string> = { met: "已满足", unmet: "未满足", pending: "待核实", unknown: "无法判断" };
+// 条件状态复用名称表的 condition.*（审查 F17）；档名、结论和说明文字还没有条目，按接线流程登记（见 docs/decisions/follow.md）。
+const STATE: Record<string, string> = { met: text("condition.met"), unmet: text("condition.unmet"), pending: text("condition.pending"), unknown: text("condition.unknown") };
 const CONCLUSION: Record<string, string> = { buy: "买入", "no-buy": "不买", no_buy: "不买", hold: "不动", sell: "卖出" };
 
 export default async function StrategyPage() {

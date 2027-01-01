@@ -5,7 +5,7 @@ import { Muted, PageBody, PageTitle } from "@/components/ui/page";
 import { loginMode, pageGuard, readFollowerProjection, requireVisitor } from "@/lib/auth/session";
 import { text } from "@/lib/ui/labels";
 import { ClaimForm, RedeemPanel } from "@/features/follow/ui/invest-forms";
-import { investView, type ClaimView } from "@/features/follow/web";
+import { investView, type ClaimView, type PayoutView, type RedemptionView } from "@/features/follow/web";
 
 export const dynamic = "force-dynamic";
 
@@ -41,9 +41,9 @@ export default async function InvestPage() {
       <Card>
         <div className="flex flex-col gap-3">
           <CardTitle>{text("invest.principal")}</CardTitle>
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <dt className="text-muted-foreground">本金（USDC）</dt>
+              <dt className="text-muted-foreground">{text("invest.principal")}（USDC）</dt>
               <dd className="font-mono">{view.principal}</dd>
             </div>
             <div>
@@ -90,11 +90,12 @@ export default async function InvestPage() {
         </Card>
       ) : null}
 
-      {view.canRedeem ? (
+      {view.canRedeem || view.redemption ? (
         <Card>
           <div className="flex flex-col gap-3">
-            <CardTitle>赎回</CardTitle>
-            <RedeemPanel privyAppId={loginMode() === "privy" ? (process.env.NEXT_PUBLIC_PRIVY_APP_ID ?? null) : null} />
+            <CardTitle>{text("invest.redeem")}</CardTitle>
+            {view.redemption ? <RedemptionStatus redemption={view.redemption} /> : null}
+            {view.canRedeem ? <RedeemPanel privyAppId={loginMode() === "privy" ? (process.env.NEXT_PUBLIC_PRIVY_APP_ID ?? null) : null} /> : null}
           </div>
         </Card>
       ) : null}
@@ -102,12 +103,54 @@ export default async function InvestPage() {
   );
 }
 
+/** 付款单状态的固定文字（名称表 payouts.*；待付、冻结按"已在处理"）。 */
+function payoutLabel(status: string): string {
+  if (status === "awaiting_chain") return text("payouts.waitingChain");
+  if (status === "paid" || status === "settled") return text("payouts.paid");
+  if (status === "overpaid") return text("payouts.overpaid");
+  if (status === "mismatch") return text("payouts.mismatch");
+  return text("invest.processing");
+}
+
+function PayoutList({ payouts }: { payouts: PayoutView[] }) {
+  if (payouts.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="font-heading text-sm font-semibold">{text("nav.payouts")}</h3>
+      <ul className="flex flex-col gap-1 text-sm">
+        {payouts.map((p) => (
+          <li key={p.id} className="flex flex-col gap-0.5">
+            <span>{`${payoutLabel(p.status)} · ${p.amount} USDC`}</span>
+            {p.txHash ? <span className="break-all font-mono text-muted-foreground">{p.txHash}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** 本人最近一条赎回的持久化进度（审查 F15）：刷新后照样看得到处理中、付款单和核销的交易编号。 */
+function RedemptionStatus({ redemption }: { redemption: RedemptionView }) {
+  const at = redemption.submittedAt.slice(0, 16).replace("T", " ");
+  const state = redemption.open ? text("invest.processing") : redemption.paid ? text("payouts.paid") : null;
+  return (
+    <div className="flex flex-col gap-2">
+      {state ? <p className="text-sm">{`${state} · ${at} UTC`}</p> : null}
+      <PayoutList payouts={redemption.payouts} />
+    </div>
+  );
+}
+
 function ClaimItem({ claim }: { claim: ClaimView }) {
+  // 审查 F15：已退回的登记只在退款单（含补付）都核销后写"已付"，之前按最新一张退款单的状态写。
+  const refundState = claim.refund
+    ? claim.refund.done ? text("payouts.paid") : payoutLabel(claim.refund.payouts[claim.refund.payouts.length - 1]?.status ?? "pending")
+    : text("invest.processing");
   const status =
     claim.status === "searching" ? text("invest.claimSearching")
     : claim.status === "seen" ? text("invest.claimSeen")
     : claim.status === "pending_review" ? text("invest.claimPending")
-    : claim.status === "refunded" ? "已退款"
+    : claim.status === "refunded" ? refundState
     : text("invest.claimConfirmed");
   return (
     <li className="flex flex-col gap-1 border-b border-border pb-3 last:border-b-0 last:pb-0">
@@ -116,6 +159,7 @@ function ClaimItem({ claim }: { claim: ClaimView }) {
       </p>
       <p className="font-medium">{status}</p>
       {claim.status === "pending_review" ? <p className="text-sm">{text("invest.manualCheck")}</p> : null}
+      {claim.refund ? <PayoutList payouts={claim.refund.payouts} /> : null}
       {claim.eta ? (
         <div className="flex flex-col gap-1">
           <h3 className="font-heading text-sm font-semibold">{text("invest.eta")}</h3>
