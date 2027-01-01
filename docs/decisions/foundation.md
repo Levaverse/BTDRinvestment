@@ -405,3 +405,9 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 ## 地基修订 5：恢复指令的暂停快照统一由 W-03 核对（console 审查 r1 F1，P1，2026-12-31，可撤回）
 
 - W-03 `transition` 的 `resume` 分支在锁住系统状态行和这条指令之后，先照旧比时刻（`resume-older-than-pause`），再把 `payload.pauseSnapshot` 和按当前状态重算的快照比（`src/lib/contracts/pause-snapshot.ts`：暂停级别加每条原因的级别、文字、时刻、红线、依据，SHA-256，格式第 1 版，与 console 原有写法逐字节一致）；缺快照或写法认不出（包括没有快照的旧指令；plan 1.5、问卷 Q11、S3 都没另作规定）拒绝为 `resume-needs-pause-snapshot`，不一致拒绝为 `pause-changed`，两种都维持暂停，原因、已知晓记录、指令状态都不动。场景 `state`、`rules-red-flag-ack-resume` 预置的恢复指令补上按预置状态算好的快照，场景结果不变；回归见 `src/lib/state/state.test.ts` 的两条"直接调用 W-03"（撤掉核对后第一条实跑失败，已恢复）。console 的 `execute.ts` 不改，板块以后可删掉重复核对；`docs/wiring.md`"已核验的恢复指令"与"恢复指令的 `payload.pauseSeenAt`"两条要补写 `pauseSnapshot` 为必填，不在本次可写范围，待 `main` 同步时补。撤回：`git revert` 本次提交。
+
+## 地基修订 9：R3 锁定夹具补同季原始事实（rules 第 8 轮审查 F2，PR #80 人工单，照推荐"甲"，可撤回）
+
+- `e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only` 各补四条事实（首日与 `day-2` 各两条 `operating_cash_flow_usd`、`deferred_revenue_change_usd`，差值等于原派生值）。原有派生事实和全部断言不动。
+- 理由：计划 2.4 要求现金流量表缺递延收入变动时只通知、不触发；原夹具只给了派生值，迫使 rules 保留直接值退路。补上原始值后 rules 删掉该退路。
+- 撤回：合并后另开 PR 用 `git revert`，不涉及数据库。
