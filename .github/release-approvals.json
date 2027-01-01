@@ -68,6 +68,20 @@
         "src/lib/state/system-state.ts"
       ],
       "migrationMode": "none"
+    },
+    {
+      "approvalId": "pr99-1b8d654686d4",
+      "kind": "foundation-repair",
+      "pr": 99,
+      "targetSha": "1b8d654686d43711dc9924f8b1f38e9e8c2ae3a7",
+      "baseSha": "1b8d654686d43711dc9924f8b1f38e9e8c2ae3a7",
+      "headSha": "e8f988d04a55eda65194d4b8aab610716343436a",
+      "mergedTree": "0f1a2208bb48a54dde6941e9f2f7c55a2d1e866f",
+      "allowedPaths": [
+        "docs/decisions/foundation.md",
+        "e2e/fixtures/scenarios/rules-red-flags.json"
+      ],
+      "migrationMode": "none"
     }
   ]
 }
