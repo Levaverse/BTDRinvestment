@@ -399,6 +399,16 @@ export async function snapshot({ root, repo, executor, project = null, io, log =
     ];
     batch.view = "stage";
   }
+  // 4c. 托管接手：~/cezar-state/<项目>/handling.state.json 里登记（名字里带点，status.mjs 不会把它当台账）的板块（{"<板块>": {"note": "…", "since": "…"}}），台账里是搁置也显示"AI 处理中"，
+  //     不再算"等你"。接手的会话登记、处理完删掉；文件读不到就照台账原样。
+  if (batch && executor === "cloud" && name) {
+    const handling = safe(() => JSON.parse(io.read(join(io.home, "cezar-state", name, "handling.state.json"))), null);
+    if (handling && typeof handling === "object") {
+      batch.rows = (batch.rows ?? []).map((r) => (r.kind !== "event" && r.cls === "parked" && handling[r.ref]
+        ? { ...r, cls: "handling", note: typeof handling[r.ref].note === "string" ? handling[r.ref].note.slice(0, 60) : null }
+        : r));
+    }
+  }
 
   // 5. 估算
   let work = null;
@@ -409,7 +419,7 @@ export async function snapshot({ root, repo, executor, project = null, io, log =
       const run = runs.find((x) => x.workflow === "module-delivery" && ACTIVE.has(x.status) && x.task.includes(r.ref));
       return { ref: r.ref, state: r.cls, step: run?.step ?? null, size: sizeOf(r.ref) };
     });
-    const open = modules.some((m) => ["pending", "running", "reconcile", "parked", "deferred", "todo"].includes(m.state));
+    const open = modules.some((m) => ["pending", "running", "reconcile", "parked", "deferred", "todo", "handling"].includes(m.state));
     work = {
       kind: "F", id: "F:" + batch.batch, startedAt: isTime(batch.startedAt) ? batch.startedAt : now, modules,
       parallel: executor === "cloud" ? Number(env.CEZ_MAX_ACTIVE) || 2 : 1,
