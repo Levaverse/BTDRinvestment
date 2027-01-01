@@ -128,7 +128,7 @@
 - 核销过账换用 `payOutForPayoutSheet`：赎回单扣结算快照里的提现费；退款单、补付单跟投人一侧不扣，实际提现费记在发起人名下。上一节"待决定"一条由发起人 2026-12-30 的答复解决。
 - 退款单、补付单读不到提现设置时这一轮不核销（付款单显示等待链上核对），状态与账本过账一起提交。
 
-## 搁置：需要维护者决定（needs-human，2027-01-01）
+## 首次搁置（2027-01-01，续做状态见人工单）
 
 - **卡在哪**：PR #90 第一轮审查（被审提交 `3a1a184`，清单 standard，审查者 codex-cli）结论是 `human`。板块内能修的项（F1–F8、F10、F13–F15、F17）已列在上面"板块返修线索"，返修会话可以自己做。F9、F11、F12 缺的是共享契约（`holder-ledger.ts` 的零头转移、Privy 会话的本次操作认证、登记与关闭的事务协调点）。它们都在受保护路径里，本板块改不了，按 AGENTS.md 第 1 节和 must-human"缺共享契约"搁置。档位是高保障（`tier: high`），地基修订（B 类 `foundation-repair`）审查通过后要维护者批准，还要签发批准记录（手册 3.1c、附录里 `release-approvals.json` 一节）。
 - **已查过的**：`classify-failure.mjs --show 90` 没有报 `infra-` 事件，不是基础设施等待。`local/judge/` 下没有本分支的 `stop.md`。`origin/main` 的授权清单里没有覆盖地基修订或合并 `main` 的预授权。
@@ -136,14 +136,21 @@
 - **推荐**：安排这次修订，三项放在同一个修订 PR，经另一模型家族用更严清单审查，再由你按高保障档放行。理由：F11、F12 是资金与权限门禁，F9 是计划 2.9 写明的结算规则。不补的话，跟投无论怎么返修都过不了审查。
 - **如果不批（暂缓或推迟交付）**：follow 留在 `module/follow` 草稿 PR #90，`delivered/follow.json` 仍为 `false`。批次里依赖 follow 的板块（`trading` 按快照下单、赎回卖出）照样等待，不跳过。不依赖 follow 的板块照常推进。返修会话可以先在本板块内修 F1–F8、F10、F13–F15、F17，一共 2 轮，先不碰三个共享缺口。`follow:lock` 的完整锁定验收还要等 `rules.decide` 交付（见"卡点"）。
 
+## 续做判定（2027-01-01）
+
+- **决定与理由**：停因是 `contract-missing`。PR #90 最新本地回执仍对应返修前的 `3a1a184`。返修后的工作树已合入当前 `integration`（`1b8d654`），在 `ADAPTER_MODE=mock` 下 typecheck 与 follow 相关测试通过（4 个文件、33 项）。F9、F11、F12 所需的共享契约仍未交付。计划 1.2、2.9 已定二次认证、零头折现和同事务截止，问卷第四轮也确认按最高安全标准做。按计划第 7 节（CR-011）沿用预置已截止状态的 Mock 回归，完整锁定验收仍等 `rules.decide`。
+- **地基现状**：已安排的地基修订 [PR #92](https://github.com/Levaverse/BTDRinvestment/pull/92) 仍开着，头提交 `d51a7a3` 未合入 `integration`。该提交的严格审查回执是 `human r1`，共有五项必修。F1 要确认符合计划第 9 节的 Privy 核验入口和凭据落点，F2–F5 涉及收盘价精度、认证到期、动态码去重和截止顺序。`preview-schema`、`release-preview` 缺批准记录，`deploy` 在拿预览数据库槽位时失败，浏览器步骤跳过。[严格审查回执](https://github.com/Levaverse/BTDRinvestment/actions/runs/53138430033) · [预览部署日志](https://github.com/Levaverse/BTDRinvestment/actions/runs/53137954369/job/164548985072)
+- **规则现状**：[PR #80](https://github.com/Levaverse/BTDRinvestment/pull/80) 头提交 `b037e0c` 的 `verify`、`guard`、`e2e` 通过，PR 仍是草稿，当前 `integration` 的 `rules` 任务列表为空，`delivered/rules.json` 为 `false`。跟投交付开关仍为 `false`。此步骤只跑了本地类型检查和相关测试。
+- **预判、备选与撤回**：维护者很可能会选继续现有修订，返修会话可在 #92 处理工程项。实际核验入口或凭据落点若仍需维护者确认，以及审查通过后的高保障档签发、放行，都需在 #92 处理。备选是推迟跟投交付，先推进其他板块。两个方向都无需改本板块的产品代码或锁定测试，地基和规则交付后可恢复跟投。
+- **运行环境**：当前工作树的 Git 元数据和 Cezar 交接文件只读。用远端引用读回核对了本地的 `main`、`integration` 提交。停因登记命令在获取 `main` 时失败，`contract-missing` 记录于此。
+
 ## 人工单
 
-- 类别：B 类 `foundation-repair`（带批准记录的地基修订，由你放行）
-- 现状（2027-01-01 续做时读回）：安排修订这件事已经定了（PR #90 的维护者决定评论）。修订是 PR #92（`fix/foundation-8`，提交 `d51a7a3`），仍开着，没进 `integration` 和 `main`。红的检查：`independent-review`（`human r1`）、`preview-schema` 与 `release-preview`（`approval-record-missing`）、`guard`、`e2e`、`deploy`、`publish`、`decide`
-- 待决定事项：PR #92 由谁接着处理到合入（看它的第 1 轮审查结论、修 `e2e` 红、签批准记录）
-- 推荐：安排一个会话先处理 #92 的审查项和红灯，审查通过后由你签批准记录并放行；合入后再续做 follow。只签批准记录不够，它的审查结论和 `e2e` 也没过
-- 证据：`gh pr checks 92`；`git merge-base --is-ancestor d51a7a3 origin/integration` 不成立；`origin/integration` 的 `src/features/rules/jobs.ts` 仍是空任务列表
+- 类别：B 类 `foundation-repair`，停因 `contract-missing`。
+- 待决定事项：在现有 PR #92 上确认资金操作二次认证的实际核验入口和凭据落点，在严格审查通过后按高保障流程签发批准记录，并在预览验收通过后放行。
+- 推荐：★ 继续 #92，由地基返修会话先处理五项审查问题，请维护者确认尚缺的核验信息，并在严格审查通过后签发批准记录，等预览验收通过再放行。备选是暂缓跟投交付。
+- 证据：#92 严格审查回执对应 `d51a7a3`，预览检查报 `approval-record-missing`。#80 尚未合入，`origin/integration` 的 `rules` 任务列表仍为空。合并后的 follow 工作树上 typecheck、33 项 Mock 测试通过。
 - 最迟决定时间：2027-01-15
-- 暂缓时继续项：follow 板块内的返修（F1–F8、F10、F13–F15、F17）已完成，没有别的可做项；不依赖 follow 的板块照常推进
-- 恢复条件：#92 合入并经同步进 `integration`，follow 同步后接上 F9、F11、F12；`rules.decide` 交付后由 CI 在两个视口跑完整锁定验收，通过后才把 `delivered/follow.json` 改为 `true`
-- 撤销办法：这张单不改代码；选推迟跟投交付时关掉它，`delivered/follow.json` 保持 `false`
+- 暂缓时继续项：follow 已完成板块内返修 F1–F8、F10、F13–F15、F17。不依赖 follow 的板块照常推进。
+- 恢复条件：#92 进入 `integration` 后，follow 同步并接上 F9、F11、F12。`rules.decide` 交付后由 CI 在桌面和手机视口跑完整锁定验收，两者通过后再打开交付开关。
+- 撤销办法：选推迟交付时保留草稿 PR #90 和关闭的跟投交付开关。待地基和规则交付后在同一分支恢复。
