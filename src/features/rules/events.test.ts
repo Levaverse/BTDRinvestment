@@ -70,7 +70,7 @@ describe("第 1 轮审查回归（PGlite）", () => {
   it("F4：起租满两季之前的旧季度不拿来比，只通知缺这一季的现金流", async () => {
     const run = await play("rules-confirm");
     await disclose(run, 61, "2027-01-06T13:00:00Z", [
-      { key: "operating_cash_ex_prepayments_usd", value: "10", period: "2026-Q4" }, { key: "interest_expense_usd", value: "20", period: "2026-Q4" }, { key: "other_offering", value: "true", period: "2026-Q4" },
+      { key: "operating_cash_flow_usd", value: "10", period: "2026-Q4" }, { key: "deferred_revenue_change_usd", value: "0", period: "2026-Q4" }, { key: "interest_expense_usd", value: "20", period: "2026-Q4" }, { key: "other_offering", value: "true", period: "2026-Q4" },
     ]);
     await disclose(run, 62, "2027-01-07T13:00:00Z", [{ key: "rent_full_quarters", value: "2", period: "2027-Q1" }]);
     await decide(run, "2027-01-07T13:05:00Z");
@@ -93,7 +93,7 @@ describe("第 2 轮审查回归（PGlite）", () => {
     const run = await play("rules-confirm");
     const q = "2026-Q4";
     await disclose(run, 61, "2027-01-06T13:00:00Z", [
-      { key: "rent_full_quarters", value: "2", period: q }, { key: "operating_cash_ex_prepayments_usd", value: "10", period: q }, { key: "interest_expense_usd", value: "5", period: q }, { key: "other_offering", value: "true", period: q },
+      { key: "rent_full_quarters", value: "2", period: q }, { key: "operating_cash_flow_usd", value: "10", period: q }, { key: "deferred_revenue_change_usd", value: "0", period: q }, { key: "interest_expense_usd", value: "5", period: q }, { key: "other_offering", value: "true", period: q },
     ]);
     const first = await disclose(run, 62, "2027-01-07T13:00:00Z", [{ key: "interest_expense_usd", value: "20", period: q }]);
     await decide(run, "2027-01-07T13:05:00Z");
@@ -110,7 +110,7 @@ describe("第 2 轮审查回归（PGlite）", () => {
   it("F3：新季度缺递延收入变动，不退回上一季触发，只通知", async () => {
     const run = await play("rules-confirm");
     await disclose(run, 61, "2027-01-06T13:00:00Z", [
-      { key: "rent_full_quarters", value: "2", period: "2026-Q3" }, { key: "operating_cash_ex_prepayments_usd", value: "10", period: "2026-Q3" },
+      { key: "rent_full_quarters", value: "2", period: "2026-Q3" }, { key: "operating_cash_flow_usd", value: "10", period: "2026-Q3" }, { key: "deferred_revenue_change_usd", value: "0", period: "2026-Q3" },
       { key: "interest_expense_usd", value: "20", period: "2026-Q3" }, { key: "other_offering", value: "true", period: "2026-Q3" },
       { key: "rent_full_quarters", value: "3", period: "2026-Q4" }, { key: "operating_cash_flow_usd", value: "15", period: "2026-Q4" },
     ]);
@@ -185,7 +185,7 @@ describe("第 3 轮审查回归（PGlite）", () => {
   it("三种季度写法互相等价：2026-Q4、2026Q4、Q4 2026 混着报照样停买；换写法重述同一季不再停", async () => {
     const run = await play("rules-confirm");
     const a = await disclose(run, 61, "2027-01-06T13:00:00Z", [
-      { key: "rent_full_quarters", value: "2", period: "2026-Q4" }, { key: "operating_cash_ex_prepayments_usd", value: "10", period: "2026Q4" },
+      { key: "rent_full_quarters", value: "2", period: "2026-Q4" }, { key: "operating_cash_flow_usd", value: "10", period: "2026Q4" }, { key: "deferred_revenue_change_usd", value: "0", period: "2026Q4" },
       { key: "interest_expense_usd", value: "20", period: "Q4 2026" }, { key: "other_offering", value: "true", period: "Q4 2026" },
     ]);
     await decide(run, "2027-01-06T13:05:00Z");
@@ -198,7 +198,7 @@ describe("第 3 轮审查回归（PGlite）", () => {
   it("F4：同季起租时长从 2 更正为 1，以最新的为准，不停买", async () => {
     const run = await play("rules-confirm");
     await disclose(run, 61, "2027-01-06T13:00:00Z", [
-      { key: "rent_full_quarters", value: "2", period: "2026-Q4" }, { key: "operating_cash_ex_prepayments_usd", value: "10", period: "2026-Q4" },
+      { key: "rent_full_quarters", value: "2", period: "2026-Q4" }, { key: "operating_cash_flow_usd", value: "10", period: "2026-Q4" }, { key: "deferred_revenue_change_usd", value: "0", period: "2026-Q4" },
       { key: "interest_expense_usd", value: "20", period: "2026-Q4" }, { key: "other_offering", value: "true", period: "2026-Q4" },
     ]);
     await disclose(run, 62, "2027-01-06T14:00:00Z", [{ key: "rent_full_quarters", value: "1", period: "Q4 2026" }]);
@@ -210,7 +210,7 @@ describe("第 3 轮审查回归（PGlite）", () => {
   it("F5：新季度已披露、现金流待核实，按这一季缺数通知，不回退到旧季度停买", async () => {
     const run = await play("rules-confirm");
     await disclose(run, 61, "2027-01-05T13:00:00Z", [
-      { key: "rent_full_quarters", value: "2", period: "2026-Q3" }, { key: "operating_cash_ex_prepayments_usd", value: "10", period: "2026-Q3" },
+      { key: "rent_full_quarters", value: "2", period: "2026-Q3" }, { key: "operating_cash_flow_usd", value: "10", period: "2026-Q3" }, { key: "deferred_revenue_change_usd", value: "0", period: "2026-Q3" },
       { key: "interest_expense_usd", value: "20", period: "2026-Q3" }, { key: "other_offering", value: "true", period: "2026-Q3" },
     ]);
     await disclose(run, 62, "2027-01-06T13:00:00Z", [{ key: "operating_cash_flow_usd", value: null, period: "Q4 2026", status: "pending" }]);

@@ -110,6 +110,7 @@ export function atmExpansions(book: FactBook, day: string, tradingDays: number):
 }
 
 /** R3 用来找"最新适用报告季度"的键：这一季报了其中任一项（确认的或待核实的），这一季就是要核对的季度。 */
+// 直接给出的剔除值不参与计算（derived.ts），但它仍说明这一季报了：留在这里，免得退回旧季度。
 const R3_PERIOD_KEYS = ["rent_full_quarters", "operating_cash_ex_prepayments_usd", "operating_cash_flow_usd", "deferred_revenue_change_usd", "interest_expense_usd", "maintenance_capex_usd"];
 
 /** 这些键的事实里认得出的季度，去重、早的在前。 */
@@ -151,7 +152,7 @@ function r3Quarter(book: FactBook, minQuarters: Decimal.Value): { quarter: Quart
 /** R3 的全部输入键：定季度的、比较的、增发的。 */
 const R3_INPUT_KEYS = [...R3_PERIOD_KEYS, "atm_quarter_net_usd", "other_offering"];
 const R3_NAMES: Readonly<Record<string, string>> = {
-  rent_full_quarters: "起租季数", operating_cash_ex_prepayments_usd: "剔除预付款的经营现金流", operating_cash_flow_usd: "经营现金流", deferred_revenue_change_usd: "递延收入变动",
+  rent_full_quarters: "起租季数", operating_cash_flow_usd: "经营现金流", deferred_revenue_change_usd: "递延收入变动",
   interest_expense_usd: "利息", maintenance_capex_usd: "维护支出", atm_quarter_net_usd: "随市增发净筹", other_offering: "其他增发",
 };
 

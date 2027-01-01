@@ -7,8 +7,8 @@ import type { Quarter } from "./quarter";
 // 派生量只在这里算（第 7 轮审查 F1，docs/decisions/rules.md"派生量"）。规则要用的派生量——剔除客户预付款的经营现金流、
 // 利息加维护支出、现金覆盖——由 rules 用同一季（periods.ts 定的最新适用季度）里最新确认的原始值自己算：
 //   - 计算所需的原始值都已确认：按原始值算，不看 facts 给出的派生事实（它待核实、缺、和原始值对不上都不影响）；
-//   - 原始值披露了但有一项待核实：按待核实；有一项缺或读不出：按缺数。都不退回派生事实、同季更早的值或旧季度；
-//   - 这一季一项原始值都没披露、只有直接披露的派生值（披露本身只给了这个数）：按那条直接值的确认、待核实、缺处理。
+//   - 有一项待核实：按待核实；有一项缺或读不出（含两项都没披露、只有直接披露的派生值）：按缺数。
+//     都不退回派生事实、同季更早的值或旧季度（plan 2.4：找不到递延收入变动这一行时通知，不触发）；
 // 调用方只拿 ok 的值做比较；不 ok 的按 need 发缺数或待核实通知，条件按不满足、红线不触发。
 
 /** 算不出的是哪一项、为什么。fact 是让它算不出的那条（待核实或读不出的）；这一季根本没有时为 null。 */
@@ -32,10 +32,7 @@ export function cashExPrepayments(book: FactBook, quarter: Quarter): Derived<Dec
   const raw = [readIn(book, "operating_cash_flow_usd", quarter), readIn(book, "deferred_revenue_change_usd", quarter)] as const;
   const [ocf, prepaid] = raw.map(confirmedNumber);
   if (ocf && prepaid) return ok(ocf.minus(prepaid), raw.map((r) => r.fact));
-  if (raw.some((r) => r.state !== "missing")) return needOf("r3-cash", raw);
-  const direct = readIn(book, "operating_cash_ex_prepayments_usd", quarter);
-  const v = confirmedNumber(direct);
-  return v ? ok(v, [direct.fact]) : needOf("r3-cash", [direct]);
+  return needOf("r3-cash", raw);
 }
 
 export type DebtService = { interest: Decimal; /** 这一季根本没披露维护支出为 null（plan 2.4：只比利息）。 */ maintenance: Decimal | null; total: Decimal };

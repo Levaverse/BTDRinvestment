@@ -17,7 +17,7 @@ const r3 = (day: string, facts: RuleFact[]) => judge(day, facts).flags.filter((f
 /** 7 月里 R1 的到期日已过，一期、二期按已交付，只看 R3。 */
 const delivered = [fact("phase1_delivered", "true", "d"), fact("phase2_delivered", "true", "d")];
 const breach = (periods: [string, string, string, string]) => [
-  fact("rent_full_quarters", "2", "a", periods[0]), fact("operating_cash_ex_prepayments_usd", "10", "a", periods[1]),
+  fact("rent_full_quarters", "2", "a", periods[0]), fact("operating_cash_flow_usd", "10", "a", periods[1]), fact("deferred_revenue_change_usd", "0", "a", periods[1]),
   fact("interest_expense_usd", "20", "a", periods[2]), fact("other_offering", "true", "a", periods[3]), ...delivered,
 ];
 

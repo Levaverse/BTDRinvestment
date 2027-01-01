@@ -15,6 +15,9 @@ const fact = (key: string, value: string, n: number, filedAt: string | null, ove
   scope: "e2e-rules-unit", key, value, unit: null, period: "2026-Q4", asOf: null, accession: acc(n), quote: null, method: "code", status: "confirmed", producedBy: "fixture", filedAt, reason: null, ...over,
 });
 const at = (iso: string) => new Date(iso);
+/** 剔除预付款的经营现金流为 value 的一对原始值（递延收入变动 0）。 */
+const cash = (value: string, n: number, filedAt: string, over: Partial<RuleFact> = {}) =>
+  [fact("operating_cash_flow_usd", value, n, filedAt, over), fact("deferred_revenue_change_usd", "0", n, filedAt, over)];
 const flagsOn = (day: string, facts: RuleFact[]) => evaluateRedFlags(rules, new FactBook(facts, at(`${day}T23:59:00Z`), "newest"), day);
 
 describe("事实的取用", () => {
@@ -85,11 +88,11 @@ describe("红线口径", () => {
   it("R3：同一季度才比；维护支出没披露只比利息并注明；缺现金流、缺利息只通知", () => {
     const filed = "2027-01-04T13:00:00Z";
     const base = [fact("rent_full_quarters", "2", 1, filed), fact("other_offering", "true", 1, filed)];
-    const r = flagsOn("2027-01-05", [...base, fact("operating_cash_ex_prepayments_usd", "10", 1, filed), fact("interest_expense_usd", "20", 1, filed)]);
+    const r = flagsOn("2027-01-05", [...base, ...cash("10", 1, filed), fact("interest_expense_usd", "20", 1, filed)]);
     expect(r.flags).toMatchObject([{ code: "R3", reason: expect.stringContaining("只比利息") }]);
     expect(flagsOn("2027-01-05", base)).toMatchObject({ flags: [], notices: [{ eventKey: expect.stringContaining("r3-cash") }] });
-    expect(flagsOn("2027-01-05", [...base, fact("operating_cash_ex_prepayments_usd", "10", 1, filed)])).toMatchObject({ flags: [], notices: [{ eventKey: expect.stringContaining("r3-interest") }] });
-    const q3 = [fact("rent_full_quarters", "2", 1, filed), fact("other_offering", "true", 1, filed, { period: "2026-Q3" }), fact("operating_cash_ex_prepayments_usd", "10", 1, filed), fact("interest_expense_usd", "20", 1, filed)];
+    expect(flagsOn("2027-01-05", [...base, ...cash("10", 1, filed)])).toMatchObject({ flags: [], notices: [{ eventKey: expect.stringContaining("r3-interest") }] });
+    const q3 = [fact("rent_full_quarters", "2", 1, filed), fact("other_offering", "true", 1, filed, { period: "2026-Q3" }), ...cash("10", 1, filed), fact("interest_expense_usd", "20", 1, filed)];
     expect(flagsOn("2027-01-05", q3).flags).toEqual([]);
   });
 
@@ -139,13 +142,13 @@ describe("第 1 轮审查回归（F2–F4）", () => {
   it("F4：起租刚满两季时不拿起租前的旧季度比，只通知缺这一季的现金流；同一季度齐了才比", () => {
     const old = { period: "2026-Q4" };
     const rent = fact("rent_full_quarters", "2", 1, "2027-07-10T12:00:00Z", { period: "2027-Q2" });
-    const before = [rent, fact("operating_cash_ex_prepayments_usd", "10", 2, "2027-01-05T12:00:00Z", old), fact("interest_expense_usd", "20", 2, "2027-01-05T12:00:00Z", old), fact("other_offering", "true", 2, "2027-01-05T12:00:00Z", old)];
+    const before = [rent, ...cash("10", 2, "2027-01-05T12:00:00Z", old), fact("interest_expense_usd", "20", 2, "2027-01-05T12:00:00Z", old), fact("other_offering", "true", 2, "2027-01-05T12:00:00Z", old)];
     // 7 月里 R1 的到期日已过，这里只看 R3。
     const r3 = (facts: RuleFact[]) => flagsOn("2027-07-12", facts).flags.filter((f) => f.code === "R3");
     expect(r3(before)).toEqual([]);
     expect(flagsOn("2027-07-12", before).notices).toMatchObject([{ eventKey: expect.stringContaining("r3-cash") }]);
     const q2 = { period: "2027-Q2" };
-    const same = [...before, fact("operating_cash_ex_prepayments_usd", "10", 3, "2027-07-10T12:00:00Z", q2), fact("interest_expense_usd", "20", 3, "2027-07-10T12:00:00Z", q2)];
+    const same = [...before, ...cash("10", 3, "2027-07-10T12:00:00Z", q2), fact("interest_expense_usd", "20", 3, "2027-07-10T12:00:00Z", q2)];
     expect(r3(same)).toEqual([]);
     expect(r3([...same, fact("other_offering", "true", 3, "2027-07-10T12:00:00Z", q2)])).toMatchObject([{ code: "R3", basis: acc(3) }]);
   });
@@ -154,7 +157,7 @@ describe("第 1 轮审查回归（F2–F4）", () => {
 describe("第 2 轮审查回归（事件身份）", () => {
   const q2 = { period: "2027-Q2" };
   const r3Base = [
-    fact("rent_full_quarters", "2", 1, "2027-07-12T12:00:00Z", q2), fact("operating_cash_ex_prepayments_usd", "10", 1, "2027-07-12T12:00:00Z", q2),
+    fact("rent_full_quarters", "2", 1, "2027-07-12T12:00:00Z", q2), ...cash("10", 1, "2027-07-12T12:00:00Z", q2),
     fact("interest_expense_usd", "5", 1, "2027-07-12T12:00:00Z", q2), fact("other_offering", "true", 1, "2027-07-12T12:00:00Z", q2),
   ];
   const r3 = (day: string, facts: RuleFact[]) => flagsOn(day, facts).flags.filter((f) => f.code === "R3");
@@ -167,13 +170,13 @@ describe("第 2 轮审查回归（事件身份）", () => {
     expect(r3("2027-07-13", history)).toMatchObject([{ basis: acc(2), events: ["r3:2027-Q2"] }]);
     expect(r3("2027-07-14", history)).toEqual([]);
     expect(r3("2027-07-15", history)).toMatchObject([{ basis: acc(4) }]);
-    const restated = [...history.slice(0, 5), fact("interest_expense_usd", "20", 5, "2027-07-16T12:00:00Z", q2), fact("interest_expense_usd", "30", 6, "2027-07-17T12:00:00Z", q2)];
+    const restated = [...history.slice(0, 6), fact("interest_expense_usd", "20", 5, "2027-07-16T12:00:00Z", q2), fact("interest_expense_usd", "30", 6, "2027-07-17T12:00:00Z", q2)];
     expect(r3("2027-07-17", restated)).toMatchObject([{ basis: acc(2) }]);
   });
 
   it("F3：新季度报了经营现金流但缺递延收入变动，不退回上一季，只通知；两样都有时按差额算", () => {
     const q3 = { period: "2027-Q3" };
-    const breach = [...r3Base.slice(0, 2), fact("interest_expense_usd", "20", 1, "2027-07-12T12:00:00Z", q2), r3Base[3] as RuleFact];
+    const breach = [...r3Base.slice(0, 3), fact("interest_expense_usd", "20", 1, "2027-07-12T12:00:00Z", q2), r3Base[4] as RuleFact];
     expect(r3("2027-10-25", breach)).toHaveLength(1);
     const next = [...breach, fact("rent_full_quarters", "3", 2, "2027-10-20T12:00:00Z", q3), fact("operating_cash_flow_usd", "15", 2, "2027-10-20T12:00:00Z", q3)];
     const r = flagsOn("2027-10-25", next);
@@ -293,9 +296,10 @@ describe("第 7 轮审查回归（F1：派生量在 rules 里按同季最新确�
     expect(partial.notices).toMatchObject([{ eventKey: "rules.unknown:r3-cash:2026-q4", summary: expect.stringContaining("缺") }]);
   });
 
-  it("这一季一项原始值都没披露、只有直接披露的剔除值：按那条直接值算", () => {
+  it("这一季一项原始值都没披露、只有直接披露的剔除值：按缺数通知，不触发（plan 2.4 R3）", () => {
     const direct = disclosure({ operating_cash_ex_prepayments_usd: "10" }).filter((f) => !["operating_cash_flow_usd", "deferred_revenue_change_usd"].includes(f.key));
-    expect(judge(direct).flags.filter((f) => f.code === "R3")).toMatchObject([{ reason: expect.stringContaining("现金流 10 ") }]);
+    expect(judge(direct).flags.filter((f) => f.code === "R3")).toEqual([]);
+    expect(judge(direct).notices).toMatchObject([{ eventKey: "rules.unknown:r3-cash:2026-q4", summary: expect.stringContaining("缺") }]);
   });
 
   it("derived.ts：现金覆盖、利息加维护支出在一处算；维护支出没披露只算利息，披露了但待核实算不出", () => {
