@@ -6,7 +6,7 @@ import { readComplete } from "@/lib/contracts/disclosure";
 import { factsForRules } from "@/lib/contracts/fact";
 import { closeLockOnFirstMet } from "@/lib/contracts/follow";
 import { type Position, PositionMismatchError, readPositions } from "@/lib/contracts/position";
-import { createProposal } from "@/lib/contracts/sell-proposal";
+import { createProposal, voidProposal } from "@/lib/contracts/sell-proposal";
 import type { SystemState } from "@/lib/contracts/system-state";
 import type { Queryable } from "@/lib/db/types";
 import { enqueueAt } from "@/lib/notify/outbox";
@@ -25,6 +25,7 @@ import { brokenTiers, flagHistory, latestRounds, readingReader, saveRound } from
 //   1. 执行已核验的恢复指令（W-10 → W-03）；
 //   2. 判断红线，新依据停买并通知；
 //   3. 决策日还没有决策就写一条（只给档和比例）；已经有了就只核对它的条件还成不成立；
+//      盘前发现上一个交易日漏写了，不补写，只撤掉没核对过的旧买入，新的买入判断留到当晚 20:30；
 //   4. 有持仓的档按理由提卖出建议；
 //   5. 给看过的披露写判断凭据。
 export const JOB = "rules.decide";
@@ -152,9 +153,36 @@ async function recheck(db: Queryable, ctx: JobContext, input: ConditionInput): P
   return true;
 }
 
+/**
+ * 上一个交易日的决策没写（20:30 那一轮漏了），现在是盘前：不拿今天才公布的事实补写昨天的买入（plan 1.4、2.5 的时点），
+ * 新的买入判断留到今晚 20:30。之前还有效的买入决策没按昨天的行情和事实核对过，有效期截到漏写的那天，不进今天的下单。
+ * 轮次不动：今晚条件仍齐备，就在原有效期里接着写买入。
+ */
+async function withdrawUnchecked(db: Queryable, ctx: JobContext, day: string, today: string): Promise<number> {
+  const r = await db.query(
+    "update decisions set valid_until = $2::date where scope = $1 and conclusion = 'buy' and decision_date < $2::date and valid_until >= $3::date",
+    [ctx.scope, day, today],
+  );
+  return r.rowCount ?? 0;
+}
+
+/**
+ * 作废一条还没回复的卖出建议（经 W-11 voidProposal）。先锁住这一行、复核仍是 open 或 later：发起人刚同意或拒绝的不改写。
+ * 到期的也走这里，所以到期的建议记成 void（页面显示"已作废"）；地基补上"到期"入口后改回 expired（docs/decisions/rules.md"需要地基变更"）。
+ */
+export async function voidPending(db: Queryable, scope: string, id: string): Promise<boolean> {
+  const row = (await db.query<{ status: string }>("select status from sell_proposals where scope = $1 and id = $2 for update", [scope, id])).rows[0];
+  if (!row || !["open", "later"].includes(row.status)) return false;
+  return (await voidProposal(db, { scope, proposalId: id })).applied;
+}
+
 async function proposeSells(db: Queryable, ctx: JobContext, input: SellInput): Promise<number> {
   const { scope, now } = ctx;
-  await db.query("update sell_proposals set status = 'expired' where scope = $1 and source = 'rules' and status in ('open', 'later') and valid_until <= $2", [scope, now.toISOString()]);
+  const due = (await db.query<{ id: string }>(
+    "select id from sell_proposals where scope = $1 and source = 'rules' and status in ('open', 'later') and valid_until <= $2 order by id",
+    [scope, now.toISOString()],
+  )).rows;
+  for (const p of due) await voidPending(db, scope, p.id);
   const past = (await db.query<{ id: string; tier: string; status: string; shares: string; reason_key: string; live: boolean }>(
     "select id, tier, status, shares::text as shares, reason_key, valid_until > $2 as live from sell_proposals where scope = $1",
     [scope, now.toISOString()],
@@ -166,8 +194,10 @@ async function proposeSells(db: Queryable, ctx: JobContext, input: SellInput): P
     const pending = mine.filter((x) => x.live && ["open", "later", "confirmed"].includes(x.status));
     // 持仓变了（例如有人赎回），没回复的建议股数不对，作废后按现在的股数重提。
     const stale = pending.filter((x) => x.status !== "confirmed" && !new Decimal(x.shares).eq(p.shares));
-    for (const x of stale) await db.query("update sell_proposals set status = 'void' where scope = $1 and id = $2", [scope, x.id]);
-    if (new Decimal(p.shares).lte(0) || pending.length > stale.length) continue;
+    let voided = 0;
+    for (const x of stale) if (await voidPending(db, scope, x.id)) voided += 1;
+    // 作废不成的（刚被回复了）还算未处理，这一档这一轮不重提。
+    if (new Decimal(p.shares).lte(0) || pending.length > voided) continue;
     const refused = new Set(mine.filter((x) => x.status === "rejected").flatMap((x) => x.reason_key.split("|")));
     const reasons = (await sellReasons(input, p)).map((r) => ({ ...r, id: `${p.tier}/${r.id}` })).filter((r) => !refused.has(r.id));
     if (reasons.length === 0) continue;
@@ -207,7 +237,11 @@ export async function runDecide(ctx: JobContext): Promise<JobResult> {
     if (existing) {
       const withdrawn = await recheck(db, ctx, input);
       result = { status: "ok", reason: `decision-exists:${day}`, details: { ...details, decisionId: existing.id, withdrawn } };
-    } else if (!todaysReading(reading, day) && today === day && ctx.now < easternInstant(day, WAIT_READING_UNTIL)) {
+    } else if (day !== today) {
+      // 盘前（交易日 20:30 之前）补不了上一个交易日的决策：只判红线、提卖出、撤掉没核对过的旧买入。
+      const withdrawn = (await withdrawUnchecked(db, ctx, day, today)) > 0;
+      result = { status: "ok", reason: `decision-missed:${day}`, details: { ...details, withdrawn } };
+    } else if (!todaysReading(reading, day) && ctx.now < easternInstant(day, WAIT_READING_UNTIL)) {
       // prices.daily 每 5 分钟重试；当天只写一条决策，先等行情，红线和卖出照常提交。
       result = { status: "deferred", reason: "waiting-for-reading", details };
     } else {

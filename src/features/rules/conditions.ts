@@ -1,13 +1,14 @@
 import Decimal from "decimal.js";
 import { DateTime } from "luxon";
+import { z } from "zod";
 import { addTradingDays, isTradingDay, nextTradingDay } from "@/lib/calendar";
 import type { Unavailable } from "@/lib/contracts/common";
 import type { RuleFact } from "@/lib/contracts/fact";
 import type { Position } from "@/lib/contracts/position";
 import type { PriceReading } from "@/lib/contracts/price-reading";
 import type { Rules, TierId } from "@/lib/policy/rules";
-import type { FactBook } from "./facts-book";
-import type { RedFlag } from "./red-flags";
+import { type FactBook, numberOf } from "./facts-book";
+import { offeringsWithin, type RedFlag } from "./red-flags";
 
 // 三档条件逐条判断（plan 2.2、2.3）。只有"确认"的事实算数：缺项按不满足，待核实记 pending，行情读不到记 unknown，都不买。
 export type State = "met" | "unmet" | "pending" | "unknown";
@@ -98,10 +99,35 @@ function noRedFlag(input: ConditionInput): Verdict {
   return hits.length ? { state: "unmet", basis: `有红线：${[...new Set(hits)].join("、")}` } : { state: "met", basis: "没有红线" };
 }
 
+const OfferingThresholds = z.object({ largeOfferingUsd: z.coerce.string(), offeringLookbackTradingDays: z.number().int().positive() });
+
+/**
+ * "没有大额低价增发"（plan 2.3）：60 个交易日内公告公开增发或可转债，或最近一季随市增发净筹超过 1 亿美元，都按不满足。
+ * 按公告日期和季度净筹资额自己算，不只看 large_low_offering 这个是非值：之后的披露说"没有"，盖不过仍在窗口里的已确认增发。
+ * 这两项最新一条还是待核实时按待核实。都没有，才看是非值本身。
+ */
+function noLargeLowOffering(input: ConditionInput, flag: Verdict): Verdict {
+  const t = OfferingThresholds.parse(input.rules.thresholds);
+  const { book, day } = input;
+  const announced = [...offeringsWithin(book, day, t.offeringLookbackTradingDays)];
+  if (announced.length > 0) {
+    const [on, f] = announced[0] as [string, RuleFact];
+    return { state: "unmet", basis: `${f.accession}：${on} 公告公开增发或可转债，在 ${t.offeringLookbackTradingDays} 个交易日内` };
+  }
+  const atm = book.latestConfirmed("atm_quarter_net_usd");
+  if (atm && numberOf(atm)?.gt(t.largeOfferingUsd)) {
+    return { state: "unmet", basis: `${book.origin(atm).accession}（${atm.period}）随市增发净筹 ${atm.value} 美元，超过 ${t.largeOfferingUsd}` };
+  }
+  const unsure = ["offering_announced_on", "atm_quarter_net_usd"].map((k) => book.latest(k)).find((f) => f !== null && f.status !== "confirmed");
+  if (unsure && flag.state === "met") return { state: "pending", basis: `待核实：${unsure.accession}（${unsure.period}）${unsure.key} = ${unsure.value ?? "空"}` };
+  return flag;
+}
+
 export function evaluateTier(input: ConditionInput, tier: TierId): ConditionOutcome[] {
   return (input.rules.conditions[tier] ?? []).map((c) => {
     let v: Verdict;
-    if (c.fact && c.test) v = fromFact(input, { fact: c.fact, test: c.test, requiresV13: c.requiresV13 });
+    if (c.fact === "large_low_offering" && c.test) v = noLargeLowOffering(input, fromFact(input, { fact: c.fact, test: c.test, requiresV13: c.requiresV13 }));
+    else if (c.fact && c.test) v = fromFact(input, { fact: c.fact, test: c.test, requiresV13: c.requiresV13 });
     else if (c.source === "price_readings") v = trend(input);
     else if (c.source === "positions") v = firstScoutFilled(input);
     else v = noRedFlag(input);

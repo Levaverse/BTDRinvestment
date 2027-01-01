@@ -1,11 +1,14 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { activeDecision } from "@/lib/contracts/decision";
 import { recordCompletion, checkCompletion } from "@/lib/contracts/completion";
 import type { Queryable } from "@/lib/db/types";
+import { insertSeed } from "@/lib/debug/seed";
 import { loadRules } from "@/lib/policy/rules";
 import type { JobContext } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
-import { runDecide } from "./decide";
+import { runDecide, voidPending } from "./decide";
 import { dayOf, newRun, play, type RulesRun, workerMock } from "./scenario-run";
 
 // 锁定场景之外的口径：场景灌好起点以后，直接改数据、换时刻再跑 rules.decide。
@@ -91,6 +94,35 @@ describe("决策的有效性", () => {
   }, 60_000);
 });
 
+describe("盘前补跑漏掉的决策（第 1 轮审查 F1）", () => {
+  it("今早才公布的事实不补成昨天的买入：不写决策，留到当晚 20:30", async () => {
+    // 审查的复现：场景"确认仓齐备"只灌起点，不跑 20:30；其中一份披露改成今早 07:55 公布。
+    const f = JSON.parse(readFileSync(join(process.cwd(), "e2e/fixtures/scenarios/rules-confirm.json"), "utf8")) as { seed: Record<string, Record<string, unknown>[]> };
+    (f.seed.disclosures as Record<string, unknown>[])[2] = { ...(f.seed.disclosures as Record<string, unknown>[])[2], filed_at: "2027-01-06T12:55:00Z" };
+    const run = await newRun("backfill");
+    await worker((db) => insertSeed(db, run.scope, f.seed));
+    const r = await decide(run, "2027-01-06T13:00:00Z");
+    expect(r).toMatchObject({ status: "ok", reason: "decision-missed:2027-01-05" });
+    expect(r.details?.conclusion).toBeUndefined();
+    expect(await run.rows("decisions")).toEqual([]);
+    expect(await run.rows("buy_rounds")).toEqual([]);
+    expect(await decide(run, "2027-01-07T01:30:00Z")).toMatchObject({ status: "ok", details: { decisionDate: "2027-01-06", conclusion: "buy", tier: "confirm" } });
+  }, 60_000);
+
+  it("旧的买入决策没按漏写那天核对过：盘前撤掉，不进今天的下单；轮次不动，当晚条件仍齐备就接着买", async () => {
+    const run = await play("rules-scout", "with-v13");
+    expect((await active(run, "2027-01-06"))?.decisionDate).toBe("2027-01-05");
+    // 01-06 的 20:30 没跑；01-07 美东 08:00 补跑。
+    await disclose(run, 61, "2027-01-07T12:55:00Z", "phase1_delivered", "true");
+    expect(await decide(run, "2027-01-07T13:00:00Z")).toMatchObject({ status: "ok", reason: "decision-missed:2027-01-06", details: { withdrawn: true } });
+    expect((await run.rows("decisions")).map((d) => dayOf(d.decision_date))).toEqual(["2027-01-05"]);
+    expect(await active(run, "2027-01-07")).toBeNull();
+    await decide(run, "2027-01-08T01:30:00Z");
+    expect(await active(run, "2027-01-08")).toMatchObject({ decisionDate: "2027-01-07", tier: "scout-1", validUntil: "2027-01-19" });
+    expect((await run.rows("buy_rounds")).map((r) => r.status)).toEqual(["open"]);
+  }, 60_000);
+});
+
 describe("卖出建议", () => {
   const sells = async (run: RulesRun) => (await run.mine("sell_proposals")).map((p) => [p.status, Number(p.shares), p.reason_key]);
 
@@ -112,6 +144,37 @@ describe("卖出建议", () => {
     await worker((db) => db.query("update fills set quantity = 20 where scope = $1", [run.scope]));
     await decide(run, "2027-03-03T01:30:00Z");
     expect((await sells(run)).sort()).toEqual([["open", 20, "scout-1/loss-50"], ["void", 32, "scout-1/loss-50"]]);
+  }, 60_000);
+
+  // 第 1 轮审查 F5：过期和作废都先锁住、复核仍待回复，再经 W-11 voidProposal；已回复的不改写。
+  it("到期没回复的经 W-11 作废（暂记 void）后按理由重提；到期时已同意、已拒绝的原样不动", async () => {
+    const run = await play("rules-sell-scout", "loss-50");
+    await decide(run, "2027-03-03T01:30:00Z");
+    await worker((db) => db.query("update sell_proposals set valid_until = '2027-03-03T12:00:00Z' where scope = $1", [run.scope]));
+    await decide(run, "2027-03-04T01:30:00Z");
+    expect((await sells(run)).sort()).toEqual([["open", 32, "scout-1/loss-50"], ["void", 32, "scout-1/loss-50"]]);
+    for (const answered of ["confirmed", "rejected"]) {
+      const other = await play("rules-sell-scout", "loss-50");
+      await decide(other, "2027-03-03T01:30:00Z");
+      await worker((db) => db.query("update sell_proposals set status = $2, valid_until = '2027-03-03T12:00:00Z' where scope = $1", [other.scope, answered]));
+      await decide(other, "2027-03-04T01:30:00Z");
+      expect((await sells(other)).filter((s) => s[0] !== "open"), answered).toEqual([[answered, 32, "scout-1/loss-50"]]);
+    }
+  }, 120_000);
+
+  it("作废前复核：已同意、已拒绝、已用过的不作废；没回复、稍后的才作废", async () => {
+    const run = await play("rules-sell-scout", "loss-50");
+    await decide(run, "2027-03-03T01:30:00Z");
+    const id = String((await run.mine("sell_proposals"))[0]?.id);
+    const statusOf = async () => (await run.mine("sell_proposals")).find((p) => p.id === id)?.status;
+    for (const answered of ["confirmed", "rejected", "used", "expired"]) {
+      await worker((db) => db.query("update sell_proposals set status = $2 where scope = $1 and id = $3", [run.scope, answered, id]));
+      expect(await worker((db) => voidPending(db, run.scope, id)), answered).toBe(false);
+      expect(await statusOf()).toBe(answered);
+    }
+    await worker((db) => db.query("update sell_proposals set status = 'later' where scope = $1 and id = $2", [run.scope, id]));
+    expect(await worker((db) => voidPending(db, run.scope, id))).toBe(true);
+    expect(await statusOf()).toBe("void");
   }, 60_000);
 });
 

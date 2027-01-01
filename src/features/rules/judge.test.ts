@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RuleFact } from "@/lib/contracts/fact";
 import { loadRules } from "@/lib/policy/rules";
-import { passes, scoutSecondWindow } from "./conditions";
+import { type ConditionInput, evaluateTier, passes, scoutSecondWindow } from "./conditions";
 import { decisionDay, isDue } from "./decide";
 import { FactBook, periodEnd } from "./facts-book";
 import { annualPayment, evaluateRedFlags } from "./red-flags";
@@ -97,6 +97,54 @@ describe("红线口径", () => {
     expect(flagsOn("2027-03-31", one).flags.map((f) => f.code)).toEqual(["R4"]);
     expect(flagsOn("2027-04-01", one).flags.map((f) => f.code)).toEqual(["R1"]);
     expect(flagsOn("2027-01-05", [fact("atm_quarter_net_usd", "100000000", 1, "2027-01-04T13:00:00Z")]).flags).toEqual([]);
+  });
+});
+
+describe("第 1 轮审查回归（F2–F4）", () => {
+  const tierState = (day: string, facts: RuleFact[], tier: "scout-1" | "scout-2") =>
+    evaluateTier({ rules, day, book: new FactBook(facts, at(`${day}T23:00:00Z`)), reading: { status: "unavailable", reason: "x" }, positions: [], flags: [], flagHistory: [] } as unknown as ConditionInput, tier)
+      .find((c) => c.key === "no-large-low-offering");
+
+  it("F2：60 个交易日内的已确认增发公告，之后的披露说\"没有\"也盖不过；两笔都按公告日期算，出窗口才恢复", () => {
+    const facts = [
+      fact("large_low_offering", "false", 1, "2027-01-04T12:00:00Z"),
+      fact("offering_announced_on", "2027-01-04", 2, "2027-01-04T13:00:00Z", { period: "2027-Q1" }),
+      fact("large_low_offering", "false", 3, "2027-01-06T13:00:00Z", { period: "2027-Q1" }),
+    ];
+    for (const tier of ["scout-1", "scout-2"] as const) {
+      expect(tierState("2027-01-06", facts, tier), tier).toMatchObject({ state: "unmet", basis: expect.stringContaining(acc(2)) });
+      expect(tierState("2027-03-31", facts, tier)?.state, tier).toBe("unmet");
+      expect(tierState("2027-04-01", facts, tier)?.state, tier).toBe("met");
+    }
+  });
+
+  it("F2：最近一季随市增发净筹超过 1 亿也不满足，正好 1 亿不算；增发公告待核实时按待核实", () => {
+    const no = fact("large_low_offering", "false", 1, "2027-01-04T13:00:00Z");
+    expect(tierState("2027-01-06", [no, fact("atm_quarter_net_usd", "100000001", 2, "2027-01-05T13:00:00Z")], "scout-1")).toMatchObject({ state: "unmet", basis: expect.stringContaining(acc(2)) });
+    expect(tierState("2027-01-06", [no, fact("atm_quarter_net_usd", "100000000", 2, "2027-01-05T13:00:00Z")], "scout-1")?.state).toBe("met");
+    expect(tierState("2027-01-06", [no, fact("offering_announced_on", "2027-01-05", 2, "2027-01-05T13:00:00Z", { status: "pending" })], "scout-1")?.state).toBe("pending");
+  });
+
+  it("F3：每次扩额有自己的依据；同一次扩额（事件日期相同）的重述只算最早那份；之后说\"否\"的披露之前的不再算", () => {
+    const yes = (n: number, filed: string, asOf: string | null = null) => fact("atm_new_or_expanded", "true", n, filed, { period: "2027-Q1", asOf });
+    const r4 = (facts: RuleFact[], day: string) => flagsOn(day, facts).flags.filter((f) => f.code === "R4").map((f) => f.basis);
+    expect(r4([yes(1, "2027-01-05T12:00:00Z"), yes(2, "2027-02-01T12:00:00Z")], "2027-02-02")).toEqual([acc(1), acc(2)]);
+    expect(r4([yes(1, "2027-01-05T12:00:00Z", "2027-01-05"), yes(2, "2027-02-01T12:00:00Z", "2027-01-05")], "2027-02-02")).toEqual([acc(1)]);
+    expect(r4([yes(1, "2027-01-05T12:00:00Z"), fact("atm_new_or_expanded", "false", 2, "2027-01-20T12:00:00Z"), yes(3, "2027-02-01T12:00:00Z")], "2027-02-02")).toEqual([acc(3)]);
+  });
+
+  it("F4：起租刚满两季时不拿起租前的旧季度比，只通知缺这一季的现金流；同一季度齐了才比", () => {
+    const old = { period: "2026-Q4" };
+    const rent = fact("rent_full_quarters", "2", 1, "2027-07-10T12:00:00Z", { period: "2027-Q2" });
+    const before = [rent, fact("operating_cash_ex_prepayments_usd", "10", 2, "2027-01-05T12:00:00Z", old), fact("interest_expense_usd", "20", 2, "2027-01-05T12:00:00Z", old), fact("other_offering", "true", 2, "2027-01-05T12:00:00Z", old)];
+    // 7 月里 R1 的到期日已过，这里只看 R3。
+    const r3 = (facts: RuleFact[]) => flagsOn("2027-07-12", facts).flags.filter((f) => f.code === "R3");
+    expect(r3(before)).toEqual([]);
+    expect(flagsOn("2027-07-12", before).notices).toMatchObject([{ eventKey: expect.stringContaining("r3-cash") }]);
+    const q2 = { period: "2027-Q2" };
+    const same = [...before, fact("operating_cash_ex_prepayments_usd", "10", 3, "2027-07-10T12:00:00Z", q2), fact("interest_expense_usd", "20", 3, "2027-07-10T12:00:00Z", q2)];
+    expect(r3(same)).toEqual([]);
+    expect(r3([...same, fact("other_offering", "true", 3, "2027-07-10T12:00:00Z", q2)])).toMatchObject([{ code: "R3", basis: acc(3) }]);
   });
 });
 
