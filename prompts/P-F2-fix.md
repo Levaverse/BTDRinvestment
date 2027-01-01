@@ -2,4 +2,3 @@
 
 下面是验收发现的问题。每条用独立的 fix/<板块ID>-<序号> 分支，在驾驶舱或由提交脚本提交 module-delivery 任务（base=integration）。按第 3.4 节执行，保留原板块 ID：
 [粘贴问题清单]
-回复按 docs/reply-style.md。
