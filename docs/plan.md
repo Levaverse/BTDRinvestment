@@ -815,7 +815,7 @@ runner 用专用系统用户运行，与 `agent` 没有共同的组。密钥文�
 | 试点 | `prices` | E3 走完带迁移的全程；派发前先开启并验证预览槽位 |
 | 第一批 | `disclosures`、`console`、`notify` | 互不依赖 |
 | 第二批 | `facts`、`rules` | `prices` 的类型同步 PR 已合入 |
-| 第三批 | `follow` | （CR-002）`rules`、`console`、`notify` 交付后；用场景预置的分摊数据先过验收 |
+| 第三批 | `follow` | （CR-002）用场景预置的分摊数据先过验收。（CR-011）不等 `rules`、`console` 合入即可开工，`rules`、`console` 的上游数据一律由场景预置；合入 `integration` 时再跑一次它们已合入后的集成 e2e |
 | 第四批 | `trading` | 前面全部交付后 |
 
 `trading` 和 `follow` 之外的都交付后，先以 `watch` 进生产，不等这两个。`trading` 上线前条件就齐备的，系统立即通知发起人并附依据。
