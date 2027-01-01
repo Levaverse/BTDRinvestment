@@ -11,9 +11,9 @@ import type { Queryable } from "@/lib/db/types";
 /** 可以核对的表（都有 id、scope 两列）。commands 可以只看几种指令，免得别的指令在后台执行时让这一页白白重读。 */
 export type Watch =
   | { table: "commands"; kinds?: ReadonlyArray<string> }
-  | { table: "payouts" | "system_state" | "sell_proposals" | "followers" | "follow_claims" | "follow_deposits" };
+  | { table: "payouts" | "system_state" | "sell_proposals" | "followers" | "follow_claims" | "follow_deposits" | "order_intents" | "fills" };
 
-const TABLES = new Set<Watch["table"]>(["commands", "payouts", "system_state", "sell_proposals", "followers", "follow_claims", "follow_deposits"]);
+const TABLES = new Set<Watch["table"]>(["commands", "payouts", "system_state", "sell_proposals", "followers", "follow_claims", "follow_deposits", "order_intents", "fills"]);
 
 /** 几次重读都没有读到稳定的一份：调用方按"读不出"处理（页面报错、提交拒绝、核验留待下一轮），不显示、不放行拼起来的数据。 */
 export class SnapshotUnstable extends Error {

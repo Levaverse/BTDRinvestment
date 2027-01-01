@@ -2,50 +2,32 @@ import { Denied } from "@/components/shell/denied";
 import { CardTitle } from "@/components/ui/card";
 import { Panel } from "@/features/console/ui/panel";
 import { Muted, PageBody, PageTitle } from "@/components/ui/page";
-import type { CommandRecord } from "@/features/console/command-status";
-import { MISMATCH_TEXT, payoutHint } from "@/features/console/payout-hint";
-import { readPayouts } from "@/features/console/read";
-import { acceptsProof, splitPayouts, type Occupied } from "@/features/console/tx-use";
+import { readPayouts, type PayoutsData } from "@/features/console/read";
+import { payoutBoard, type PayoutGroup, type PayoutGuide } from "@/features/console/status-guide";
 import { easternMinute } from "@/features/console/time";
 import { CommandList } from "@/features/console/ui/command-list";
 import { amountText } from "@/features/console/ui/format";
 import { MarkPaidForm, ReaddressForm, SettleForm } from "@/features/console/ui/forms";
 import { readAsOwner } from "@/features/console/web";
 import { pageGuard, requireOwner } from "@/lib/auth/session";
-import type { Command } from "@/lib/contracts/command";
 import type { Payout } from "@/lib/contracts/payout";
 import { text } from "@/lib/ui/labels";
 
 export const dynamic = "force-dynamic";
 
-// 付款单页（plan 2.9"算账与付款"、4.6 console:payout-mark、console:payout-readdress）。付款单由 follow 生成（W-29），这里只读和写指令：
-// 待付的填交易编号、输动态码"提交付款凭证"；凭证没核销的"金额不符"（地址、链、币种不对等）同样可以更正凭证（审查 r2 F1，少付走补付单）；
-// 冻结的"登记新收款地址"；多付的"人工结清"。都要动态码，由 runner 核验后 follow 执行。
-// 已经出现在付款历史里的交易编号，页面直接拒绝，不写指令。每张付款单一个列表项，列表外面不套 section/article。
-// 凭证没核销、读不出或判断不了的，提示先核对原转账，不提示再转；确认原款没到账才提示补转（审查 r4 F1，payout-hint.ts）。
-function statusOf(p: Payout, proofPending: boolean) {
-  if (proofPending && acceptsProof(p)) return <span className="font-medium">{text("payouts.waitingChain")}</span>;
-  if (p.status === "paid") return <span className="font-medium">{text("payouts.paid")}</span>;
-  if (p.status === "mismatch") return <span className="font-medium text-destructive">{text("payouts.mismatch")}</span>;
-  if (p.status === "overpaid") return <span className="font-medium">{text("payouts.overpaid")}</span>;
-  if (p.status === "awaiting_chain" || proofPending) return <span className="font-medium">{text("payouts.waitingChain")}</span>;
-  const other: Record<string, string> = { pending: "待付", frozen: "冻结（等发起人核实跟投人身份后登记新地址）", void: "已作废", settled: "已人工结清" };
-  return <span className="font-medium">{other[p.status] ?? p.status}</span>;
-}
-
-function PayoutItem({ p, proofOpen, inFlight, occupied, commands }: { p: Payout; proofOpen: boolean; inFlight: Command[]; occupied: Occupied; commands: CommandRecord[] }) {
-  // 这张付款单有没有还没处理完的指令（待核验，或已核验、等后台执行）：有就不再给表单，免得重复提交。
-  const pendingOf = (kind: Command["kind"]) => inFlight.some((c) => c.kind === kind && c.target === p.id);
-  const waiting = pendingOf("payout-proof");
-  const hint = payoutHint(p, proofOpen, waiting, commands);
+// 付款单页（plan 2.9"算账与付款"、4.6 console:payout-mark、console:payout-readdress）。付款单由 follow 生成（W-29），这里只读和写指令。
+// 每张付款单的状态文字、放在哪一栏、地址怎么标、给哪个表单、下一步怎么做，全部取 status-guide.ts 的 PAYOUT_GUIDE（审查 r5 按类别）：
+// 只有"待付款单"一栏的单给转账步骤；冻结、核对中的单单列一栏，明确不要付款（审查 r5 F1）。每张付款单一个列表项，列表外面不套 section/article。
+function PayoutItem({ p, g, data }: { p: Payout; g: PayoutGuide; data: PayoutsData }) {
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border p-3">
       <p>
-        应付 <span className="font-medium">{amountText(p.amount)}</span> USDC　{statusOf(p, waiting)}
-        {p.mismatchReason ? <span className="text-muted-foreground">（{MISMATCH_TEXT[p.mismatchReason] ?? p.mismatchReason}）</span> : null}
+        应付 <span className="font-medium">{amountText(p.amount)}</span> USDC
+        <span className={g.alert ? "font-medium text-destructive" : "font-medium"}>{g.label}</span>
+        {g.detail ? <span className="text-muted-foreground">（{g.detail}）</span> : null}
       </p>
       <dl className="flex flex-col gap-1 text-sm">
-        <dt className="text-muted-foreground">收款地址</dt>
+        <dt className="text-muted-foreground">{g.addressLabel}</dt>
         <dd className="break-all font-mono">{p.payoutAddress}</dd>
         <dt className="text-muted-foreground">链</dt>
         <dd>{p.chainId}</dd>
@@ -57,57 +39,55 @@ function PayoutItem({ p, proofOpen, inFlight, occupied, commands }: { p: Payout;
         </dd>
         {p.txHash ? (
           <>
-            <dt className="text-muted-foreground">交易编号</dt>
+            <dt className="text-muted-foreground">链上核销的交易编号</dt>
             <dd className="break-all font-mono">{p.txHash}</dd>
           </>
         ) : null}
-        {p.voidReason ? (
-          <>
-            <dt className="text-muted-foreground">作废原因</dt>
-            <dd>{p.voidReason}</dd>
-          </>
-        ) : null}
       </dl>
-      {hint ? <Muted className="break-all">{hint}</Muted> : null}
-      {proofOpen && !waiting ? <MarkPaidForm payoutId={p.id} chainId={p.chainId} occupied={occupied} /> : null}
-      {p.status === "frozen" ? pendingOf("payout-readdress") ? <Muted>新收款地址已提交，等后台处理。</Muted> : <ReaddressForm payoutId={p.id} /> : null}
-      {p.status === "overpaid" ? pendingOf("settle-manually") ? <Muted>人工结清已提交，等后台处理。</Muted> : <SettleForm payoutId={p.id} /> : null}
+      {g.next ? <Muted className="break-all">{g.next}</Muted> : null}
+      {g.actions.includes("mark-paid") ? <MarkPaidForm payoutId={p.id} chainId={p.chainId} occupied={data.occupied} /> : null}
+      {g.actions.includes("readdress") ? <ReaddressForm payoutId={p.id} /> : null}
+      {g.actions.includes("settle") ? <SettleForm payoutId={p.id} /> : null}
     </li>
   );
 }
 
+const GROUPS: ReadonlyArray<{ group: PayoutGroup; title: string; intro: string | null; empty: string }> = [
+  { group: "pay", title: "待付款单", intro: "只有这一栏的单可以付款，每张单下面写着下一步。", empty: "没有待付的付款单。" },
+  { group: "hold", title: "冻结或核对中（现在不要付款）", intro: "这一栏的单现在不要转账：冻结的先核实跟投人身份、登记新收款地址，核对中的等结果。", empty: "没有冻结或核对中的付款单。" },
+  { group: "history", title: "历史", intro: null, empty: "还没有付款历史。" },
+];
+
 export default async function PayoutsPage() {
   const owner = await pageGuard(await requireOwner());
   if (!owner) return <Denied />;
-  // 付款单、提交过的指令、在途指令是同一份（read.ts#readPayouts）；待付与历史从同一份付款单记录划分，一张单只在一边（审查 r3 F1）。
-  // 凭证没核销的"金额不符"应付还在，也列在待付里；被新版本取代的旧版本只进历史。
+  // 付款单、提交过的指令、在途指令是同一份（read.ts#readPayouts）；每张单只按状态表归到一栏（审查 r3 F1、r5 F1）。
   const data = await readAsOwner(owner, readPayouts);
-  const { open, history, proofOpen: proofIds } = splitPayouts(data.payouts);
-  const proofOpen = (p: Payout) => proofIds.has(p.id);
+  const items = payoutBoard(data.payouts, data.commands, data.inFlight).map(({ payout, guide }) => ({ p: payout, g: guide }));
   return (
     <PageBody>
       <PageTitle>{text("nav.payouts")}</PageTitle>
+      {GROUPS.map(({ group, title, intro, empty }) => {
+        const list = items.filter((x) => x.g.group === group);
+        return (
+          <Panel key={group}>
+            <CardTitle>{title}</CardTitle>
+            {intro && list.length > 0 ? <Muted>{intro}</Muted> : null}
+            {list.length === 0 ? <Muted>{empty}</Muted> : null}
+            <ul className="flex flex-col gap-3">
+              {list.map(({ p, g }) => (
+                <PayoutItem key={p.id} p={p} g={g} data={data} />
+              ))}
+            </ul>
+          </Panel>
+        );
+      })}
       <Panel>
-        <CardTitle>待付款单</CardTitle>
-        <Muted>还没转的：先在币安把收款地址加进提现白名单，按付款单提现转账，再回到这里填交易编号。已经转出的不要再转，直接填那一笔的交易编号。</Muted>
-        {open.length === 0 ? <Muted>没有待付的付款单。</Muted> : null}
-        <ul className="flex flex-col gap-3">
-          {open.map((p) => (
-            <PayoutItem key={p.id} p={p} proofOpen={proofOpen(p)} inFlight={data.inFlight} occupied={data.occupied} commands={data.commands} />
-          ))}
-        </ul>
-      </Panel>
-      <Panel>
-        <CardTitle>历史</CardTitle>
-        {history.length === 0 ? <Muted>还没有付款历史。</Muted> : null}
-        <ul className="flex flex-col gap-3">
-          {history.map((p) => (
-            <PayoutItem key={p.id} p={p} proofOpen={proofOpen(p)} inFlight={data.inFlight} occupied={data.occupied} commands={data.commands} />
-          ))}
-        </ul>
-      </Panel>
-      <Panel>
-        <CommandList title="提交过的付款指令" commands={data.commands} describe={(c) => String(c.payload.txHash ?? c.payload.newAddress ?? "")} />
+        <CommandList
+          title="提交过的付款指令"
+          commands={data.commands}
+          describe={(c) => (typeof c.payload.txHash === "string" ? `提交的交易编号 ${c.payload.txHash}` : typeof c.payload.newAddress === "string" ? `新收款地址 ${c.payload.newAddress}` : "")}
+        />
       </Panel>
     </PageBody>
   );

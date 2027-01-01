@@ -3,6 +3,7 @@ import { latestConfirmQuote } from "@/lib/contracts/confirm-quote";
 import { latestDecision, type Decision } from "@/lib/contracts/decision";
 import { approvedFollowers, claimCandidates, followerFunding, openClaims, type Follower, type FollowClaim } from "@/lib/contracts/follow";
 import { payoutHistory, type Payout } from "@/lib/contracts/payout";
+import { OrderStatus } from "@/lib/contracts/order";
 import { latestReading } from "@/lib/contracts/price-reading";
 import { readPositions, type Position } from "@/lib/contracts/position";
 import { openProposal, reminderCandidates, type SellProposal } from "@/lib/contracts/sell-proposal";
@@ -14,7 +15,7 @@ import { jobIssues } from "@/lib/runner/job-runs";
 import { readSystemState } from "@/lib/state/system-state";
 import type { Kind } from "./kinds";
 import { readPauseSnapshot, type PauseSnapshot } from "./pause-snapshot";
-import type { CommandRecord } from "./command-status";
+import type { CommandContext, CommandRecord, OrderOutcome, SellFacts } from "./status-guide";
 import { consistentRead, type Watch } from "./snapshot";
 import { inFlightCommands } from "./submit";
 import { occupiedTx, type Occupied } from "./tx-use";
@@ -100,23 +101,37 @@ export async function readStatus(db: Queryable, scope: string): Promise<StatusDa
 }
 
 // ---------- 卖出 ----------
-/** validUntil：显示的有效期，已确认的取建议和担保它的那条指令两者较早的。sellLapsed：最近一条卖出确认已核验，但有效期已过。 */
-export type ProposalView = { proposal: SellProposal | null; validUntil: string | null; invalid: boolean; sellLapsed: boolean; candidateFloor: string | null; commands: CommandRecord[] };
+/**
+ * 卖出确认页：facts 是状态表（status-guide.ts#sellGuide）要的全部事实——建议、担保它的指令（没有时取最近一条卖出确认）、
+ * 确认有效期、订单与成交、等后台处理的"稍后""拒绝"。页面显示的状态、有效期、按钮和提示都从它派生（审查 r5）。
+ */
+export type ProposalView = { proposal: SellProposal | null; facts: SellFacts | null; candidateFloor: string | null; now: Date };
 
 /** 卖出确认的有效期（payload.expiresAt）；没写或读不出为 null，按已失效算（W-10 verifiedCommands 同样不返回）。 */
-function confirmationExpiry(c: Command): Date | null {
+export function confirmationExpiry(c: Pick<Command, "payload">): Date | null {
   const v = c.payload.expiresAt;
   const at = typeof v === "string" ? new Date(v) : null;
   return at && Number.isFinite(at.getTime()) ? at : null;
 }
-const lapsed = (c: Command, now: Date): boolean => {
-  const at = confirmationExpiry(c);
-  return at === null || at < now;
-};
 
-const SELL_WATCH: ReadonlyArray<Watch> = [{ table: "sell_proposals" }, { table: "commands", kinds: ["sell", "later", "reject", "manual-sell"] }];
+// 订单与成交由 trading 写（plan 第 5 节：OrderIntent、Fill 的使用方有 console）；卖出订单按 proposal_id 关联到建议（plan 2.7）。
+const SELL_WATCH: ReadonlyArray<Watch> = [{ table: "sell_proposals" }, { table: "commands", kinds: ["sell", "later", "reject", "manual-sell"] }, { table: "order_intents" }, { table: "fills" }];
 
-/** 卖出确认页：建议、这条建议上的指令、担保它的指令核对成同一份（审查 r3），"已确认"和"同意卖出"按钮不会各按一份显示。 */
+/** 一条建议的卖出订单：最近一个尝试号的状态，所有尝试的下单股数（取最近一次）与成交股数合计。没有订单为 null。 */
+export async function orderOutcome(db: Queryable, scope: string, proposalId: string): Promise<OrderOutcome | null> {
+  const r = await db.query<{ status: string; quantity: string; filled: string }>(
+    `select o.status, o.quantity::text as quantity,
+            (select coalesce(sum(f.quantity), 0)::text from fills f join order_intents x on x.scope = f.scope and x.id = f.order_intent_id
+              where x.scope = $1 and x.proposal_id = $2 and x.side = 'SELL') as filled
+       from order_intents o where o.scope = $1 and o.proposal_id = $2 and o.side = 'SELL' order by o.attempt desc, o.created_at desc limit 1`,
+    [scope, proposalId],
+  );
+  const row = r.rows[0];
+  const status = row ? OrderStatus.safeParse(row.status) : null;
+  return row && status?.success ? { status: status.data, quantity: row.quantity, filled: row.filled } : null;
+}
+
+/** 卖出确认页：建议、这条建议上的指令、担保它的指令、订单与成交核对成同一份（审查 r3），状态与按钮不会各按一份显示。 */
 export async function readProposal(db: Queryable, scope: string, id: string): Promise<ProposalView> {
   const now = await webNow(db, scope);
   return consistentRead(db, scope, SELL_WATCH, () => readProposalAt(db, scope, id, now));
@@ -124,31 +139,46 @@ export async function readProposal(db: Queryable, scope: string, id: string): Pr
 
 async function readProposalAt(db: Queryable, scope: string, id: string, now: Date): Promise<ProposalView> {
   const opened = await openProposal(db, scope, id, now);
+  const proposal = opened.status === "invalid" ? opened.proposal : opened;
+  if (!proposal) return { proposal: null, facts: null, candidateFloor: null, now };
   const r = await db.query<Row>("select * from commands where scope = $1 and target = $2 and kind in ('sell', 'later', 'reject') order by submitted_at desc, id desc", [scope, id]);
   const commands = r.rows.map((x) => toRecord(scope, x));
-  const latestSell = commands.find((c) => c.kind === "sell");
-  const sellLapsed = latestSell?.verifyStatus === "verified" && lapsed(latestSell, now);
-  if (opened.status === "invalid") return { proposal: opened.proposal, validUntil: opened.proposal?.validUntil ?? null, invalid: true, sellLapsed, candidateFloor: null, commands };
-  if (opened.status === "confirmed") {
-    // 已确认的建议只在担保它的那条指令也没过期时有效（W-10 到期后不再交给 trading）。规则建议是 sell，主动卖出是 manual-sell。
-    const g = (await db.query<Row>("select c.* from sell_proposals p join commands c on c.scope = p.scope and c.id = p.command_id where p.scope = $1 and p.id = $2", [scope, id])).rows[0];
-    const guarantor = g ? toCommand(scope, g) : null;
-    const until = guarantor ? confirmationExpiry(guarantor) : null;
-    const validUntil = until && until < new Date(opened.validUntil) ? until.toISOString() : opened.validUntil;
-    return { proposal: opened, validUntil, invalid: guarantor !== null && lapsed(guarantor, now), sellLapsed, candidateFloor: null, commands };
-  }
+  // 担保这条建议的指令：规则建议是 sell，主动卖出是 manual-sell（建议上的 command_id）。没有时取这条建议上最近一条卖出确认。
+  const g = (await db.query<Row>("select c.* from sell_proposals p join commands c on c.scope = p.scope and c.id = p.command_id where p.scope = $1 and p.id = $2", [scope, id])).rows[0];
+  const command = (g ? toRecord(scope, g) : null) ?? commands.find((c) => c.kind === "sell") ?? null;
+  const answer = commands.find((c) => (c.kind === "later" || c.kind === "reject") && c.execStatus === "pending" && c.verifyStatus !== "failed");
+  const facts: SellFacts = {
+    proposal,
+    command,
+    commandExpiry: command ? confirmationExpiry(command) : null,
+    order: await orderOutcome(db, scope, id),
+    pendingAnswer: answer ? (answer.kind as "later" | "reject") : null,
+  };
   // 建议没有价格下限（W-21 voidAndReask 重新询问的）：按现在的确认报价给出候选下限，提交时服务端复核（submit.ts）。
-  const quote = opened.priceFloor === null ? await latestConfirmQuote(db, scope, now) : null;
+  const quote = opened.status !== "invalid" && proposal.priceFloor === null ? await latestConfirmQuote(db, scope, now) : null;
   const candidateFloor = quote && !("status" in quote) ? quote.priceFloor : null;
-  return { proposal: opened, validUntil: opened.validUntil, invalid: false, sellLapsed, candidateFloor, commands };
+  return { proposal, facts, candidateFloor, now };
 }
 
-export type ProposalListItem = { id: string; tier: string; shares: string; reason: string; validUntil: string; status: string; source: string };
+export type ProposalListItem = { id: string; tier: string; shares: string; reason: string; validUntil: string; status: SellProposal["status"]; source: SellProposal["source"] };
 
 /** 卖出页：待回答的建议与提交过的主动卖出核对成同一份（审查 r3）；持仓与确认报价来源各自独立，提交时服务端按这一刻复核（submit.ts）。 */
 export async function readSellPage(db: Queryable, scope: string) {
   const now = await webNow(db, scope);
   return consistentRead(db, scope, SELL_WATCH, () => readSellPageAt(db, scope, now));
+}
+
+/** 主动卖出指令在历史里要的事实（status-guide.ts#commandGuide）：确认到没到期、它建的建议的订单结果。 */
+async function manualSellContext(db: Queryable, scope: string, commands: ReadonlyArray<CommandRecord>, now: Date): Promise<Record<string, CommandContext>> {
+  const out: Record<string, CommandContext> = {};
+  for (const c of commands) {
+    const p = (await db.query<{ id: string; shares: string; valid_until: Date | string }>("select id, shares::text as shares, valid_until from sell_proposals where scope = $1 and command_id = $2", [scope, c.id])).rows[0];
+    const expiry = confirmationExpiry(c);
+    const proposalEnd = p ? new Date(p.valid_until) : null;
+    const expired = expiry === null || expiry < now || (proposalEnd !== null && proposalEnd < now);
+    out[c.id] = { expired, order: p ? await orderOutcome(db, scope, p.id) : null, shares: p?.shares ?? (typeof c.payload.shares === "string" ? c.payload.shares : null) };
+  }
+  return out;
 }
 
 async function readSellPageAt(db: Queryable, scope: string, now: Date) {
@@ -172,7 +202,8 @@ async function readSellPageAt(db: Queryable, scope: string, now: Date) {
   const reference = "status" in quote ? null : quote.price;
   const referenceFloor = "status" in quote ? null : quote.priceFloor;
   const commands = await recentCommands(db, scope, ["manual-sell"], 10);
-  return { proposals, positions, positionsError, reference, referenceFloor, commands };
+  const contexts = await manualSellContext(db, scope, commands, now);
+  return { proposals, positions, positionsError, reference, referenceFloor, commands, contexts };
 }
 
 // ---------- 暂停与恢复 ----------
@@ -238,7 +269,7 @@ export const PAYOUT_KINDS = ["payout-proof", "payout-readdress", "settle-manuall
 export type PayoutsData = { payouts: Payout[]; commands: CommandRecord[]; inFlight: Command[]; occupied: Occupied };
 
 /**
- * 付款单页（审查 r3 F1）：付款单只读一次（W-29 payoutHistory，全部版本），待付与历史由页面从这同一份记录划分（tx-use.ts#splitPayouts），
+ * 付款单页（审查 r3 F1）：付款单只读一次（W-29 payoutHistory，全部版本），分栏由页面从这同一份记录按状态表划分（status-guide.ts#payoutBoard），
  * 不再另读 openPayouts；付款单、提交过的指令、在途指令核对成同一份，核销恰好在中间提交时整组重读。
  */
 export async function readPayouts(db: Queryable, scope: string): Promise<PayoutsData> {

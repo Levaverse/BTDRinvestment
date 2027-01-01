@@ -6,7 +6,8 @@ import { pauseSnapshot } from "./pause-snapshot";
 import { readControls, readFollowers, readPayouts, readSellPage, readStatus } from "./read";
 import { insertCommand, type SubmitInput } from "./submit";
 import { amountText } from "./ui/format";
-import { splitPayouts, txUse } from "./tx-use";
+import { payoutBoard } from "./status-guide";
+import { txUse } from "./tx-use";
 
 // 锁定场景（e2e/fixtures/scenarios/console-*.json）经调试入口同一个请求路径在 PGlite 上预置，网页一侧读出来、写指令，
 // 再由场景步骤跑 console.commands；按 e2e/acceptance/console.spec.ts 的断言核对（浏览器验收由 CI 跑）。
@@ -97,9 +98,12 @@ describe("console 锁定场景（PGlite）", () => {
     const run = await newRun("payouts");
     await run.scenario("console-payouts");
     const data = await run.web(readPayouts);
-    const { open, history } = splitPayouts(data.payouts);
-    expect(open.filter((p) => p.status === "pending").map((p) => amountText(p.amount))).toContain("619.00");
-    expect(open.filter((p) => p.status === "frozen").map((p) => amountText(p.amount))).toEqual(["120.00"]);
+    const board = payoutBoard(data.payouts, data.commands, data.inFlight);
+    const inGroup = (group: string, status: string) => board.filter((x) => x.guide.group === group && x.payout.status === status).map((x) => amountText(x.payout.amount));
+    expect(inGroup("pay", "pending")).toContain("619.00");
+    // 冻结的单不和可付款的单列在一起（审查 r5 F1）。
+    expect(inGroup("hold", "frozen")).toEqual(["120.00"]);
+    const history = board.filter((x) => x.guide.group === "history").map((x) => x.payout);
     expect(txUse(8453, "0x" + "c1".repeat(32), data.occupied)).toBe("used");
     expect(txUse(8453, "0x" + "d9".repeat(32), data.occupied)).toBe("free");
     const over = history.find((p) => p.status === "overpaid")!;

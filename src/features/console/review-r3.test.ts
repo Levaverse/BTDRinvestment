@@ -10,7 +10,7 @@ import { jobs } from "./jobs";
 import { readControls, readPayouts } from "./read";
 import { SnapshotUnstable } from "./snapshot";
 import { insertCommand, type SubmitInput } from "./submit";
-import { splitPayouts } from "./tx-use";
+import { payoutBoard } from "./status-guide";
 import { cleanupCodes, verifyOne } from "./verify";
 
 // PR #70 审查 r3（docs/decisions/console.md C19）在 PGlite 上走一遍：F1 付款单页、F2 凭证查重（提交与核验复核）、F3 锁次序、F4 暂停恢复页。
@@ -88,10 +88,9 @@ describe("F1 付款单页：付款单与在途指令同一份，待付与历史�
       expect(q.fired()).toBe(1);
       return out;
     });
-    const { open, history, proofOpen } = splitPayouts(data.payouts);
-    expect(open.map((p) => p.id)).not.toContain(a);
-    expect(history.filter((p) => p.id === a).map((p) => p.status)).toEqual(["paid"]);
-    expect(proofOpen.has(a)).toBe(false);
+    const board = payoutBoard(data.payouts, data.commands, data.inFlight).filter((x) => x.payout.id === a);
+    expect(board.map((x) => [x.payout.status, x.guide.group])).toEqual([["paid", "history"]]);
+    expect(board[0]!.guide.actions).not.toContain("mark-paid");
     expect(data.inFlight).toEqual([]);
     expect(data.occupied.used).toContain(`8453:${tx}`);
   });
@@ -101,8 +100,8 @@ describe("F1 付款单页：付款单与在途指令同一份，待付与历史�
     await pendingPayout(scope);
     const paid = await pendingPayout(scope);
     await sql("update payouts set status = 'paid', tx_hash = $2 where id = $1", [paid, txHash()]);
-    const { open, history } = splitPayouts((await web((db) => readPayouts(db, scope))).payouts);
-    const ids = [...open, ...history].map((p) => p.id);
+    const data = await web((db) => readPayouts(db, scope));
+    const ids = payoutBoard(data.payouts, data.commands, data.inFlight).map((x) => x.payout.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toHaveLength(2);
   });

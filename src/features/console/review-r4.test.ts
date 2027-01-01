@@ -7,12 +7,10 @@ import type { Queryable } from "@/lib/db/types";
 import { loadRules } from "@/lib/policy/rules";
 import type { JobContext } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
-import { execLine, verifyLine } from "./command-status";
 import { jobs } from "./jobs";
-import { payoutHint } from "./payout-hint";
 import { readFollowers, readPayouts, readSellPage } from "./read";
 import { insertCommand, type SubmitInput } from "./submit";
-import { splitPayouts } from "./tx-use";
+import { commandGuide, payoutGuide, verifyGuide } from "./status-guide";
 import { CommandList } from "./ui/command-list";
 
 // PR #70 审查 r4（docs/decisions/console.md C20）在 PGlite 上走一遍：F1 付款单页读不出时不诱导重复付款、F2 名单与登记不带登录邮箱、
@@ -86,8 +84,7 @@ describe("F1 付款单页：金额或时间读不出、凭证没通过时，先�
     await doneProof(scope, id, tx);
     const data = await web((db) => readPayouts(db, scope));
     const p = data.payouts.find((x) => x.id === id)!;
-    const { proofOpen } = splitPayouts(data.payouts);
-    const hint = payoutHint(p, proofOpen.has(id), false, data.commands)!;
+    const hint = payoutGuide(p, { replaced: false, commands: data.commands, inFlight: data.inFlight }).next!;
     expect(hint).toContain("核对原转账");
     expect(hint).toContain("用同一个交易编号重新提交付款凭证");
     expect(hint).toContain(tx);
@@ -146,14 +143,16 @@ describe("F1 付款单页：金额或时间读不出、凭证没通过时，先�
     // 指令历史：b 核验已通过，执行失败另起一行，也先提醒核对原转账。
     expect(html).toContain("执行失败：原因代码 receipt-unreadable");
     expect(html).toContain("不要直接再转：先核对原转账是否已经到账");
-    // 页首说明也不再对已经转出的单说"按付款单转账"。
-    expect(html).toContain("已经转出的不要再转，直接填那一笔的交易编号");
+    // 转账步骤只给没提交过凭证的待付单（审查 r5 F1）：上次凭证没通过的单不再给提现步骤。
+    expect(html).not.toContain("提现白名单");
   });
 
-  it("没有提交过凭证的待付单、正在核对的单：不出提示", async () => {
-    const p = { id: "00000000-0000-4000-8000-00000000c001", status: "pending" as const, mismatchReason: null };
-    expect(payoutHint(p, true, false, [])).toBeNull();
-    expect(payoutHint({ ...p, status: "mismatch", mismatchReason: "unreadable" }, true, true, [])).toBeNull();
+  it("没有提交过凭证的待付单给转账步骤；正在核对的单不给转账步骤，也不给表单", async () => {
+    const p = { id: "00000000-0000-4000-8000-00000000c001", status: "pending" as const, mismatchReason: null, txHash: null, voidReason: null };
+    expect(payoutGuide(p, { replaced: false, commands: [], inFlight: [] })).toMatchObject({ state: "payable", actions: ["mark-paid"] });
+    const checking = payoutGuide({ ...p, status: "mismatch", mismatchReason: "unreadable" }, { replaced: false, commands: [], inFlight: [{ kind: "payout-proof", target: p.id }] });
+    expect(checking).toMatchObject({ state: "proof-checking", actions: [] });
+    expect(checking.next).not.toContain("提现");
   });
 });
 
@@ -253,14 +252,17 @@ describe("F3 主动卖出：核验状态与执行结果分开显示，执行失�
     await worker((db) => markCommandExecuted(db, { scope, commandId: id, status: "failed", reason: "market-closed", at: new Date() }));
     ({ html } = await listHtml(scope));
     expect(html).toContain(">已核验<");
-    expect(html).toContain("执行失败：原因代码 market-closed。没有卖出。");
+    // 审查 r5 F3：原因认不出时不断言"没有卖出"，先核对订单、成交和持仓股数。
+    expect(html).toContain("执行失败：原因代码 market-closed。");
+    expect(html).toContain("先在状态页核对订单、成交和持仓股数");
+    expect(html).not.toContain("没有卖出");
   });
 
   it("没通过核验的不另起执行结果；核验时复核不通过的写明原因，不说动态码错", () => {
     const base = { kind: "payout-proof" as const, execStatus: "skipped" as const };
-    expect(execLine({ ...base, verifyStatus: "failed", reason: "code-wrong" })).toBeNull();
-    expect(verifyLine({ verifyStatus: "failed", reason: "code-wrong" }).text).toBe("动态码没有通过核验");
-    expect(verifyLine({ verifyStatus: "failed", reason: "tx-already-used" }).text).toContain("已核销了别的付款单");
+    expect(commandGuide({ ...base, verifyStatus: "failed", reason: "code-wrong" }).exec).toBeNull();
+    expect(verifyGuide({ verifyStatus: "failed", reason: "code-wrong" }).text).toBe("动态码没有通过核验");
+    expect(verifyGuide({ verifyStatus: "failed", reason: "tx-already-used" }).text).toContain("已核销了别的付款单");
   });
 });
 

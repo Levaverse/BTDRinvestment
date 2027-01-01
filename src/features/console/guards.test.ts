@@ -8,6 +8,7 @@ import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 import { jobs } from "./jobs";
 import { pauseSnapshot } from "./pause-snapshot";
 import { readProposal, readState } from "./read";
+import { sellGuide } from "./status-guide";
 import { insertCommand, RATE_MAX, type SubmitInput } from "./submit";
 
 // 审查意见 F2、F3、F6、F7（docs/decisions/console.md C12）在数据库上走一遍。合成密钥，只在单元测试里用。
@@ -153,14 +154,19 @@ describe("卖出确认的有效期（C14 F3）", () => {
       );
       return { view: await web((db) => readProposal(db, scope, id)), expiresAt };
     };
+    // 状态取 status-guide.ts 的 SELL_GUIDE（审查 r5）。
+    const guide = (v: Awaited<ReturnType<typeof confirm>>["view"]) => sellGuide(v.facts!, v.now);
     for (const kind of ["sell", "manual-sell"]) {
-      expect((await confirm(`${kind}:late`, kind, -1, "confirmed")).view, kind).toMatchObject({ invalid: true });
+      expect(guide((await confirm(`${kind}:late`, kind, -1, "confirmed")).view), kind).toMatchObject({ state: "lapsed", label: "已失效", actions: [] });
       const live = await confirm(`${kind}:live`, kind, 60, "confirmed");
-      expect(live.view, kind).toMatchObject({ invalid: false, sellLapsed: false });
-      expect(new Date(live.view.validUntil!).toISOString(), kind).toBe(live.expiresAt);
+      expect(guide(live.view), kind).toMatchObject({ state: "awaiting-sell", label: "已核验" });
+      expect(new Date(guide(live.view).validUntil).toISOString(), kind).toBe(live.expiresAt);
     }
     // 核验通过、但到期前没来得及执行的确认：建议还开着，可以重新确认，不再显示"已核验"。
-    expect((await confirm("sell:open", "sell", -1, "open")).view).toMatchObject({ invalid: false, sellLapsed: true, proposal: { status: "open" } });
+    const reopened = (await confirm("sell:open", "sell", -1, "open")).view;
+    expect(reopened.proposal).toMatchObject({ status: "open" });
+    expect(guide(reopened)).toMatchObject({ state: "confirm-lapsed", actions: ["approve", "later", "reject"] });
+    expect(guide(reopened).label).not.toBe("已核验");
   });
 });
 

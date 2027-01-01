@@ -31,7 +31,7 @@ describe("付款单页的更正凭证入口", () => {
     inFlight = [];
     const { default: PayoutsPage } = await import("@/app/payouts/page");
     const html = renderToStaticMarkup(await PayoutsPage());
-    const [open, history] = html.split("历史");
+    const [open, history] = html.split(">历史</h2>");
     expect(open).toContain("111.11");
     expect(itemOf(html, "111.11")).toContain("提交付款凭证");
     expect(itemOf(html, "222.22")).not.toContain("提交付款凭证");

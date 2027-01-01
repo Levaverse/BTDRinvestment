@@ -4,6 +4,7 @@ import { CardTitle } from "@/components/ui/card";
 import { Panel } from "@/features/console/ui/panel";
 import { Muted, PageBody, PageTitle } from "@/components/ui/page";
 import { readSellPage } from "@/features/console/read";
+import { proposalListText } from "@/features/console/status-guide";
 import { easternMinute } from "@/features/console/time";
 import { CommandList } from "@/features/console/ui/command-list";
 import { plainNumber } from "@/features/console/ui/format";
@@ -15,10 +16,9 @@ import { text } from "@/lib/ui/labels";
 
 export const dynamic = "force-dynamic";
 
-const STATUS_TEXT: Record<string, string> = { open: "待确认", later: "稍后再提醒", confirmed: "已确认，等待卖出" };
-
 // 卖出页（plan 2.5、4.6）：列出卖出建议（点进去确认），以及"主动卖出"：选档、填股数、输动态码，生成一条主动卖出指令，
 // 核验后由 console.commands 经 createProposal（W-21）建一条已确认的建议，再由 trading 卖出。
+// 建议和主动卖出指令的状态文字取 status-guide.ts（审查 r5）：主动卖出的历史按确认有效期和订单结果显示执行结果。
 export default async function SellPage() {
   const owner = await pageGuard(await requireOwner());
   if (!owner) return <Denied />;
@@ -39,7 +39,7 @@ export default async function SellPage() {
               </Link>
               <span className="text-muted-foreground">
                 {" "}
-                {p.source === "manual" ? "主动卖出" : STATUS_TEXT[p.status] ?? p.status}，有效期到 {easternMinute(p.validUntil)}
+                {proposalListText(p)}，有效期到 {easternMinute(p.validUntil)}
               </span>
             </li>
           ))}
@@ -59,7 +59,7 @@ export default async function SellPage() {
             <ManualSellForm positions={held} reference={data.reference} floor={data.referenceFloor} />
           </>
         ) : null}
-        <CommandList title="提交过的主动卖出" commands={data.commands} describe={(c) => `${String(c.payload.tier ?? "")} ${String(c.payload.shares ?? "")} 股`} />
+        <CommandList title="提交过的主动卖出" commands={data.commands} contexts={data.contexts} describe={(c) => `${String(c.payload.tier ?? "")} ${String(c.payload.shares ?? "")} 股`} />
       </Panel>
     </PageBody>
   );
