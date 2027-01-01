@@ -64,6 +64,34 @@ describe("follow 锁定场景（任务部分）", () => {
     expect(claims.find((c) => c.payout_address === "0x00000000000000000000000000000000000000c4")).toMatchObject({ status: "pending_review" });
   });
 
+  it("follow:lock（截止之后：等待、重启、冻结、重跑，任务部分）", async () => {
+    const scope = newScope("follow-lock");
+    await registerRun(scope);
+    // close 一步只跑 rules.decide（W-08，由 rules 板块交付，这个分支上还没有）：先用一次只跑 follow.lock 的步骤灌好场景（锁定仍开放，什么都不做），
+    // 再照 close 那一步的结果手工截止，截止时刻就是那一步的时钟。
+    await runScenario({ scope, scenario: "follow-lock", step: "restart" });
+    await tdb.as("test_worker", (db) => db.query("update follow_locks set state = 'closed', closed_at = '2027-02-02T01:30:00Z' where scope = $1 and is_current", [scope]), { commit: true, viewer: "system" });
+    for (const step of ["waiting", "restart"]) await runScenario({ scope, scenario: "follow-lock", step });
+    expect((await view(scope)).rows("follow_locks").filter((l) => l.state === "frozen")).toEqual([]);
+    await runScenario({ scope, scenario: "follow-lock", step: "freeze" });
+    await runScenario({ scope, scenario: "follow-lock", step: "again" });
+    const v = await view(scope);
+    const frozen = v.rows("follow_locks").filter((l) => l.state === "frozen");
+    expect(frozen).toHaveLength(1);
+    expect(frozen[0]).toMatchObject({ produced_by: "follow.lock", is_current: true });
+    expect(Number(frozen[0]?.owner_principal)).toBe(1000);
+    expect(Number(frozen[0]?.total_principal)).toBe(1500);
+    const shares = frozen[0]?.shares as Array<{ principal: string; numerator: string; denominator: string }>;
+    expect(shares.map((x) => Number(x.principal)).sort((x, y) => x - y)).toEqual([500, 1000]);
+    expect(shares.every((x) => Number(x.denominator) === 1500 && x.numerator === x.principal)).toBe(true);
+    const refunds = v.rows("payouts").filter((p) => p.kind === "refund" && p.produced_by === "follow.lock");
+    expect(refunds.map((p) => Number(p.amount)).sort((x, y) => x - y)).toEqual([200, 300]);
+    // 已入账的迟到款（B 的 300）转为应退，账本合计不变。
+    const b = v.rows("holder_ledger").find((h) => h.holder === v.ref("@follower-b"));
+    expect(Number(b?.payable)).toBe(300);
+    expect(Number(b?.available)).toBe(0);
+  });
+
   it("follow:moved-in", async () => {
     const v = await view(await play("follow-moved-in"));
     expect(v.rows("follow_deposits")[0]).toMatchObject({ binance_deposit_id: "dep_0101", status: "credited", produced_by: "follow.commands" });
