@@ -21,7 +21,10 @@
 
 ## 需要地基变更
 
-- `.github/workflows/ci.yml` 的 PostgreSQL 那一步点名跑文件，没有 `src/features/facts/budget.test.ts`。要把它加进去，两条连接的并发单测（含去掉锁的对照）才会在 CI 里真的跑；现在没有 `TEST_POSTGRES_URL` 时这两条跳过。
+- **必须项，挡住 `pnpm verify`**：`.github/workflows/ci.yml`"权限测试与双连接并发测试"那一步的 `vitest run` 要点名 `src/features/facts/budget.test.ts`。
+  - 原因：`docs/wiring.md` G2-g6-04 要求 `facts` 交付时带两条连接的并发单测（`TEST_POSTGRES_URL`）；`src/lib/db/run-gate-concurrency.test.ts` 的 r13-F2 又要求每个这样的测试文件都在 `ci.yml` 点名。两条都对，但 `ci.yml` 在 `.github/` 下，是受保护路径，本板块不能改。
+  - 最小补丁（只加一个文件名）：在该步命令的 `src/lib/testing/command-thread.test.ts` 后面、`--no-file-parallelism` 前面加 ` src/features/facts/budget.test.ts`。合入 `integration` 后同步到本分支，重跑 `verify`，本板块代码不用改。
+  - 没有采用的做法：删掉并发单测，或改写环境变量的取法让守卫认不出来。前者少了契约要求的证明，后者是绕过守卫。
 - `docs/wiring.md`"事实键"补登记第 7 条的键。
 
 ## 卡点与风险（不挡本板块交付）
@@ -35,5 +38,6 @@
 - 第 1 阶段（已完成）：任务、取数、核对、推算和额度；`facts.test.ts` 在 PGlite 上重放 9 条锁定场景，另有限频、跳过、重读、`trading-full-chain` 取数一步。
 - 第 2 阶段（已完成）：边界单测 `units.test.ts`、额度单测 `budget.test.ts`；验收开关。
 - 已通过：`typecheck`、`acceptance`、`build`、facts 全部单测，以及 `src/lib/debug`、`runner`、`testing`、`contracts`、`src/runner`、`e2e/support` 的单测；`lint` 和密钥扫描只跑了本板块的文件。
-- 下一步：工作流跑全量 `verify`；锁定 e2e 由 CI 在桌面、手机两个视口跑，本地没有跑。
+- 第 3 阶段（搁置，等地基变更）：全量 `verify` 1832 条通过、1 条失败，就是上面必须项的 r13-F2；没有改测试、守卫或代码。
+- 之后：工作流跑全量 `verify`；锁定 e2e 由 CI 在桌面、手机两个视口跑，本地没有跑。
 - 没有实跑：`budget.test.ts` 里两条连接的并发与对照（本机没有 PostgreSQL，已跳过）。
