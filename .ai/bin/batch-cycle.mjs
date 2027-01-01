@@ -11,7 +11,8 @@ const evidencePrefix = 'merge-evidence:';
 export const integrationNoticeMs = 60 * 60 * 1000;
 export const integrationStuckMs = 3 * 60 * 60 * 1000;
 export const infraWindowMs = 30 * 60 * 1000;
-const maxActive = 3;
+// 本项目同时排队、运行、等待的运行数：默认 3，可用环境变量 CEZ_MAX_ACTIVE 调到 1～5（提交服务的 systemd 设置里给）。
+const maxActive = /^[1-5]$/.test(String(process.env.CEZ_MAX_ACTIVE ?? '').trim()) ? Number(process.env.CEZ_MAX_ACTIVE.trim()) : 3;
 const claimLeaseMinutes = 360;
 const claimRenewBeforeMs = 180 * 60 * 1000;
 const infraPauseRuns = 2;
