@@ -125,12 +125,13 @@ describe("第 1 轮审查回归（F2–F4）", () => {
     expect(tierState("2027-01-06", [no, fact("offering_announced_on", "2027-01-05", 2, "2027-01-05T13:00:00Z", { status: "pending" })], "scout-1")?.state).toBe("pending");
   });
 
-  it("F3：每次扩额有自己的依据；同一次扩额（事件日期相同）的重述只算最早那份；之后说\"否\"的披露之前的不再算", () => {
+  it("F3：每次扩额有自己的依据；同一次扩额（事件日期相同）的重述只算最早那份", () => {
     const yes = (n: number, filed: string, asOf: string | null = null) => fact("atm_new_or_expanded", "true", n, filed, { period: "2027-Q1", asOf });
     const r4 = (facts: RuleFact[], day: string) => flagsOn(day, facts).flags.filter((f) => f.code === "R4").map((f) => f.basis);
     expect(r4([yes(1, "2027-01-05T12:00:00Z"), yes(2, "2027-02-01T12:00:00Z")], "2027-02-02")).toEqual([acc(1), acc(2)]);
     expect(r4([yes(1, "2027-01-05T12:00:00Z", "2027-01-05"), yes(2, "2027-02-01T12:00:00Z", "2027-01-05")], "2027-02-02")).toEqual([acc(1)]);
-    expect(r4([yes(1, "2027-01-05T12:00:00Z"), fact("atm_new_or_expanded", "false", 2, "2027-01-20T12:00:00Z"), yes(3, "2027-02-01T12:00:00Z")], "2027-02-02")).toEqual([acc(3)]);
+    // 第 2 轮改口径（F4）：没写日期的"否"不指向哪次扩额，不再让之前的扩额作废。
+    expect(r4([yes(1, "2027-01-05T12:00:00Z"), fact("atm_new_or_expanded", "false", 2, "2027-01-20T12:00:00Z"), yes(3, "2027-02-01T12:00:00Z")], "2027-02-02")).toEqual([acc(1), acc(3)]);
   });
 
   it("F4：起租刚满两季时不拿起租前的旧季度比，只通知缺这一季的现金流；同一季度齐了才比", () => {
@@ -145,6 +146,67 @@ describe("第 1 轮审查回归（F2–F4）", () => {
     const same = [...before, fact("operating_cash_ex_prepayments_usd", "10", 3, "2027-07-10T12:00:00Z", q2), fact("interest_expense_usd", "20", 3, "2027-07-10T12:00:00Z", q2)];
     expect(r3(same)).toEqual([]);
     expect(r3([...same, fact("other_offering", "true", 3, "2027-07-10T12:00:00Z", q2)])).toMatchObject([{ code: "R3", basis: acc(3) }]);
+  });
+});
+
+describe("第 2 轮审查回归（事件身份）", () => {
+  const q2 = { period: "2027-Q2" };
+  const r3Base = [
+    fact("rent_full_quarters", "2", 1, "2027-07-12T12:00:00Z", q2), fact("operating_cash_ex_prepayments_usd", "10", 1, "2027-07-12T12:00:00Z", q2),
+    fact("interest_expense_usd", "5", 1, "2027-07-12T12:00:00Z", q2), fact("other_offering", "true", 1, "2027-07-12T12:00:00Z", q2),
+  ];
+  const r3 = (day: string, facts: RuleFact[]) => flagsOn(day, facts).flags.filter((f) => f.code === "R3");
+
+  it("F2：更正让 R3 消失后再次成立，依据换成再次成立的那份披露；同一季度的同值重述、仍越线的改数不换依据", () => {
+    const history = [
+      ...r3Base, fact("interest_expense_usd", "20", 2, "2027-07-13T12:00:00Z", q2), fact("interest_expense_usd", "5", 3, "2027-07-14T12:00:00Z", q2),
+      fact("interest_expense_usd", "25", 4, "2027-07-15T12:00:00Z", q2),
+    ];
+    expect(r3("2027-07-13", history)).toMatchObject([{ basis: acc(2), events: ["r3:2027-Q2"] }]);
+    expect(r3("2027-07-14", history)).toEqual([]);
+    expect(r3("2027-07-15", history)).toMatchObject([{ basis: acc(4) }]);
+    const restated = [...history.slice(0, 5), fact("interest_expense_usd", "20", 5, "2027-07-16T12:00:00Z", q2), fact("interest_expense_usd", "30", 6, "2027-07-17T12:00:00Z", q2)];
+    expect(r3("2027-07-17", restated)).toMatchObject([{ basis: acc(2) }]);
+  });
+
+  it("F3：新季度报了经营现金流但缺递延收入变动，不退回上一季，只通知；两样都有时按差额算", () => {
+    const q3 = { period: "2027-Q3" };
+    const breach = [...r3Base.slice(0, 2), fact("interest_expense_usd", "20", 1, "2027-07-12T12:00:00Z", q2), r3Base[3] as RuleFact];
+    expect(r3("2027-10-25", breach)).toHaveLength(1);
+    const next = [...breach, fact("rent_full_quarters", "3", 2, "2027-10-20T12:00:00Z", q3), fact("operating_cash_flow_usd", "15", 2, "2027-10-20T12:00:00Z", q3)];
+    const r = flagsOn("2027-10-25", next);
+    expect(r.flags.filter((f) => f.code === "R3")).toEqual([]);
+    expect(r.notices).toMatchObject([{ eventKey: "rules.unknown:r3-cash:2027-Q3" }]);
+    const full = [...next, fact("deferred_revenue_change_usd", "10", 3, "2027-10-21T12:00:00Z", q3), fact("interest_expense_usd", "20", 3, "2027-10-21T12:00:00Z", q3), fact("other_offering", "true", 3, "2027-10-21T12:00:00Z", q3)];
+    expect(r3("2027-10-25", full)).toMatchObject([{ basis: acc(3), events: ["r3:2027-Q3"], reason: expect.stringContaining("现金流 5 ") }]);
+    // 同季数据早就齐了、起租季数后来才报满两季：让这一季开始适用的是起租那份披露。
+    const rentLast = [...breach.slice(1), fact("rent_full_quarters", "2", 9, "2027-07-20T12:00:00Z", q2)];
+    expect(r3("2027-07-21", rentLast)).toMatchObject([{ basis: acc(9) }]);
+  });
+
+  it("F4：同一次扩额的两次重述之间夹着没写日期的\"否\"，仍是同一事件、同一依据；写了同一日期的\"否\"是更正，之后再说\"是\"才是新的一段", () => {
+    const e = (v: string, n: number, filed: string, asOf: string | null) => fact("atm_new_or_expanded", v, n, filed, { period: "2027-Q1", asOf });
+    const r4 = (day: string, facts: RuleFact[]) => flagsOn(day, facts).flags.filter((f) => f.code === "R4").map((f) => f.basis);
+    const restated = [e("true", 1, "2027-01-05T12:00:00Z", "2027-01-05"), e("false", 2, "2027-02-05T12:00:00Z", null), e("true", 3, "2027-03-05T12:00:00Z", "2027-01-05")];
+    expect(r4("2027-03-08", restated)).toEqual([acc(1)]);
+    const corrected = [e("true", 1, "2027-01-05T12:00:00Z", "2027-01-05"), e("false", 2, "2027-02-05T12:00:00Z", "2027-01-05")];
+    expect(r4("2027-02-08", corrected)).toEqual([]);
+    expect(r4("2027-03-08", [...corrected, e("true", 3, "2027-03-05T12:00:00Z", "2027-01-05")])).toEqual([acc(3)]);
+    // "新"按 60 个交易日的回看窗口算，从这一段成立的那份披露公布那天起。
+    expect(r4("2027-04-01", restated)).toEqual([acc(1)]);
+    expect(r4("2027-04-02", restated)).toEqual([]);
+  });
+
+  it("F5：第一笔成交以来确认过条款撤回，之后一条\"未再更改\"盖不过；成交之前的撤回、被同一事件更正否掉的不挡", () => {
+    const terms = (facts: RuleFact[], day = "2027-02-09") =>
+      evaluateTier({ rules, day, book: new FactBook(facts, at(`${day}T23:00:00Z`)), reading: { status: "unavailable", reason: "x" }, positions: [{ tier: "scout-1", shares: "1", boughtOn: "2027-01-11", lastBoughtOn: "2027-01-11" }], flags: [], flagHistory: [] } as unknown as ConditionInput, "scout-2")
+        .find((c) => c.key === "terms-unchanged");
+    const t = (v: string, n: number, filed: string, asOf: string | null = null) => fact("financing_terms_changed", v, n, filed, { asOf });
+    expect(terms([t("true", 1, "2027-01-20T13:00:00Z"), t("false", 2, "2027-02-08T13:00:00Z")])).toMatchObject({ state: "unmet", basis: expect.stringContaining(acc(1)) });
+    expect(terms([t("true", 1, "2027-01-08T13:00:00Z"), t("false", 2, "2027-02-08T13:00:00Z")])?.state).toBe("met");
+    expect(terms([t("true", 1, "2027-01-20T13:00:00Z", "2027-01-20"), t("false", 2, "2027-02-08T13:00:00Z", "2027-01-20")])?.state).toBe("met");
+    // 最新一条待核实时照旧按待核实。
+    expect(terms([t("true", 1, "2027-01-20T13:00:00Z"), { ...t("false", 2, "2027-02-08T13:00:00Z"), status: "pending" }])?.state).toBe("pending");
   });
 });
 

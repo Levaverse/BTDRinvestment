@@ -167,6 +167,18 @@ async function withdrawUnchecked(db: Queryable, ctx: JobContext, day: string, to
 }
 
 /**
+ * 成交与订单对不上（第 2 轮审查 F1）：分不清哪一档买过，现在还能执行的买入决策在这个事务里一律撤掉，有效期截到各自的决策日
+ * （下单在决策日之后的交易日做，plan 1.4，所以 W-08 之后都不再返回它）。任务仍记 failed、原因 position-mismatch，由任务记录保留。
+ */
+async function withdrawExecutable(db: Queryable, scope: string, today: string): Promise<number> {
+  const r = await db.query(
+    "update decisions set valid_until = decision_date where scope = $1 and conclusion = 'buy' and valid_until > decision_date and valid_until >= $2::date",
+    [scope, today],
+  );
+  return r.rowCount ?? 0;
+}
+
+/**
  * 作废一条还没回复的卖出建议（经 W-11 voidProposal）。先锁住这一行、复核仍是 open 或 later：发起人刚同意或拒绝的不改写。
  * 到期的也走这里，所以到期的建议记成 void（页面显示"已作废"）；地基补上"到期"入口后改回 expired（docs/decisions/rules.md"需要地基变更"）。
  */
@@ -228,6 +240,7 @@ export async function runDecide(ctx: JobContext): Promise<JobResult> {
     const { readingOn, closeOn } = readingReader(db, ctx.scope);
     const reading = await readingOn(day);
     const positions = await positionsOf(db, ctx.scope);
+    const mismatchWithdrawn = positions ? 0 : await withdrawExecutable(db, ctx.scope, today);
     const input: ConditionInput = { rules: ctx.rules, day, book, reading, positions, flags, flagHistory: await flagHistory(db, ctx.scope) };
     const sells = positions ? await proposeSells(db, ctx, { rules: ctx.rules, day, book, reading, readingOn, positions, flags }) : 0;
 
@@ -252,6 +265,6 @@ export async function runDecide(ctx: JobContext): Promise<JobResult> {
     }
     // 还没写当日决策时不算判断过：旧决策还有效，不能让它带着没核对过的新披露去下单。
     if (result.status === "ok") for (const j of judging) await recordCompletion(db, { scope: ctx.scope, stage: "judge", accession: j.accession, sourceHash: j.sourceHash, factsHash: j.factsHash, done: true, at: ctx.now, producedBy: JOB });
-    return positions ? result : { ...result, status: "failed", reason: "position-mismatch" };
+    return positions ? result : { ...result, status: "failed", reason: "position-mismatch", details: { ...result.details, mismatchWithdrawn } };
   });
 }

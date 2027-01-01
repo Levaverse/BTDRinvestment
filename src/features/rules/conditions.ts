@@ -123,10 +123,25 @@ function noLargeLowOffering(input: ConditionInput, flag: Verdict): Verdict {
   return flag;
 }
 
+/**
+ * 先锋仓第二笔"公司没有撤回或更改条款"（plan 2.2、4.4"期间……条款撤回都不买"，第 2 轮审查 F5）。
+ * 最新一条照常看（待核实按待核实）；此外核对第一笔成交以来的完整历史：这期间确认过的撤回或更改事件，只要没被指向同一事件的更正否掉，
+ * 之后一条"未再更改"盖不过它，按不满足，依据写这次事件这一段成立的那份披露。
+ */
+function termsUnchanged(input: ConditionInput, latest: Verdict): Verdict {
+  if (latest.state !== "met") return latest;
+  const bought = input.positions?.find((x) => x.tier === "scout-1")?.boughtOn ?? null;
+  if (!bought) return latest;
+  const hit = input.book.events("financing_terms_changed").find((e) => e.applies && (e.knownOn ?? input.day) >= bought);
+  if (!hit) return latest;
+  return { state: "unmet", basis: `${hit.origin.accession}：${hit.knownOn ?? input.day} 确认撤回或更改融资条款，在第一笔成交（${bought}）之后` };
+}
+
 export function evaluateTier(input: ConditionInput, tier: TierId): ConditionOutcome[] {
   return (input.rules.conditions[tier] ?? []).map((c) => {
     let v: Verdict;
     if (c.fact === "large_low_offering" && c.test) v = noLargeLowOffering(input, fromFact(input, { fact: c.fact, test: c.test, requiresV13: c.requiresV13 }));
+    else if (c.fact === "financing_terms_changed" && c.test && tier === "scout-2") v = termsUnchanged(input, fromFact(input, { fact: c.fact, test: c.test, requiresV13: c.requiresV13 }));
     else if (c.fact && c.test) v = fromFact(input, { fact: c.fact, test: c.test, requiresV13: c.requiresV13 });
     else if (c.source === "price_readings") v = trend(input);
     else if (c.source === "positions") v = firstScoutFilled(input);

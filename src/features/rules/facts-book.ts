@@ -11,8 +11,23 @@ import type { RuleFact } from "@/lib/contracts/fact";
 /** 按报告期报的键。 */
 const PERIODIC: ReadonlySet<string> = new Set([
   "tydal_rent_collected", "ai_cloud_margin_positive_2q", "operating_cash_improved", "current_ratio", "share_growth_yoy_pct", "cash_positive_or_runway",
-  "revenue_or_margin_improving", "rent_full_quarters", "operating_cash_ex_prepayments_usd", "interest_expense_usd", "maintenance_capex_usd", "atm_quarter_net_usd", "other_offering",
+  "revenue_or_margin_improving", "rent_full_quarters", "operating_cash_ex_prepayments_usd", "operating_cash_flow_usd", "deferred_revenue_change_usd", "interest_expense_usd",
+  "maintenance_capex_usd", "atm_quarter_net_usd", "other_offering",
 ]);
+
+/**
+ * 一次事件（扩额、条款撤回或更改）：编号由事件本身的要素定（写了事件日期的按日期，没写的只能按披露本身），同一事件的重述都归到这里。
+ * 说"否"的披露写了同一事件日期，是对这次事件的更正；没写日期的"否"说不清指哪次事件，不动任何事件（第 2 轮审查 F4）。
+ */
+export type FactEvent = {
+  id: string;
+  /** 事件现在这一段成立从哪份披露起；更正为"否"之后再说"是"的，从再说"是"的那份起。 */
+  origin: RuleFact;
+  /** 完整历史里关于这次事件的最新一条是不是"是"。 */
+  applies: boolean;
+  /** origin 公布的美东日期；公布时间不明的为 null。 */
+  knownOn: string | null;
+};
 
 /** 期间的最后一天：2027-Q1、2027-H1、2027-03、2027-03-31、2027、FY2027；认不出返回 null。 */
 export function periodEnd(period: string): string | null {
@@ -37,13 +52,20 @@ export function numberOf(f: RuleFact | null): Decimal | null {
 
 export class FactBook {
   private readonly byKey = new Map<string, RuleFact[]>();
+  private readonly kept: RuleFact[] = [];
+  private readonly undated: "skip" | "newest";
+  /** 判断时刻（毫秒）。 */
+  readonly cutoffMs: number;
 
   /** undated：公布时间不明的事实怎么办。条件一律不看（不拿来买）；红线照看，当作刚公布。 */
   constructor(facts: readonly RuleFact[], cutoff: Date, undated: "skip" | "newest" = "skip") {
     const limit = cutoff.getTime();
-    const filed = (f: RuleFact) => (f.filedAt === null ? limit : Date.parse(f.filedAt));
+    this.cutoffMs = limit;
+    this.undated = undated;
+    const filed = (f: RuleFact) => this.filedMs(f);
     for (const f of facts) {
       if (f.status === "void" || filed(f) > limit || (f.filedAt === null && undated === "skip")) continue;
+      this.kept.push(f);
       this.byKey.set(f.key, [...(this.byKey.get(f.key) ?? []), f]);
     }
     const rank = (f: RuleFact) => (PERIODIC.has(f.key) ? periodEnd(f.period) ?? f.asOf ?? easternDate(new Date(filed(f))) : "");
@@ -87,5 +109,42 @@ export class FactBook {
   /** 同一个说法（同值；按季度报的还要同期间）最早出自哪份披露：之后的文件照抄一遍不算新依据（plan 2.4）。 */
   origin(f: RuleFact): RuleFact {
     return this.since(f.key, (x) => x.value === f.value && (!PERIODIC.has(f.key) || x.period === f.period)) ?? f;
+  }
+
+  /** 公布时刻（毫秒）；公布时间不明的当作判断时刻。 */
+  filedMs(f: RuleFact): number {
+    return f.filedAt === null ? this.cutoffMs : Date.parse(f.filedAt);
+  }
+
+  /** 这些键的事实在判断时刻以前公布的各个时刻，早的在前（不含判断时刻本身）。 */
+  filedTimes(keys: ReadonlySet<string>): number[] {
+    const out = new Set<number>();
+    for (const f of this.kept) if (keys.has(f.key) && this.filedMs(f) < this.cutoffMs) out.add(this.filedMs(f));
+    return [...out].sort((a, b) => a - b);
+  }
+
+  /** 倒回到 t 那一刻的同一本账：只看 t 以前（strict 时不含 t）公布的。公布时间不明的只在判断时刻本身算数。 */
+  upTo(t: number, strict = false): FactBook {
+    const kept = this.kept.filter((f) => (strict ? this.filedMs(f) < t : this.filedMs(f) <= t));
+    return new FactBook(kept, new Date(strict ? t - 1 : t), this.undated);
+  }
+
+  /** 事件类的键（是非值）按事件归并，早公布的事件在前；只看已确认的。 */
+  events(key: string): FactEvent[] {
+    const groups = new Map<string, RuleFact[]>();
+    for (const f of this.confirmed(key)) {
+      const id = f.asOf ? `on:${f.asOf}` : f.value === "true" ? `acc:${f.accession}` : null;
+      if (id) groups.set(id, [...(groups.get(id) ?? []), f]);
+    }
+    const out: FactEvent[] = [];
+    for (const [id, list] of groups) {
+      list.sort((a, b) => this.filedMs(a) - this.filedMs(b) || (a.accession < b.accession ? -1 : a.accession > b.accession ? 1 : 0));
+      let origin: RuleFact | null = null;
+      for (const f of list) origin = isTrue(f) ? origin ?? f : null;
+      const first = origin ?? (list.find(isTrue) as RuleFact | undefined);
+      if (!first) continue;
+      out.push({ id, origin: first, applies: origin !== null, knownOn: first.filedAt ? easternDate(first.filedAt) : null });
+    }
+    return out.sort((a, b) => this.filedMs(a.origin) - this.filedMs(b.origin) || (a.id < b.id ? -1 : 1));
   }
 }
