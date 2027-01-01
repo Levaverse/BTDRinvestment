@@ -89,7 +89,7 @@ const NEGATIVE: Array<Case & { id: string; reason: string; status?: "pending" | 
   { id: "r2-F4 得州项目利率", key: "financing_disclosed_rate_pct", value: "5", quote: "The Texas project financing effective interest rate is 5%.", filedOn: "2026-11-21", reason: "other-project" },
   { id: "r2-F4 近邻：别处有两笔债", key: "financing_coupon_pct", value: "5", quote: "The notes bear interest at 5.00% per annum", html: "<p>The notes bear interest at 5.00% per annum. We also issued convertible notes. Tydal began operations.</p>", reason: "debt-unclear" },
   { id: "r2-F5 基准加点当票面", key: "financing_coupon_pct", value: "1", quote: "The Tydal financing bears interest at SOFR plus 1%, currently 5%.", filedOn: "2026-11-21", reason: "floating-rate" },
-  { id: "r2-F5 近邻：只写了加点", key: "financing_coupon_pct", value: "3.50", quote: "The Tydal loan bears interest at SOFR plus 3.50% per annum", reason: "floating-rate" },
+  { id: "r2-F5 近邻：只写了加点（r4 起按基准算，这份没写基准）", key: "financing_coupon_pct", value: "3.50", quote: "The Tydal loan bears interest at SOFR plus 3.50% per annum", reason: "benchmark-missing" },
   { id: "r2-F5 近邻：实际利率当票面", key: "financing_coupon_pct", value: "8.20", quote: "Notes A: the effective interest rate of the notes is 8.20%", reason: "not-stated" },
   {
     id: "r2-F6 只有行名的表格引文", key: "current_assets_usd", value: "1200000000", quote: "Total current assets", ...AT, filedOn: "2026-11-21",
@@ -136,6 +136,60 @@ const NEGATIVE: Array<Case & { id: string; reason: string; status?: "pending" | 
   { id: "r3 近邻：引文跨两个段落", key: "revenue_usd", value: "170000000", ...Q3, quote: "Total revenue for the three months ended September 30, 2026 was US$170.00 million. Gross profit", html: "<p>Total revenue for the three months ended September 30, 2026 was US$170.00 million.</p><p>Gross profit rose.</p>", reason: "multi-sentence" },
   { id: "r3 近邻：同一片段落在两句里", key: "revenue_usd", value: "170000000", ...Q3, quote: "was US$170.00 million", html: "<p>Total revenue for the three months ended September 30, 2026 was US$170.00 million.</p><p>Backlog at September 30, 2026 was US$170.00 million.</p>", reason: "unit-ambiguous" },
   { id: "r3 近邻：表格两列却没有各列日期", key: "current_assets_usd", value: "1200000000", ...AT, quote: "Total current assets\t1,200\t700", html: "<table><caption>US$ in millions, September 30, 2026</caption><tr><td>Total current assets</td><td>1,200</td><td>700</td></tr></table>", reason: "column-unclear" },
+
+  // 返修 r4：F1–F6 的复现输入原样一条，外加近邻写法。F2 的正例、F7 在下面单独的 describe 里。
+  { id: "r4-F1 设备送抵工地", key: "phase1_delivered", value: "true", quote: "The equipment for Tydal Phase 1 was delivered to the construction site.", reason: "not-explicit" },
+  { id: "r4-F1 近邻：设备已交付", key: "phase1_delivered", value: "true", quote: "The equipment for Tydal Phase 1 has been delivered", reason: "not-the-project" },
+  { id: "r4-F1 近邻：材料交付并验收", key: "phase1_delivered", value: "true", quote: "Tydal Phase 1 construction materials were delivered and accepted", reason: "not-the-project" },
+  { id: "r4-F1 近邻：起租的是别的东西", key: "phase1_delivered", value: "true", quote: "The equipment lease for Tydal Phase 1 commenced", reason: "not-the-project" },
+  { id: "r4-F1 近邻：没交付的是变压器（false）", key: "phase1_delivered", value: "false", quote: "The transformers for Tydal Phase 1 have not been delivered", reason: "not-denied" },
+  { id: "r4-F2 实际利率只写加点", key: "financing_disclosed_rate_pct", value: "3", quote: "Tydal project financing has an effective annual interest rate of EURIBOR plus 3%.", reason: "benchmark-missing" },
+  {
+    id: "r4-F2 近邻：基准是两个月前的", key: "financing_coupon_pct", value: "3", quote: "The Tydal loan bears interest at EURIBOR plus 3%",
+    html: "<p>The Tydal loan bears interest at EURIBOR plus 3%.</p><p>On September 15, 2026, EURIBOR was 2.10%.</p>", reason: "benchmark-missing",
+  },
+  {
+    id: "r4-F2 近邻：两句基准对不上", key: "financing_coupon_pct", value: "3", quote: "The Tydal loan bears interest at EURIBOR plus 3%",
+    html: "<p>The Tydal loan bears interest at EURIBOR plus 3%.</p><p>On November 18, 2026, EURIBOR was 2.10%.</p><p>On November 19, 2026, EURIBOR was 2.20%.</p>", reason: "benchmark-unclear",
+  },
+  { id: "r4-F2 近邻：浮动利率没写是哪个基准", key: "financing_coupon_pct", value: "3", quote: "The Tydal loan bears interest at a floating rate plus 3%", reason: "floating-rate" },
+  { id: "r4-F2 近邻：实际利率写着浮动", key: "financing_disclosed_rate_pct", value: "5", quote: "The Tydal project financing has a floating effective interest rate of 5%", reason: "floating-rate" },
+  {
+    id: "r4-F3 表格净流出写成正数", key: "operating_cash_flow_usd", value: "50000000", ...Q3, quote: "Net cash used in operating activities 50",
+    html: "<table><caption>Three months ended September 30, 2026 (USD in millions)</caption><tr><td>Net cash used in operating activities</td><td>50</td></tr></table>", reason: "sign-mismatch",
+  },
+  {
+    id: "r4-F3 近邻：流入的行名配括号数", key: "operating_cash_flow_usd", value: "-50000000", ...Q3, quote: "Net cash provided by operating activities (50)",
+    html: "<table><caption>Three months ended September 30, 2026 (USD in millions)</caption><tr><td>Net cash provided by operating activities</td><td>(50)</td></tr></table>", reason: "sign-unclear",
+  },
+  {
+    id: "r4-F3 近邻：毛利行配括号数", key: "gross_profit_usd", value: "-3000000", ...Q3, quote: "Gross profit (3)",
+    html: "<table><caption>Three months ended September 30, 2026 (USD in millions)</caption><tr><td>Gross profit</td><td>(3)</td></tr></table>", reason: "sign-unclear",
+  },
+  {
+    id: "r4-F4 欧元表当美元", key: "current_assets_usd", value: "120000000", ...AT, quote: "Total current assets 120",
+    html: "<table><caption>EUR in millions, September 30, 2026</caption><tr><td>Total current assets</td><td>120</td></tr></table>", reason: "not-usd",
+  },
+  {
+    id: "r4-F4 近邻：表头没写币种", key: "current_assets_usd", value: "120000000", ...AT, quote: "Total current assets 120",
+    html: "<table><caption>In millions, September 30, 2026</caption><tr><td>Total current assets</td><td>120</td></tr></table>", reason: "currency-unknown",
+  },
+  {
+    id: "r4-F4 近邻：表头两种币种", key: "current_assets_usd", value: "120000000", ...AT, quote: "Total current assets 120",
+    html: "<table><caption>USD and NOK in millions, September 30, 2026</caption><tr><td>Total current assets</td><td>120</td></tr></table>", reason: "currency-unclear",
+  },
+  { id: "r4-F5 否定句只覆盖 2025", key: "large_low_offering", value: "false", quote: "No offering of securities was announced in 2025.", filedOn: "2026-11-02", reason: "coverage-short" },
+  { id: "r4-F5 近邻：只覆盖到上季末", key: "large_low_offering", value: "false", quote: "No public offering or convertible notes were announced during the three months ended September 30, 2026", filedOn: "2026-11-02", reason: "coverage-short" },
+  { id: "r4-F5 近邻：其他增发只覆盖本季", key: "other_offering", value: "false", quote: "No offering of securities has been announced since October 1, 2026", filedOn: "2026-11-02", reason: "coverage-short" },
+  { id: "r4-F5 近邻：说不清的期间", key: "large_low_offering", value: "false", quote: "No offering of securities was announced in the quarter", reason: "coverage-unknown" },
+  { id: "r4-F5 近邻：没交付的状态截至更早", key: "phase1_delivered", value: "false", quote: "As of September 30, 2026, Phase 1 of the Tydal project has not been delivered", reason: "coverage-short" },
+  { id: "r4-F6 业务线营收", key: "revenue_usd", value: "100000000", ...Q3, quote: "For the quarter ended September 30, 2026, Bitcoin mining revenues were $100 million.", reason: "not-consolidated" },
+  { id: "r4-F6 近邻：来自某业务的营收", key: "revenue_usd", value: "100000000", ...Q3, quote: "Revenue from self-mining for the three months ended September 30, 2026 was US$100.00 million", reason: "not-consolidated" },
+  { id: "r4-F6 近邻：调整后毛利", key: "gross_profit_usd", value: "5000000", ...Q3, quote: "Adjusted gross profit for the three months ended September 30, 2026 was US$5.00 million", reason: "not-consolidated" },
+  {
+    id: "r4-F6 近邻：分部表的合计营收", key: "revenue_usd", value: "100000000", ...Q3, quote: "Total revenue 100",
+    html: "<table><caption>Self-mining segment (US$ in millions) three months ended September 30, 2026</caption><tr><td>Total revenue</td><td>100</td></tr></table>", reason: "not-consolidated",
+  },
 ];
 
 describe("确认条件的白名单（返修 r2）", () => {
@@ -261,5 +315,84 @@ describe("模型调用的记账（返修 r2 F10、F11）", () => {
     const p = settled(calls);
     expect(p[3]).toBeNull();
     expect(p[2]).not.toBe("ok");
+  });
+});
+
+// 返修 r4 的正例与推算：近邻写法里本该确认的照样确认；F2 的总利率、F6 的口径、F7 的付息频率经 reconcile 和 derive 核对。
+describe("返修 r4：该确认的照样确认", () => {
+  it.each<[string, Case]>([
+    ["F1 项目本身已交付", { key: "phase1_delivered", value: "true", quote: "Tydal Phase 1 has been delivered and accepted by the customer" }],
+    ["F1 项目本身起租", { key: "phase1_delivered", value: "true", quote: "The lease for Tydal Phase 1 commenced" }],
+    ["F1 项目本身没交付（false）", { key: "phase1_delivered", value: "false", quote: "Tydal Phase 1 has not been delivered" }],
+    ["F3 净流出按负数", { key: "operating_cash_flow_usd", value: "-50000000", ...Q3, quote: "Net cash used in operating activities 50", html: "<table><caption>Three months ended September 30, 2026 (USD in millions)</caption><tr><td>Net cash used in operating activities</td><td>50</td></tr></table>" }],
+    ["F3 净流出写括号也按负数", { key: "operating_cash_flow_usd", value: "-50000000", ...Q3, quote: "Net cash used in operating activities (50)", html: "<table><caption>Three months ended September 30, 2026 (USD in millions)</caption><tr><td>Net cash used in operating activities</td><td>(50)</td></tr></table>" }],
+    ["F4 表头没写币种、格子带美元符号", { key: "current_assets_usd", value: "120000000", ...AT, quote: "Total current assets $120", html: "<table><caption>In millions, September 30, 2026</caption><tr><td>Total current assets</td><td>$</td><td>120</td></tr></table>" }],
+    ["F5 否定句覆盖 60 个交易日", { key: "large_low_offering", value: "false", quote: "No offering of securities has been announced since July 1, 2026", filedOn: "2026-11-02" }],
+    ["F5 否定句写全年", { key: "large_low_offering", value: "false", quote: "No offering of securities was announced in 2026", filedOn: "2026-11-02" }],
+    ["F6 公司合计营收", { key: "revenue_usd", value: "100000000", ...Q3, quote: "For the quarter ended September 30, 2026, total revenue was $100 million" }],
+  ])("%s", (_, c) => {
+    expect(stateOf(c), JSON.stringify(c)).toMatchObject({ status: "confirmed" });
+  });
+
+  const rateOf = (html: string, fields: Entry[], filedOn = "2026-11-20") => {
+    const src: Source = { doc: parseDocument(html), filedOn };
+    const drafts = reconcile(fields, fields, src);
+    const rate = derive(drafts.map((d) => ({ ...d, accession: "x" })), [{ accession: "x", form: "6-K", filedOn }], { couponPlusPct: "1", cashFloorUsd: "-50000000", shareLookbackDays: 31 }).find((d) => d.key === "financing_effective_rate_pct");
+    return { drafts, rate };
+  };
+  const f = (key: ModelKey, value: string, quote: string): Entry => ({ key, value, unit: null, period: null, asOf: null, quote });
+  const p = (...lines: string[]) => lines.map((l) => `<p>${l}.</p>`).join("");
+
+  it("F2 只写加点：用披露时点（前 7 天内）的同一基准算总利率，引文两行；票面和实际利率都一样", () => {
+    const spread = "The Tydal project financing bears interest at three-month SOFR plus 3.00% per annum";
+    const base = "On November 18, 2026, three-month SOFR was 4.30%";
+    const coupon = rateOf(p(spread, base), [f("financing_coupon_pct", "3.00", spread)]);
+    expect(coupon.drafts.find((d) => d.key === "financing_coupon_pct")).toMatchObject({ status: "confirmed", value: "7.30", quote: `${spread}\n${base}.`, method: "code+models" });
+    expect(coupon.rate).toMatchObject({ status: "confirmed", value: "8.30" });
+    const eff = "Tydal project financing has an effective annual interest rate of EURIBOR plus 3%";
+    const euribor = "On November 19, 2026, EURIBOR was 2.10%";
+    expect(rateOf(p(eff, euribor), [f("financing_disclosed_rate_pct", "3", eff)]).rate).toMatchObject({ status: "confirmed", value: "5.10" });
+    // 期限对不上（六个月的基准配三个月的加点）：找不到基准。
+    expect(rateOf(p(spread, base.replace("three-month", "six-month")), [f("financing_coupon_pct", "3.00", spread)]).drafts[0]).toMatchObject({ status: "pending", reason: "benchmark-missing" });
+  });
+
+  const notes = (...extra: string[]) => p(
+    "Notes A: bear interest at 9.30% per annum", "Notes A: issued at 100.00% of principal", "Notes A: fees and expenses of US$0",
+    "Notes A: aggregate principal amount of US$100.00 million", "Notes A: will mature on November 2, 2031", ...extra,
+  );
+  const terms = [
+    f("financing_coupon_pct", "9.30", "Notes A: bear interest at 9.30% per annum"), f("financing_issue_price_pct", "100.00", "Notes A: issued at 100.00% of principal"),
+    f("financing_fees_usd", "0", "Notes A: fees and expenses of US$0"), f("financing_principal_usd", "100000000", "Notes A: aggregate principal amount of US$100.00 million"),
+    f("financing_maturity", "2031-11-02", "Notes A: will mature on November 2, 2031"),
+  ];
+
+  it("F7 另一句写明按年付息：频率按同一笔债归集，按年算得 9.30%；没写才按每半年 9.52%", () => {
+    const annual = rateOf(notes("Notes A: Interest is payable annually"), terms, "2026-11-02");
+    expect(annual.drafts.find((d) => d.key === "financing_payments_per_year")).toMatchObject({ status: "confirmed", value: "1", quote: "Notes A: Interest is payable annually." });
+    expect(annual.rate).toMatchObject({ status: "confirmed", value: "9.30" });
+    expect(annual.rate?.quote).toContain("Notes A: Interest is payable annually.");
+    const none = rateOf(notes(), terms, "2026-11-02");
+    expect(none.drafts.some((d) => d.key === "financing_payments_per_year")).toBe(false);
+    expect(none.rate).toMatchObject({ status: "confirmed", value: "9.52" });
+  });
+
+  it("F7 近邻：两种频率对不上、说不清是不是这笔债的，利率待核实；公司可转债的付息频率不算这笔", () => {
+    const both = rateOf(notes("Notes A: Interest is payable annually", "Notes A: Interest is payable semi-annually"), terms, "2026-11-02");
+    expect(both.drafts.find((d) => d.key === "financing_payments_per_year")).toMatchObject({ status: "pending", reason: "frequency-conflict" });
+    expect(both.rate).toMatchObject({ status: "pending", value: null });
+    const vague = rateOf(notes("Interest may be payable quarterly"), terms, "2026-11-02");
+    expect(vague.rate).toMatchObject({ status: "pending" });
+    const tydal = [f("financing_coupon_pct", "9.30", "The Tydal project financing bears interest at 9.30% per annum"), f("financing_issue_price_pct", "100.00", "The Tydal project financing was issued at 100.00% of principal"), f("financing_fees_usd", "0", "Fees and expenses of the Tydal project financing were US$0"), f("financing_principal_usd", "100000000", "The Tydal project financing has a principal amount of US$100.00 million"), f("financing_maturity", "2031-11-02", "The Tydal project financing will mature on November 2, 2031")];
+    const html = p(...tydal.map((t) => t.quote ?? ""), "Interest on our convertible notes is payable quarterly");
+    expect(rateOf(html, tydal, "2026-11-02").rate).toMatchObject({ status: "confirmed", value: "9.52" });
+  });
+
+  it("F6 同比、环比各期口径要一样：一期写着 IFRS、另一期没写，营收改善待核实", () => {
+    const fact = (period: string, value: string, quote: string) => ({ key: "revenue_usd", period, value, unit: "usd" as const, asOf: null, quote, method: "models", status: "confirmed" as const, reason: null, accession: "r" });
+    const filings = [{ accession: "r", form: "6-K", filedOn: "2026-11-20" }];
+    const limits = { couponPlusPct: "1", cashFloorUsd: "-50000000", shareLookbackDays: 31 };
+    const improving = (q3: string) => derive([fact("2026-Q3", "100", q3), fact("2026-Q2", "90", "Total revenue for the quarter ended June 30, 2026 was $90"), fact("2025-Q3", "80", "Total revenue for the quarter ended September 30, 2025 was $80")], filings, limits).find((d) => d.key === "revenue_or_margin_improving");
+    expect(improving("Total revenue for the quarter ended September 30, 2026 was $100")).toMatchObject({ status: "confirmed", value: "true" });
+    expect(improving("Total revenue under IFRS for the quarter ended September 30, 2026 was $100")).toMatchObject({ status: "pending", reason: "basis-mismatch" });
   });
 });

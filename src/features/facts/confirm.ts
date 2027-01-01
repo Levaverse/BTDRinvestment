@@ -1,4 +1,6 @@
-import { datesIn, quarterOf, quartersIn, withoutDates } from "./dates";
+import Decimal from "decimal.js";
+import { addTradingDays } from "@/lib/calendar";
+import { datesIn, markDates, plusDays, quarterOf, quartersIn, withoutDates } from "./dates";
 import type { ModelKey } from "./keys";
 import { fold, type Doc } from "./text";
 import { allSentences } from "./unit";
@@ -60,12 +62,25 @@ export type Rule = {
    * "did not announce …""there were no …"），被否定的对象按并列的各项拆开（deniedCats），每一项只能是一个发行类别或泛指的增发，
    * 各项合起来要覆盖 need 的每一个类别；generic 为 true 时泛指的增发（"no offering of securities"）也算覆盖。
    */
-  deny?: { by?: RegExp; need?: Cat[]; generic?: boolean };
+  deny?: { by?: RegExp; need?: Cat[]; generic?: boolean; covers: Covers };
+  /**
+   * 返修 r4 F1：事件（交付、验收、起租、投入运营）落在谁身上，要确为这个键的项目与期次本身（ITSELF 的字眼），
+   * 设备、材料、变压器送抵工地之类不算；false 的否定句同样要否定项目本身。
+   */
+  itself?: true;
+  /** 返修 r4 F6：只认公司合并口径的这个指标（营收、毛利）；前面带分部、业务名，或后面跟"来自某业务"的都不算。 */
+  consolidated?: RegExp;
   /** 单元里只许出现这些发行类别（是非键为 false 时不看，否定的对象另按 deny 核对）。 */
   categories?: Cat[];
   /** 单元里有它就说不清是哪件事（开票、押金和收款并列）。 */
   mixed?: RegExp;
 };
+
+/**
+ * 返修 r4 F5：false 的否定句要覆盖规则看的时段。state 是"到披露日为止的状态"（没交付、条款没改），覆盖要到披露日；
+ * trading-60 是披露日前 60 个交易日到披露日（plan 2.3"大额低价增发"、2.4 R4）；prior-quarter 是上一个完整季度的第一天到披露日（R3 的"该季"）。
+ */
+export type Covers = "state" | "trading-60" | "prior-quarter";
 
 /** 发行类别。atm-new 是新设或扩大的随市增发（只在否定的对象里用）。 */
 export type Cat = "public" | "convertible" | "placement" | "atm" | "atm-new";
@@ -94,11 +109,46 @@ const NOT_YET = /\b(will|shall|expect\w*|plan(s|ned)?|intend\w*|anticipat\w*|sch
 /** 增发的公告常写成"公告拟议的公开增发"（a proposed public offering）：公告本身已经发生，"拟议"不排除。 */
 const OFFER_NOT_YET = /\b(will|shall|expect\w*|plan(s|ned)?|intend\w*|anticipat\w*|schedul\w*|target\w*|potential(ly)?|may|might|could|would|should|if|unless|subject to|to be|estimat\w*|forecast\w*)\b/i;
 /** 条款数字：约定好的条款常写成将来时（"will mature"），不算问题；拟议、意向、条件句、预期不算定下来的条款。 */
-const NOT_FINAL = /\b(propos\w*|indicative|non-binding|potential(ly)?|contemplat\w*|preliminary|may|might|could|would|should|if|unless|expect\w*|anticipat\w*|intend\w*|plan(s|ned)?|target\w*)\b/i;
+export const NOT_FINAL = /\b(propos\w*|indicative|non-binding|potential(ly)?|contemplat\w*|preliminary|may|might|could|would|should|if|unless|expect\w*|anticipat\w*|intend\w*|plan(s|ned)?|target\w*)\b/i;
 /** 报表数字：预期、指引、目标不是实际数。 */
 const NOT_ACTUAL = /\b(will|expect\w*|anticipat\w*|estimat\w*|forecast\w*|guidance|outlook|project(ed|ions?)|target\w*|plan(s|ned)?|may|might|could|would)\b/i;
 /** 交付的事件说法里排除的：机械完工、基本完工、验收测试、临时验收、准备交付。 */
-const NOT_DELIVERY = /\b(mechanical(ly)? complet\w*|substantial(ly)? complet\w*|acceptance test\w*|accepted for test\w*|provisional(ly)? accept\w*|ready for (delivery|acceptance|handover)|commissioning)\b/i;
+const NOT_DELIVERY = /\b(mechanical(ly)? complet\w*|substantial(ly)? complet\w*|acceptance test\w*|accepted for test\w*|provisional(ly)? accept\w*|ready for (delivery|acceptance|handover)|commissioning)\b|\bdelivered (?:to|at|on) (?:the )?(?:[\w-]+ ){0,2}(?:site|location|yard|port|warehouse|premises)\b/i;
+
+// ---- 事件落在谁身上（返修 r4 F1）----
+// 交付、验收、起租、投入运营的几种句式，obj 是事件前面（到上一个逗号为止）的名词短语，of 是"delivery of …""lease for …"后面的。
+// 两段合起来只能由 ITSELF 的字眼组成，而且要写出这个键的期次：Phase 1 of the Tydal project、Tydal Phase 1、the Tydal project's Phase 1。
+const AUX = "(?:has|have|had|was|were|is|are)(?:\\s+been)?(?:\\s+(?:formally|officially|fully|successfully))?";
+const EVENT_FORMS = [
+  new RegExp(`(?<obj>[^,]*?)\\s+${AUX}\\s+(?:delivered|handed over|accepted)\\b`, "i"),
+  new RegExp(`(?<obj>[^,]*?)\\s+${AUX}\\s+placed in(?:to)? (?:service|operation)\\b`, "i"),
+  /(?<obj>[^,]*?)\b(?:delivery|handover|final acceptance|customer acceptance)(?:\s+of\s+(?<of>[^,]*?))?\s+(?:was|were|has been|have been)\s+(?:completed|achieved|received)\b/i,
+  /(?<obj>[^,]*?)\b(?:lease|rent(?:al)?)(?:\s+term|\s+payments?)?(?:\s+(?:for|of|on|at)\s+(?<of>[^,]*?))?\s+(?:has\s+|have\s+)?(?:commenced|began|begun|started)\b/i,
+  /(?<obj>[^,]*?)\bcommencement of (?:the )?(?:lease|rent)(?:\s+(?:for|of|on|at)\s+(?<of>[^,]*?))?\s+(?:occurred|was achieved)\b/i,
+  /(?<obj>[^,]*?)\s+(?:has\s+|have\s+)?(?:began|begun|commenced|started)\s+(?:commercial\s+)?operations?\b/i,
+];
+const ITSELF = new Set("the our its tydal tydal's norway norway's norwegian project project's data center centre campus site phase 1 one i first 2 two ii second of in at".split(" "));
+/** 一段名词短语是不是这个键的项目与期次本身。 */
+function isItself(text: string, phase: 1 | 2 | undefined): boolean {
+  const words = text.toLowerCase().replace(/[()]/g, " ").replace(/’/g, "'").match(/[a-z0-9']+/g) ?? [];
+  if (!words.length || words.some((w) => !ITSELF.has(w))) return false;
+  return phase ? PHASE[phase].test(text) : true;
+}
+/** 分句里肯定说出的事件，落在项目本身上（返修 r4 F1）。 */
+function affirmsItself(words: string, phase: 1 | 2 | undefined): boolean {
+  return EVENT_FORMS.some((r) => {
+    const m = r.exec(words);
+    if (!m?.groups) return false;
+    return isItself(`${m.groups.obj ?? ""} ${m.groups.of ?? ""}`, phase);
+  });
+}
+/** 否定句（not been delivered）否定的是项目本身：否定句式前面到上一个逗号为止的名词短语。 */
+function deniesItself(by: RegExp, words: string, phase: 1 | 2 | undefined): boolean {
+  const m = by.exec(words);
+  if (!m) return false;
+  const before = words.slice(0, m.index);
+  return isItself(before.slice(before.lastIndexOf(",") + 1), phase);
+}
 
 // ---- 事件说法（是非键为 true 时，分句里要有的）----
 /** plan 2.3：已交付、已验收、已起租；另认投入运营。"accepted"要有助动词（was accepted、has been delivered and accepted）。 */
@@ -172,19 +222,19 @@ const RENT_MIXED = /\b(deposits?|invoic\w*|bill(ed|ing|s)?|accru\w*|receivables?
  * period 由 span 定：three-months 只认写明三个月、单季的引文或表格列；as-of 要有日期。
  */
 export const CONFIRM = {
-  phase1_delivered: { subject: "tydal", phase: 1, form: "bool", span: "terms", yes: DELIVERED, except: NOT_DELIVERY, deny: { by: NEG_STATE("delivered|handed over|accepted") } },
-  phase2_delivered: { subject: "tydal", phase: 2, form: "bool", span: "terms", yes: DELIVERED, except: NOT_DELIVERY, deny: { by: NEG_STATE("delivered|handed over|accepted") } },
+  phase1_delivered: { subject: "tydal", phase: 1, form: "bool", span: "terms", yes: DELIVERED, except: NOT_DELIVERY, itself: true, deny: { by: NEG_STATE("delivered|handed over|accepted"), covers: "state" } },
+  phase2_delivered: { subject: "tydal", phase: 2, form: "bool", span: "terms", yes: DELIVERED, except: NOT_DELIVERY, itself: true, deny: { by: NEG_STATE("delivered|handed over|accepted"), covers: "state" } },
   phase1_delay_days: { subject: "tydal", phase: 1, form: "count", span: "terms", says: [/\bdelay\w*\b/i, /\bdays?\b/i] },
   lc_effective: {
     subject: "tydal", form: "bool", span: "terms", object: /\bletters? of credit\b/i,
     yes: /\b(became|become|becomes|is|was|has been|have been|are|were|now)\b[^.;]{0,15}\b(effective|issued|in effect|in place)\b/i,
-    deny: { by: NEG_STATE("issued|effective|in effect") },
+    deny: { by: NEG_STATE("issued|effective|in effect"), covers: "state" },
   },
   rent_full_quarters: { subject: "tydal", form: "count", span: "terms", says: [/\b(full|complete) (fiscal )?quarters?\b/i, /\b(rent|rental|lease)\b/i] },
   tydal_rent_income_usd: { subject: "tydal", form: "amount", span: "three-months", says: [/\b(rental|lease|rent) (income|revenues?)\b/i] },
   tydal_rent_received: {
     subject: "tydal", form: "bool", span: "terms", object: /\b(rent|rental|lease payments?)\b/i, yes: RENT_PAID, mixed: RENT_MIXED,
-    deny: { by: NEG_STATE("received|collected") },
+    deny: { by: NEG_STATE("received|collected"), covers: "state" },
   },
   tydal_rent_receivable_increase_usd: { subject: "tydal", form: "amount", span: "three-months", says: [/\brent(al)? receivables?\b/i, CHANGE], notSays: /\bbalances?\b/i },
   financing_disclosed_rate_pct: { subject: "project-debt", form: "percent", span: "terms", says: [/\beffective (annual )?(interest )?(rate|cost|yield)\b/i] },
@@ -199,15 +249,15 @@ export const CONFIRM = {
   financing_terms_changed: {
     subject: "project-debt", form: "bool", span: "terms",
     yes: /\b(terminat\w*|withdr[ae]wn?|amend\w*|modif\w*|changed|revised|cancel\w*|repriced)\b/i,
-    deny: { by: /\b(remain(s|ed)?|are|were|is|was)\s+unchanged\b|\b(has|have|had) not been (amended|modified|changed|terminated|withdrawn|revised|cancel\w*)\b|\b(was|were) not (amended|modified|changed|terminated|withdrawn|revised|cancel\w*)\b|\bthere (were|was|have been|has been) no (amendments?|changes?|modifications?)\b/i },
+    deny: { by: /\b(remain(s|ed)?|are|were|is|was)\s+unchanged\b|\b(has|have|had) not been (amended|modified|changed|terminated|withdrawn|revised|cancel\w*)\b|\b(was|were) not (amended|modified|changed|terminated|withdrawn|revised|cancel\w*)\b|\bthere (were|was|have been|has been) no (amendments?|changes?|modifications?)\b/i, covers: "state" },
   },
   large_low_offering: {
     subject: "company", form: "bool", span: "terms", yes: OFFER_EVENT, object: OFFER_LARGE, announcement: true,
-    categories: ["public", "convertible"], deny: { need: ["public", "convertible"], generic: true },
+    categories: ["public", "convertible"], deny: { need: ["public", "convertible"], generic: true, covers: "trading-60" },
   },
   other_offering: {
     subject: "company", form: "bool", span: "terms", yes: OFFER_EVENT, object: OFFER_OTHER, orObject: OFFER_GENERIC, announcement: true,
-    categories: ["public", "convertible", "placement"], deny: { need: ["public", "convertible", "placement"], generic: true },
+    categories: ["public", "convertible", "placement"], deny: { need: ["public", "convertible", "placement"], generic: true, covers: "prior-quarter" },
   },
   offering_announced_on: { subject: "company", form: "date", span: "terms", says: [/\b(announc\w*|launch\w*|priced|pricing)\b/i, OFFER_OTHER], categories: ["public", "convertible", "placement"] },
   atm_quarter_net_usd: { subject: "atm", form: "amount", span: "three-months", says: [/\b(net proceeds|raised)\b/i], categories: ["atm"] },
@@ -215,7 +265,7 @@ export const CONFIRM = {
   atm_new_or_expanded: {
     subject: "atm", form: "bool", span: "terms",
     yes: /\b(entered into|filed|announced|established|launched|increased|expanded|upsized|amended)\b/i, object: /\b(new|increas\w*|expan\w*|upsiz\w*|additional|larger)\b/i,
-    categories: ["atm"], deny: { need: ["atm-new"] },
+    categories: ["atm"], deny: { need: ["atm-new"], covers: "trading-60" },
   },
   current_assets_usd: { subject: "company", form: "amount", span: "as-of", says: [/\btotal current assets\b/i] },
   current_liabilities_usd: { subject: "company", form: "amount", span: "as-of", says: [/\btotal current liabilities\b/i] },
@@ -227,8 +277,8 @@ export const CONFIRM = {
   digital_asset_proceeds_usd: { subject: "company", form: "amount", span: "three-months", says: [/\bproceeds\b/i, /\b(digital assets?|cryptocurrenc\w*|bitcoins?|BTC)\b/i] },
   interest_expense_usd: { subject: "company", form: "amount", span: "three-months", says: [/\binterest expenses?\b/i] },
   maintenance_capex_usd: { subject: "company", form: "amount", span: "three-months", says: [/\bmaintenance\b/i, /\b(capital|capex|expenditures?)\b/i] },
-  revenue_usd: { subject: "company", form: "amount", span: "three-months", says: [/\brevenues?\b/i], notSays: /\b(cost of revenues?|deferred revenues?|rental revenues?)\b/i },
-  gross_profit_usd: { subject: "company", form: "amount", span: "three-months", says: [/\bgross (profit|loss|\(loss\))/i] },
+  revenue_usd: { subject: "company", form: "amount", span: "three-months", says: [/\brevenues?\b/i], notSays: /\b(cost of revenues?|deferred revenues?|rental revenues?)\b/i, consolidated: /\brevenues?\b/gi },
+  gross_profit_usd: { subject: "company", form: "amount", span: "three-months", says: [/\bgross (profit|loss|\(loss\))/i], consolidated: /\bgross (?:profit|loss|\(loss\))/gi },
   ai_cloud_gross_profit_usd: { subject: "company", form: "amount", span: "three-months", says: [/\b(AI cloud|HPC)\b/i, /\bgross (profit|loss|\(loss\))/i] },
 } as const satisfies Record<ModelKey, Rule>;
 
@@ -299,6 +349,7 @@ const phaseProblem = (rule: Rule, c: Clause): string | null => (rule.phase && !P
 export function clauseProblem(rule: Rule, c: Clause, doc: Doc, said: string | null): string | null {
   if (said !== null && rule.says && !rule.says.every((r) => r.test(said))) return "not-stated";
   if (rule.notSays?.test(said ?? c.words)) return "not-stated";
+  if (rule.consolidated && said !== null && !isConsolidated(rule.consolidated, c.words)) return "not-consolidated";
   const subject = subjectProblem(rule, c, doc) ?? phaseProblem(rule, c);
   if (subject) return subject;
   if (rule.span === "terms") return NEGATION.test(c.words) ? "negated" : NOT_FINAL.test(c.words) ? "not-final" : null;
@@ -320,9 +371,10 @@ function affirmProblem(rule: Rule, c: Clause, doc: Doc): string | null {
   }
   if (NEGATION.test(c.words)) return "negated";
   if ((rule.announcement ? OFFER_NOT_YET : NOT_YET).test(c.words)) return "not-yet";
+  if (rule.itself && !affirmsItself(c.words, rule.phase)) return "not-the-project";
   return null;
 }
-const STEPS = ["not-explicit", "subject-unclear", "other-project", "not-project-financing", "debt-unclear", "multiple-debts", "phase-mismatch", "negated", "not-yet"];
+const STEPS = ["not-explicit", "subject-unclear", "other-project", "not-project-financing", "debt-unclear", "multiple-debts", "phase-mismatch", "negated", "not-yet", "not-the-project"];
 
 /** 否定的对象与键的对象完全一致：各项都是单一类别或泛指的增发，合起来覆盖 need 的每一个类别（r3 F3）。 */
 function coversKey(rule: Rule, obj: string): boolean {
@@ -337,8 +389,9 @@ function denies(rule: Rule, c: Clause, doc: Doc): boolean {
   if (!deny) return false;
   if (deny.by) {
     if (!deny.by.test(c.words)) return false;
-    // 自己的否定句式（没交付、没收到）：否定的对象（信用证、租金）也要在这个分句里。
+    // 自己的否定句式（没交付、没收到）：否定的对象（信用证、租金）也要在这个分句里；交付要否定的是项目本身（r4 F1）。
     if (rule.object && !rule.object.test(c.words)) return false;
+    if (rule.itself && !deniesItself(deny.by, c.words, rule.phase)) return false;
   } else if (!DENY.some((d) => { const m = d.exec(c.words); return !!m && coversKey(rule, m.groups?.obj ?? ""); })) return false;
   return !(subjectProblem(rule, c, doc) ?? phaseProblem(rule, c));
 }
@@ -374,7 +427,7 @@ export function boolProblem(key: ModelKey, value: string, text: string, doc: Doc
 
 // ---- 单义（r3）：一个完整单元只说一件事 ----
 /** 拿不准的说法：转述、传言、更正、否认、是否、分别（respectively）。 */
-const HEDGE = /\b(incorrect(ly)?|inaccurate(ly)?|untrue|false(ly)?|erroneous(ly)?|mistaken(ly)?|rumou?rs?|rumou?red|speculat\w*|alleg\w*|purported(ly)?|reportedly|whether|den(y|ies|ied)|contrary|retract\w*|correct(ed|ion|ions)|(statement|report|claim|suggestion|assertion)s? that|(reported|claimed|stated|suggested) that|is (not )?true that)\b/i;
+export const HEDGE = /\b(incorrect(ly)?|inaccurate(ly)?|untrue|false(ly)?|erroneous(ly)?|mistaken(ly)?|rumou?rs?|rumou?red|speculat\w*|alleg\w*|purported(ly)?|reportedly|whether|den(y|ies|ied)|contrary|retract\w*|correct(ed|ion|ions)|(statement|report|claim|suggestion|assertion)s? that|(reported|claimed|stated|suggested) that|is (not )?true that)\b/i;
 const LENGTHS = /\b(three|six|nine|twelve) months\b|\bquarters? ended\b|\b(?:fiscal )?years? ended\b|\bfull[- ]year\b|\byear[- ]to[- ]date\b/gi;
 const lengthOf = (m: RegExpMatchArray): string => (m[1] ? m[1].toLowerCase().replace("three", "3").replace("six", "6").replace("nine", "9").replace("twelve", "12") : /quarter/i.test(m[0]) ? "3" : /date/i.test(m[0]) ? "ytd" : "12");
 const PHASES = [PHASE[1], PHASE[2], /\b(phase (3|three|iii)|third phase)\b/i];
@@ -400,7 +453,98 @@ export function unitProblem(key: ModelKey, value: string, unit: string): string 
     if ([...categoriesIn(unit)].some((c) => !allowed.includes(c))) return "mixed-categories";
   }
   if (rule.mixed?.test(words)) return "mixed-events";
+  if (rule.consolidated && QUALIFIED.test(unit)) return "not-consolidated";
   return null;
+}
+
+// ---- 公司合并口径（返修 r4 F6）----
+/** 不是公司合并的报告口径：分部、重述、备考、调整后、非公认准则、持续经营部分、剔除某项、固定汇率、重分类。 */
+export const QUALIFIED = /\b(segments?|restated|as restated|pro forma|adjusted|non-GAAP|non-IFRS|continuing operations|discontinued operations|excluding|constant currency|recast|reclassified|attributable to)\b/i;
+/** 指标前面（到上一个逗号为止）只许有这些字眼：合计、合并、公司本身，以及期间说法。 */
+const COMPANY_WORDS = new Set("total consolidated group group's the our its company company's bitdeer bitdeer's for in during three months month ended quarter fiscal period".split(" "));
+/** 指标后面紧跟着"来自某业务""某业务的"的，是分部或业务线的数。"revenue of US$170 million"的 of 后面是数，不算。 */
+const SEGMENT_AFTER = /^\s*(?:from|in|attributable|generated|derived|related|by|excluding|net of|of\s+(?!(?:US\$|\$|USD|approximately|about|around|\d))|for\s+(?!(?:the\s+|our\s+)?(?:three|six|nine|twelve|quarter|year|fiscal|period|first|second|third|fourth)\b)[a-z])/i;
+/** 分句里这个指标的每一处，都是公司合并口径的写法（Total revenue、Revenue、Gross profit），不是"Bitcoin mining revenues"这类业务线。 */
+export function isConsolidated(metric: RegExp, words: string): boolean {
+  const hits = [...words.matchAll(metric)];
+  if (!hits.length) return false;
+  return hits.every((m) => {
+    const before = words.slice(0, m.index);
+    const lead = before.slice(before.lastIndexOf(",") + 1).toLowerCase().replace(/’/g, "'").match(/[a-z0-9']+/g) ?? [];
+    if (lead.some((w) => !COMPANY_WORDS.has(w))) return false;
+    return !SEGMENT_AFTER.test(words.slice(m.index + m[0].length));
+  });
+}
+
+// ---- 否定句的覆盖期（返修 r4 F5）----
+export type Covered = { from: string | null; to: string };
+const MONTHS_N: Record<string, number> = { three: 3, six: 6, nine: 9, twelve: 12 };
+const ORD = ["first", "second", "third", "fourth"];
+const endOfMonth = (y: number, m: number): string => new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+const quarterRange = (y: number, q: number): Covered => ({ from: `${y}-${String(q * 3 - 2).padStart(2, "0")}-01`, to: endOfMonth(y, q * 3) });
+/** 从 to 往前数 n 个月的那一期的第一天（截至 9 月 30 日的三个月从 7 月 1 日起）。 */
+const monthsBack = (to: string, n: number): string => plusDays(new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - n, 0)).toISOString().slice(0, 10), 1);
+/** 期间说法前面的介词（during the three months ended …），连同说法一起去掉。 */
+const LEAD = "(?:\\b(?:during|in|for|throughout|over)\\s+(?:the\\s+)?)?";
+/** 剩下这些字眼的，是没认出来的时间说法。 */
+const TIME_LEFT = /@D|\b(?:19|20)\d{2}\b|\b(?:quarters?|years?|months?|weeks?|periods?|days?|recent(?:ly)?|previous(?:ly)?|prior|last|past|since|until|through|during|ended|ending|so far|to date|today|yesterday)\b/i;
+
+/**
+ * 否定句说的是哪一段时间：认得出的说法只有一处时返回它；没有任何时间说法的，按"截至披露日"（from 为 null 表示不限起点）；
+ * 有没认出来的时间说法（in the quarter、recently），或者不止一处，返回 null。
+ */
+export function coverageOf(unit: string, filedOn: string): Covered | null {
+  const date = datesIn(unit);
+  if (date.length > 1) return null;
+  const d = date[0] ?? "";
+  let t = ` ${markDates(unit)} `;
+  const found: Covered[] = [];
+  const take = (r: RegExp, f: (m: RegExpExecArray) => Covered | null) => {
+    for (let m = r.exec(t); m; m = r.exec(t)) {
+      const span = f(m);
+      if (!span) return;
+      found.push(span);
+      t = t.slice(0, m.index) + " " + t.slice(m.index + m[0].length);
+    }
+  };
+  take(/\byear[- ]to[- ]date\b/i, () => ({ from: `${filedOn.slice(0, 4)}-01-01`, to: filedOn }));
+  take(/\b(?:to date|so far|as of (?:today|the date (?:hereof|of this (?:report|announcement|release|press release|filing))))\b/i, () => ({ from: null, to: filedOn }));
+  take(new RegExp(`${LEAD}\\b(three|six|nine|twelve)[- ]months?(?: period)? end(?:ed|ing) @D`, "i"), (m) => ({ from: monthsBack(d, MONTHS_N[(m[1] ?? "").toLowerCase()] ?? 0), to: d }));
+  take(new RegExp(`${LEAD}\\bquarter end(?:ed|ing) @D`, "i"), () => ({ from: monthsBack(d, 3), to: d }));
+  take(new RegExp(`${LEAD}\\b(?:fiscal )?year end(?:ed|ing) @D`, "i"), () => ({ from: monthsBack(d, 12), to: d }));
+  take(/\bsince @D/i, () => ({ from: d, to: filedOn }));
+  take(/\b(?:as of|as at|through|until|up to|to) @D/i, () => ({ from: null, to: d }));
+  take(/\bon @D/i, () => ({ from: d, to: d }));
+  take(new RegExp(`${LEAD}\\b(first|second|third|fourth) quarter(?: of)?(?: fiscal(?: year)?)? ((?:19|20)\\d{2})\\b`, "i"), (m) => quarterRange(Number(m[2]), ORD.indexOf((m[1] ?? "").toLowerCase()) + 1));
+  take(new RegExp(`${LEAD}\\bQ([1-4]) ((?:19|20)\\d{2})\\b`, "i"), (m) => quarterRange(Number(m[2]), Number(m[1])));
+  take(/\b(?:in|during|for|throughout|over) (?:the )?(?:fiscal )?(?:year )?((?:19|20)\d{2})\b/i, (m) => ({ from: `${m[1]}-01-01`, to: `${m[1]}-12-31` }));
+  if (found.length > 1 || TIME_LEFT.test(t)) return null;
+  return found[0] ?? { from: null, to: filedOn };
+}
+
+/** 规则要的时段的起点（到披露日为止）；state 不要求起点。 */
+function neededFrom(covers: Covers, filedOn: string): string | null {
+  if (covers === "state") return null;
+  if (covers === "trading-60") return addTradingDays(filedOn, -60);
+  const q = Number(quarterOf(filedOn).slice(-1));
+  const y = Number(filedOn.slice(0, 4));
+  return q === 1 ? `${y - 1}-10-01` : `${y}-${String((q - 2) * 3 + 1).padStart(2, "0")}-01`;
+}
+
+/** false 的否定句覆盖了规则看的时段没有（返修 r4 F5）：覆盖期认不出的 coverage-unknown，覆盖不足的 coverage-short。 */
+export function coverageProblem(key: ModelKey, value: string, unit: string, filedOn: string): string | null {
+  const covers = ruleOf(key).deny?.covers;
+  if (value !== "false" || !covers) return null;
+  const span = coverageOf(unit, filedOn);
+  if (!span) return "coverage-unknown";
+  let from: string | null;
+  try {
+    from = neededFrom(covers, filedOn);
+  } catch {
+    return "coverage-unknown";
+  }
+  if (span.to < filedOn) return "coverage-short";
+  return from !== null && span.from !== null && span.from > from ? "coverage-short" : null;
 }
 
 // ---- 数值的写法 ----
@@ -409,18 +553,71 @@ const SPREAD_BEFORE = /(\bplus|\+|\bspread of|\bmargin of|\babove)\s*$/i;
 const ALL_IN_BEFORE = /\b(all-in( rate)?|currently|initial(ly)?( rate)?|equal(s|ing)? to|equivalent to|total (interest )?rate)\b[^%]{0,25}$/i;
 const PERCENT = /(?<![\w.])(\d+(?:\.\d+)?)\s*(%|percent\b|per cent\b)/gi;
 
-/** 分句里写成百分数、等于 value 的那几处是不是这个键要的数（票面要是总利率，不是加点）。 */
+/** 具名的基准利率。只写了"浮动利率""基准利率"、没写是哪一个的，算不出。 */
+const BENCHMARK = /\b(SOFR|EURIBOR|NIBOR|STIBOR|CIBOR|SONIA|LIBOR|ESTR|prime rate)\b/gi;
+const TENOR = /\b(overnight|one|1|three|3|six|6|twelve|12)[- ]months?\b/i;
+const tenorOf = (text: string): string | null => {
+  const m = TENOR.exec(text);
+  return m ? String({ one: 1, three: 3, six: 6, twelve: 12, overnight: 0 }[(m[1] ?? "").toLowerCase()] ?? m[1]) : null;
+};
+const benchmarksIn = (text: string): Set<string> => new Set([...text.matchAll(BENCHMARK)].map((m) => (m[1] ?? "").toUpperCase()));
+const RATE_KEYS = new Set<ModelKey>(["financing_coupon_pct", "financing_disclosed_rate_pct"]);
+/** 表格里的利率：写着浮动、基准的，说不清含没含基准（返修 r4 F2）。 */
+export const floatingText = (key: ModelKey, text: string): boolean => RATE_KEYS.has(key) && FLOATING.test(text);
+
+/**
+ * 分句里写成百分数、等于 value 的那几处是不是这个键要的数。返修 r4 F2：票面和实际利率都要是含基准的总利率。
+ * 前面紧挨着 plus、spread、margin 的是加点：分句里只有这一个百分数、写明了是哪一个基准的，返回 floating-spread，
+ * 由 check.ts 用披露时点的基准利率算出总利率（benchmarkOf）；别的浮动写法 floating-rate。
+ */
 export function percentProblem(key: ModelKey, value: string, c: Clause): string | null {
   const hits = [...c.words.matchAll(PERCENT)].filter((m) => Number(m[1]) === Number(value));
   if (!hits.length) return "value-not-in-quote";
-  if (key !== "financing_coupon_pct") return null;
+  if (!RATE_KEYS.has(key)) return null;
   const floating = FLOATING.test(c.words);
-  const ok = hits.some((m) => {
+  const kinds = hits.map((m) => {
     const before = c.words.slice(0, m.index);
-    if (SPREAD_BEFORE.test(before)) return false;
-    return !floating || ALL_IN_BEFORE.test(before);
+    if (SPREAD_BEFORE.test(before)) return "spread";
+    return !floating || ALL_IN_BEFORE.test(before) ? "all-in" : "unclear";
   });
-  return ok ? null : "floating-rate";
+  if (kinds.includes("all-in")) return null;
+  const single = [...c.words.matchAll(PERCENT)].length === 1;
+  return kinds.includes("spread") && single && benchmarksIn(c.words).size === 1 ? "floating-spread" : "floating-rate";
+}
+
+/** 基准利率的取值多早还算"披露时点"（返修 r4 F2）：披露日前 7 天之内（含披露日）。 */
+export const BENCHMARK_DAYS = 7;
+const SPREAD_WORDS = /\b(plus|spread|margin|above)\b|\+/i;
+/**
+ * 加点句（unit）用的基准在披露时点的利率：全文别的句子里写明这个基准（期限写了的要一样）、只有一个百分数、
+ * 日期在披露日前 7 天之内、不是预期或转述、不带加点，而且这样的句子说的是同一个数。找不到 benchmark-missing，几个数对不上 benchmark-unclear。
+ */
+export function benchmarkOf(unit: string, doc: Doc, filedOn: string): { ok: true; pct: Decimal; sentence: string } | { ok: false; reason: string } {
+  const names = benchmarksIn(withoutDates(unit));
+  const [name] = [...names];
+  if (names.size !== 1 || !name) return { ok: false, reason: "benchmark-unclear" };
+  const tenor = tenorOf(unit);
+  const earliest = plusDays(filedOn, -BENCHMARK_DAYS);
+  const found = new Map<string, string>();
+  for (const s of allSentences(doc)) {
+    if (fold(s) === fold(unit)) continue;
+    const words = withoutDates(s);
+    const here = benchmarksIn(words);
+    if (here.size !== 1 || !here.has(name)) continue;
+    if (tenor !== null && tenorOf(s) !== tenor) continue;
+    const pcts = [...words.matchAll(PERCENT)];
+    const dates = datesIn(s);
+    if (pcts.length !== 1 || dates.length !== 1 || SPREAD_WORDS.test(words)) continue;
+    const day = dates[0] ?? "";
+    if (day > filedOn || day < earliest) continue;
+    if (NEGATION.test(words) || HEDGE.test(s) || NOT_ACTUAL.test(words) || NOT_FINAL.test(words)) continue;
+    const m = pcts[0];
+    if (!m?.[1] || /(?:[-−]|\bnegative|\bminus)\s*$/i.test(words.slice(0, m.index))) return { ok: false, reason: "benchmark-unclear" };
+    found.set(new Decimal(m[1]).toString(), s);
+  }
+  if (found.size > 1) return { ok: false, reason: "benchmark-unclear" };
+  const [hit] = [...found.entries()];
+  return hit ? { ok: true, pct: new Decimal(hit[0]), sentence: hit[1] } : { ok: false, reason: "benchmark-missing" };
 }
 
 /** 总股本要写明 A 类和 V 类（两类合计）；只写一类的不算。 */

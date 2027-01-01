@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { addQuarters, plusDays, quarterEnd, quarterOf, yearBefore } from "./dates";
-import { DERIVED_UNITS, type DerivedKey, type FactDraft, type FactStatus } from "./keys";
+import { DERIVED_UNITS, PAYMENTS_PER_YEAR, type DerivedKey, type FactDraft, type FactStatus } from "./keys";
 import { effectiveRate, paymentsPerYear } from "./rate";
 
 // 由已核对的原始事实按 plan 2.3 算出规则要的事实。纯函数：同样的输入永远得到同样的输出，重跑不改动已有的行。
@@ -11,11 +11,21 @@ export type Limits = { couponPlusPct: string; cashFloorUsd: string; shareLookbac
 
 type Got<T> = { s: "ok"; v: T; q: string[] } | { s: "pending" | "void" | "missing"; why?: string };
 const isOk = <T>(g: Got<T>): g is { s: "ok"; v: T; q: string[] } => g.s === "ok";
-/** 几个输入里最差的那个：待核实 > 作废 > 缺。 */
-function worst(list: Array<Got<unknown>>): { s: "pending" | "void" | "missing" } {
-  for (const s of ["pending", "void", "missing"] as const) if (list.some((g) => g.s === s)) return { s };
+/** 几个输入里最差的那个：待核实 > 作废 > 缺。带着它的原因（口径不一致这类）。 */
+function worst(list: Array<Got<unknown>>): { s: "pending" | "void" | "missing"; why?: string } {
+  for (const s of ["pending", "void", "missing"] as const) {
+    const g = list.find((x) => x.s === s);
+    if (g && g.s !== "ok") return g.why ? { s, why: g.why } : { s };
+  }
   return { s: "missing" };
 }
+
+/**
+ * 营收、毛利的口径（返修 r4 F6）：引文里写着的口径字眼（净额、调整后、重述、备考、分部、准则名、持续经营……）。
+ * 同比、环比要各期一样；确认时已经只认公司合并口径（confirm.ts#isConsolidated），这里再核一遍各期用的是同一种写法。
+ */
+const BASIS = /\b(net|adjusted|restated|pro forma|non-gaap|non-ifrs|ifrs|u\.?s\.? gaap|gaap|continuing operations|discontinued|excluding|constant currency|recast|reclassified|segments?)\b/gi;
+export const basisOf = (quotes: string[]): string => [...new Set((quotes.join(" ").toLowerCase().match(BASIS) ?? []).map((w) => w.replace(/s$/, "")))].sort().join(",");
 function combine<A, R>(list: Array<Got<A>>, fn: (v: A[]) => R): Got<R> {
   const ok = list.filter(isOk);
   return ok.length === list.length ? { s: "ok", v: fn(ok.map((g) => g.v)), q: ok.flatMap((g) => g.q) } : worst(list);
@@ -68,6 +78,8 @@ export function derive(facts: StoredFact[], filings: Filing[], limits: Limits): 
     return isOk(r) && r.v.lte(0) ? { s: "missing" } : combine([g, r], ([gross, rev]) => (gross as Decimal).div(rev as Decimal));
   };
   const rises = (a: Got<Decimal>, b: Got<Decimal>) => combine([a, b], ([later, earlier]) => (later as Decimal).gt(earlier as Decimal));
+  /** 同比、环比：两期的口径要一样（返修 r4 F6），不一样的待核实。 */
+  const risesSame = (a: Got<Decimal>, b: Got<Decimal>): Got<boolean> => (isOk(a) && isOk(b) && basisOf(a.q) !== basisOf(b.q) ? { s: "pending", why: "basis-mismatch" } : rises(a, b));
 
   for (const d of order) {
     rate(d);
@@ -95,8 +107,8 @@ export function derive(facts: StoredFact[], filings: Filing[], limits: Limits): 
     put(a, "operating_cash_improved", q, all([floor, rises(ex, exOf(a, prev)), second((r) => rises(exOf(r, prev), exOf(r, addQuarters(q, -2))))]), { asOf });
 
     const revenue = (p: string) => num(a, "revenue_usd", p);
-    const grows = all([rises(revenue(q), revenue(prev)), rises(revenue(q), revenue(addQuarters(q, -4)))]);
-    const margin = all([rises(marginOf(a, q), marginOf(a, prev)), second((r) => rises(marginOf(r, prev), marginOf(r, addQuarters(q, -2))))]);
+    const grows = all([risesSame(revenue(q), revenue(prev)), risesSame(revenue(q), revenue(addQuarters(q, -4)))]);
+    const margin = all([risesSame(marginOf(a, q), marginOf(a, prev)), second((r) => risesSame(marginOf(r, prev), marginOf(r, addQuarters(q, -2))))]);
     put(a, "revenue_or_margin_improving", q, any([grows, margin]), { asOf });
 
     const positive = (g: Got<Decimal>) => combine([g], ([v]) => (v as Decimal).gt(0));
@@ -125,16 +137,19 @@ export function derive(facts: StoredFact[], filings: Filing[], limits: Limits): 
     // 只有本金、到期日这类数，没有任何价格或利率：不是利率披露，不写。
     if (!got.slice(0, 2).some(Boolean)) return;
     const disclosed = got[0]?.status === "confirmed" ? got[0] : undefined;
-    const broken = disclosed ? undefined : (present.find((f) => f.status === "pending") ?? present.find((f) => f.status === "void"));
+    // 返修 r4 F7：付息频率按同一笔债归集、核过的那一行（check.ts#frequencyDraft）；它待核实或作废时利率也是；没有这一行才按票面那一句（没写按每半年）。
+    const freq = term(d, PAYMENTS_PER_YEAR);
+    const inputs = freq ? [...present, freq] : present;
+    const broken = disclosed ? undefined : (inputs.find((f) => f.status === "pending") ?? inputs.find((f) => f.status === "void"));
     const period = quarterOf(d.filedOn);
     if (broken) return put(d.accession, "financing_effective_rate_pct", period, { s: broken.status === "void" ? "void" : "pending" });
     const dec = (i: number) => (got[i]?.value ? new Decimal(got[i].value) : undefined);
     const r = effectiveRate({
       disclosedPct: dec(0), couponPct: dec(1), issuePricePct: dec(2), feesUsd: dec(3), principalUsd: dec(4), netUsd: dec(5), maturity: got[6]?.value ?? undefined,
-      issuedOn: d.filedOn, perYear: paymentsPerYear(got[1]?.quote ?? ""), couponPlusPct: new Decimal(limits.couponPlusPct),
+      issuedOn: d.filedOn, perYear: freq?.value ? Number(freq.value) : paymentsPerYear(got[1]?.quote ?? ""), couponPlusPct: new Decimal(limits.couponPlusPct),
     });
     if (!r) return;
-    const quotes = (disclosed ? [disclosed] : present).flatMap((f) => (f.quote ? [f.quote] : []));
+    const quotes = (disclosed ? [disclosed] : inputs).flatMap((f) => (f.quote ? [f.quote] : []));
     put(d.accession, "financing_effective_rate_pct", period, r.ok ? { s: "ok", v: r.pct, q: quotes } : { s: "void", why: r.reason }, { method: r.ok ? `code:${r.method}` : "code" });
   }
 
