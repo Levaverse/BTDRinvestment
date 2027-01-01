@@ -166,31 +166,45 @@ async function writeDecision(db: Queryable, ctx: JobContext, day: string, o: Day
 type VoidedRound = { tier: TierId; roundId: string; reason: string };
 
 /**
- * 决策之后又有新披露：它的条件不再全部满足就让它失效，不等到晚上（plan 2.6 第 5 项）。
- * 有条件明确不满足（unmet）时，同一事务里把这一档开着的那一轮作废（第 5 轮审查 F3）：条件之后恢复，按新的一轮重新起算有效期（engine.ts 见 void 就重开）。
- * 待核实、无法判断只撤回决策，不动轮次（和 engine.ts 当晚的口径一样）。中断原因（不满足的条件键）由调用方写进任务记录。
+ * 开着的轮次逐档复核（第 5 轮审查 F3、第 6 轮 F2）：这一档的条件有明确不满足（unmet）的，同一事务里把它开着的那一轮作废，
+ * 条件键写进任务记录；条件之后恢复，engine.ts 见 void 就按新的一轮重新起算有效期。待核实、无法判断不动轮次（和 engine.ts 当晚的口径一样）。
+ * 不看当天有没有还有效的买入决策：决策先因待核实撤回、之后才确认不满足的，轮次照样作废，不会带着旧有效期恢复。
+ * 当晚写决策的那一支由 decideDay 自己作废，其余各支（已有决策、盘前补跑、等行情、日历覆盖不到）都走这里。
  */
-async function recheck(db: Queryable, ctx: JobContext, input: ConditionInput): Promise<{ withdrawn: boolean; voided: VoidedRound[] }> {
+async function reviewRounds(db: Queryable, ctx: JobContext, input: ConditionInput): Promise<VoidedRound[]> {
+  // 持仓对不上时分不清哪一档买过，和 decideDay 一样不动轮次（买入决策已由 withdrawExecutable 撤掉）。
+  if (!input.positions) return [];
+  const open = (await db.query<{ id: string; tier: string }>("select id, tier from buy_rounds where scope = $1 and status = 'open' order by tier, opened_on for update", [ctx.scope])).rows;
+  const voided: VoidedRound[] = [];
+  for (const r of open) {
+    const tier = r.tier as TierId;
+    const unmet = evaluateTier(input, tier).filter((c) => c.state === "unmet").map((c) => c.key);
+    if (unmet.length === 0) continue;
+    await db.query("update buy_rounds set status = 'void' where scope = $1 and id = $2 and status = 'open'", [ctx.scope, r.id]);
+    voided.push({ tier, roundId: r.id, reason: `condition-unmet:${unmet.join(",")}` });
+  }
+  return voided;
+}
+
+/**
+ * 决策之后又有新披露：它的条件不再全部满足就让它失效，不等到晚上（plan 2.6 第 5 项）。待核实、无法判断也撤回决策。
+ * 轮次不在这里判断，由调用方接着 reviewRounds：不论这里撤没撤回、有没有还有效的决策。
+ */
+async function recheck(db: Queryable, ctx: JobContext, input: ConditionInput): Promise<boolean> {
   const d = (await db.query<{ id: string; tier: string }>(
     "select id, tier from decisions where scope = $1 and conclusion = 'buy' and decision_date = $2::date and valid_until > decision_date",
     [ctx.scope, input.day],
   )).rows[0];
-  if (!d) return { withdrawn: false, voided: [] };
-  const tier = d.tier as TierId;
-  const results = evaluateTier(input, tier);
-  if (results.every((c) => c.state === "met")) return { withdrawn: false, voided: [] };
+  if (!d) return false;
+  if (evaluateTier(input, d.tier as TierId).every((c) => c.state === "met")) return false;
   await db.query("update decisions set valid_until = decision_date where scope = $1 and id = $2", [ctx.scope, d.id]);
-  const unmet = results.filter((c) => c.state === "unmet").map((c) => c.key);
-  if (unmet.length === 0) return { withdrawn: true, voided: [] };
-  const reason = `condition-unmet:${unmet.join(",")}`;
-  const rows = (await db.query<{ id: string }>("update buy_rounds set status = 'void' where scope = $1 and tier = $2 and status = 'open' returning id", [ctx.scope, tier])).rows;
-  return { withdrawn: true, voided: rows.map((r) => ({ tier, roundId: r.id, reason })) };
+  return true;
 }
 
 /**
  * 上一个交易日的决策没写（20:30 那一轮漏了），现在是盘前：不拿今天才公布的事实补写昨天的买入（plan 1.4、2.5 的时点），
  * 新的买入判断留到今晚 20:30。之前还有效的买入决策没按昨天的行情和事实核对过，有效期截到漏写的那天，不进今天的下单。
- * 轮次不动：今晚条件仍齐备，就在原有效期里接着写买入。
+ * 轮次只在条件明确不满足时作废（调用方接着 reviewRounds）；今晚条件仍齐备，就在原有效期里接着写买入。
  */
 async function withdrawUnchecked(db: Queryable, ctx: JobContext, day: string, today: string): Promise<number> {
   const r = await db.query(
@@ -286,23 +300,28 @@ export async function runDecide(ctx: JobContext): Promise<JobResult> {
     const sells = positions ? await proposeSells(db, ctx, { rules: ctx.rules, day: judgeDay, book, reading, readingOn, positions, flags }) : 0;
 
     const details = { decisionDate: day, redFlags: flags.map((f) => `${f.code}:${f.basis}`), sellProposals: sells };
+    // 不写当日决策的各支都复核开着的轮次（第 6 轮审查 F2）；写决策的那一支由 decideDay 作废。
+    const voidedIn = async (): Promise<Record<string, VoidedRound[]>> => {
+      const voided = await reviewRounds(db, ctx, input);
+      return voided.length ? { roundsVoided: voided } : {};
+    };
     if (day === null) {
-      // 任务记失败、原因写明，事务照常提交（红线停买、卖出建议留在库里）；不写判断凭据，等日历补上后再判断。
-      const failed: JobResult = { status: "failed", reason: "calendar-unavailable", details: { ...details, today } };
+      // 任务记失败、原因写明，事务照常提交（红线停买、卖出建议、作废的轮次留在库里）；不写判断凭据，等日历补上后再判断。
+      const failed: JobResult = { status: "failed", reason: "calendar-unavailable", details: { ...details, today, ...(await voidedIn()) } };
       return positions ? failed : { ...failed, details: { ...failed.details, mismatchWithdrawn } };
     }
     const existing = (await db.query<{ id: string }>("select id from decisions where scope = $1 and decision_date = $2::date", [ctx.scope, day])).rows[0];
     let result: JobResult;
     if (existing) {
-      const { withdrawn, voided } = await recheck(db, ctx, input);
-      result = { status: "ok", reason: `decision-exists:${day}`, details: { ...details, decisionId: existing.id, withdrawn, ...(voided.length ? { roundsVoided: voided } : {}) } };
+      const withdrawn = await recheck(db, ctx, input);
+      result = { status: "ok", reason: `decision-exists:${day}`, details: { ...details, decisionId: existing.id, withdrawn, ...(await voidedIn()) } };
     } else if (day !== today) {
       // 盘前（交易日 20:30 之前）补不了上一个交易日的决策：只判红线、提卖出、撤掉没核对过的旧买入。
       const withdrawn = (await withdrawUnchecked(db, ctx, day, today)) > 0;
-      result = { status: "ok", reason: `decision-missed:${day}`, details: { ...details, withdrawn } };
+      result = { status: "ok", reason: `decision-missed:${day}`, details: { ...details, withdrawn, ...(await voidedIn()) } };
     } else if (!todaysReading(reading, day) && ctx.now < easternInstant(day, WAIT_READING_UNTIL)) {
       // prices.daily 每 5 分钟重试；当天只写一条决策，先等行情，红线和卖出照常提交。
-      result = { status: "deferred", reason: "waiting-for-reading", details };
+      result = { status: "deferred", reason: "waiting-for-reading", details: { ...details, ...(await voidedIn()) } };
     } else {
       const rounds = await latestRounds(db, ctx.scope);
       const outcome = await decideDay({ ...input, rounds, broken: await brokenTiers(db, ctx.scope, ctx.rules, rounds, day), closeOn });

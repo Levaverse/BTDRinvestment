@@ -347,6 +347,28 @@ describe("第 5 轮审查回归（PGlite）", () => {
     expect(r).toMatchObject({ status: "ok", details: { from: "2030-12-29", to: "2031-01-06", days: 2, outsideCalendarDays: 6 } });
   }, 60_000);
 
+  it("第 6 轮 F3：回放里红线消失后不自动恢复模拟买入；输入里有恢复事件才恢复，同一依据不再停买", async () => {
+    // rules-replay 原本 2027-01-11 触发确认仓。之前加一次 R2（利率 9.6%），两天后更正为 9.0%，红线消失。
+    const replay = async (extra: Record<string, unknown> = {}) => {
+      const run = await play("rules-replay");
+      const a = await disclose(run, 61, "2027-01-04T13:00:00Z", [{ key: "financing_effective_rate_pct", value: "9.6" }]);
+      await disclose(run, 62, "2027-01-06T13:00:00Z", [{ key: "financing_effective_rate_pct", value: "9.0" }]);
+      const at = new Date("2027-02-27T03:00:00Z");
+      const scenario = { data: { replay: { from: "2026-12-01", to: "2027-02-26", ...extra } } };
+      const r = await runReplay({ scope: run.scope, cycleId: "replay", now: at, clock: { now: () => at }, rules, db: worker, scenario } as unknown as JobContext);
+      return { r, a, dates: ((r.details?.triggers ?? []) as Array<{ date: string }>).map((t) => t.date) };
+    };
+    const held = await replay();
+    expect(held.r.details).toMatchObject({ redFlags: [{ date: "2027-01-04", code: "R2", basis: held.a }], pausedAtEnd: true });
+    expect(held.dates).toEqual([]);
+    const resumed = await replay({ resumes: ["2027-01-08"] });
+    expect(resumed.r.details).toMatchObject({ resumed: ["2027-01-08"] });
+    expect(resumed.r.details).not.toHaveProperty("pausedAtEnd");
+    expect(resumed.dates).toContain("2027-01-11");
+    // 恢复事件写错不猜，按区间缺失。
+    expect((await replay({ resumes: ["not-a-date"] })).r).toMatchObject({ status: "failed", reason: "replay-range-missing" });
+  }, 120_000);
+
   it("F3：盘前复核只是待核实时只撤回决策，不作废轮次，当晚在原有效期里接着走", async () => {
     const run = await play("rules-confirm");
     await disclose(run, 61, "2027-01-06T12:00:00Z", [{ key: "tydal_rent_collected", value: "false", period: "2026-Q4", status: "pending" }]);

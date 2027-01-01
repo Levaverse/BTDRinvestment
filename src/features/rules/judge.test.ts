@@ -210,6 +210,46 @@ describe("第 2 轮审查回归（事件身份）", () => {
   });
 });
 
+describe("第 6 轮审查回归（F1：R3 的输入一律按同季最新更正的原始值重算）", () => {
+  const filed = "2027-01-05T13:00:00Z";
+  const fixed = "2027-01-06T13:00:00Z";
+  // 剔除预付款的经营现金流直接披露为 30，和经营现金流 30 减递延收入变动 0 一致；30 ≥ 利息 20 + 维护支出 5，不触发。
+  const base = [
+    fact("rent_full_quarters", "2", 1, filed), fact("operating_cash_ex_prepayments_usd", "30", 1, filed), fact("operating_cash_flow_usd", "30", 1, filed),
+    fact("deferred_revenue_change_usd", "0", 1, filed), fact("interest_expense_usd", "20", 1, filed), fact("maintenance_capex_usd", "5", 1, filed), fact("other_offering", "true", 1, filed),
+  ];
+  const judge = (extra: RuleFact[]) => flagsOn("2027-01-06", [...base, ...extra]);
+  const r3 = (extra: RuleFact[]) => judge(extra).flags.filter((f) => f.code === "R3");
+
+  it("更正之前不触发", () => {
+    expect(judge([])).toEqual({ flags: [], notices: [] });
+  });
+
+  it("递延收入变动单独更正：不沿用旧的直接值，用 30 − 10 = 20 重算，触发，依据是更正那份并写进原因", () => {
+    expect(r3([fact("deferred_revenue_change_usd", "10", 2, fixed)])).toMatchObject([
+      { basis: acc(2), events: ["r3:2026-Q4"], reason: expect.stringMatching(/现金流 20 .*同季更正按最新值：递延收入变动 10（0001899123-27-000002）/) },
+    ]);
+  });
+
+  it("利息单独更正：按新值 26 比，30 < 26 + 5，触发", () => {
+    expect(r3([fact("interest_expense_usd", "26", 2, fixed)])).toMatchObject([{ basis: acc(2), reason: expect.stringContaining("利息 26（0001899123-27-000002）") }]);
+  });
+
+  it("维护支出单独更正：按新值 11 比，30 < 20 + 11，触发；更正回 5 又不触发", () => {
+    expect(r3([fact("maintenance_capex_usd", "11", 2, fixed)])).toMatchObject([{ basis: acc(2), reason: expect.stringContaining("维护支出 11") }]);
+    expect(r3([fact("maintenance_capex_usd", "11", 2, fixed), fact("maintenance_capex_usd", "5", 3, "2027-01-06T14:00:00Z")])).toEqual([]);
+  });
+
+  it("原始值更正后不足（待核实）：按缺数通知，不退回旧的直接值，也不退回同季更早的确认值", () => {
+    expect(judge([fact("operating_cash_flow_usd", "", 2, fixed, { status: "pending", value: null })])).toMatchObject({ flags: [], notices: [{ eventKey: "rules.unknown:r3-cash:2026-q4" }] });
+    expect(judge([fact("maintenance_capex_usd", "11", 2, fixed, { status: "pending" })])).toMatchObject({ flags: [], notices: [{ eventKey: "rules.unknown:r3-maintenance:2026-q4" }] });
+  });
+
+  it("直接披露的剔除值比原始值新：用直接值", () => {
+    expect(r3([fact("deferred_revenue_change_usd", "10", 2, fixed), fact("operating_cash_ex_prepayments_usd", "30", 3, "2027-01-06T14:00:00Z")])).toEqual([]);
+  });
+});
+
 describe("日期", () => {
   it("决策日与排程：20:30 起是当天；查新披露的四个时刻只判断红线；周末不跑", () => {
     expect(decisionDay(at("2027-01-06T01:30:00Z"))).toBe("2027-01-05");

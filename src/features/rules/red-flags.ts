@@ -137,6 +137,78 @@ function lastQuarterConfirmed(book: FactBook, key: string): { quarter: Quarter; 
   return quarter && fact ? { quarter, fact } : null;
 }
 
+/** R3 的全部输入键：定季度的、比较的、增发的。 */
+const R3_INPUT_KEYS = [...R3_PERIOD_KEYS, "atm_quarter_net_usd", "other_offering"];
+const R3_NAMES: Readonly<Record<string, string>> = {
+  rent_full_quarters: "起租季数", operating_cash_ex_prepayments_usd: "剔除预付款的经营现金流", operating_cash_flow_usd: "经营现金流", deferred_revenue_change_usd: "递延收入变动",
+  interest_expense_usd: "利息", maintenance_capex_usd: "维护支出", atm_quarter_net_usd: "随市增发净筹", other_offering: "其他增发",
+};
+
+type R3Values = {
+  /** 剔除客户预付款的经营现金流。 */
+  cash: Decimal; interest: Decimal; maintenance: Decimal | null;
+  /** 已确认、够得上 R3 的那项增发；没有为 null。 */
+  offering: RuleFact | null;
+  /** 没有已确认的增发、但增发这一季的最新一条待核实：只通知，不触发。 */
+  offeringPending: RuleFact | null;
+  /** 这次比较用到的全部披露（含起租季数）：让判断改变的那份从这里取。 */
+  deps: RuleFact[];
+  /** 同季被更正过的输入（最新值和同季更早的值不同），写进原因。 */
+  corrected: string[];
+};
+
+/**
+ * R3 的取数，只在这里（第 6 轮审查 F1）。全部输入——起租季数、经营现金流、递延收入变动、剔除预付款的经营现金流、利息、维护支出、
+ * 随市增发净筹、其他增发——都按"最新适用季度里、公布最晚的那条"取（FactBook#inQuarter，同季更正以最新为准）：
+ *   - 剔除预付款的经营现金流是派生值：直接披露的那条比经营现金流、递延收入变动都新（或同时公布）才用它；
+ *     原始值里有更新的（例如递延收入变动被更正），就用同季最新的经营现金流减最新的递延收入变动重算，不沿用旧的直接值；
+ *   - 用到的那条待核实、读不出或缺，一律按缺数发通知，不退回同季更早的确认值，也不退回旧季度；
+ *   - 维护支出这一季根本没披露才只比利息（plan 2.4）；披露了但待核实按缺数通知。
+ * values 为 null 表示算不出（notices 里有原因）。
+ */
+function r3Inputs(p: Policy, book: FactBook): { label: string; shown: string; notices: Notice[]; values: R3Values | null } | null {
+  const r3 = r3Quarter(book, p.R3.afterFullQuarters);
+  if (!r3) return null;
+  const q = r3.quarter;
+  const label = quarterLabel(q);
+  const shown = quarterText(q, rawPeriods(book, R3_INPUT_KEYS, q));
+  const latest = (key: string) => book.inQuarter(key, q);
+  const value = (f: RuleFact | null) => (f?.status === "confirmed" ? numberOf(f) : null);
+  const missing = (what: string, summary: string) => ({ label, shown, values: null, notices: [{ eventKey: noticeKey("rules.unknown", what, label), summary }] });
+
+  const explicit = latest("operating_cash_ex_prepayments_usd");
+  const ocf = latest("operating_cash_flow_usd");
+  const prepaid = latest("deferred_revenue_change_usd");
+  const raw = [ocf, prepaid].filter((f): f is RuleFact => f !== null);
+  const useExplicit = explicit !== null && raw.every((f) => book.filedMs(explicit) >= book.filedMs(f));
+  // 剔除客户预付款 = 经营现金流减去递延收入变动（plan 2.3）。
+  const derived = value(ocf) && value(prepaid) ? (value(ocf) as Decimal).minus(value(prepaid) as Decimal) : null;
+  const cash = useExplicit ? value(explicit) : derived;
+  if (!cash) {
+    return missing("r3-cash", `R3 算不出：${shown} 没有已确认的剔除客户预付款的经营现金流（经营现金流或递延收入变动没披露、待核实，或更正后缺一样），只通知，不触发`);
+  }
+  const interestFact = latest("interest_expense_usd");
+  const interest = value(interestFact);
+  if (!interest) return missing("r3-interest", `R3 算不出：${shown} 没有已确认的利息`);
+  const maintenanceFact = latest("maintenance_capex_usd");
+  const maintenance = value(maintenanceFact);
+  if (maintenanceFact && !maintenance) return missing("r3-maintenance", `R3 算不出：${shown} 的维护支出待核实或读不出（${maintenanceFact.accession}），只通知，不触发`);
+
+  const atm = latest("atm_quarter_net_usd");
+  const other = latest("other_offering");
+  const offering = value(atm)?.gt(p.R3.offeringUsd) ? atm : other?.status === "confirmed" && isTrue(other) ? other : null;
+  const offeringPending = offering ? null : [atm, other].find((f) => f !== null && f.status !== "confirmed") ?? null;
+
+  const used = [...(useExplicit ? [explicit] : raw), interestFact, maintenanceFact].filter((f): f is RuleFact => f !== null);
+  const corrected = [...r3.rents.filter((f) => sameQuarter(parseQuarter(f.period), q)), ...used, ...(offering ? [offering] : [])]
+    .filter((f) => book.all(f.key).some((x) => x !== f && x.value !== f.value && sameQuarter(parseQuarter(x.period), q) && book.filedMs(x) <= book.filedMs(f)))
+    .map((f) => `${R3_NAMES[f.key] ?? f.key} ${f.value}（${f.accession}）`);
+  return {
+    label, shown, notices: [],
+    values: { cash, interest, maintenance, offering, offeringPending, deps: [...r3.rents, ...used, ...(offering ? [offering] : [])], corrected },
+  };
+}
+
 /**
  * 事件的类别。倒查历史时每个事件只按自己这一类重算（第 4 轮审查 F1）：只有 R4 的回看窗口类（增发公告、扩额）要用交易日历，
  * 追溯 R1、R2、R3 和 R4 单季随市增发的依据不碰日历。
@@ -186,36 +258,23 @@ function hitsOn(p: Policy, book: FactBook, day: string, families: ReadonlySet<Fa
     }
   }
 
-  // R3：先定最新适用的报告季度（事件编号就是这一季的规范写法），再在同一季度里取最新确认值比较现金流、利息、维护支出和增发。
+  // R3：输入一律经 r3Inputs 取（第 6 轮审查 F1），这里只比较。事件编号就是这一季的规范写法。
   if (families.has("R3")) {
-    const r3 = r3Quarter(book, p.R3.afterFullQuarters);
+    const r3 = r3Inputs(p, book);
     if (r3) {
-      const q = r3.quarter;
-      const label = quarterLabel(q);
-      const shown = quarterText(q, rawPeriods(book, [...R3_PERIOD_KEYS, "atm_quarter_net_usd", "other_offering"], q));
-      const explicit = confirmedIn(book, "operating_cash_ex_prepayments_usd", q);
-      const ocf = confirmedIn(book, "operating_cash_flow_usd", q);
-      const prepaid = confirmedIn(book, "deferred_revenue_change_usd", q);
-      // 剔除客户预付款 = 经营现金流减去递延收入变动（plan 2.3）；两样缺一样就算不出。
-      const derived = numberOf(ocf) && numberOf(prepaid) ? (numberOf(ocf) as Decimal).minus(numberOf(prepaid) as Decimal) : null;
-      const cashValue = numberOf(explicit) ?? derived;
-      const cashDeps = numberOf(explicit) ? [explicit] : [ocf, prepaid];
-      const interestFact = confirmedIn(book, "interest_expense_usd", q);
-      const interest = numberOf(interestFact);
-      if (!cashValue) notices.push({ eventKey: noticeKey("rules.unknown", "r3-cash", label), summary: `R3 算不出：${shown} 没有已确认的剔除客户预付款的经营现金流（经营现金流或递延收入变动没披露或待核实），只通知，不触发` });
-      else if (!interest) notices.push({ eventKey: noticeKey("rules.unknown", "r3-interest", label), summary: `R3 算不出：${shown} 没有已确认的利息` });
-      else {
-        const maintenanceFact = confirmedIn(book, "maintenance_capex_usd", q);
-        const maintenance = numberOf(maintenanceFact);
-        const atm = confirmedIn(book, "atm_quarter_net_usd", q);
-        const other = confirmedIn(book, "other_offering", q);
-        const offering = numberOf(atm)?.gt(p.R3.offeringUsd) ? atm : isTrue(other) ? other : null;
-        if (offering && cashValue.lt(interest.plus(maintenance ?? 0))) {
+      notices.push(...r3.notices);
+      const v = r3.values;
+      if (v && v.cash.lt(v.interest.plus(v.maintenance ?? 0))) {
+        if (v.offering) {
+          const fixes = v.corrected.length ? `；同季更正按最新值：${v.corrected.join("、")}` : "";
           hits.push({
-            // 起租季数也算：起租刚满两季那份披露让这一季开始适用时，它就是让判断改变的那份。
-            code: "R3", family: "R3", event: `r3:${label}`, deps: [...r3.rents, ...cashDeps, interestFact, maintenanceFact, offering],
-            reason: `${shown} 剔除预付款的经营现金流 ${cashValue.toFixed()} 低于利息加维护支出，且有增发${maintenance ? "" : "（维护支出没披露，只比利息）"}`,
+            // 起租季数也算：起租刚满两季那份披露让这一季开始适用时，它就是让判断改变的那份。任何一项输入被更正，更正那份都在 deps 里。
+            code: "R3", family: "R3", event: `r3:${r3.label}`, deps: v.deps,
+            reason: `${r3.shown} 剔除预付款的经营现金流 ${v.cash.toFixed()} 低于利息加维护支出，且有增发${v.maintenance ? "" : "（维护支出没披露，只比利息）"}${fixes}`,
           });
+        } else if (v.offeringPending) {
+          const f = v.offeringPending;
+          notices.push({ eventKey: noticeKey("rules.unknown", "r3-offering", r3.label), summary: `R3 算不出：${r3.shown} 现金流低于利息加维护支出，但增发待核实（${f.accession} ${f.key}），只通知，不触发` });
         }
       }
     }

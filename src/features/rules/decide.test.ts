@@ -94,6 +94,44 @@ describe("决策的有效性", () => {
   }, 60_000);
 });
 
+describe("第 6 轮审查回归（F2：复核开放轮次走完所有分支）", () => {
+  const setRent = (run: RulesRun, status: string, value: string | null) =>
+    worker((db) => db.query("update facts set status = $2, value = $3 where scope = $1 and fact_key = 'tydal_rent_collected'", [run.scope, status, value]));
+  const rounds = async (run: RulesRun) => (await run.rows("buy_rounds")).map((r) => [r.status, dayOf(r.opened_on), dayOf(r.expires_on)]);
+
+  it("先因待核实撤回买入决策，之后确认不满足：作废开放轮次并记条件键；恢复后按新的一轮重新起算有效期", async () => {
+    // 审查的复现：确认仓 01-05 齐备开轮；次日 08:00 待核实撤回决策，12:00 确认为不满足。
+    const run = await play("rules-confirm");
+    expect(await rounds(run)).toEqual([["open", "2027-01-05", "2027-01-19"]]);
+    await setRent(run, "pending", null);
+    expect((await decide(run, "2027-01-06T13:00:00Z")).details).toMatchObject({ withdrawn: true });
+    expect((await rounds(run)).map((r) => r[0])).toEqual(["open"]);
+    await setRent(run, "confirmed", "false");
+    const r = await decide(run, "2027-01-06T17:00:00Z");
+    expect(r.details).toMatchObject({ withdrawn: false, roundsVoided: [{ tier: "confirm", reason: expect.stringContaining("rent-collected") }] });
+    expect(await rounds(run)).toEqual([["void", "2027-01-05", "2027-01-19"]]);
+    // 条件恢复：当晚按新的一轮起算，不沿用 01-05 起的旧有效期。
+    await setRent(run, "confirmed", "true");
+    expect((await decide(run, "2027-01-07T01:30:00Z")).details).toMatchObject({ decisionDate: "2027-01-06", conclusion: "buy", tier: "confirm" });
+    expect(await rounds(run)).toEqual([["void", "2027-01-05", "2027-01-19"], ["open", "2027-01-06", "2027-01-20"]]);
+    expect(await active(run, "2027-01-07")).toMatchObject({ decisionDate: "2027-01-06", validUntil: "2027-01-20" });
+  }, 60_000);
+
+  it("盘前补跑、等行情两支：条件明确不满足也作废开放轮次", async () => {
+    const missed = await play("rules-confirm");
+    await setRent(missed, "confirmed", "false");
+    // 01-06 的 20:30 没跑；01-07 美东 08:00 补跑。
+    expect((await decide(missed, "2027-01-07T13:00:00Z")).details).toMatchObject({ roundsVoided: [{ tier: "confirm" }] });
+    expect((await rounds(missed)).map((r) => r[0])).toEqual(["void"]);
+
+    const waiting = await play("rules-confirm");
+    await worker((db) => db.query("delete from price_readings where scope = $1 and trading_day >= '2027-01-06'", [waiting.scope]));
+    await setRent(waiting, "confirmed", "false");
+    expect(await decide(waiting, "2027-01-07T01:30:00Z")).toMatchObject({ status: "deferred", details: { roundsVoided: [{ tier: "confirm" }] } });
+    expect((await rounds(waiting)).map((r) => r[0])).toEqual(["void"]);
+  }, 120_000);
+});
+
 describe("盘前补跑漏掉的决策（第 1 轮审查 F1）", () => {
   it("今早才公布的事实不补成昨天的买入：不写决策，留到当晚 20:30", async () => {
     // 审查的复现：场景"确认仓齐备"只灌起点，不跑 20:30；其中一份披露改成今早 07:55 公布。

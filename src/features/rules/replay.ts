@@ -14,15 +14,20 @@ import { readingReader } from "./store";
 
 // rules.replay（plan 4.4"历史回放"）：对一段历史逐个交易日用同一套判断重算，输出每个触发日。只读，不写决策、不停买。
 // 每天只用那天 20:30 以前公布的事实。触发买入后假定下一个交易日成交，所以先锋仓第二笔、两档间隔也照规则往下走；
-// 红线成立的那几天不买，不模拟发起人的恢复。只证明代码按规则执行，不证明规则赚钱。
+// 停买照 plan 1.5 模拟（第 6 轮审查 F3）：出现没知晓的红线就停买，红线之后消失也不自动恢复；只有输入里写明的恢复事件
+// （场景 data.replay.resumes，发起人确认恢复的日期）才恢复，恢复时知晓当时已发现的红线，同一依据不再停买，有新依据再停。
+// 只证明代码按规则执行，不证明规则赚钱。
 export const JOB = "rules.replay";
 
-function rangeOf(ctx: JobContext): { from: string; to: string } | null {
+/** 回放区间和恢复事件。恢复事件写错（不是日期数组）按区间缺失处理，不猜。 */
+function rangeOf(ctx: JobContext): { from: string; to: string; resumes: string[] } | null {
   const raw = ctx.scenario?.data.replay;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const from = IsoDate.safeParse(raw.from);
   const to = IsoDate.safeParse(raw.to);
-  return from.success && to.success && from.data <= to.data ? { from: from.data, to: to.data } : null;
+  const resumes = IsoDate.array().safeParse(raw.resumes ?? []);
+  if (!from.success || !to.success || !resumes.success || from.data > to.data) return null;
+  return { from: from.data, to: to.data, resumes: [...new Set(resumes.data)].sort() };
 }
 
 export async function runReplay(ctx: JobContext): Promise<JobResult> {
@@ -40,6 +45,10 @@ export async function runReplay(ctx: JobContext): Promise<JobResult> {
     const positions: Position[] = [];
     const history = new Map<string, FlagRecord>();
     const triggers: Array<{ date: string; tier: string; ratio: string; chaseCap: string }> = [];
+    /** 模拟的停买：没知晓的红线让它成立，只有恢复事件解除。 */
+    let paused = false;
+    const resumed: string[] = [];
+    const pending = [...range.resumes];
     let days = 0;
     let outside = 0;
     for (let day = range.from; day <= to; day = plusDays(day, 1)) {
@@ -48,19 +57,26 @@ export async function runReplay(ctx: JobContext): Promise<JobResult> {
       if (open === null) outside += 1;
       if (!open) continue;
       days += 1;
+      // 恢复事件在这一天或之前（含非交易日）：先恢复，知晓到目前为止发现的红线。
+      while ((pending[0] ?? "9999-12-31") <= day) {
+        resumed.push(pending.shift() as string);
+        paused = false;
+        for (const [k, h] of history) history.set(k, { ...h, acknowledged: true });
+      }
       const cutoff = easternInstant(day, DECIDE_AT);
       const book = new FactBook(facts, cutoff);
       const { flags } = evaluateRedFlags(rules, book, day);
       for (const f of flags) {
         const k = `${f.code}:${f.basis}`;
-        if (!history.has(k)) history.set(k, { code: f.code, basis: f.basis, detectedOn: day, acknowledged: true });
+        if (!history.has(k)) history.set(k, { code: f.code, basis: f.basis, detectedOn: day, acknowledged: false });
+        if (!history.get(k)?.acknowledged) paused = true;
       }
       const o = await decideDay({ rules, day, book, reading: await readingOn(day), positions, flags, flagHistory: [...history.values()], rounds, broken, closeOn });
       for (const c of o.results) if (c.state === "unmet" && rounds.has(c.tier)) broken.add(c.tier);
       for (const r of o.rounds) rounds.set(r.tier, r);
       for (const t of o.opened) broken.delete(t);
       const c = o.candidate;
-      if (!c || flags.length > 0) continue;
+      if (!c || paused) continue;
       triggers.push({ date: day, tier: c.tier, ratio: c.ratio, chaseCap: c.chaseCap });
       const filledOn = nextTrading(day);
       // 下一个交易日在日历外：成交日定不下来，只记触发日，不模拟成交。
@@ -73,6 +89,8 @@ export async function runReplay(ctx: JobContext): Promise<JobResult> {
       details: {
         from: range.from, to, days, triggers, redFlags: [...history.values()].map((h) => ({ date: h.detectedOn, code: h.code, basis: h.basis })),
         ...(outside > 0 ? { outsideCalendarDays: outside } : {}),
+        ...(paused ? { pausedAtEnd: true } : {}),
+        ...(resumed.length > 0 ? { resumed } : {}),
       },
     };
   }, { readOnly: true });
