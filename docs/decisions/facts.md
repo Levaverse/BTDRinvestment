@@ -23,13 +23,18 @@
 
 - **必须项，挡住 `pnpm verify`**：`.github/workflows/ci.yml`"权限测试与双连接并发测试"那一步的 `vitest run` 要点名 `src/features/facts/budget.test.ts`。
   - 原因：`docs/wiring.md` G2-g6-04 要求 `facts` 交付时带两条连接的并发单测（`TEST_POSTGRES_URL`）；`src/lib/db/run-gate-concurrency.test.ts` 的 r13-F2 又要求每个这样的测试文件都在 `ci.yml` 点名。两条都对，但 `ci.yml` 在 `.github/` 下，是受保护路径，本板块不能改。
-  - 最小补丁（只加一个文件名）：在该步命令的 `src/lib/testing/command-thread.test.ts` 后面、`--no-file-parallelism` 前面加 ` src/features/facts/budget.test.ts`。合入 `integration` 后同步到本分支，重跑 `verify`，本板块代码不用改。
+  - 最小补丁（只加一个文件名）：在该步命令的 `src/lib/testing/command-thread.test.ts` 后面、`--no-file-parallelism` 前面加 ` src/features/facts/budget.test.ts`。修订进入 `integration` 后，按 `AGENTS.md` 第 5 节的重叠检查决定是否同步，再确认本分支的 CI 步骤包含该文件，重跑 `verify`，并确认 PostgreSQL 中的并发与无锁对照均执行通过。
   - 没有采用的做法：删掉并发单测，或改写环境变量的取法让守卫认不出来。前者少了契约要求的证明，后者是绕过守卫。
 - `docs/wiring.md`"事实键"补登记第 7 条的键。
 
-## 卡点与风险（不挡本板块交付）
+## 交付判定
 
-- **"没有大额低价增发""条款没有变更"怎样算已证实，需要你定**：plan 4.3 要求每个确认的值都有原文引用，所以只有披露明写"没有"时才写 `false`。公司平时不会写这种话，实际运行里先锋仓的 `large_low_offering = false`、`financing_terms_changed = false` 很可能长期是"缺项"，一直不买。现在按最保守的做（不买）。要改成"60 个交易日内的披露都读成、没有一份公告增发就算没有"，得由你改计划口径，再由 `facts` 或 `rules` 实现。
+- **`must_human`（B 类，手册 3.1c）**：建议维护者安排单独的 CI 地基修订，审查通过后按高保障档放行。只重跑检查不能补上 CI 漏跑的并发证明。本轮用 Mock 单跑 `run-gate-concurrency.test.ts -t r13-F2`，同样报 `src/features/facts/budget.test.ts: expected false to be true`。本分支未找到 `local/review/*/latest.md`，判断依据是现有 `verify` 日志、定向复跑和仓库契约。
+- **预判与备选**：维护者可能会答“照推荐”。补跑单测的技术选项已明确，但受保护的 CI 文件须由单独的修订流程放行。可选“本批修订并恢复验收”（推荐）或“推迟 `facts`，让不依赖它的板块继续”。搁置可在修订进入交付分支后恢复。若另有经过审查的 PostgreSQL 测试接线替代点名配置，可通过单独 PR 撤回这一行。
+
+## 其他风险
+
+- **披露缺证时先锋仓条件按不满足**。问卷 Q7 的已定答案和计划 1.1、4.3 已规定：确认须有原文引文，拿不准时不买。沿用当前处理，只有披露明确支持时才记录 `false`。如果长期没有足够引文，先锋仓条件可能一直不满足。把“60 个交易日的披露读完且未见增发”视作确认属于另行修改计划的事项，本轮无需就现有规则征询。
 - 找一年前股数依赖 `disclosures` 取回旧文件；它现在只看 EDGAR 的 `recent` 清单（disclosures 决策 12），更早的要到 F2。
 - 长财报的引用较多，2000 token 的输出上限可能不够；F2 用真实披露核对，不够就改 `parse.ts` 的常量。
 
