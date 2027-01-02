@@ -319,6 +319,26 @@ export async function readBack(scope: unknown, opts: { table?: string | null } =
   });
 }
 
+/**
+ * 网页角色只读得到本人行的表（地基修订 8 返修第 3 轮 F3：读策略不认 owner、system）。PR 预览里后台连接也是 preview_web，
+ * 以 system 身份 `delete … where scope = $1` 看不到这些行（delete 的条件要过读策略），删不掉。
+ * 清理这些表时先按这个范围 followers 里的每一位逐个绑定跟投人身份、删他本人的行，再改回 system 照常整范围删一遍
+ * （测试库、integration 的后台角色 test_worker 走后台策略，那一遍就删全部）。表按名字排序，这张表排在 followers 之前，续清时名单还在。
+ */
+export const FOLLOWER_ONLY_TABLES: readonly string[] = Object.freeze(["action_auth_challenges"]);
+
+async function deleteScopedRows(db: Queryable, table: string, scope: string): Promise<void> {
+  if (FOLLOWER_ONLY_TABLES.includes(table)) {
+    const ids = (await db.query<{ id: string }>("select id::text as id from followers where scope = $1", [scope])).rows.map((r) => r.id);
+    for (const id of ids) {
+      await bindViewer(db, { kind: "follower", followerId: id });
+      await db.query(`delete from ${table} where scope = $1 and follower_id::text = $2`, [scope, id]);
+    }
+    await bindViewer(db, { kind: "system" });
+  }
+  await db.query(`delete from ${table} where scope = $1`, [scope]);
+}
+
 export class CleanupInterrupted extends Error {
   readonly done: string[];
   constructor(done: string[]) {
@@ -347,7 +367,7 @@ export async function cleanupRun(scope: unknown, opts: { failAfter?: number } = 
     const part = pending.slice(0, Math.max(0, Math.ceil(opts.failAfter)));
     if (part.length) {
       await system(async (db) => {
-        for (const t of part) await db.query(`delete from ${t} where scope = $1`, [scope]);
+        for (const t of part) await deleteScopedRows(db, t, scope);
         await db.query("update e2e_runs set cleanup_progress = cleanup_progress || $2::jsonb where scope = $1", [scope, JSON.stringify(part)]);
       });
     }
@@ -356,7 +376,7 @@ export async function cleanupRun(scope: unknown, opts: { failAfter?: number } = 
   // 同一个事务里删每一张表（已记完成的表也再删一遍）：万一有漏网的行（例如清理开始前就在跑、此后才提交的写入），
   // 也在这里删掉，保证"已清理"时读回为空，重复清理也不会因为跳过已完成的表而留下残留（a4 审计 F10，plan 3.1、6.1 S-03）。
   await system(async (db) => {
-    for (const t of tables) await db.query(`delete from ${t} where scope = $1`, [scope]);
+    for (const t of tables) await deleteScopedRows(db, t, scope);
     await db.query("update e2e_runs set status = 'cleaned', cleaned_at = now(), mock_log = '[]'::jsonb, cleanup_progress = cleanup_progress || $2::jsonb where scope = $1", [scope, JSON.stringify(pending)]);
   });
   return { scope, tables: tables.length, status: "cleaned" };

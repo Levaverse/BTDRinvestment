@@ -4,7 +4,7 @@
 -- proof_digest 记成这次凭证的摘要：用过的挑战不能再用；同一位跟投人的同一个通行密钥签名只认一次（唯一索引）；
 -- 同一个验证器动态码只在 5 分钟内去重（由 src/lib/auth/step-up.ts#consumeActionAuth 在咨询锁下查，索引 action_auth_totp_recent 供它查），
 -- 过了这段时间碰巧再生成同样的 6 位码照常收下（地基修订 8 返修 F4）。写法见 src/lib/auth/step-up.ts。
--- 行级权限照地基迁移的写法，策略同时看 scope 与 current_user：网页只读写本人（app.follower_id）的行；live 上只许以数据库时间新建、
+-- 行级权限照地基迁移的写法，策略同时看 scope 与 current_user：网页只读写本人（app.follower_id）的行（发起人、system 身份也不例外，返修第 3 轮 F3）；live 上只许以数据库时间新建、
 -- 只许把按语句执行时刻仍未过期、未用的行记成已用（used_at 落在事务开始与此刻之间，且早于到期）；
 -- 网页角色只能改 used_at、proof_digest 两列；测试角色对 e2e- 行可读写可删；后台只读（读不到 proof_digest 列）、只在 e2e- 上删（清理）。
 
@@ -44,8 +44,11 @@ grant select (id, scope, produced_by, created_at, follower_id, privy_user_id, se
 grant insert, delete on action_auth_challenges to :"worker_role";
 grant update (used_at, proof_digest) on action_auth_challenges to :"web_role";
 
+-- 地基修订 8 返修第 3 轮 F3：网页角色只读得到会话绑定的这位跟投人自己的挑战（消费时按本人查去重，src/lib/auth/step-up.ts#consumeActionAuth），
+-- 以发起人（app.viewer = owner）或 system 身份都读不到任何人的行，live、e2e- 一样；没有"看全部"的分支。
+-- PR 预览里后台连接也是 preview_web，调试入口的清理（src/lib/debug/run.ts#cleanupRun）按这个范围的每位跟投人逐个绑定身份再删。
 create policy action_auth_challenges_web_read on action_auth_challenges for select to :"web_role"
-  using ((scope = 'live' or (scope like 'e2e-%' and current_user in ('test_web', 'preview_web'))) and (current_setting('app.viewer', true) in ('owner', 'system') or follower_id::text = current_setting('app.follower_id', true)));
+  using ((scope = 'live' or (scope like 'e2e-%' and current_user in ('test_web', 'preview_web'))) and follower_id::text = current_setting('app.follower_id', true));
 create policy action_auth_challenges_web_insert on action_auth_challenges for insert to :"web_role"
   with check ((scope like 'e2e-%' and current_user in ('test_web', 'preview_web')) and follower_id::text = current_setting('app.follower_id', true) and used_at is null and proof_digest is null);
 create policy action_auth_challenges_web_update on action_auth_challenges for update to :"web_role"

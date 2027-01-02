@@ -565,6 +565,23 @@ describe("action_auth_challenges 的 live 行级权限（prod_web）", () => {
     }, { followerId: A });
   });
 
+  // 地基修订 8 返修第 3 轮 F3：消费时只按本人查去重（consumeActionAuth），网页角色的读权限也只到本人的行；发起人、system 身份没有"看全部"的分支。
+  it("返修第 3 轮 F3：live 上以发起人或 system 身份读不到任何人的挑战与去重摘要，B 也读不到 A 的", async () => {
+    await db.as("prod_migrator", (q) => q.query(
+      `insert into action_auth_challenges (scope, produced_by, follower_id, privy_user_id, session_ref, action, method, challenge, issued_at, expires_at, used_at, proof_digest)
+       values ('live', 'fixture', $1, 'did:privy:x', $2, 'follow-claim', 'totp', 'challenge-live-digest-00001', now(), now() + interval '5 minutes', now(), $3)`,
+      [A, "s".repeat(64), "a".repeat(64)],
+    ));
+    const digests = (opts: { viewer?: string; followerId?: string }) =>
+      db.as("prod_web", async (q) => (await q.query<{ proof_digest: string }>("select proof_digest from action_auth_challenges where scope = 'live' and proof_digest is not null")).rows.map((r) => r.proof_digest), opts);
+    expect(await digests({ viewer: "owner" })).toEqual([]);
+    expect(await digests({ viewer: "system" })).toEqual([]);
+    expect(await digests({})).toEqual([]);
+    expect(await digests({ followerId: B })).toEqual([]);
+    expect(await digests({ viewer: "system", followerId: B })).toEqual([]);
+    expect(await digests({ followerId: A })).toContain("a".repeat(64));
+  });
+
   it("地基修订 8 返修 F3：事务开始时还没过期、事务里过了期：live 上记不成已用（策略按语句执行时刻看到期，不按事务开始时间）", async () => {
     await db.as("prod_migrator", (q) => q.query(
       "insert into action_auth_challenges (scope, produced_by, follower_id, privy_user_id, session_ref, action, method, challenge, issued_at, expires_at) values ('live', 'fixture', $1, 'did:privy:x', $2, 'follow-claim', 'totp', 'challenge-live-lapsing-00001', now(), clock_timestamp() + interval '800 milliseconds')",

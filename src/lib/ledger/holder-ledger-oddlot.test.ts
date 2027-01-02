@@ -155,6 +155,79 @@ describe("持有人账本：零头折现（W-33 补充，地基修订 8 F9）", 
     expect((await totals(s)).a).toEqual({ available: "0.000000", payable: "3.720000", shares: "0.00000000" });
   });
 
+  // 地基修订 8 返修第 3 轮 F4：读回与重跑都按对手方与分录逐条核对，只数到四条不算已结算。
+  describe("读回逐条核对（返修第 3 轮 F4）", () => {
+    const DETAIL = "oddlot.v1 shares=0.25000000 close=3.013000 day=2027-01-05 amount=0.753250";
+    type Row = { holder: string; kind: string; amount: string; shares: string; reason?: string; lockVersion?: number | null };
+    const full = (f: string): Row[] => [
+      { holder: "owner", kind: "settle", amount: "0.753250", shares: "0.25" },
+      { holder: f, kind: "settle", amount: "0", shares: "-0.25", reason: DETAIL },
+      { holder: f, kind: "credit", amount: "0.753250", shares: "0" },
+      { holder: f, kind: "move_to_payable", amount: "0.753250", shares: "0" },
+    ];
+    /** 直接写流水（不经 settleOddLot，也不动 holder_ledger 各栏），造出"四条但不对"的账。 */
+    const plant = async (scope: string, id: string, rows: Row[]) =>
+      worker(async (q) => {
+        for (const r of rows) {
+          await q.query(
+            "insert into holder_ledger_moves (scope, produced_by, holder, kind, ref, amount, shares, reason, lock_version) values ($1, 'fixture', $2, $3, $4, $5, $6, $7, $8)",
+            [scope, r.holder, r.kind, `odd-lot:${id}`, r.amount, r.shares, r.reason ?? "fixture", r.lockVersion === undefined ? 1 : r.lockVersion],
+          );
+        }
+      });
+    const input = (scope: string, id: string) => ({ scope, follower: A, redemptionId: id, shares: "0.25", closePrice: "3.013", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" });
+
+    it("对照：照 settleOddLot 的写法手写的四条读回 settled（核对本身不误伤正确的账）", async () => {
+      const s = "e2e-f4-odd-lot-planted-ok";
+      const id = await seed(s, { ownerCash: "1000", aShares: "0.25", aCash: "0" });
+      await plant(s, id, full(A));
+      expect(await worker((q) => oddLotSettlement(q, s, id))).toEqual({
+        status: "settled", redemptionId: id, follower: A, shares: "0.25000000", closePrice: "3.013000", tradingDay: "2027-01-05", amount: "0.753250", lockVersion: 1,
+      });
+      expect(await worker((q) => settleOddLot(q, input(s, id)))).toMatchObject({ applied: false, duplicate: true });
+    });
+
+    const broken: Array<[string, (rows: Row[]) => Row[]]> = [
+      // 审查的复现：明细可解析、共四条，但缺发起人的 settle（第四条是别人的流水）。
+      ["缺发起人 settle，第四条记给了另一位持有人", (rows) => [...rows.filter((r) => r.holder !== "owner"), { holder: B, kind: "credit", amount: "0.753250", shares: "0" }]],
+      ["缺发起人 settle，第四条是发起人的 credit", (rows) => [...rows.filter((r) => r.holder !== "owner"), { holder: "owner", kind: "credit", amount: "0.753250", shares: "0" }]],
+      ["缺跟投人的应付分录 move_to_payable，第四条是发起人的 credit", (rows) => [...rows.filter((r) => r.kind !== "move_to_payable"), { holder: "owner", kind: "credit", amount: "0.753250", shares: "0" }]],
+      ["应付分录金额对不上", (rows) => rows.map((r) => (r.kind === "move_to_payable" ? { ...r, amount: "0.5" } : r))],
+      ["发起人 settle 的股数对不上", (rows) => rows.map((r) => (r.holder === "owner" ? { ...r, shares: "0.2" } : r))],
+      ["跟投人 settle 的股数不是 −零头", (rows) => rows.map((r) => (r.holder === A && r.kind === "settle" ? { ...r, shares: "-0.2" } : r))],
+      ["明细里的金额不等于股数 × 收盘价向下取整", (rows) => rows.map((r) => (r.holder === A && r.kind === "settle" ? { ...r, reason: DETAIL.replace("amount=0.753250", "amount=0.753251") } : r))],
+      ["快照版本不一致", (rows) => rows.map((r) => (r.kind === "credit" ? { ...r, lockVersion: 2 } : r))],
+    ];
+    for (const [name, mutate] of broken) {
+      it(`${name}：读回 unreadable，重跑拒绝 review-mismatch、不补记`, async () => {
+        const s = `e2e-f4-odd-lot-${broken.findIndex(([n]) => n === name)}`;
+        const id = await seed(s, { ownerCash: "1000", aShares: "0.25", aCash: "0" });
+        await plant(s, id, mutate(full(A)));
+        expect(await oddMoves(s, id)).toHaveLength(4);
+        expect(await worker((q) => oddLotSettlement(q, s, id))).toEqual({ status: "unreadable" });
+        const before = await totals(s);
+        expect(await code(worker((q) => settleOddLot(q, input(s, id))))).toBe("review-mismatch");
+        expect(await totals(s)).toEqual(before);
+        expect(await oddMoves(s, id)).toHaveLength(4);
+      });
+    }
+
+    it("四条都对，但对手方不是这笔赎回的跟投人（记给了 B，赎回属于 A）：读回 unreadable，A 重跑拒绝 review-mismatch", async () => {
+      const s = "e2e-f4-odd-lot-counterparty";
+      const id = await seed(s, { ownerCash: "1000", aShares: "0.25", aCash: "0" });
+      await plant(s, id, full(B));
+      expect(await worker((q) => oddLotSettlement(q, s, id))).toEqual({ status: "unreadable" });
+      expect(await code(worker((q) => settleOddLot(q, input(s, id))))).toBe("review-mismatch");
+    });
+
+    it("赎回读不到（流水齐全但没有这条赎回）：读回 unreadable", async () => {
+      const s = "e2e-f4-odd-lot-no-redemption";
+      const id = "00000000-0000-4000-8000-00000000dead";
+      await plant(s, id, full(A));
+      expect(await worker((q) => oddLotSettlement(q, s, id))).toEqual({ status: "unreadable" });
+    });
+  });
+
   it("赎回不属于这位跟投人、名下已没有股数：分别拒绝 odd-lot-mismatch、返回 zero，都不写", async () => {
     const s = "e2e-f9-odd-lot-owner-of";
     const other = await seed(s, { ownerCash: "1000", aShares: "0.25", aCash: "0", redemptionOf: B });

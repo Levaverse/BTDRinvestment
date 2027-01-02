@@ -496,7 +496,7 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - F1 放行规则（调度会话决定）。撤回：删掉 `verifyActionAuth` 开头转到 `implicitMockActionAuth` 的那一支，改回 `step-up-required`。锁定用例 `trading:follow-chain` 随之要带 `actionAuth`，那要改锁定文件，归使用者决定。
 - F1 隐式认证先用通行密钥，账号没开通时才用验证器。验证器码 30 秒一步，同一位跟投人 5 分钟内两次隐式认证会撞上动态码去重。Mock 身份里开通了强认证的都有通行密钥。撤回：改 `implicitMockActionAuth` 的先后。
 - F2 另加 `VERCEL` 不是 `1`：Vercel 的部署都带 `VERCEL=1`，这样即使哪天 Vercel 上也有 `GITHUB_ACTIONS`，生产也不会落到 Mock。撤回：删掉 `githubCiMock` 里那一项。
-- F5 只收紧后台角色与调试读回。网页以发起人或 system 身份能读 live 行的 `proof_digest`（策略 `action_auth_challenges_web_read`），没有动：审查没点这一处，网页的去重查询也要读这一列。要再收紧，得改成用带密钥的摘要，或者拆表。
+- ~~F5 只收紧后台角色与调试读回。网页以发起人或 system 身份能读 live 行的 `proof_digest`（策略 `action_auth_challenges_web_read`），没有动：审查没点这一处，网页的去重查询也要读这一列。要再收紧，得改成用带密钥的摘要，或者拆表。~~ 返修第 3 轮 F3 已收紧到只读本人的行，见下面"返修第 3 轮"。
 - F6 截止时间向上取到毫秒：比数据库真实时刻最多晚不到 1 毫秒，保证严格晚于先提交的登记。撤回：改 `databaseCutoffClock`。
 
 #### 需要地基变更（这一轮）
@@ -509,6 +509,57 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - 本机 `local/` 下的 PostgreSQL 16（不进仓库，只听本机回环地址）跑 `TEST_POSTGRES_URL`：`run-gate-concurrency`、`step-up`、`contracts`、`debug/run`、`rls` 五个文件 118 条全过，没有跳过。
 - 临时改回旧写法，新回归都实跑失败，跑完已恢复：去掉 `for update` 后 F3 三条失败（含两连接那条）；截止改回总调任务时钟后 F6 两条失败；去掉 `githubCiMock`、5xx 判断或后台列授权，F2、F4、F5 各自那几条失败。
 - `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（119 个测试文件通过、2 个跳过；1943 条通过、17 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的用例）。本机 PostgreSQL 上另按 CI 那一步的文件清单加本轮改过的 `step-up`、`contracts`、`debug/run` 跑：9 个文件 131 条全过。
+
+### 返修第 3 轮（PR #92 第 3 轮审查，2027-01-02，可撤回）
+
+依据：PR #92 第 3 轮审查（被审 `3f7c7e0`）的 F1 到 F4。先合了 `origin/integration`（带进 console 交付 #70，没有冲突），只追加提交。计划条目：2.9"谁能做什么""锁定与份额"（F1）、2.9"赎回""算账与付款"（F2、F4）、1.2"动钱的操作还要通行密钥或验证器"（F3）。
+
+- **F1（P1）W-35 的接线仍是"先只读判断、再写登记"**：`docs/wiring.md` 的 W-35 一条写明准入判断与写入都经 `withFollowClaimGate`（运行门禁 → 共享锁 → `checkFollowGateTx` → 改绑跟投人 → 回调里先 `consumeActionAuth`、再判链、再写），门禁不通过回 409 和 `FollowGateClosed.reason`，不要另开只读事务先判；新增"跟投登记门禁"一条，把两侧的锁、read committed 要求、关闭一侧各入口（开关、截止、撤销批准已在地基里取排他锁；"结束跟投"由 `follow.commands` 在改锁定为 `ended` 之前自己调 `lockFollowGate`）写在一处。只改文档。
+- **F2（P1）W-33 赎回交接漏了零头折现**：`docs/wiring.md`"W-33 赎回卖出的交割交接"改为到账后先 `settleOddLot`（W-05 当天收盘价；没有零头返回 `zero`）、再 `settleRedemptionLedger`，`proceeds` 算上折现金额；新增"W-33 零头折现"一条（调用时机、记账、返回与拒绝原因、读回口径、`proceeds` 的组成，照 plan 2.9"所得 = 卖出所得 + 拨出的现金 + 零头折现"）。只改文档。
+- **F3（P2）网页角色能以发起人或 system 身份跨人读动态码去重摘要**：迁移 `20270101130000_foundation_action_auth.sql` 的 `action_auth_challenges_web_read` 去掉 `app.viewer in ('owner', 'system')` 一支，live、`e2e-` 都只放行 `follower_id = app.follower_id`（`consumeActionAuth` 的去重只查本人的行，`verifyActionAuth`、`beginActionAuth` 也都以跟投人身份读写）。列授权没法按身份分，网页的去重查询要读 `proof_digest`，所以网页角色仍有这一列的 select，但只到本人的行。
+  - 连带：PR 预览里后台连接也是 `preview_web`，调试入口以 system 身份 `delete … where scope = $1` 过不了读策略、删不掉这张表的行。`src/lib/debug/run.ts#cleanupRun` 对 `FOLLOWER_ONLY_TABLES`（只有这张表）先按范围里 `followers` 的每一位逐个绑定跟投人身份删本人的行，再改回 system 照常整范围删一遍（`test_worker` 走后台策略，那一遍就删全部）。表按名字排序，这张表排在 `followers` 之前，续清时名单还在。代价：PR 预览的按范围读回（S-82）看不到这张表的行；锁定验收和 `e2e/support` 都不读它（已搜过）。
+  - 直接改本 PR 新增迁移的依据同返修第 1 轮 F4（文件仍只在 `fix/foundation-8` 上）。
+  - 回归：`step-up.test.ts` 一条（`prod_web` 以发起人、system、不绑定、B、system + B 身份都读不到 A 的摘要，A 读得到）；`debug/run.test.ts` 两条（`test_web` 以发起人、system、不绑定读不到任何行，跟投人只读到自己的，按别人的摘要查也查不到；后台连接换成 `test_web` 时清理不留残留）。把策略改回原写法，三条里的两条读权限用例实跑失败；把清理改回整范围一遍删，清理那一条实跑失败。已恢复。
+- **F4（P2）零头折现读回只数条数**：`src/lib/ledger/holder-ledger.ts` 新增 `checkOddLotRows`，读回 `oddLotSettlement` 与重跑 `settleOddLot` 用同一口径：同一关联号下正好四条，发起人 `settle`（金额 = 折现金额、股数 = +零头）、跟投人 `settle`（金额 0、股数 = −零头、明细可解析）、跟投人 `credit` 与 `move_to_payable`（金额 = 折现金额、股数 0）；跟投人（对手方）只有一位、就是这笔赎回的 `follower_id`；四条快照版本一致；明细金额等于股数 × 收盘价向下取到 6 位。都对才是 `settled`（重跑 `duplicate`），否则读回 `unreadable`、重跑 `review-mismatch`、不补记。回归：`holder-ledger-oddlot.test.ts` 十一条（照写法手写四条的对照读回 `settled`；审查复现"缺发起人 settle、第四条是别人的流水"，以及缺发起人 settle、缺应付分录、应付金额、发起人股数、跟投人股数、明细金额、快照版本各自对不上，对手方不是赎回的跟投人，赎回读不到）。换回旧的 `readOddLot` 后十条实跑失败（对照那一条照旧通过），已恢复。
+
+#### 这一轮改了 `docs/wiring.md` 的哪些条目
+
+逐处对照本 PR 的新契约（跟投登记、赎回、结算、截止、二次认证），接线表的格子不改（照"契约补充"开头的约定，改动写在契约补充里）：
+
+1. "E1b 第二轮返修（l1）追加的消费者用例"的 W-03 一行：W-35 收不收登记不单独读开关，经 `withFollowClaimGate`。
+2. 契约补充"跟投登记时间"：登记时间在 `withFollowClaimGate` 的回调里写。
+3. W-35（F1）：准入判断与写入同一事务、409 原因、不另开只读事务。
+4. W-37：签名、`verifyActionAuth`、在 `withSessionWrite` 回调里先消费再写的顺序。
+5. W-33（持有人账本）：指向零头折现的两个出口。
+6. "跟投截止"：末尾指向下一条。
+7. 新增"跟投登记门禁"（F1）：两侧的锁与"结束跟投"先取排他锁。
+8. "本次操作认证"：消费的位置（W-35、W-37 各在哪个回调里）；网页只读本人的挑战（F3）与清理的做法。
+9. 新增"W-33 零头折现"（F2、F4）。
+10. W-03 `readFollowSwitch`、`followOpenTo`：页面显示单独调，W-35 只经门禁。
+11. W-31 `revocationCheck`：`forUpdate` 先取门禁排他锁，及两种先后的结果。
+12. "W-36 撤销批准被拒"：执行时经 `revocationCheck(…, { forUpdate: true })`。
+13. "W-33 卖出两步"：零头用 `settleOddLot`。
+14. "W-33 赎回结算记录"（F2）：所得的组成、先 `settleOddLot` 再计进 `proceeds`。
+15. "W-13、W-23 网页写入的运行门禁"：W-35 改用 `withFollowClaimGate`，W-36、W-37 仍用 `withSessionWrite`。
+16. "W-33 赎回卖出的交割交接"（F2）：先折现再结算，重跑四步去重。
+
+没改的：W-35、W-37 接线表行（格子照约定不改；"最小合成输入"不带 `actionAuth` 仍成立，见返修第 2 轮 F1）；`follow:lock`、"跟投截止"正文（返修第 1、2 轮已改成先取截止时间）；付款单、提现费各条（零头折现不影响它们的口径）。
+
+#### 这一轮的小决定（可撤回）
+
+- F3 连 `e2e-` 上的 system 身份也不放行（审查要求"发起人、system 身份也不能跨人读"），清理改成逐位绑定身份删。撤回：策略加回 `scope like 'e2e-%' and current_setting('app.viewer', true) = 'system'` 一支，删掉 `FOLLOWER_ONLY_TABLES` 的特别处理。
+- F3 清理只按这个范围 `followers` 里的人删：网页写挑战时跟投人一定在名单里；只有迁移角色直接插入、且跟投人不在名单里的行，在 PR 预览上会留下（测试库、integration 的 `test_worker` 照常删全部）。撤回：同上。
+- F4 读回多核对"明细金额 = 股数 × 收盘价向下取整"和"四条快照版本一致"：`settleOddLot` 自己写出来的账一定满足，只会挡住被改过的账。撤回：删 `checkOddLotRows` 里那两行。
+
+#### 需要地基变更（这一轮）
+
+- 无。
+
+#### 验证
+
+- 本机 `local/` 下的 PostgreSQL 16（不进仓库，只听本机回环地址）跑 `TEST_POSTGRES_URL`：CI 那一步的 6 个文件，加本轮与本 PR 相关的 `step-up`、`follow-gate`、`contracts`、`debug/run`、`holder-ledger-oddlot`，11 个文件 159 条全过，没有跳过。
+- 上面每条"实跑失败"都是临时改回旧写法后跑的，跑完已恢复。
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（145 个测试文件通过、2 个跳过；2165 条通过、17 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的用例，已在上一句的 PostgreSQL 上跑过）。
 
 ## 地基修订 9：R3 锁定夹具补同季原始事实（rules 第 8 轮审查 F2，PR #80 人工单，照推荐"甲"，可撤回）
 

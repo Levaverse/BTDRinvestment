@@ -571,7 +571,8 @@ export async function payOutForPayoutSheet(
 //   - 跟投人：股数 − shares（settle，金额 0，reason 是固定格式的折现明细），再 credit amount、move_to_payable amount（同一个 ref），现金直接进赎回应付。
 //   amount = shares × closePrice 精确算出后向下取到 6 位小数（账本精度，plan 2.9 Q12；收盘价本身不限 6 位，见 ODD_LOT_FORMAT 上的说明）；两边股数合计、现金合计都不变。
 // 先按持有人名排序锁两行，再判断：
-//   - 同一赎回已记全四条：返回 duplicate 和第一次记下的明细，不按这次的入参重算；只记了一部分（不该出现）按账本不一致拒绝，不补记；
+//   - 同一赎回已有流水：按 checkOddLotRows 逐条核对对上了（和读回 settled 同一口径），返回 duplicate 和第一次记下的明细，不按这次的入参重算；
+//     缺条、多条、记给了别人、金额或股数对不上（不该出现）按账本不一致拒绝 review-mismatch，不补记；
 //   - 赎回要在本范围里读得到、follower_id 等于 follower，否则 odd-lot-mismatch；
 //   - 这位跟投人还有已扣股、所得没入账的卖出（pendingSaleProceeds 会列出的），拒绝 proceeds-pending：卖单终态、所得到账之后才折现；
 //   - shares 要正好等于跟投人名下剩下的全部股数（零头就是卖完整步长之后剩的），否则 odd-lot-mismatch；名下股数为 0 什么都不写，返回 zero；
@@ -596,27 +597,62 @@ const closeText = (price: string) => {
   return c.decimalPlaces() <= 6 ? c.toFixed(6) : c.toFixed();
 };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const ODD_LOT_SIDES = ["owner:settle", "follower:settle", "follower:credit", "follower:move_to_payable"] as const;
 
-async function readOddLot(db: Queryable, scope: string, redemptionId: string, follower?: string): Promise<{ sides: string[]; settlement: OddLotSettlement | null }> {
-  const rows = (await db.query<{ holder: string; kind: string; reason: string; lock_version: number | null }>(
-    "select holder, kind, reason, lock_version from holder_ledger_moves where scope = $1 and ref = $2 order by holder, kind",
+// 地基修订 8 返修第 3 轮 F4：读回按对手方与分录逐条核对，不只数条数。
+// 同一关联号 odd-lot:<赎回编号> 下必须正好是这四条，且每条的持有人、种类、金额、股数都对得上明细：
+//   发起人 settle（金额 = amount，股数 = +shares）；跟投人 settle（金额 0，股数 = −shares，reason 是可解析的明细）；
+//   跟投人 credit（金额 = amount，股数 0）；跟投人 move_to_payable（金额 = amount，股数 0，这就是进赎回应付的那一条）。
+// 跟投人（对手方）只能有一位，而且就是这笔赎回的 follower_id；四条的快照版本一致；明细里的 amount 要等于 shares × close 向下取到 6 位。
+// 任何一条缺、多、记给了别人、金额或股数对不上，都是 inconsistent：读回 unreadable，重跑 settleOddLot 拒绝 review-mismatch，两处同一口径。
+type OddLotRows = { status: "none" } | { status: "complete"; settlement: OddLotSettlement } | { status: "inconsistent" };
+type OddLotMoveRow = { holder: string; kind: string; amount: string; shares: string; reason: string; lock_version: number | null };
+
+function checkOddLotRows(rows: OddLotMoveRow[], redemptionId: string, redemptionFollower: string | null): OddLotRows {
+  if (rows.length === 0) return { status: "none" };
+  const bad = { status: "inconsistent" } as const;
+  const followers = [...new Set(rows.filter((r) => r.holder !== "owner").map((r) => r.holder))];
+  if (rows.length !== 4 || followers.length !== 1 || redemptionFollower === null) return bad;
+  const f = followers[0]!;
+  if (f.toLowerCase() !== redemptionFollower.toLowerCase()) return bad;
+  const one = (holder: string, kind: string) => {
+    const hit = rows.filter((r) => r.holder === holder && r.kind === kind);
+    return hit.length === 1 ? hit[0]! : null;
+  };
+  const ownerSettle = one("owner", "settle");
+  const detail = one(f, "settle");
+  const creditRow = one(f, "credit");
+  const payableRow = one(f, "move_to_payable");
+  if (!ownerSettle || !detail || !creditRow || !payableRow) return bad;
+  const m = ODD_LOT_FORMAT.exec(detail.reason);
+  if (!m) return bad;
+  const [shares, closePrice, tradingDay, amount] = [m[1]!, m[2]!, m[3]!, m[4]!];
+  const same = (x: string, y: string | Decimal) => new Decimal(x).eq(y);
+  if (!new Decimal(shares).gt(0)) return bad;
+  if (!new OddLotExact(shares).times(closePrice).toDecimalPlaces(6, Decimal.ROUND_DOWN).eq(amount)) return bad;
+  if (!same(ownerSettle.amount, amount) || !same(ownerSettle.shares, shares)) return bad;
+  if (!same(detail.amount, "0") || !same(detail.shares, new Decimal(shares).neg())) return bad;
+  if (!same(creditRow.amount, amount) || !same(creditRow.shares, "0")) return bad;
+  if (!same(payableRow.amount, amount) || !same(payableRow.shares, "0")) return bad;
+  const lv = (r: OddLotMoveRow) => (r.lock_version === null || r.lock_version === undefined ? null : Number(r.lock_version));
+  const lockVersion = lv(detail);
+  if (![ownerSettle, creditRow, payableRow].every((r) => lv(r) === lockVersion)) return bad;
+  return { status: "complete", settlement: { redemptionId, follower: f, shares, closePrice, tradingDay, amount, lockVersion } };
+}
+
+async function readOddLot(db: Queryable, scope: string, redemptionId: string): Promise<OddLotRows> {
+  const rows = (await db.query<OddLotMoveRow>(
+    "select holder, kind, amount::text as amount, shares::text as shares, reason, lock_version from holder_ledger_moves where scope = $1 and ref = $2 order by holder, kind",
     [scope, ODD_LOT_PREFIX + redemptionId],
   )).rows;
-  const sides = rows.map((r) => `${r.holder === "owner" ? "owner" : follower === undefined || r.holder === follower ? "follower" : "other"}:${r.kind}`);
-  const detail = rows.filter((r) => r.holder !== "owner" && r.kind === "settle");
-  const m = detail.length === 1 ? ODD_LOT_FORMAT.exec(detail[0]!.reason) : null;
-  const lv = detail[0]?.lock_version;
-  const settlement = m
-    ? { redemptionId, follower: detail[0]!.holder, shares: m[1]!, closePrice: m[2]!, tradingDay: m[3]!, amount: m[4]!, lockVersion: lv === null || lv === undefined ? null : Number(lv) }
-    : null;
-  return { sides, settlement };
+  if (rows.length === 0) return { status: "none" };
+  const r = (await db.query<{ follower_id: string }>("select follower_id::text as follower_id from redemptions where scope = $1 and id::text = $2", [scope, redemptionId])).rows[0];
+  return checkOddLotRows(rows, redemptionId, r?.follower_id ?? null);
 }
 
 export async function oddLotSettlement(db: Queryable, scope: string, redemptionId: string): Promise<OddLotReading> {
-  const { sides, settlement } = await readOddLot(db, scope, redemptionId);
-  if (sides.length === 0) return { status: "unsettled" };
-  return settlement && sides.length === ODD_LOT_SIDES.length ? { status: "settled", ...settlement } : { status: "unreadable" };
+  const seen = await readOddLot(db, scope, redemptionId);
+  if (seen.status === "none") return { status: "unsettled" };
+  return seen.status === "complete" ? { status: "settled", ...seen.settlement } : { status: "unreadable" };
 }
 
 export async function settleOddLot(
@@ -633,12 +669,14 @@ export async function settleOddLot(
       "select holder, shares::text as shares from holder_ledger where scope = $1 and holder = any($2::text[]) order by holder for update",
       [m.scope, [m.follower, "owner"]],
     )).rows;
-    const seen = await readOddLot(db, m.scope, m.redemptionId, m.follower);
-    if (seen.sides.length > 0) {
-      const complete = seen.settlement !== null && seen.settlement.follower === m.follower && ODD_LOT_SIDES.every((s) => seen.sides.includes(s)) && seen.sides.length === ODD_LOT_SIDES.length;
-      if (!complete) throw new LedgerRejected("review-mismatch", `零头折现 ${ODD_LOT_PREFIX}${m.redemptionId} 只记了一部分或记给了别人，账本不一致`);
+    const seen = await readOddLot(db, m.scope, m.redemptionId);
+    if (seen.status !== "none") {
+      // 和 oddLotSettlement 同一口径（checkOddLotRows）：读回 settled 的，重跑才返回 duplicate；其余一律按账本不一致拒绝，不补记。
+      if (seen.status !== "complete" || seen.settlement.follower.toLowerCase() !== m.follower.toLowerCase()) {
+        throw new LedgerRejected("review-mismatch", `零头折现 ${ODD_LOT_PREFIX}${m.redemptionId} 只记了一部分、记给了别人或金额对不上，账本不一致`);
+      }
       await db.query("release savepoint holder_ledger_odd_lot");
-      return { applied: false, duplicate: true, settlement: seen.settlement! };
+      return { applied: false, duplicate: true, settlement: seen.settlement };
     }
     const owner = (await db.query<{ follower_id: string }>("select follower_id::text as follower_id from redemptions where scope = $1 and id::text = $2", [m.scope, m.redemptionId])).rows[0];
     if (!owner || owner.follower_id.toLowerCase() !== m.follower.toLowerCase()) throw new LedgerRejected("odd-lot-mismatch", `赎回 ${m.redemptionId} 读不到，或不属于 ${m.follower}`);
