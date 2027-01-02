@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastOp": "4e58b845-d152-4c78-9678-f17007be92b3",
+  "lastOp": "cf1adac1-ed77-4ef4-b457-95a0807e5c25",
   "claims": [
     {
       "id": "c-04cd37d44a30",
@@ -14,6 +14,25 @@
       "startedAt": "2027-01-02T00:26:00.604Z",
       "heartbeatAt": "2027-01-02T00:26:00.604Z",
       "expiresAt": "2027-01-02T06:26:00.604Z",
+      "pr": null
+    },
+    {
+      "id": "c-bf7fc8f3a7ee",
+      "ref": "cezar:btdrinvestment/f1b2:rules:attempt-6",
+      "module": "rules",
+      "kind": "module",
+      "branch": "module/rules",
+      "holder": "cezar:btdrinvestment/f1b2",
+      "base": null,
+      "paths": [
+        "src/features/rules/**",
+        "src/features/rules/jobs.ts",
+        "e2e/features/rules/**",
+        "docs/decisions/rules.md"
+      ],
+      "startedAt": "2027-01-02T02:18:46.295Z",
+      "heartbeatAt": "2027-01-02T02:18:46.295Z",
+      "expiresAt": "2027-01-02T08:18:46.295Z",
       "pr": null
     }
   ],
