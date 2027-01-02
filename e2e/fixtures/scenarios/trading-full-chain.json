@@ -3229,6 +3229,13 @@
   },
   "steps": [
     {
+      "name": "prices",
+      "clock": "2027-02-02T01:30:00Z",
+      "jobs": [
+        "prices.daily"
+      ]
+    },
+    {
       "name": "scan",
       "jobs": [
         "disclosures.scan"
