@@ -97,12 +97,34 @@
 1. **阻断交付的跨板块返修**：地基修订 8 已提供 `beginFollowCutoff`，由 `rules` 单独返修把下列补丁接到 `src/features/rules/decide.ts` 的 `writeDecision`，在写入决策之前取锁和截止时间，并保留同一事务内的 `closeLockOnFirstMet`。
 
 ```diff
+diff --git a/src/features/rules/decide.ts b/src/features/rules/decide.ts
+index 58edf2b..95e62cc 100644
+--- a/src/features/rules/decide.ts
++++ b/src/features/rules/decide.ts
+@@ -5,7 +5,7 @@ import { markCommandExecuted, verifiedCommands } from "@/lib/contracts/command";
+ import { checkCompletion, factsVersion, recordCompletion } from "@/lib/contracts/completion";
+ import { readComplete } from "@/lib/contracts/disclosure";
+ import { factsForRules } from "@/lib/contracts/fact";
 -import { closeLockOnFirstMet } from "@/lib/contracts/follow";
 +import { beginFollowCutoff, closeLockOnFirstMet } from "@/lib/contracts/follow";
+ import { type Position, PositionMismatchError, readPositions } from "@/lib/contracts/position";
+ import { createProposal, voidProposal } from "@/lib/contracts/sell-proposal";
+ import type { SystemState } from "@/lib/contracts/system-state";
+@@ -141,12 +141,13 @@ async function writeDecision(db: Queryable, ctx: JobContext, day: string, o: Day
+     ...o.results.map((c) => ({ tier: c.tier, key: c.key, state: c.state, basis: c.basis, ruleRevision })),
+     ...o.gates.map((g) => ({ tier: g.tier, key: g.key, state: "unmet", basis: g.basis, ruleRevision })),
+   ];
 +  const cutoff = buy?.tier === "scout-1" ? await beginFollowCutoff(db, ctx.scope, () => ctx.clock.now()) : null;
-   // created_at 用任务的时钟
--      ctx.scope, JOB, ctx.now.toISOString(), day, ...
-+      ctx.scope, JOB, (cutoff?.at ?? ctx.now).toISOString(), day, ...
+   // created_at 用任务的时钟：跟投截止时间就是它（docs/wiring.md"跟投截止"）。
+   const id = (await db.query<{ id: string }>(
+     `insert into decisions (scope, produced_by, created_at, decision_date, rule_version, results, condition_states, red_flags, conclusion, tier, tranche, ratio, valid_until, chase_cap)
+      values ($1, $2, $3, $4::date, $5, $6::jsonb, $7::jsonb, $8::text[], $9, $10, $11, $12, $13::date, $14) returning id`,
+     [
+-      ctx.scope, JOB, ctx.now.toISOString(), day, ctx.rules.version, JSON.stringify(results), JSON.stringify(results.map(({ tier, key, state }) => ({ tier, key, state }))),
++      ctx.scope, JOB, (cutoff?.at ?? ctx.now).toISOString(), day, ctx.rules.version, JSON.stringify(results), JSON.stringify(results.map(({ tier, key, state }) => ({ tier, key, state }))),
+       [...new Set(flags.map((f) => f.code))], conclusion, buy?.tier ?? null, buy?.tranche ?? null, buy?.ratio ?? null, buy?.validUntil ?? null, buy?.chaseCap ?? null,
+     ],
+   )).rows[0]?.id as string;
 ```
 
 2. `docs/wiring.md`（不拦交付）：在"本次操作认证"一条登记发挑战入口 `POST /api/follow/auth`，请求 `{action, method, relyingParty?}`，成功 201 返回 `beginActionAuth` 的结果。
@@ -187,15 +209,23 @@
 - 预判发起人会采纳已有补丁。实现方向由计划和测试确定，发起人只需安排 `rules` 范围内的独立返修，并按当前档位放行。把范围归为 `rules` 返修，可避免缺共享契约的自动任务重复核对已交付的地基接口。
 - 停因 `other`。本工作树的 Git 元数据只读，指定的 `delivery.sh park-cause module other` 在读取交付档位的 fetch 步骤失败，停因尚未写入工作流；本记录保留该决定。
 
-## 人工单
+## 人工单前的复核（attempt 3，工作流第 2 步）
 
-（上一张关于 `PRIVY_APP_SECRET` 与 #92 的单子已了结：发起人同意，#92 与 CR-012 已合入。）
+- **要维护者决定的事**：只有一件，安不安排 `rules` 的独立返修（见下面人工单）。之前的 F9、F11、F12 和 `PRIVY_APP_SECRET` 都已了结。
+- **复现**：本分支 `1b69d11`（已含 `integration` `b017ad3`）上单跑 `src/features/rules/buy.test.ts`，8 项通过、1 项失败："跟投截止"一项，锁定仍是 `open`、`decision_id` 为空。
+- **补丁**：上面"需要地基变更"第 1 项是完整补丁，`git apply --check` 通过。本步没有重新应用它跑测试。
+- **现有返修**：打开中的 PR 里没有改 `src/features/rules/decide.ts` 的；地基修订 10（PR #101）管的是融资事件，不覆盖这一项。
+- **不是基础设施等待**：`classify-failure.mjs --show 90` 对本地头 `1b69d11` 和远端头 `9a38d23` 都返回 `none`。远端头上唯一红的 `preview-schema` 说明是 `released`。本分支没有 `local/judge/` 的 `stop.md`。
+- **远端落后**：PR #90 远端还停在 `9a38d23`，上面的绿灯不代表本轮接线提交；接线提交要推送后由 CI 重新验。
+- **授权**：`main` 的授权清单 A3、A4 覆盖"你另开的返修会话"提交、开草稿 PR、合进 `integration`；要由你开这个会话，本步不代开。
+
+## 人工单
 
 - 类别：F2 独立 `rules` 返修（停因 `other`，修改超出 `follow` 可写范围）。
 - 待决定事项：是否按 `docs/fix-entry.md` 安排独立的 `rules` 返修，把上面"需要地基变更"第 1 项的补丁打进 `src/features/rules/decide.ts`。
-- 推荐：★ 安排返修并在检查和审查通过后按当前档位合入 `integration`，恢复开放跟投时的首次买入决策以及 `follow:lock` 验收。备选：暂缓，跟投与依赖它的交付一起等。
-- 证据：上一实施步骤在干净的 `origin/integration`（`b017ad3`）上复现了 `buy.test.ts` 的"跟投截止"失败；临时副本应用补丁后 9/9，类型检查通过。本步核对了故障路径与远端提交号。
+- 推荐：★ 安排返修，检查和审查通过后按当前档位合入 `integration`，恢复开放跟投时的首次买入决策以及 `follow:lock` 验收。备选：暂缓，跟投与依赖它的交付一起等。
+- 证据：`buy.test.ts` 的"跟投截止"在 `integration` `b017ad3` 上就失败，本步在本分支复现（8/9）；第 1 步在临时副本应用补丁后 9/9、类型检查通过。
 - 最迟决定时间：2027-01-15
-- 暂缓时继续项：follow 保持草稿 PR #90、交付开关 `false`；不依赖跟投截止的板块照常推进。
+- 暂缓时继续项：follow 保持草稿 PR #90、交付开关 `false`；`trading` 等依赖跟投快照的交付一起等，不依赖的板块照常推进。
 - 恢复条件：修订合入 `integration` 后，follow 在原分支同步，跑 `pnpm verify` 与 CI 两视口锁定验收，全过再打开交付开关。
 - 撤销办法：按修订 PR 的回退流程回退那次提交。
