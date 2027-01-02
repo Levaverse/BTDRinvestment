@@ -94,7 +94,7 @@
 
 ### 需要地基变更
 
-1. `src/features/rules/decide.ts`（`writeDecision`）：
+1. **阻断交付的跨板块返修**：地基修订 8 已提供 `beginFollowCutoff`，由 `rules` 单独返修把下列补丁接到 `src/features/rules/decide.ts` 的 `writeDecision`，在写入决策之前取锁和截止时间，并保留同一事务内的 `closeLockOnFirstMet`。
 
 ```diff
 -import { closeLockOnFirstMet } from "@/lib/contracts/follow";
@@ -180,14 +180,21 @@
 - **自动处理只能覆盖一部分**：`main` 的授权清单 A13 允许提交服务为 `contract-missing` 开地基子任务。#92 已经开着，应在它上面续做，不另开第二个。F1 涉及新的密钥落点和改计划第 9 节（"必须你"⑤⑦），子任务不能代你定。高保障档的批准记录也要你签发（手册 3.1c、`release-approvals.json` 一节），`main` 上现在没有任何记录。
 - **规则板块**：[PR #80](https://github.com/Levaverse/BTDRinvestment/pull/80)（`b037e0c`）检查全绿，仍是草稿、未合入。`follow:lock` 的完整锁定验收继续等 `rules.decide`。按计划第 7 节（CR-011）先用预置"已截止"状态的 Mock 回归，交付开关保持 `false`。
 
+## 决策复核（attempt 3）
+
+- 核对远端 `integration` 仍为 `b017ad3`。计划 §2.9 要求先锋仓首次满足条件时，在写入决策的同一事务内截止。当前 `rules.decide` 写入后直接调用 `closeLockOnFirstMet`，跟投开放时因此触发 `cutoff-not-held`；§4.8 的锁定用例 `follow:lock` 覆盖这条路径。
+- `local/review/follow/latest.md` 审查的是 `3a1a184`。其 F9、F11、F12 发现早于本轮接线提交 `5b43a04`，接线后的验证状态见上文进度。
+- 预判发起人会采纳已有补丁。实现方向由计划和测试确定，发起人只需安排 `rules` 范围内的独立返修，并按当前档位放行。把范围归为 `rules` 返修，可避免缺共享契约的自动任务重复核对已交付的地基接口。
+- 停因 `other`。本工作树的 Git 元数据只读，指定的 `delivery.sh park-cause module other` 在读取交付档位的 fetch 步骤失败，停因尚未写入工作流；本记录保留该决定。
+
 ## 人工单
 
 （上一张关于 `PRIVY_APP_SECRET` 与 #92 的单子已了结：发起人同意，#92 与 CR-012 已合入。）
 
-- 类别：B 类 `foundation-repair`（停因 `contract-missing`：地基修订 8 改了跟投截止的接法，`rules` 没跟上）。
-- 待决定事项：是否开一次独立修订，把上面"需要地基变更"第 1 项的补丁打进 `src/features/rules/decide.ts`，合入 `integration`。
-- 推荐：★ 开。两处小改动，已在临时副本上验证；不修的话 `integration` 的 `pnpm verify` 一直红，开放跟投时第一笔买入也写不出决策。备选：暂缓，跟投与依赖它的交付一起等。
-- 证据：干净的 `origin/integration`（`b017ad3`）上 `buy.test.ts` "跟投截止"失败；打补丁后 9/9。
+- 类别：F2 独立 `rules` 返修（停因 `other`，修改超出 `follow` 可写范围）。
+- 待决定事项：是否按 `docs/fix-entry.md` 安排独立的 `rules` 返修，把上面"需要地基变更"第 1 项的补丁打进 `src/features/rules/decide.ts`。
+- 推荐：★ 安排返修并在检查和审查通过后按当前档位合入 `integration`，恢复开放跟投时的首次买入决策以及 `follow:lock` 验收。备选：暂缓，跟投与依赖它的交付一起等。
+- 证据：上一实施步骤在干净的 `origin/integration`（`b017ad3`）上复现了 `buy.test.ts` 的"跟投截止"失败；临时副本应用补丁后 9/9，类型检查通过。本步核对了故障路径与远端提交号。
 - 最迟决定时间：2027-01-15
 - 暂缓时继续项：follow 保持草稿 PR #90、交付开关 `false`；不依赖跟投截止的板块照常推进。
 - 恢复条件：修订合入 `integration` 后，follow 在原分支同步，跑 `pnpm verify` 与 CI 两视口锁定验收，全过再打开交付开关。
