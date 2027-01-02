@@ -60,6 +60,21 @@
 - **F17**：手机端本金区改为单列（`grid-cols-1`，`sm` 两列、`lg` 四列）；赎回标题用 `invest.redeem`，付款单状态用 `payouts.*`、`nav.payouts`、`invest.processing`，本金一格用 `invest.principal`，展示页的条件状态用 `condition.*`。为避免和锁定用例按完整文字找的"已在处理"撞成两处，持久化的进度写成"已在处理 · 时刻"一整句。
   - **需要地基变更（名称表，`e2e/support/labels.md` 受保护）**：还缺这些固定文案的条目，按接线流程登记后再替换——跟投页"份额""锁定后计算""名下股数""估算价值（USDC）""暂无收盘价""跟投登记""只转原生 USDC……"，申请说明里给发起人和访客的两句，已退回登记的"已退款"；展示页的档名（先锋仓、确认仓、升级仓）、结论（买入、不买、不动、卖出）、策略说明段落、"还没有决策记录。""规则版本"。
 
+## 接上地基修订 8（attempt 3，2027-01-02）
+
+地基修订 8（#92）和 `rules`（#80）已在本分支（到 `b017ad3`）。三个缺口已接上，回归在 `src/features/follow/repair-r2.test.ts`。
+
+- **F12**：W-35 的判断与写入改为 `withFollowClaimGate` 一个事务（先 `consumeActionAuth`，再看链开放，再写登记），原来的 `recheckInWrite` 删掉；`follow.redemptions` 执行"结束跟投"改锁定前先 `lockFollowGate`。
+- **F11**：新增 `POST /api/follow/auth`（身份、限流、正文上限同 W-35）发挑战；W-35、W-37 正文带 `actionAuth`，事务外核验、写入事务里消费。页面默认用通行密钥；Privy 登录时另有"动态码"框，填了走验证器；Mock 登录用挑战带的 `mockProof`。
+- **F9**：名下只剩零头时 `follow.redemptions` 就把赎回转为应付，算账前在同一事务里 `settleOddLot`（当天收盘价），所得自然计入 `proceeds`。
+
+小决定（可撤回）：
+
+- **零头的判定**：剩余股数小于 `rules.money.defaultShareStep`（整股），或小于币安 `rules()` 的最小下单量。读不到最小下单量时只按步长判。撤回：改 `redemptions.ts#unsellable`。
+- **"当天"**：美东当天的读数。当天还没有可用读数（未收盘、周末、休市）就等下一轮，记 `odd-lot-waiting-close`。撤回：改 `buyOddLot` 取最近一个交易日。
+- **发挑战的上限**：同一人 10 分钟 20 条（`CHALLENGES_PER_10_MIN`）。
+- **文案**：动态码框复用名称表 `sell.code`。
+
 ## 进度
 
 - 第一阶段（完成）：以 E1c 参考实现（本机分支 `ref/follow`，它在 E1c 跑过锁定用例、`counted=yes`）为起点，只取本板块可写路径里的文件，跟上当前地基：测试不再装 W-05 兼容表（`prices` 已交付正式的 `price_readings`）。
@@ -68,12 +83,29 @@
 - 通过的测试：`src/features/follow/scenarios.test.ts`（approve、claim-once、lock 的任务部分、moved-in、move-in 提醒、redeem-cash、passive、settlement、payout-sheet、payout-verify）、`src/features/follow/web.test.ts`（redeem-sign、redeem-once、claim 三个变体与指定归属、approved-view、receive-page、switch-off）、`src/lib/testing/follow-share-view.test.ts`；typecheck、lint 通过。
 - 返修第 1 轮（按类别）：新增 `src/features/follow/repair-r1.test.ts`（F1–F8、F10、F13–F15 的回归），原有测试照旧通过。
 - 接下来：由工作流跑全量 `pnpm verify` 与 CI 的 e2e；`e2e/acceptance/delivered/follow.json` 仍是 `false`，见"卡点"。
+- 续做（attempt 3，2027-01-02）：F9、F11、F12 已接上。typecheck、lint、acceptance、secrets、build 通过；`vitest` 2328 项通过、17 项跳过、1 项失败（`src/features/rules/buy.test.ts` 跟投截止，`integration` 上原样失败，见"卡点"）。锁定浏览器验收本机没跑成（预检缺 `EXPECTED_DATABASE_HOST`），页面上的认证流程没有在浏览器里跑过。
+- 接下来：`rules.decide` 修好并进 `integration` 后同步，跑 `pnpm verify` 与 CI 两视口验收，全过再打开交付开关。
 - 续做（attempt 2，2027-01-01）：分支已带上交付分支的新提交（到 `1b8d654`）；typecheck 和本板块测试（`src/features/follow`、`src/lib/testing/follow-share-view.test.ts`）通过。板块内没有新的代码改动可做。接下来等地基修订 8（PR #92）合入并同步进 `integration`，再接 F9、F11、F12；`rules.decide` 交付后由 CI 跑完整锁定验收。
 
 ## 卡点
 
-- **`follow:lock` 的 `close` 一步要 `rules.decide`**（W-08）：这一步只跑 `rules.decide`，由它在写决策的事务里调用 `closeLockOnFirstMet`。本分支上 `rules` 还没交付（`src/features/rules/jobs.ts` 为空，调试接口回 `jobs-not-delivered:rules.decide`），所以这条锁定用例在 `rules` 合进来之前过不了。板块内的单元测试先手工截止，再跑后面的 `waiting`、`restart`、`freeze`、`again`，断言照锁定用例写。
-- **交付开关**：锁定用例要在桌面、手机两个视口实际通过才能把 `delivered/follow.json` 改为 `true`。全量 e2e 只由 CI 跑，本会话没有跑，开关先不动，等 CI 的结果（以及上一条）。
+- **`rules.decide` 过不了跟投截止（在 `integration` `b017ad3` 上就是红的）**：地基修订 8 要求截止前先调 `beginFollowCutoff`，`src/features/rules/decide.ts` 还是旧写法，写第一笔买入决策时抛 `cutoff-not-held`，决策整个回滚。后果：`pnpm verify` 红（`buy.test.ts` 一项）、锁定用例 `follow:lock` 的 `close` 步过不了、开放跟投时第一笔买入决策写不出来。文件归 `rules`，本板块改不了。最小补丁见下，在 `integration` 的临时副本上打过：`buy.test.ts` 9/9、typecheck 通过。
+- **交付开关**：`delivered/follow.json` 保持 `false`，等上一条修好和 CI 两视口结果。
+
+### 需要地基变更
+
+1. `src/features/rules/decide.ts`（`writeDecision`）：
+
+```diff
+-import { closeLockOnFirstMet } from "@/lib/contracts/follow";
++import { beginFollowCutoff, closeLockOnFirstMet } from "@/lib/contracts/follow";
++  const cutoff = buy?.tier === "scout-1" ? await beginFollowCutoff(db, ctx.scope, () => ctx.clock.now()) : null;
+   // created_at 用任务的时钟
+-      ctx.scope, JOB, ctx.now.toISOString(), day, ...
++      ctx.scope, JOB, (cutoff?.at ?? ctx.now).toISOString(), day, ...
+```
+
+2. `docs/wiring.md`（不拦交付）：在"本次操作认证"一条登记发挑战入口 `POST /api/follow/auth`，请求 `{action, method, relyingParty?}`，成功 201 返回 `beginActionAuth` 的结果。
 
 ## AI 代决（第一阶段到第三阶段）
 
@@ -100,7 +132,7 @@
 - **跟投人自己的地址按小写存**（签名钱包、赎回收款地址、新收款地址），比对一律经 `getAddress`；USDC 合约地址照收款配置原样存。锁定用例按小写核对。
 - **"指定这笔转账归谁"按接线 W-31**：有候选只认候选，候选为空才按交易编号指定；执行前经 `judgeAssignedTransfer` 逐项核对。
 - **转入子账户的待核实款不进账本的"待核实"栏**：`follow_deposits` 记一行 `pending_review` 并通知发起人；等核对规则定了再接 `holdForReview`。
-- **零头折现没做**：卖出按整股，剩余的零头股数不折现（目前的场景都是整股）。
+- ~~零头折现没做~~：attempt 3 已接上，见"接上地基修订 8"。
 - ~~还没有锁定记录时按"开放"处理~~：返修第 1 轮改为没有锁定记录时不开放登记，由 `follow.lock` 幂等建首条开放锁（F3）。
 
 ## 网页
@@ -150,11 +182,13 @@
 
 ## 人工单
 
-- 类别：B 类 `foundation-repair`（停因 `contract-missing`），另含"必须你"⑤⑦：`PRIVY_APP_SECRET` 新增落点，改计划第 9 节。
-- 待决定事项：是否同意让网页服务端也拿到 Privy 应用密钥来核验二次认证（`manual-test` 放测试应用的值，Vercel Production 放生产应用的值），并在现有 PR #92 上继续返修、审查通过后由你签发批准记录并合并。
-- 推荐：★ 同意，密钥只给服务端（不带 `NEXT_PUBLIC_`），先只配 `manual-test` 的测试值，生产值等发布前由你亲自配置；代价是应用密钥多了网页这一处暴露面（Privy 有没有权限更窄的凭据尚未核实）。备选一：密钥仍只在 runner、改由 runner 核验，要重做认证流程，动态码时效和通行密钥往返是否可行尚未核实。备选二：暂缓跟投交付。
-- 证据：#92 在 `d51a7a3` 上的严格审查回执（`human`，F1–F5）和 `release-preview` 状态 `approval-record-missing pr=92`；计划第 9 节 `PRIVY_APP_SECRET` 一行；本分支 typecheck 与 33 项 Mock 测试通过。
+（上一张关于 `PRIVY_APP_SECRET` 与 #92 的单子已了结：发起人同意，#92 与 CR-012 已合入。）
+
+- 类别：B 类 `foundation-repair`（停因 `contract-missing`：地基修订 8 改了跟投截止的接法，`rules` 没跟上）。
+- 待决定事项：是否开一次独立修订，把上面"需要地基变更"第 1 项的补丁打进 `src/features/rules/decide.ts`，合入 `integration`。
+- 推荐：★ 开。两处小改动，已在临时副本上验证；不修的话 `integration` 的 `pnpm verify` 一直红，开放跟投时第一笔买入也写不出决策。备选：暂缓，跟投与依赖它的交付一起等。
+- 证据：干净的 `origin/integration`（`b017ad3`）上 `buy.test.ts` "跟投截止"失败；打补丁后 9/9。
 - 最迟决定时间：2027-01-15
-- 暂缓时继续项：follow 保持草稿 PR #90、交付开关 `false`；#92 的 F2–F5 可先返修；不依赖 follow 的板块照常推进，`trading` 里依赖 follow 快照的部分继续等。
-- 恢复条件：#92 合入 `integration` 后，follow 在原分支、原 PR 上同步并接上 F9、F11、F12（含发认证挑战的入口）；`rules.decide` 交付后由 CI 在桌面、手机两个视口跑通完整锁定验收，再打开交付开关。
-- 撤销办法：密钥落点可撤回，删掉网页环境里的变量并在 Privy 轮换应用密钥，认证回到失败即拒；#92 合入后要撤，按它自己 PR 的回退流程另开修订；选暂缓则保留草稿 PR #90，以后在同一分支恢复。
+- 暂缓时继续项：follow 保持草稿 PR #90、交付开关 `false`；不依赖跟投截止的板块照常推进。
+- 恢复条件：修订合入 `integration` 后，follow 在原分支同步，跑 `pnpm verify` 与 CI 两视口锁定验收，全过再打开交付开关。
+- 撤销办法：按修订 PR 的回退流程回退那次提交。
