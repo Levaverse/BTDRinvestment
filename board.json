@@ -1,32 +1,7 @@
 {
   "version": 1,
-  "lastOp": "2e9fa3ad-55a9-41f0-b074-85dda14308cf",
+  "lastOp": "4e58b845-d152-4c78-9678-f17007be92b3",
   "claims": [
-    {
-      "id": "c-d56f21d989a1",
-      "ref": "cezar:btdrinvestment/f1b1:console:attempt-5",
-      "module": "console",
-      "kind": "module",
-      "branch": "module/console",
-      "holder": "cezar:btdrinvestment/f1b1",
-      "base": null,
-      "paths": [
-        "src/features/console/**",
-        "src/features/console/jobs.ts",
-        "src/app/page.tsx",
-        "src/app/sell/**",
-        "src/app/controls/**",
-        "src/app/api/commands/**",
-        "src/app/followers/**",
-        "src/app/payouts/**",
-        "e2e/features/console/**",
-        "docs/decisions/console.md"
-      ],
-      "startedAt": "2027-01-01T23:27:23.741Z",
-      "heartbeatAt": "2027-01-01T23:27:23.741Z",
-      "expiresAt": "2027-01-02T05:27:23.741Z",
-      "pr": null
-    },
     {
       "id": "c-04cd37d44a30",
       "ref": "session:follow-step-up:foundation",
@@ -258,6 +233,14 @@
       "holder": "cezar:btdrinvestment/f1b2",
       "releasedAt": "2027-01-01T23:24:08.695Z",
       "reason": "parked"
+    },
+    {
+      "id": "c-d56f21d989a1",
+      "module": "console",
+      "branch": "module/console",
+      "holder": "cezar:btdrinvestment/f1b1",
+      "releasedAt": "2027-01-02T02:09:51.277Z",
+      "reason": "merged"
     }
   ],
   "seq": {
