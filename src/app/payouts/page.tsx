@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 // 付款单页（plan 2.9"算账与付款"、4.6 console:payout-mark、console:payout-readdress）。付款单由 follow 生成（W-29），这里只读和写指令。
 // 每张付款单的状态文字、放在哪一栏、地址怎么标、给哪个表单、下一步怎么做，全部取 status-guide.ts 的 PAYOUT_GUIDE（审查 r5 按类别）：
 // 只有"待付款单"一栏的单给转账步骤；冻结、核对中的单单列一栏，明确不要付款（审查 r5 F1）。每张付款单一个列表项，列表外面不套 section/article。
-function PayoutItem({ p, g, data }: { p: Payout; g: PayoutGuide; data: PayoutsData }) {
+function PayoutItem({ p, g, priors, data }: { p: Payout; g: PayoutGuide; priors: Payout[]; data: PayoutsData }) {
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border p-3">
       <p>
@@ -44,6 +44,16 @@ function PayoutItem({ p, g, data }: { p: Payout; g: PayoutGuide; data: PayoutsDa
           </>
         ) : null}
       </dl>
+      {priors.length > 0 ? (
+        <div className="flex flex-col gap-1 text-sm">
+          <p className="font-medium">付款前核对这些旧版本的到账和退款（不要向这些地址付款）</p>
+          {priors.map((old) => (
+            <p key={old.id} className="break-all">
+              第 {old.version} 版{old.status === "void" ? "（已作废）" : "（原单）"}：链 {old.chainId}，地址 <span className="font-mono">{old.payoutAddress}</span>
+            </p>
+          ))}
+        </div>
+      ) : null}
       {g.next ? <Muted className="break-all">{g.next}</Muted> : null}
       {g.actions.includes("mark-paid") ? <MarkPaidForm payoutId={p.id} chainId={p.chainId} occupied={data.occupied} /> : null}
       {g.actions.includes("readdress") ? <ReaddressForm payoutId={p.id} /> : null}
@@ -66,7 +76,7 @@ export default async function PayoutsPage() {
   if (!owner) return <Denied />;
   // 付款单、提交过的指令、在途指令是同一份（read.ts#readPayouts）；每张单只按状态表归到一栏（审查 r3 F1、r5 F1）。
   const data = await readAsOwner(owner, readPayouts);
-  const items = payoutBoard(data.payouts, data.commands, data.inFlight).map(({ payout, guide }) => ({ p: payout, g: guide }));
+  const items = payoutBoard(data.payouts, data.commands, data.inFlight).map(({ payout, guide, priors }) => ({ p: payout, g: guide, priors }));
   return (
     <PageBody>
       <PageTitle>{text("nav.payouts")}</PageTitle>
@@ -78,8 +88,8 @@ export default async function PayoutsPage() {
             {intro && list.length > 0 ? <Muted>{intro}</Muted> : null}
             {list.length === 0 ? <Muted>{empty}</Muted> : null}
             <ul className="flex flex-col gap-3">
-              {list.map(({ p, g }) => (
-                <PayoutItem key={p.id} p={p} g={g} data={data} />
+              {list.map(({ p, g, priors }) => (
+                <PayoutItem key={p.id} p={p} g={g} priors={priors} data={data} />
               ))}
             </ul>
           </Panel>

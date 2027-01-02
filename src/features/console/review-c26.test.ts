@@ -166,3 +166,70 @@ describe("F2 已终止的卖出确认不写成仍有效的期限", () => {
     expect(page).not.toContain("等待卖出");
   });
 });
+
+// 第 5 次尝试第 5 轮审查 F1（docs/decisions/console.md C28）：新付款单的卡片上列出自己那一串旧版本的地址和链。
+describe("C28 换过版本的付款单：卡片上配对旧地址和链", () => {
+  const addr = (x: string) => "0x" + x.repeat(20);
+  const place = (id: string, address: string, chain = 8453) => sql("update payouts set payout_address = $2, chain_id = $3 where id = $1", [id, address, chain]);
+  const seedAt = async (scope: string, status: string, address: string, chain = 8453, amount = "500.00", mismatch: string | null = null) => {
+    const id = await insertPayout(scope, amount, status, mismatch);
+    await place(id, address, chain);
+    return id;
+  };
+  /** 按新地址找待付款卡片，取付款步骤之前的部分。 */
+  const beforeSteps = (html: string, address: string) => {
+    const section = html.slice(html.indexOf(">待付款单<"), html.indexOf(">冻结或核对中（"));
+    const card = text("<li" + (section.split("<li").find((x) => x.includes(`>${address}<`)) ?? ""));
+    expect(card).toContain("提现白名单");
+    return card.slice(0, card.indexOf("提现白名单"));
+  };
+
+  it("两组同额换址、旧单都没有凭证：各列各的；交换 previousId 后核对对象互换", async () => {
+    const scope = "e2e-console-c28-pair";
+    const [oldA, oldB, newA, newB] = [addr("a2"), addr("b2"), addr("d4"), addr("e5")];
+    const a = await seedAt(scope, "void", oldA, 1);
+    const b = await seedAt(scope, "void", oldB, 10);
+    const na = await seedAt(scope, "pending", newA);
+    const nb = await seedAt(scope, "pending", newB);
+    await version(na, a);
+    await version(nb, b);
+    /** 每组是 [新地址, 应核对的旧地址, 旧链, 另一张单的旧地址]。 */
+    const check = async (...rows: Array<[string, string, number, string]>) => {
+      const html = await payoutsHtml(scope);
+      for (const [mine, old, chain, other] of rows) {
+        const head = beforeSteps(html, mine);
+        expect(head).toContain(`链 ${chain}，地址 ${old}`);
+        expect(head).not.toContain(other);
+      }
+    };
+    await check([newA, oldA, 1, oldB], [newB, oldB, 10, oldA]);
+    await version(na, b);
+    await version(nb, a);
+    await check([newA, oldB, 10, oldA], [newB, oldA, 1, oldB]);
+  });
+
+  it("连续换址：两个旧版本都列出", async () => {
+    const scope = "e2e-console-c28-twice";
+    const v1 = await seedAt(scope, "void", addr("a3"), 1);
+    const v2 = await seedAt(scope, "void", addr("b3"), 10);
+    await version(v2, v1);
+    await version(await seedAt(scope, "pending", addr("d6")), v2);
+    const head = beforeSteps(await payoutsHtml(scope), addr("d6"));
+    expect(head).toContain(`链 1，地址 ${addr("a3")}`);
+    expect(head).toContain(`链 10，地址 ${addr("b3")}`);
+  });
+
+  it("换过地址的补付单：列出原单和作废的补付单；首次待付单不列", async () => {
+    const scope = "e2e-console-c28-topup";
+    const short = await seedAt(scope, "mismatch", addr("a4"), 1, "100.00", "short");
+    const old = await seedAt(scope, "void", addr("b4"), 10, "40.00");
+    await version(old, short, "topup");
+    await version(await seedAt(scope, "pending", addr("d7"), 8453, "40.00"), old, "topup");
+    await seedAt(scope, "pending", addr("e8"));
+    const html = await payoutsHtml(scope);
+    const head = beforeSteps(html, addr("d7"));
+    expect(head).toContain(`链 1，地址 ${addr("a4")}`);
+    expect(head).toContain(`链 10，地址 ${addr("b4")}`);
+    expect(beforeSteps(html, addr("e8"))).not.toContain("地址 0x");
+  });
+});

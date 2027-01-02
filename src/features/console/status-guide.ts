@@ -93,7 +93,7 @@ const CHECK_FIRST = "请先在区块浏览器逐笔核对可能付给这张单�
 // 换过版本的单（C27）：钱可能已经按旧版本付出去了，新版本自己的记录里看不到。放在这张单的任何付款步骤之前。
 function priorFirst(revised: boolean, tx: ReadonlyArray<string>): string {
   if (!revised && tx.length === 0) return "";
-  const where = revised ? "这张单换过版本。转账前先核对旧版本收款地址上的到账和退款（旧版本和它的地址在下面“历史”栏）。" : "";
+  const where = revised ? "这张单换过版本。转账前先核对旧版本收款地址上的到账和退款（这张单对应的旧版本地址和链列在上面）。" : "";
   const proofs = tx.length > 0 ? `${revised ? "旧版本" : "之前的付款单"}上提交过、没有核销的凭证交易编号：${tx.join("、")}，在区块浏览器逐笔核对。` : "";
   return `${where}${proofs}确认仍然欠这笔钱才按下面操作；钱已经到账而没有退回的，暂停转账，先人工对账，那一笔不能直接当作这一版的凭证。`;
 }
@@ -326,7 +326,7 @@ export function payoutGuide(p: PayoutFacts["payout"], ctx: PayoutContext): Payou
  */
 export function payoutBoard<P extends PayoutFacts["payout"] & Pick<Payout, "previousId">>(
   payouts: ReadonlyArray<P>, commands: PayoutContext["commands"], inFlight: PayoutContext["inFlight"],
-): Array<{ payout: P; guide: PayoutGuide }> {
+): Array<{ payout: P; guide: PayoutGuide; priors: P[] }> {
   const replaced = new Set(payouts.flatMap((p) => (p.previousId ? [p.previousId] : [])));
   const byId = new Map(payouts.map((p) => [p.id, p]));
   const ancestorsOf = (p: P): P[] => {
@@ -334,7 +334,12 @@ export function payoutBoard<P extends PayoutFacts["payout"] & Pick<Payout, "prev
     for (let a = byId.get(p.previousId ?? ""); a && !chain.has(a); a = byId.get(a.previousId ?? "")) chain.add(a);
     return [...chain];
   };
-  return payouts.map((p) => ({ payout: p, guide: payoutGuide(p, { replaced: replaced.has(p.id), commands, inFlight, ancestors: ancestorsOf(p) }) }));
+  return payouts.map((p) => {
+    const ancestors = ancestorsOf(p);
+    const guide = payoutGuide(p, { replaced: replaced.has(p.id), commands, inFlight, ancestors });
+    // 可付款的单在卡片上列出自己这一串旧版本（从早到晚），发起人不用去历史栏配对（C28）。
+    return { payout: p, guide, priors: guide.group === "pay" ? ancestors.reverse() : [] };
+  });
 }
 
 /** 检查用：这张单上不能称作已核对凭证的编号（提交过、没进入链上核对的）。 */
