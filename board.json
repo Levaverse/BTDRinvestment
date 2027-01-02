@@ -1,7 +1,30 @@
 {
   "version": 1,
-  "lastOp": "1e972744-8594-43eb-a9c1-f3fdd4447da8",
-  "claims": [],
+  "lastOp": "ddc78078-cc92-451e-b954-958dd3742462",
+  "claims": [
+    {
+      "id": "c-752e8077c5f7",
+      "ref": "cezar:btdrinvestment/f1b3:follow:attempt-5",
+      "module": "follow",
+      "kind": "module",
+      "branch": "module/follow",
+      "holder": "cezar:btdrinvestment/f1b3",
+      "base": null,
+      "paths": [
+        "src/features/follow/**",
+        "src/features/follow/jobs.ts",
+        "src/app/strategy/**",
+        "src/app/invest/**",
+        "src/app/api/follow/**",
+        "e2e/features/follow/**",
+        "docs/decisions/follow.md"
+      ],
+      "startedAt": "2027-01-02T07:27:43.380Z",
+      "heartbeatAt": "2027-01-02T07:27:43.380Z",
+      "expiresAt": "2027-01-02T13:27:43.380Z",
+      "pr": null
+    }
+  ],
   "released": [
     {
       "id": "c-acf2de7033b1",
