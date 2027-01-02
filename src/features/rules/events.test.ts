@@ -446,3 +446,32 @@ describe("第 9 轮审查回归（PGlite，F3：过了有效期的触发不记�
     expect(await replayFrom("r9-last-day", "2027-01-22")).toEqual(["2027-01-22"]);
   }, 120_000);
 });
+
+describe("第 10 轮审查回归（PGlite，F3：模拟成交排到下一交易日，先按当时的事实复核）", () => {
+  type Seed = Record<string, Record<string, unknown>[]>;
+  const seed = (JSON.parse(readFileSync("e2e/fixtures/scenarios/rules-replay.json", "utf8")) as { seed: Seed }).seed;
+  /** 确认仓 01-11 触发；01-12 盘前 07:00（美东）公布 before；第一轮 01-25 到期，01-27 条件中断、01-28 恢复，发起人同日确认恢复买入。 */
+  async function replayWith(label: string, before: F[], at1012 = "2027-01-12T12:00:00Z") {
+    const run = await newRun(label);
+    await worker((db) => insertSeed(db, run.scope, seed));
+    if (before.length) await disclose(run, 61, at1012, before);
+    await disclose(run, 62, "2027-01-27T13:00:00Z", [{ key: "tydal_rent_collected", value: "false", period: "2026-Q4" }]);
+    await disclose(run, 63, "2027-01-28T13:00:00Z", [{ key: "tydal_rent_collected", value: "true", period: "2026-Q4" }]);
+    const at = new Date("2027-02-27T03:00:00Z");
+    const r = await runReplay({ scope: run.scope, cycleId: "replay", now: at, clock: { now: () => at }, rules, db: worker, scenario: { data: { replay: { from: "2026-12-01", to: "2027-02-26", resumes: ["2027-01-28"] } } } } as unknown as JobContext);
+    return (r.details?.triggers ?? []) as Array<{ date: string; tier: string }>;
+  }
+  const confirmDays = async (label: string, before: F[], filedAt?: string) => (await replayWith(label, before, filedAt)).filter((t) => t.tier === "confirm").map((t) => t.date);
+
+  it("盘前出现 R2：昨晚的触发只记录、不成交；恢复后可以再触发", async () => {
+    expect(await confirmDays("r10-flag", [{ key: "financing_effective_rate_pct", value: "9.6" }])).toEqual(["2027-01-11", "2027-01-28"]);
+  }, 120_000);
+
+  it("复核通过且仍在有效期：记成交，之后不再触发", async () => {
+    expect(await confirmDays("r10-fill", [])).toEqual(["2027-01-11"]);
+  }, 120_000);
+
+  it("下单时点之后才公布的红线不拦这一笔", async () => {
+    expect(await confirmDays("r10-after", [{ key: "financing_effective_rate_pct", value: "9.6" }], "2027-01-12T16:00:00Z")).toEqual(["2027-01-11"]);
+  }, 120_000);
+});

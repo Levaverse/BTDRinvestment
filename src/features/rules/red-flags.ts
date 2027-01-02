@@ -51,9 +51,10 @@ const byFiled = (a: RuleFact, b: RuleFact) => filedOrder(a) - filedOrder(b) || (
 /**
  * R2 的一个数按融资分组（第 8 轮审查 F1）：事件日期不同是不同的融资，各自一个事件、各自的依据；每笔只看它最新的已确认值。
  * 按公布先后归组：写了日期的归到同一日期那笔（此前没写日期、同一个数的那笔补上这个日期）；没写日期的归到同一个数的那笔，
- * 只知道一笔时归到那一笔（更正、改数），说不清是哪笔时单独算。事件编号在这笔融资第一次出现时定下，之后不变。
- * 例外（第 9 轮审查 F1，docs/decisions/rules.md"维护者决定"）：要归到的那笔和新的一条都没写日期、都越线、数字不同，
- * 分不清是改数还是另一笔融资，按另一笔算，重新停买；改到线内的照旧归到原来那笔。
+ * 只知道一笔时归到那一笔（更正、改数），说不清是哪笔时单独算。
+ * 没写日期、越线、来自另一份披露的，分不清是重述还是另一笔融资，一律算新的一段、重新停买（第 10 轮审查 F1，
+ * docs/decisions/rules.md"维护者决定：第 10 轮"）：同一个数的事件编号换成这份披露的，依据随之换新；数字不同、
+ * 要归到的那笔也越线的单独成一笔。改到线内的照旧按更正归到原来那笔。
  */
 function financings(book: FactBook, key: string, hit: (v: Decimal) => boolean): Array<{ event: string; fact: RuleFact }> {
   const groups: Array<{ event: string; date: string | null; fact: RuleFact }> = [];
@@ -72,11 +73,15 @@ function financings(book: FactBook, key: string, hit: (v: Decimal) => boolean): 
       : groups.find((x) => same(x.fact, fact));
     if (!g && !date) {
       g = groups.length === 1 ? groups[0] : groups.find((x) => x.date === null);
-      if (g && g.date === null && over(fact) && over(g.fact)) g = undefined;
+      if (g && over(fact) && over(g.fact)) g = undefined;
     }
-    if (g) Object.assign(g, { fact, date: g.date ?? date });
-    // 没写日期的第二笔起用第一次出现它的披露区分，免得和第一笔并成同一个事件。
-    else groups.push({ event: date ? `on:${date}` : groups.some((x) => x.event === "") ? `acc:${fact.accession}:${fact.value}` : "", date, fact });
+    const own = `acc:${fact.accession}:${fact.value}`;
+    if (g) {
+      const again = !date && over(fact) && fact.accession !== g.fact.accession;
+      Object.assign(g, { event: again ? own : g.event, fact, date: g.date ?? date });
+    }
+    // 第二笔起用第一次出现它的披露区分，免得和第一笔（或它换过编号之前的事件）并成同一个事件。
+    else groups.push({ event: date ? `on:${date}` : groups.length === 0 ? "" : own, date, fact });
   }
   return groups;
 }
@@ -175,6 +180,29 @@ function r3Quarter(book: FactBook, minQuarters: Decimal.Value): { quarter: Quart
   return { quarter: latest, rents: rents.filter((f) => compareQuarter(thresholdQuarter(f, minQuarters), latest) <= 0) };
 }
 
+type OfferingRead = { yes: RuleFact | null; pending: RuleFact | null; unplaced: RuleFact | null };
+
+/**
+ * 某一季有没有其他增发（第 10 轮审查 F2，docs/decisions/rules.md"维护者决定：第 10 轮"）。期间写的是发布那一季，
+ * 所以写了事件日期的按日期归季，同一日期的以最新一条为准（"否"只撤掉同一日期的"是"）；没写日期的"否"不指向任何一次增发，不撤任何事。
+ * 没写日期的"是"或待核实：期间就是这一季的算这一季（最新一条为准）；记在下一季、这一季的财报可能晚发布时说不清是哪一季的，
+ * 放进 unplaced，只通知。
+ */
+function offeringIn(book: FactBook, quarter: Quarter): OfferingRead {
+  const facts = [...book.all("other_offering")].sort(byFiled);
+  const named = (f: RuleFact) => f.status === "pending" || isTrue(f);
+  const dated = new Map<string, RuleFact>();
+  for (const f of facts) if (f.asOf && sameQuarter(quarterOfDate(f.asOf), quarter)) dated.set(f.asOf, f);
+  const undatedIn = (q: Quarter) => facts.filter((f) => !f.asOf && named(f) && sameQuarter(parseQuarter(f.period), q)).at(-1);
+  const undated = undatedIn(quarter);
+  const current = [...dated.values(), ...(undated ? [undated] : [])].sort(byFiled);
+  return {
+    yes: current.find((f) => f.status === "confirmed" && isTrue(f)) ?? null,
+    pending: current.find((f) => f.status === "pending") ?? null,
+    unplaced: undatedIn(addQuarters(quarter, 1)) ?? null,
+  };
+}
+
 /** R3 的全部输入键：定季度的、比较的、增发的。 */
 const R3_INPUT_KEYS = [...R3_PERIOD_KEYS, "atm_quarter_net_usd", "other_offering"];
 const R3_NAMES: Readonly<Record<string, string>> = {
@@ -189,8 +217,8 @@ type R3Values = {
   short: boolean;
   /** 已确认、够得上 R3 的那项增发；没有为 null。 */
   offering: RuleFact | null;
-  /** 没有已确认的增发、但增发这一季的最新一条待核实：只通知，不触发。 */
-  offeringPending: RuleFact | null;
+  /** 没有已确认的增发、但增发待核实或说不清是哪一季的：只通知，不触发。 */
+  offeringPending: { fact: RuleFact; why: "待核实" | "说不清是哪一季的" } | null;
   /** 这次比较用到的全部披露（含起租季数）：让判断改变的那份从这里取。 */
   deps: RuleFact[];
   /** 同季被更正过的输入（最新值和同季更早的值不同），写进原因。 */
@@ -206,7 +234,7 @@ const NEED_TEXT: Readonly<Record<Need["what"], string>> = {
 /**
  * R3 的取数（第 6 轮审查 F1、第 7 轮 F1–F2）。季度由 r3Quarter 经 periods.ts#latestQuarter 定；派生量（剔除预付款的经营现金流、
  * 利息加维护支出、现金覆盖）一律经 derived.ts#cashCoverage 用这一季最新确认的原始值算，不依赖 facts 给出的派生事实。
- * 增发（随市增发净筹、其他增发）按这一季最新的那条取（periods.ts#readIn）。
+ * 随市增发净筹按这一季最新的那条取（periods.ts#readIn），其他增发按事件日期归季（offeringIn）。
  * 用到的那条待核实、读不出或缺，按待核实或缺数发通知，不退回同季更早的确认值，也不退回旧季度。values 为 null 表示算不出。
  */
 function r3Inputs(p: Policy, book: FactBook): { label: string; shown: string; notices: Notice[]; values: R3Values | null } | null {
@@ -225,11 +253,10 @@ function r3Inputs(p: Policy, book: FactBook): { label: string; shown: string; no
   const { cash, interest, maintenance } = coverage.value;
 
   const atm = readIn(book, "atm_quarter_net_usd", q);
-  // 其他增发是条款类事实，期间写发布那一季：这一季的财报下一季才发布时，它记在下一季，两季都看，任一季确认"是"就算有。
-  const others = [readIn(book, "other_offering", q), readIn(book, "other_offering", addQuarters(q, 1))];
-  const other = others.find((r) => r.state === "confirmed" && isTrue(r.fact))?.fact ?? null;
-  const offering = atm.state === "confirmed" && numberOf(atm.fact)?.gt(p.R3.offeringUsd) ? atm.fact : other;
-  const offeringPending = offering ? null : [atm, ...others].find((r) => r.state === "pending")?.fact ?? null;
+  const other = offeringIn(book, q);
+  const offering = atm.state === "confirmed" && numberOf(atm.fact)?.gt(p.R3.offeringUsd) ? atm.fact : other.yes;
+  const waiting = (atm.state === "pending" ? atm.fact : null) ?? other.pending;
+  const offeringPending = offering ? null : waiting ? ({ fact: waiting, why: "待核实" } as const) : other.unplaced ? ({ fact: other.unplaced, why: "说不清是哪一季的" } as const) : null;
 
   const used = coverage.deps;
   const corrected = [...r3.rents.filter((f) => sameQuarter(parseQuarter(f.period), q)), ...used, ...(offering ? [offering] : [])]
@@ -308,8 +335,8 @@ function hitsOn(p: Policy, book: FactBook, day: string, families: ReadonlySet<Fa
             reason: `${r3.shown} 剔除预付款的经营现金流 ${v.cash.toFixed()} 低于利息加维护支出，且有增发${v.maintenance ? "" : "（维护支出没披露，只比利息）"}${fixes}`,
           });
         } else if (v.offeringPending) {
-          const f = v.offeringPending;
-          notices.push({ eventKey: noticeKey("rules.unknown", "r3-offering", r3.label), summary: `R3 算不出：${r3.shown} 现金流低于利息加维护支出，但增发待核实（${f.accession} ${f.key}），只通知，不触发` });
+          const { fact: f, why } = v.offeringPending;
+          notices.push({ eventKey: noticeKey("rules.unknown", "r3-offering", r3.label), summary: `R3 算不出：${r3.shown} 现金流低于利息加维护支出，但增发${why}（${f.accession} ${f.key}），只通知，不触发` });
         }
       }
     }

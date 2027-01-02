@@ -376,8 +376,8 @@ describe("第 8 轮审查回归", () => {
     expect(bases([first, second])).toEqual([acc(1), acc(2)]);
     expect(bases([first, rate("12", 2, "2027-01-06T13:00:00Z", "2027-01-04")])).toEqual([acc(1)]);
     expect(bases([first, second, rate("9", 3, "2027-01-07T13:00:00Z", "2027-01-06")])).toEqual([acc(1)]);
-    // 没写日期的照抄同一个数，不算另一笔。
-    expect(bases([first, rate("10", 2, "2027-01-06T13:00:00Z", null)])).toEqual([acc(1)]);
+    // 第 10 轮维护者决定：没写日期、又越线的照抄同一个数，分不清是不是另一笔，算新的一段。
+    expect(bases([first, rate("10", 2, "2027-01-06T13:00:00Z", null)])).toEqual([acc(2)]);
   });
 
   it("F3：季末日期写的流动比率算那一季；认不出是哪一季、又可能更新且不达标的，按无法判断", () => {
@@ -402,11 +402,11 @@ describe("第 9 轮审查回归（F1：没写日期的两笔越线融资；F2：
   const r2 = (facts: RuleFact[]) => flagsOn("2027-02-10", facts).flags.filter((f) => f.code === "R2").map((f) => f.basis);
   const first = rate("10", 1, "2027-01-05T12:00:00Z");
 
-  it("数字不同、都越线：当作两笔，各自的依据和事件；同值重述不多停", () => {
+  it("数字不同、都越线：当作两笔，各自的依据和事件；没写日期的同值重述算新的一段", () => {
     const two = [first, rate("11", 2, "2027-01-20T12:00:00Z")];
     expect(r2(two)).toEqual([acc(1), acc(2)]);
     expect(new Set(flagsOn("2027-02-10", two).flags.flatMap((f) => f.events)).size).toBe(2);
-    expect(r2([...two, rate("10", 3, "2027-02-01T12:00:00Z"), rate("11", 4, "2027-02-02T12:00:00Z")])).toEqual([acc(1), acc(2)]);
+    expect(r2([...two, rate("10", 3, "2027-02-01T12:00:00Z"), rate("11", 4, "2027-02-02T12:00:00Z")])).toEqual([acc(3), acc(4)]);
     expect(r2([...two, rate("12", 3, "2027-02-01T12:00:00Z")])).toEqual([acc(1), acc(2), acc(3)]);
   });
 
@@ -420,7 +420,7 @@ describe("第 9 轮审查回归（F1：没写日期的两笔越线融资；F2：
   const july = "2027-07-12T12:00:00Z";
   const q2 = { period: "2027-Q2" }, q3 = { period: "2027-Q3" };
   const report = (interest: string) => [
-    fact("rent_full_quarters", "2", 1, july, q3), ...cash("10", 1, july, q2), fact("interest_expense_usd", interest, 1, july, q2), fact("other_offering", "true", 1, july, q3),
+    fact("rent_full_quarters", "2", 1, july, q3), ...cash("10", 1, july, q2), fact("interest_expense_usd", interest, 1, july, q2), fact("other_offering", "true", 1, july, { ...q3, asOf: "2027-06-15" }),
   ];
   const r3 = (facts: RuleFact[], day = "2027-07-13") => flagsOn(day, facts).flags.filter((f) => f.code === "R3");
 
@@ -432,5 +432,59 @@ describe("第 9 轮审查回归（F1：没写日期的两笔越线融资；F2：
     // 写明的季度更早时照写明的；季数更多时按季数往前推。
     const later = [fact("rent_full_quarters", "3", 1, "2027-10-12T12:00:00Z", { period: "2027-Q4" }), ...report("20").slice(1)];
     expect(r3(later, "2027-10-13")).toMatchObject([{ events: ["r3:2027-Q2"] }]);
+  });
+});
+
+describe("第 10 轮审查回归（F1：利率相同的两笔融资；F2：增发按事件日期归季）", () => {
+  const r2 = (facts: RuleFact[]) => flagsOn("2027-02-10", facts).flags.filter((f) => f.code === "R2").map((f) => f.basis);
+  const rate = (value: string, n: number, over: Partial<RuleFact> = {}) => fact("financing_effective_rate_pct", value, n, `2027-01-${String(n + 4).padStart(2, "0")}T12:00:00Z`, over);
+
+  it("F1：另一份披露里没写日期、越线的同一利率重新停买；改到线内按更正归到原来那笔，再越线是新一段", () => {
+    expect(r2([rate("10", 1)])).toEqual([acc(1)]);
+    expect(r2([rate("10", 1), rate("10", 2)])).toEqual([acc(2)]);
+    expect(r2([rate("10", 1), rate("10", 2), rate("10", 3)])).toEqual([acc(3)]);
+    expect(r2([rate("10", 1), rate("10", 2), rate("9", 3)])).toEqual([]);
+    expect(r2([rate("10", 1), rate("10", 2), rate("9", 3), rate("10", 4)])).toEqual([acc(4)]);
+    // 换过编号之后来的另一个数单独成一笔，不占回第一笔原来的编号。
+    expect(r2([rate("10", 1), rate("10", 2), rate("11", 3)])).toEqual([acc(2), acc(3)]);
+  });
+
+  it("F1：写了日期的那笔不被没写日期、数字不同的越线值盖掉", () => {
+    expect(r2([rate("10", 1, { asOf: "2027-01-05" }), rate("11", 2)])).toEqual([acc(1), acc(2)]);
+  });
+
+  // 二季度现金流不够：利息 20，经营现金流 10。
+  const q2 = { period: "2027-Q2" }, q3 = { period: "2027-Q3" };
+  const july = "2027-07-12T12:00:00Z", later = "2027-07-13T12:00:00Z";
+  const base = [fact("rent_full_quarters", "2", 1, july, q2), ...cash("10", 1, july, q2), fact("interest_expense_usd", "20", 1, july, q2)];
+  const offering = (value: string, n: number, over: Partial<RuleFact>, filed = july) => fact("other_offering", value, n, filed, over);
+  const judge = (extra: RuleFact[]) => flagsOn("2027-07-14", [...base, ...extra]);
+  const r3 = (extra: RuleFact[]) => judge(extra).flags.filter((f) => f.code === "R3").map((f) => f.basis);
+  const noticed = (extra: RuleFact[]) => judge(extra).notices.some((n) => n.eventKey === "rules.unknown:r3-offering:2027-q2");
+
+  it("F2：下一季的增发不算到上一季；没写日期、记在下一季的只通知", () => {
+    expect(r3([offering("true", 2, { ...q3, asOf: "2027-07-08" })])).toEqual([]);
+    expect(noticed([offering("true", 2, { ...q3, asOf: "2027-07-08" })])).toBe(false);
+    for (const over of [q3, { ...q3, status: "pending" as const }]) {
+      expect(r3([offering("true", 2, over)])).toEqual([]);
+      expect(noticed([offering("true", 2, over)])).toBe(true);
+    }
+    expect(noticed([offering("false", 2, q3)])).toBe(false);
+  });
+
+  it("F2：晚发布的二季度增发按日期归季，无关的否定不抹掉它，同一日期的明确更正才撤掉", () => {
+    const late = offering("true", 2, { ...q3, asOf: "2027-06-15" });
+    expect(r3([late])).toEqual([acc(2)]);
+    expect(r3([late, offering("false", 3, q3, later)])).toEqual([acc(2)]);
+    expect(r3([late, offering("false", 3, { ...q3, asOf: "2027-08-01" }, later)])).toEqual([acc(2)]);
+    expect(r3([late, offering("false", 3, { ...q3, asOf: "2027-06-15" }, later)])).toEqual([]);
+    const pending = [late, offering("true", 3, { ...q3, asOf: "2027-06-15", status: "pending" }, later)];
+    expect(r3(pending)).toEqual([]);
+    expect(noticed(pending)).toBe(true);
+  });
+
+  it("F2：本季没写日期的增发照算，没写日期的否定不撤它；同季随市增发单独判断", () => {
+    expect(r3([offering("true", 2, q2), offering("false", 3, q2, later)])).toEqual([acc(2)]);
+    expect(r3([offering("true", 2, q3), fact("atm_quarter_net_usd", "200000000", 3, july, q2)])).toEqual([acc(3)]);
   });
 });

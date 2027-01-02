@@ -5,19 +5,22 @@ import type { Position } from "@/lib/contracts/position";
 import type { TierId } from "@/lib/policy/rules";
 import type { JobContext, JobResult } from "@/lib/runner/types";
 import { nextTrading, tradingOn } from "./calendar";
-import { type FlagRecord, plusDays } from "./conditions";
+import { evaluateTier, type FlagRecord, plusDays } from "./conditions";
 import { DECIDE_AT, decisionDay } from "./decide";
 import { decideDay, type Round } from "./engine";
 import { FactBook } from "./facts-book";
-import { evaluateRedFlags } from "./red-flags";
+import { evaluateRedFlags, type RedFlag } from "./red-flags";
 import { readingReader } from "./store";
 
 // rules.replay（plan 4.4"历史回放"）：对一段历史逐个交易日用同一套判断重算，输出每个触发日。只读，不写决策、不停买。
-// 每天只用那天 20:30 以前公布的事实。触发买入后假定下一个交易日成交，所以先锋仓第二笔、两档间隔也照规则往下走；
+// 每天只用那天 20:30 以前公布的事实。触发买入后模拟成交排到下一个交易日的下单时点（plan 2.6，美东 10:00），按那时已公布的事实
+// 复核停买、买入条件和有效期，通过才记持仓（第 10 轮审查 F3），所以先锋仓第二笔、两档间隔也照规则往下走；
 // 停买照 plan 1.5 模拟（第 6 轮审查 F3）：出现没知晓的红线就停买，红线之后消失也不自动恢复；只有输入里写明的恢复事件
 // （场景 data.replay.resumes，发起人确认恢复的日期）才恢复，恢复时知晓当时已发现的红线，同一依据不再停买，有新依据再停。
 // 只证明代码按规则执行，不证明规则赚钱。
 export const JOB = "rules.replay";
+/** 模拟成交的时刻：下单时段的开头（plan 2.6 第 7 项）。 */
+const FILL_AT = "10:00";
 
 /** 回放区间和恢复事件。恢复事件写错（不是日期数组）按区间缺失处理，不猜。 */
 function rangeOf(ctx: JobContext): { from: string; to: string; resumes: string[] } | null {
@@ -48,9 +51,18 @@ export async function runReplay(ctx: JobContext): Promise<JobResult> {
     /** 模拟的停买：没知晓的红线让它成立，只有恢复事件解除。 */
     let paused = false;
     const resumed: string[] = [];
+    /** 昨晚触发、今天下单时点复核的模拟买入。 */
+    let order: { decidedOn: string; tier: TierId; cost: string; round: Round } | null = null;
     const pending = [...range.resumes];
     let days = 0;
     let outside = 0;
+    const notice = (flags: readonly RedFlag[], day: string) => {
+      for (const f of flags) {
+        const k = `${f.code}:${f.basis}`;
+        if (!history.has(k)) history.set(k, { code: f.code, basis: f.basis, detectedOn: day, acknowledged: false });
+        if (!history.get(k)?.acknowledged) paused = true;
+      }
+    };
     for (let day = range.from; day <= to; day = plusDays(day, 1)) {
       const open = tradingOn(day);
       // 交易日历覆盖不到的日子分不清是不是交易日：不重算，记个数。
@@ -63,14 +75,26 @@ export async function runReplay(ctx: JobContext): Promise<JobResult> {
         paused = false;
         for (const [k, h] of history) history.set(k, { ...h, acknowledged: true });
       }
+      if (order) {
+        const { decidedOn, tier, cost, round } = order;
+        order = null;
+        const book = new FactBook(facts, easternInstant(day, FILL_AT));
+        const { flags } = evaluateRedFlags(rules, book, day);
+        notice(flags, day);
+        const conditions = evaluateTier({ rules, day: decidedOn, book, reading: await readingOn(decidedOn), positions, flags, flagHistory: [...history.values()] }, tier);
+        // 和 rules.decide 的盘前复核一样：明确不满足的作废这一轮；待核实、无法判断只是不成交。
+        if (conditions.some((c) => c.state === "unmet")) {
+          rounds.set(tier, { ...round, status: "void" });
+          broken.add(tier);
+        } else if (!paused && conditions.every((c) => c.state === "met")) {
+          positions.push({ scope, tier, shares: "1", cost, boughtOn: day, lastBoughtOn: day, conditionsAtBuy: [] });
+          rounds.set(tier, { ...round, status: "filled" });
+        }
+      }
       const cutoff = easternInstant(day, DECIDE_AT);
       const book = new FactBook(facts, cutoff);
       const { flags } = evaluateRedFlags(rules, book, day);
-      for (const f of flags) {
-        const k = `${f.code}:${f.basis}`;
-        if (!history.has(k)) history.set(k, { code: f.code, basis: f.basis, detectedOn: day, acknowledged: false });
-        if (!history.get(k)?.acknowledged) paused = true;
-      }
+      notice(flags, day);
       const o = await decideDay({ rules, day, book, reading: await readingOn(day), positions, flags, flagHistory: [...history.values()], rounds, broken, closeOn });
       for (const c of o.results) if (c.state === "unmet" && rounds.has(c.tier)) broken.add(c.tier);
       for (const r of o.rounds) rounds.set(r.tier, r);
@@ -81,9 +105,7 @@ export async function runReplay(ctx: JobContext): Promise<JobResult> {
       const filledOn = nextTrading(day);
       // 下一个交易日在日历外：成交日定不下来，只记触发日，不模拟成交。过了有效期的同样不成交（第 9 轮审查 F3，
       // 和 W-08 activeDecision 一致：到期日当天还能下单）：不记持仓、不把这一轮标成买完。
-      if (filledOn === null || filledOn > c.validUntil) continue;
-      positions.push({ scope, tier: c.tier, shares: "1", cost: (await closeOn(day)) ?? "0", boughtOn: filledOn, lastBoughtOn: filledOn, conditionsAtBuy: [] });
-      rounds.set(c.tier, { ...c.round, status: "filled" });
+      if (filledOn !== null && filledOn <= c.validUntil) order = { decidedOn: day, tier: c.tier, cost: (await closeOn(day)) ?? "0", round: c.round };
     }
     return {
       status: "ok",
