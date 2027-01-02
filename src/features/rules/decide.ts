@@ -5,7 +5,7 @@ import { markCommandExecuted, verifiedCommands } from "@/lib/contracts/command";
 import { checkCompletion, factsVersion, recordCompletion } from "@/lib/contracts/completion";
 import { readComplete } from "@/lib/contracts/disclosure";
 import { factsForRules } from "@/lib/contracts/fact";
-import { closeLockOnFirstMet } from "@/lib/contracts/follow";
+import { beginFollowCutoff, closeLockOnFirstMet } from "@/lib/contracts/follow";
 import { type Position, PositionMismatchError, readPositions } from "@/lib/contracts/position";
 import { createProposal, voidProposal } from "@/lib/contracts/sell-proposal";
 import type { SystemState } from "@/lib/contracts/system-state";
@@ -141,12 +141,13 @@ async function writeDecision(db: Queryable, ctx: JobContext, day: string, o: Day
     ...o.results.map((c) => ({ tier: c.tier, key: c.key, state: c.state, basis: c.basis, ruleRevision })),
     ...o.gates.map((g) => ({ tier: g.tier, key: g.key, state: "unmet", basis: g.basis, ruleRevision })),
   ];
-  // created_at 用任务的时钟：跟投截止时间就是它（docs/wiring.md"跟投截止"）。
+  const cutoff = buy?.tier === "scout-1" ? await beginFollowCutoff(db, ctx.scope, () => ctx.clock.now()) : null;
+  // 先锋仓第一笔买入：写决策之前先取跟投门禁锁，created_at 用锁内取的时刻，它就是跟投截止时间（docs/wiring.md"跟投截止"）；其余决策用任务时钟。
   const id = (await db.query<{ id: string }>(
     `insert into decisions (scope, produced_by, created_at, decision_date, rule_version, results, condition_states, red_flags, conclusion, tier, tranche, ratio, valid_until, chase_cap)
      values ($1, $2, $3, $4::date, $5, $6::jsonb, $7::jsonb, $8::text[], $9, $10, $11, $12, $13::date, $14) returning id`,
     [
-      ctx.scope, JOB, ctx.now.toISOString(), day, ctx.rules.version, JSON.stringify(results), JSON.stringify(results.map(({ tier, key, state }) => ({ tier, key, state }))),
+      ctx.scope, JOB, (cutoff?.at ?? ctx.now).toISOString(), day, ctx.rules.version, JSON.stringify(results), JSON.stringify(results.map(({ tier, key, state }) => ({ tier, key, state }))),
       [...new Set(flags.map((f) => f.code))], conclusion, buy?.tier ?? null, buy?.tranche ?? null, buy?.ratio ?? null, buy?.validUntil ?? null, buy?.chaseCap ?? null,
     ],
   )).rows[0]?.id as string;
