@@ -8,7 +8,7 @@ import { lockFollowGate } from "@/lib/contracts/follow-gate";
 import { latestReading } from "@/lib/contracts/price-reading";
 import { LedgerRejected, moveToPayable, pendingSaleProceeds, readLedger, redemptionSettlement, settleOddLot, settleRedemptionLedger, type HolderLedgerRow } from "@/lib/ledger/holder-ledger";
 import type { JobContext, JobResult } from "@/lib/runner/types";
-import { networkFor, payoutTarget, readWithdrawConfig } from "./payout-target";
+import { networkFor, payoutTarget, pinTarget, readWithdrawConfig } from "./payout-target";
 import { checkRedeemSignature } from "./redeem-sign";
 import { currentLock, followerById, JOB, key, lastLockWith, notifyOwner, RetryLater, shareRow, writeLockVersion, type Row } from "./store";
 
@@ -181,6 +181,8 @@ async function settlePayable(ctx: JobContext, issues: Record<string, string>): P
             scope: ctx.scope, follower, redemptionId: id, proceeds: proceeds.toFixed(6), principal: principal.toFixed(6), withdrawFee: net.withdrawFee, withdrawMultiple: net.withdrawMultiple,
             lockVersion: lock?.version ?? null, producedBy: JOB.redemptions, at: ctx.now,
           });
+          // 审查 F7：按哪条链、哪个地址算的费用和精度，同一事务里记下来，出单复用。
+          if (res.applied) await db.query("update redemptions set reason = $3 where scope = $1 and id = $2 and exec_status = 'payable'", [ctx.scope, id, pinTarget(target)]);
           await closeZeroPayable(db, ctx.scope, id);
           return res.applied;
         } catch (error) {

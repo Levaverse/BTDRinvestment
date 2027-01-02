@@ -9,8 +9,8 @@ import type { Queryable } from "@/lib/db/types";
 import { LedgerRejected, PAYOUT_FEE_BEARER, payOutForPayoutSheet, redemptionSettlement, type PayoutSheetKind } from "@/lib/ledger/holder-ledger";
 import { receiveConfigFor } from "@/lib/policy/receive";
 import type { JobContext, JobResult } from "@/lib/runner/types";
-import { networkFor, payoutTarget, readBalances, readWithdrawConfig } from "./payout-target";
-import { isUuid, JOB, key, notifyOwner, RetryLater, type Row } from "./store";
+import { networkFor, payoutTarget, pinnedTarget, readBalances, readWithdrawConfig } from "./payout-target";
+import { isUuid, JOB, key, notifyOwner, parseFreezeKey, RetryLater, type Row } from "./store";
 
 // follow.payouts（plan 2.9"算账与付款"，docs/wiring.md W-29 契约补充）：付款单生成与链上核对。
 // 付款单生成后不能修改；要改就作废旧版本、生成新版本（follow.commands 的"登记新收款地址"）。
@@ -18,14 +18,16 @@ import { isUuid, JOB, key, notifyOwner, RetryLater, type Row } from "./store";
 export async function runPayouts(ctx: JobContext): Promise<JobResult> {
   const generated = await generate(ctx);
   const verified = await verifyProofs(ctx);
-  return { status: "ok", details: { generated, verified } };
+  // 冻结放在核对凭证之后：钱可能已经按旧地址转出去的单，先让凭证核销。
+  const frozen = await applyFreezes(ctx);
+  return { status: "ok", details: { generated, verified, ...(frozen.length ? { frozen } : {}) } };
 }
 
 // ── 生成付款单：卖出款交割、能提现之后（W-15 withdrawReadiness 两个条件分别判断）──
 async function generate(ctx: JobContext): Promise<Record<string, string>> {
   const rows = await ctx.db(
     async (db) => (await db.query<Row>(
-      `select r.id, r.follower_id from redemptions r
+      `select r.id, r.follower_id, r.reason from redemptions r
         where r.scope = $1 and r.verify_status = 'verified' and r.exec_status = 'payable'
           and not exists (select 1 from payouts p where p.scope = r.scope and p.redemption_id = r.id and p.kind = 'redemption')
         order by r.submitted_at, r.id`,
@@ -41,7 +43,9 @@ async function generate(ctx: JobContext): Promise<Record<string, string>> {
     const id = String(r.id);
     const follower = String(r.follower_id);
     out[id] = await ctx.db(async (db) => {
-      const target = await payoutTarget(db, ctx.scope, follower);
+      // 审查 F7：用结算时定下的目标；结算之后新登记的链不改它。
+      const pinned = pinnedTarget(ctx.scope, r.reason);
+      const target = pinned === undefined ? await payoutTarget(db, ctx.scope, follower) : pinned;
       if (!target) return "no-payout-address";
       if (!config) return "withdraw-config-unavailable";
       const net = networkFor(ctx.scope, target.chainId, config);
@@ -62,6 +66,35 @@ async function generate(ctx: JobContext): Promise<Record<string, string>> {
       await notifyOwner(db, ctx, JOB.payouts, key("payable-ready", payoutId), "payable-ready", { payoutId, amount, chainId: target.chainId });
       return "generated";
     });
+  }
+  return out;
+}
+
+// ── 跟投人的冻结请求（plan 2.9"例外"：换收款地址时付款单先冻结）──
+// 网页角色改不了 live 的付款单（网页只写指令），所以冻结接口只写一行一次性请求（redeem_nonces，行级权限绑定跟投人本人），这里执行：
+// 编号里带付款单版本，只冻结还是这个版本、是他本人、待付（或没核销的金额不符）、且没有在途付款凭证的单。重跑不重复。
+async function applyFreezes(ctx: JobContext): Promise<string[]> {
+  const requests = await ctx.db(
+    async (db) => (await db.query<{ follower_id: string; nonce: string }>("select follower_id::text as follower_id, nonce from redeem_nonces where scope = $1 and nonce like 'freeze:%' order by used_at, id", [ctx.scope])).rows,
+    { readOnly: true },
+  );
+  const out: string[] = [];
+  for (const r of requests) {
+    const parsed = parseFreezeKey(r.nonce);
+    if (!parsed || parsed.followerId !== r.follower_id) continue;
+    const done = await ctx.db(async (db) => {
+      const proofs = await verifiedCommands(db, ctx.scope, ctx.now, ["payout-proof"]);
+      if (proofs.some((c) => (typeof c.payload.payoutId === "string" ? c.payload.payoutId : c.target) === parsed.payoutId)) return false;
+      const u = await db.query(
+        `update payouts set status = 'frozen', mismatch_reason = null where scope = $1 and id = $2 and version = $3 and follower_id::text = $4
+           and (status = 'pending' or (status = 'mismatch' and mismatch_reason <> 'short' and tx_hash is null))`,
+        [ctx.scope, parsed.payoutId, parsed.version, parsed.followerId],
+      );
+      if ((u.rowCount ?? 0) !== 1) return false;
+      await notifyOwner(db, ctx, JOB.payouts, key("payout-frozen", parsed.payoutId), "generic", { event: "follow-payout-frozen", payoutId: parsed.payoutId });
+      return true;
+    });
+    if (done) out.push(parsed.payoutId);
   }
   return out;
 }

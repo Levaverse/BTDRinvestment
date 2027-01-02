@@ -20,6 +20,19 @@ export async function payoutTarget(db: Queryable, scope: string, followerId: str
   return { chainId: Number(r.chain_id), payoutAddress: r.payout_address, usdc: conf.usdc };
 }
 
+// 赎回结算时定下的付款目标（审查 F7）：费用和精度按这条链算的，出单必须用同一条链、同一个地址。结算记录（W-33）不存链和地址，
+// 所以和结算同一事务记在赎回行的 reason 上（处于 payable 的赎回别处不写这一列）。
+const PINNED = /^pay-to:(\d+):(0x[0-9a-fA-F]{40})$/;
+export const pinTarget = (t: PayoutTarget): string => `pay-to:${t.chainId}:${t.payoutAddress}`;
+
+/** 结算时记下的目标；没记（结算记录不是本任务写的）返回 undefined；记了但那条链已不在收款配置里返回 null。 */
+export function pinnedTarget(scope: string, reason: unknown): PayoutTarget | null | undefined {
+  const m = typeof reason === "string" ? PINNED.exec(reason) : null;
+  if (!m) return undefined;
+  const conf = chainConfig(scope, Number(m[1]));
+  return conf ? { chainId: Number(m[1]), payoutAddress: m[2] as string, usdc: conf.usdc } : null;
+}
+
 /** 币安这条链的网络名（BASE、ARBITRUM），取自受保护的充值目的地配置。 */
 export function networkName(scope: string, chainId: number): string | null {
   return depositDestinationsFor(scope).chains.find((c) => c.chainId === chainId)?.network ?? null;
