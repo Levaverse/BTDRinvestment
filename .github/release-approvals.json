@@ -115,6 +115,20 @@
         "src/lib/state/system-state.ts"
       ],
       "migrationMode": "foundation-append"
+    },
+    {
+      "approvalId": "pr112-0ef87b6b923b",
+      "kind": "foundation-repair",
+      "pr": 112,
+      "targetSha": "0ef87b6b923bd5e8a6f6a8edd26813d01f663e03",
+      "baseSha": "0ef87b6b923bd5e8a6f6a8edd26813d01f663e03",
+      "headSha": "40075d7a6585956a98cb759e10c1b97e85d8a97e",
+      "mergedTree": "fcafaacfac1f75c242b56821555e845302011e3d",
+      "allowedPaths": [
+        "docs/decisions/foundation.md",
+        "e2e/fixtures/scenarios/trading-full-chain.json"
+      ],
+      "migrationMode": "none"
     }
   ]
 }
