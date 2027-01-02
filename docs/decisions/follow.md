@@ -85,49 +85,19 @@
 - 接下来：由工作流跑全量 `pnpm verify` 与 CI 的 e2e；`e2e/acceptance/delivered/follow.json` 仍是 `false`，见"卡点"。
 - 续做（attempt 3，2027-01-02）：F9、F11、F12 已接上。typecheck、lint、acceptance、secrets、build 通过；`vitest` 2328 项通过、17 项跳过、1 项失败（`src/features/rules/buy.test.ts` 跟投截止，`integration` 上原样失败，见"卡点"）。锁定浏览器验收本机没跑成（预检缺 `EXPECTED_DATABASE_HOST`），页面上的认证流程没有在浏览器里跑过。
 - 接下来：`rules.decide` 修好并进 `integration` 后同步，跑 `pnpm verify` 与 CI 两视口验收，全过再打开交付开关。
+- 续做（attempt 4，2027-01-02）：分支已含 `rules` 返修（#107）。打开交付开关后 `pnpm verify`、`secrets`、`build` 本机通过；锁定浏览器验收本机没跑，等 CI。接下来：推送后看 CI 两视口结果，红了按失败返修。
 - 续做（attempt 2，2027-01-01）：分支已带上交付分支的新提交（到 `1b8d654`）；typecheck 和本板块测试（`src/features/follow`、`src/lib/testing/follow-share-view.test.ts`）通过。板块内没有新的代码改动可做。接下来等地基修订 8（PR #92）合入并同步进 `integration`，再接 F9、F11、F12；`rules.decide` 交付后由 CI 跑完整锁定验收。
 
 ## 卡点
 
-- **`rules.decide` 过不了跟投截止（在 `integration` `b017ad3` 上就是红的）**：地基修订 8 要求截止前先调 `beginFollowCutoff`，`src/features/rules/decide.ts` 还是旧写法，写第一笔买入决策时抛 `cutoff-not-held`，决策整个回滚。后果：`pnpm verify` 红（`buy.test.ts` 一项）、锁定用例 `follow:lock` 的 `close` 步过不了、开放跟投时第一笔买入决策写不出来。文件归 `rules`，本板块改不了。最小补丁见下，在 `integration` 的临时副本上打过：`buy.test.ts` 9/9、typecheck 通过。
-- **交付开关**：`delivered/follow.json` 保持 `false`，等上一条修好和 CI 两视口结果。
+无。
+
+- 原卡点"`rules.decide` 过不了跟投截止"已由 `rules` 返修（[#107](https://github.com/Levaverse/BTDRinvestment/pull/107)，`f2a85d8`）解决，本分支已合入。
+- 还没验证的一项：锁定浏览器验收（桌面、手机两个视口）。本机没有测试库，跑不了；交付开关打开后由 CI 跑，过了才算做完。
 
 ### 需要地基变更
 
-1. **阻断交付的跨板块返修**：地基修订 8 已提供 `beginFollowCutoff`，由 `rules` 单独返修把下列补丁接到 `src/features/rules/decide.ts` 的 `writeDecision`，在写入决策之前取锁和截止时间，并保留同一事务内的 `closeLockOnFirstMet`。
-
-```diff
-diff --git a/src/features/rules/decide.ts b/src/features/rules/decide.ts
-index 58edf2b..95e62cc 100644
---- a/src/features/rules/decide.ts
-+++ b/src/features/rules/decide.ts
-@@ -5,7 +5,7 @@ import { markCommandExecuted, verifiedCommands } from "@/lib/contracts/command";
- import { checkCompletion, factsVersion, recordCompletion } from "@/lib/contracts/completion";
- import { readComplete } from "@/lib/contracts/disclosure";
- import { factsForRules } from "@/lib/contracts/fact";
--import { closeLockOnFirstMet } from "@/lib/contracts/follow";
-+import { beginFollowCutoff, closeLockOnFirstMet } from "@/lib/contracts/follow";
- import { type Position, PositionMismatchError, readPositions } from "@/lib/contracts/position";
- import { createProposal, voidProposal } from "@/lib/contracts/sell-proposal";
- import type { SystemState } from "@/lib/contracts/system-state";
-@@ -141,12 +141,13 @@ async function writeDecision(db: Queryable, ctx: JobContext, day: string, o: Day
-     ...o.results.map((c) => ({ tier: c.tier, key: c.key, state: c.state, basis: c.basis, ruleRevision })),
-     ...o.gates.map((g) => ({ tier: g.tier, key: g.key, state: "unmet", basis: g.basis, ruleRevision })),
-   ];
-+  const cutoff = buy?.tier === "scout-1" ? await beginFollowCutoff(db, ctx.scope, () => ctx.clock.now()) : null;
-   // created_at 用任务的时钟：跟投截止时间就是它（docs/wiring.md"跟投截止"）。
-   const id = (await db.query<{ id: string }>(
-     `insert into decisions (scope, produced_by, created_at, decision_date, rule_version, results, condition_states, red_flags, conclusion, tier, tranche, ratio, valid_until, chase_cap)
-      values ($1, $2, $3, $4::date, $5, $6::jsonb, $7::jsonb, $8::text[], $9, $10, $11, $12, $13::date, $14) returning id`,
-     [
--      ctx.scope, JOB, ctx.now.toISOString(), day, ctx.rules.version, JSON.stringify(results), JSON.stringify(results.map(({ tier, key, state }) => ({ tier, key, state }))),
-+      ctx.scope, JOB, (cutoff?.at ?? ctx.now).toISOString(), day, ctx.rules.version, JSON.stringify(results), JSON.stringify(results.map(({ tier, key, state }) => ({ tier, key, state }))),
-       [...new Set(flags.map((f) => f.code))], conclusion, buy?.tier ?? null, buy?.tranche ?? null, buy?.ratio ?? null, buy?.validUntil ?? null, buy?.chaseCap ?? null,
-     ],
-   )).rows[0]?.id as string;
-```
-
-2. `docs/wiring.md`（不拦交付）：在"本次操作认证"一条登记发挑战入口 `POST /api/follow/auth`，请求 `{action, method, relyingParty?}`，成功 201 返回 `beginActionAuth` 的结果。
+- 不拦交付：`docs/wiring.md` 的"本次操作认证"一条还没登记发挑战入口 `POST /api/follow/auth`，请求 `{action, method, relyingParty?}`，成功 201 返回 `beginActionAuth` 的结果。
 
 ## AI 代决（第一阶段到第三阶段）
 
@@ -219,7 +189,7 @@ index 58edf2b..95e62cc 100644
 - **远端落后**：PR #90 远端还停在 `9a38d23`，上面的绿灯不代表本轮接线提交；接线提交要推送后由 CI 重新验。
 - **授权**：`main` 的授权清单 A3、A4 覆盖"你另开的返修会话"提交、开草稿 PR、合进 `integration`；要由你开这个会话，本步不代开。
 
-## 人工单
+## 已了结的搁置：rules 独立返修（attempt 3 提出，#107 已合入）
 
 - 类别：F2 独立 `rules` 返修（停因 `other`，修改超出 `follow` 可写范围）。
 - 待决定事项：是否按 `docs/fix-entry.md` 安排独立的 `rules` 返修，把上面"需要地基变更"第 1 项的补丁打进 `src/features/rules/decide.ts`。
