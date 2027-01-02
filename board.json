@@ -1,27 +1,7 @@
 {
   "version": 1,
-  "lastOp": "1d70217a-5456-4eb3-bad1-6d2e2892243a",
-  "claims": [
-    {
-      "id": "c-6379d6b2fd15",
-      "ref": "cezar:btdrinvestment/f1b4:trading:attempt-2",
-      "module": "trading",
-      "kind": "module",
-      "branch": "module/trading",
-      "holder": "cezar:btdrinvestment/f1b4",
-      "base": null,
-      "paths": [
-        "src/features/trading/**",
-        "src/features/trading/jobs.ts",
-        "e2e/features/trading/**",
-        "docs/decisions/trading.md"
-      ],
-      "startedAt": "2027-01-02T12:30:14.597Z",
-      "heartbeatAt": "2027-01-02T12:30:14.597Z",
-      "expiresAt": "2027-01-02T18:30:14.597Z",
-      "pr": null
-    }
-  ],
+  "lastOp": "7382ec0a-a753-4997-b063-5464270f000f",
+  "claims": [],
   "released": [
     {
       "id": "c-acf2de7033b1",
@@ -334,6 +314,14 @@
       "holder": "session:61321799",
       "releasedAt": "2027-01-02T12:11:17.493Z",
       "reason": "PR #114 已合入"
+    },
+    {
+      "id": "c-6379d6b2fd15",
+      "module": "trading",
+      "branch": "module/trading",
+      "holder": "cezar:btdrinvestment/f1b4",
+      "releasedAt": "2027-01-02T13:53:55.681Z",
+      "reason": "parked"
     }
   ],
   "seq": {
