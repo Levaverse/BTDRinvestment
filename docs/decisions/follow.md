@@ -192,7 +192,7 @@
 ## 已了结的搁置：rules 独立返修（attempt 3 提出，#107 已合入）
 
 - 类别：F2 独立 `rules` 返修（停因 `other`，修改超出 `follow` 可写范围）。
-- 待决定事项：是否按 `docs/fix-entry.md` 安排独立的 `rules` 返修，把上面"需要地基变更"第 1 项的补丁打进 `src/features/rules/decide.ts`。
+- 待决定事项：是否按 `docs/fix-entry.md` 安排独立的 `rules` 返修，把原"需要地基变更"第 1 项的补丁（全文见提交 `15cd694`）打进 `src/features/rules/decide.ts`。
 - 推荐：★ 安排返修，检查和审查通过后按当前档位合入 `integration`，恢复开放跟投时的首次买入决策以及 `follow:lock` 验收。备选：暂缓，跟投与依赖它的交付一起等。
 - 证据：`buy.test.ts` 的"跟投截止"在 `integration` `b017ad3` 上就失败，本步在本分支复现（8/9）；第 1 步在临时副本应用补丁后 9/9、类型检查通过。
 - 最迟决定时间：2027-01-15
