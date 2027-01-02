@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastOp": "9c6cd965-17e2-484d-9e72-1a6c19fa4435",
+  "lastOp": "d29784cd-eaea-442c-aa1b-cea7e9b46931",
   "claims": [
     {
       "id": "c-d56f21d989a1",
@@ -25,6 +25,20 @@
       "startedAt": "2027-01-01T23:27:23.741Z",
       "heartbeatAt": "2027-01-01T23:27:23.741Z",
       "expiresAt": "2027-01-02T05:27:23.741Z",
+      "pr": null
+    },
+    {
+      "id": "c-04cd37d44a30",
+      "ref": "session:follow-step-up:foundation",
+      "module": "foundation",
+      "kind": "fix",
+      "branch": "fix/foundation-11",
+      "holder": "session:follow-step-up",
+      "base": "14dd1b6b88c03d43cd2112b952d24531faba7453",
+      "paths": [],
+      "startedAt": "2027-01-02T00:26:00.604Z",
+      "heartbeatAt": "2027-01-02T00:26:00.604Z",
+      "expiresAt": "2027-01-02T06:26:00.604Z",
       "pr": null
     }
   ],
@@ -247,7 +261,7 @@
     }
   ],
   "seq": {
-    "fix/foundation": 10
+    "fix/foundation": 11
   },
   "mergeLocks": {
     "integration": null,
