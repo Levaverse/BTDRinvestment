@@ -1,22 +1,7 @@
 {
   "version": 1,
-  "lastOp": "e8ee6155-a5a8-4c88-951f-9581d349178f",
-  "claims": [
-    {
-      "id": "c-b90bbf1f003e",
-      "ref": "session:61321799:console",
-      "module": "console",
-      "kind": "fix",
-      "branch": "fix/console-1",
-      "holder": "session:61321799",
-      "base": "0ef87b6b923bd5e8a6f6a8edd26813d01f663e03",
-      "paths": [],
-      "startedAt": "2027-01-02T10:57:48.993Z",
-      "heartbeatAt": "2027-01-02T10:57:48.993Z",
-      "expiresAt": "2027-01-02T16:57:48.993Z",
-      "pr": null
-    }
-  ],
+  "lastOp": "b83793b2-fb98-4c7d-93f4-f96af2a7fc2b",
+  "claims": [],
   "released": [
     {
       "id": "c-acf2de7033b1",
@@ -321,6 +306,14 @@
       "holder": "session:61321799",
       "releasedAt": "2027-01-02T11:40:45.970Z",
       "reason": "PR #112 已合入"
+    },
+    {
+      "id": "c-b90bbf1f003e",
+      "module": "console",
+      "branch": "fix/console-1",
+      "holder": "session:61321799",
+      "releasedAt": "2027-01-02T12:11:17.493Z",
+      "reason": "PR #114 已合入"
     }
   ],
   "seq": {
