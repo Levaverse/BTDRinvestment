@@ -244,6 +244,11 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
 
 const REDACT: Record<string, string[]> = { command_secrets: ["code"], disclosure_documents: ["body"] };
 /**
+ * 读回时整列不选的列（地基修订 8 返修第 2 轮 F5）：验证器动态码的去重摘要只有百万种取值，等于明文，不随读回返回；
+ * 后台角色也没有这一列的 select 权限（迁移 20270101130000_foundation_action_auth.sql）。
+ */
+export const READ_BACK_OMIT: Readonly<Record<string, readonly string[]>> = Object.freeze({ action_auth_challenges: Object.freeze(["proof_digest"]) });
+/**
  * 按范围读回每张表的行数上限（S-82）：默认 500。E1b 第三轮返修（G3-c-04）：prices:split 的 two-step 两步分别写两个来源的整段日线
  * （256、261 个交易日 × 2 = 512、522 行），锁定断言要读 2027-01-08 那两条；无排序地截取 500 行，按交易日顺序写入的合规实现可能读不到。
  * price_bars 放宽到 2000 行（约 4 年 × 2 个来源），其余表不变。
@@ -279,8 +284,8 @@ export type ReadBack = { scope: string; status: string; refs: Record<string, str
  * 柏林时区里 2027-01-05 会序列化成 2027-01-04T23:00:00.000Z，按前 10 位取日期的用例就错一天；date[] 同样逐个转成字符串。
  * 其余列（含 timestamptz）原样，读回格式不变。列信息取自 scopedCatalog 的同一份清单。
  */
-function readColumns(cols: Map<string, ColumnInfo> | undefined): string {
-  const list = [...(cols?.values() ?? [])].filter((c) => IDENT.test(c.column_name));
+function readColumns(cols: Map<string, ColumnInfo> | undefined, omit: readonly string[] = []): string {
+  const list = [...(cols?.values() ?? [])].filter((c) => IDENT.test(c.column_name) && !omit.includes(c.column_name));
   if (list.length === 0) return "*";
   return list
     .map((c) => {
@@ -306,12 +311,32 @@ export async function readBack(scope: unknown, opts: { table?: string | null } =
     const tables: ReadBack["tables"] = {};
     for (const t of catalog.tables) {
       if (t === "e2e_runs" || (only !== null && t !== only)) continue;
-      const rows = (await db.query<Record<string, unknown>>(`select ${readColumns(catalog.columns.get(t))} from ${t} where scope = $1 limit ${readBackLimit(t)}`, [scope])).rows;
+      const rows = (await db.query<Record<string, unknown>>(`select ${readColumns(catalog.columns.get(t), Object.hasOwn(READ_BACK_OMIT, t) ? READ_BACK_OMIT[t] : [])} from ${t} where scope = $1 limit ${readBackLimit(t)}`, [scope])).rows;
       for (const r of rows) for (const col of REDACT[t] ?? []) if (col in r) r[col] = r[col] === null ? null : `[redacted:${String(r[col]).length}]`;
       tables[t] = rows;
     }
     return { scope, status: run.status, refs: run.refs, mockLog: run.mock_log, tables };
   });
+}
+
+/**
+ * 网页角色只读得到本人行的表（地基修订 8 返修第 3 轮 F3：读策略不认 owner、system）。PR 预览里后台连接也是 preview_web，
+ * 以 system 身份 `delete … where scope = $1` 看不到这些行（delete 的条件要过读策略），删不掉。
+ * 清理这些表时先按这个范围 followers 里的每一位逐个绑定跟投人身份、删他本人的行，再改回 system 照常整范围删一遍
+ * （测试库、integration 的后台角色 test_worker 走后台策略，那一遍就删全部）。表按名字排序，这张表排在 followers 之前，续清时名单还在。
+ */
+export const FOLLOWER_ONLY_TABLES: readonly string[] = Object.freeze(["action_auth_challenges"]);
+
+async function deleteScopedRows(db: Queryable, table: string, scope: string): Promise<void> {
+  if (FOLLOWER_ONLY_TABLES.includes(table)) {
+    const ids = (await db.query<{ id: string }>("select id::text as id from followers where scope = $1", [scope])).rows.map((r) => r.id);
+    for (const id of ids) {
+      await bindViewer(db, { kind: "follower", followerId: id });
+      await db.query(`delete from ${table} where scope = $1 and follower_id::text = $2`, [scope, id]);
+    }
+    await bindViewer(db, { kind: "system" });
+  }
+  await db.query(`delete from ${table} where scope = $1`, [scope]);
 }
 
 export class CleanupInterrupted extends Error {
@@ -342,7 +367,7 @@ export async function cleanupRun(scope: unknown, opts: { failAfter?: number } = 
     const part = pending.slice(0, Math.max(0, Math.ceil(opts.failAfter)));
     if (part.length) {
       await system(async (db) => {
-        for (const t of part) await db.query(`delete from ${t} where scope = $1`, [scope]);
+        for (const t of part) await deleteScopedRows(db, t, scope);
         await db.query("update e2e_runs set cleanup_progress = cleanup_progress || $2::jsonb where scope = $1", [scope, JSON.stringify(part)]);
       });
     }
@@ -351,7 +376,7 @@ export async function cleanupRun(scope: unknown, opts: { failAfter?: number } = 
   // 同一个事务里删每一张表（已记完成的表也再删一遍）：万一有漏网的行（例如清理开始前就在跑、此后才提交的写入），
   // 也在这里删掉，保证"已清理"时读回为空，重复清理也不会因为跳过已完成的表而留下残留（a4 审计 F10，plan 3.1、6.1 S-03）。
   await system(async (db) => {
-    for (const t of tables) await db.query(`delete from ${t} where scope = $1`, [scope]);
+    for (const t of tables) await deleteScopedRows(db, t, scope);
     await db.query("update e2e_runs set status = 'cleaned', cleaned_at = now(), mock_log = '[]'::jsonb, cleanup_progress = cleanup_progress || $2::jsonb where scope = $1", [scope, JSON.stringify(pending)]);
   });
   return { scope, tables: tables.length, status: "cleaned" };

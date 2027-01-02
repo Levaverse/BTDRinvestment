@@ -20,7 +20,10 @@ export type LedgerRejectCode =
   | "insufficient" | "no-holder" | "bad-amount" | "no-reservation" | "reservation-mismatch"
   | "exceeds-reservation" | "lock-version-mismatch" | "no-review" | "review-mismatch"
   // E1b 第二轮返修（l1）追加：no-sale（入账的卖出所得没有对应的卖出扣股）、payout-mismatch（付款单已按另一笔交易过账，或这笔交易已过账给另一张付款单）。
-  | "no-sale" | "payout-mismatch";
+  | "no-sale" | "payout-mismatch"
+  // 地基修订 8（follow 审查 r1 F9）追加：odd-lot-mismatch（零头股数不等于跟投人名下剩下的全部股数，或赎回不属于这位跟投人）、
+  // proceeds-pending（这位跟投人还有已扣股、所得没到账的卖出）。
+  | "odd-lot-mismatch" | "proceeds-pending";
 export class LedgerRejected extends Error {
   readonly code: LedgerRejectCode;
   constructor(code: LedgerRejectCode, message: string) {
@@ -556,6 +559,164 @@ export async function payOutForPayoutSheet(
     return { ...result, kind, followerFee: fx6(followerFee), ownerFee: fx6(ownerFee) };
   } catch (error) {
     await db.query("rollback to savepoint holder_ledger_payout_sheet");
+    throw error;
+  }
+}
+
+// ── 地基修订 8（follow 审查 r1 F9）：零头折现 ──
+// W-33 补充（plan 2.9"赎回"：取整剩下、或低于币安最小下单量的零头，由发起人按当天收盘价买下，折成现金记给跟投人；
+// "算账与付款"：所得 = 卖出所得 + 拨出的现金 + 零头折现）。follow.redemptions 在这笔赎回的卖单都到终态、所得都经 creditSaleProceeds 到账之后调用，
+// 再调 settleRedemptionLedger（所得里算上这里的 amount）。一个保存点里两边一起记，要么都记、要么都不记：
+//   - 发起人：可用 − amount，股数 + shares（settle，ref = odd-lot:<赎回编号>）；
+//   - 跟投人：股数 − shares（settle，金额 0，reason 是固定格式的折现明细），再 credit amount、move_to_payable amount（同一个 ref），现金直接进赎回应付。
+//   amount = shares × closePrice 精确算出后向下取到 6 位小数（账本精度，plan 2.9 Q12；收盘价本身不限 6 位，见 ODD_LOT_FORMAT 上的说明）；两边股数合计、现金合计都不变。
+// 先按持有人名排序锁两行，再判断：
+//   - 同一赎回已有流水：按 checkOddLotRows 逐条核对对上了（和读回 settled 同一口径），返回 duplicate 和第一次记下的明细，不按这次的入参重算；
+//     缺条、多条、记给了别人、金额或股数对不上（不该出现）按账本不一致拒绝 review-mismatch，不补记；
+//   - 赎回要在本范围里读得到、follower_id 等于 follower，否则 odd-lot-mismatch；
+//   - 这位跟投人还有已扣股、所得没入账的卖出（pendingSaleProceeds 会列出的），拒绝 proceeds-pending：卖单终态、所得到账之后才折现；
+//   - shares 要正好等于跟投人名下剩下的全部股数（零头就是卖完整步长之后剩的），否则 odd-lot-mismatch；名下股数为 0 什么都不写，返回 zero；
+//     返回 zero 之前不看收盘价与交易日（没有零头不要求当天行情，可传 null；返修第 4 轮 F1），确有零头时两者写法不对才拒绝 bad-amount；
+//   - 发起人可用不够（insufficient）、任一边没开户（no-holder）都整笔拒绝，两边都不写。
+// 收盘价与交易日由调用方按 W-05（src/lib/contracts/price-reading.ts）取当天的读数传入，这里只记账，原样写进明细供核对。
+export type OddLotSettlement = { redemptionId: string; follower: string; shares: string; closePrice: string; tradingDay: string; amount: string; lockVersion: number | null };
+export type OddLotResult =
+  | { applied: true; settlement: OddLotSettlement }
+  | { applied: false; duplicate: true; settlement: OddLotSettlement }
+  | { applied: false; zero: true };
+export type OddLotReading = ({ status: "settled" } & OddLotSettlement) | { status: "unsettled" } | { status: "unreadable" };
+
+const ODD_LOT_PREFIX = "odd-lot:";
+// 地基修订 8 返修 F2：收盘价不是 USDC 入账金额，不限 6 位小数（W-05 的 close_primary 是不限精度的 numeric）；
+// 6 位只是入账金额 amount 的精度（plan 2.9 Q12"账本按 USDC 的原始 6 位小数记"）。明细里的收盘价按原值记（至少写到 6 位，原来 6 位以内的写法不变）。
+// 乘积按足够的有效位精确算出再向下取到 6 位（默认的 20 位有效数字可能在取整之前就先进位）。
+const ODD_LOT_FORMAT = /^oddlot\.v1 shares=(\d+\.\d{8}) close=(\d+\.\d{6,30}) day=(\d{4}-\d{2}-\d{2}) amount=(\d+\.\d{6})$/;
+const PRICE = /^\d{1,12}(\.\d{1,30})?$/;
+const OddLotExact = Decimal.clone({ precision: 80, rounding: Decimal.ROUND_DOWN });
+const closeText = (price: string) => {
+  const c = new OddLotExact(price);
+  return c.decimalPlaces() <= 6 ? c.toFixed(6) : c.toFixed();
+};
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+// 地基修订 8 返修第 3 轮 F4：读回按对手方与分录逐条核对，不只数条数。
+// 同一关联号 odd-lot:<赎回编号> 下必须正好是这四条，且每条的持有人、种类、金额、股数都对得上明细：
+//   发起人 settle（金额 = amount，股数 = +shares）；跟投人 settle（金额 0，股数 = −shares，reason 是可解析的明细）；
+//   跟投人 credit（金额 = amount，股数 0）；跟投人 move_to_payable（金额 = amount，股数 0，这就是进赎回应付的那一条）。
+// 跟投人（对手方）只能有一位，而且就是这笔赎回的 follower_id；四条的快照版本一致；明细里的 amount 要等于 shares × close 向下取到 6 位。
+// 任何一条缺、多、记给了别人、金额或股数对不上，都是 inconsistent：读回 unreadable，重跑 settleOddLot 拒绝 review-mismatch，两处同一口径。
+type OddLotRows = { status: "none" } | { status: "complete"; settlement: OddLotSettlement } | { status: "inconsistent" };
+type OddLotMoveRow = { holder: string; kind: string; amount: string; shares: string; reason: string; lock_version: number | null };
+
+function checkOddLotRows(rows: OddLotMoveRow[], redemptionId: string, redemptionFollower: string | null): OddLotRows {
+  if (rows.length === 0) return { status: "none" };
+  const bad = { status: "inconsistent" } as const;
+  const followers = [...new Set(rows.filter((r) => r.holder !== "owner").map((r) => r.holder))];
+  if (rows.length !== 4 || followers.length !== 1 || redemptionFollower === null) return bad;
+  const f = followers[0]!;
+  if (f.toLowerCase() !== redemptionFollower.toLowerCase()) return bad;
+  const one = (holder: string, kind: string) => {
+    const hit = rows.filter((r) => r.holder === holder && r.kind === kind);
+    return hit.length === 1 ? hit[0]! : null;
+  };
+  const ownerSettle = one("owner", "settle");
+  const detail = one(f, "settle");
+  const creditRow = one(f, "credit");
+  const payableRow = one(f, "move_to_payable");
+  if (!ownerSettle || !detail || !creditRow || !payableRow) return bad;
+  const m = ODD_LOT_FORMAT.exec(detail.reason);
+  if (!m) return bad;
+  const [shares, closePrice, tradingDay, amount] = [m[1]!, m[2]!, m[3]!, m[4]!];
+  const same = (x: string, y: string | Decimal) => new Decimal(x).eq(y);
+  if (!new Decimal(shares).gt(0)) return bad;
+  if (!new OddLotExact(shares).times(closePrice).toDecimalPlaces(6, Decimal.ROUND_DOWN).eq(amount)) return bad;
+  if (!same(ownerSettle.amount, amount) || !same(ownerSettle.shares, shares)) return bad;
+  if (!same(detail.amount, "0") || !same(detail.shares, new Decimal(shares).neg())) return bad;
+  if (!same(creditRow.amount, amount) || !same(creditRow.shares, "0")) return bad;
+  if (!same(payableRow.amount, amount) || !same(payableRow.shares, "0")) return bad;
+  const lv = (r: OddLotMoveRow) => (r.lock_version === null || r.lock_version === undefined ? null : Number(r.lock_version));
+  const lockVersion = lv(detail);
+  if (![ownerSettle, creditRow, payableRow].every((r) => lv(r) === lockVersion)) return bad;
+  return { status: "complete", settlement: { redemptionId, follower: f, shares, closePrice, tradingDay, amount, lockVersion } };
+}
+
+async function readOddLot(db: Queryable, scope: string, redemptionId: string): Promise<OddLotRows> {
+  const rows = (await db.query<OddLotMoveRow>(
+    "select holder, kind, amount::text as amount, shares::text as shares, reason, lock_version from holder_ledger_moves where scope = $1 and ref = $2 order by holder, kind",
+    [scope, ODD_LOT_PREFIX + redemptionId],
+  )).rows;
+  if (rows.length === 0) return { status: "none" };
+  const r = (await db.query<{ follower_id: string }>("select follower_id::text as follower_id from redemptions where scope = $1 and id::text = $2", [scope, redemptionId])).rows[0];
+  return checkOddLotRows(rows, redemptionId, r?.follower_id ?? null);
+}
+
+export async function oddLotSettlement(db: Queryable, scope: string, redemptionId: string): Promise<OddLotReading> {
+  const seen = await readOddLot(db, scope, redemptionId);
+  if (seen.status === "none") return { status: "unsettled" };
+  return seen.status === "complete" ? { status: "settled", ...seen.settlement } : { status: "unreadable" };
+}
+
+export async function settleOddLot(
+  db: Queryable,
+  m: { scope: string; follower: string; redemptionId: string; shares: string; closePrice: string | null; tradingDay: string | null; lockVersion: number | null; producedBy: string },
+): Promise<OddLotResult> {
+  if (m.follower === "owner" || !m.redemptionId) throw new LedgerRejected("bad-amount", "零头折现只在跟投人与发起人之间做，赎回编号不能为空");
+  if (!POSITIVE_SHARES.test(m.shares)) throw new LedgerRejected("bad-amount", "零头股数要是非负十进制字符串（最多 8 位小数）");
+  await db.query("savepoint holder_ledger_odd_lot");
+  try {
+    const locked = (await db.query<{ holder: string; shares: string }>(
+      "select holder, shares::text as shares from holder_ledger where scope = $1 and holder = any($2::text[]) order by holder for update",
+      [m.scope, [m.follower, "owner"]],
+    )).rows;
+    const seen = await readOddLot(db, m.scope, m.redemptionId);
+    if (seen.status !== "none") {
+      // 和 oddLotSettlement 同一口径（checkOddLotRows）：读回 settled 的，重跑才返回 duplicate；其余一律按账本不一致拒绝，不补记。
+      if (seen.status !== "complete" || seen.settlement.follower.toLowerCase() !== m.follower.toLowerCase()) {
+        throw new LedgerRejected("review-mismatch", `零头折现 ${ODD_LOT_PREFIX}${m.redemptionId} 只记了一部分、记给了别人或金额对不上，账本不一致`);
+      }
+      await db.query("release savepoint holder_ledger_odd_lot");
+      return { applied: false, duplicate: true, settlement: seen.settlement };
+    }
+    const owner = (await db.query<{ follower_id: string }>("select follower_id::text as follower_id from redemptions where scope = $1 and id::text = $2", [m.scope, m.redemptionId])).rows[0];
+    if (!owner || owner.follower_id.toLowerCase() !== m.follower.toLowerCase()) throw new LedgerRejected("odd-lot-mismatch", `赎回 ${m.redemptionId} 读不到，或不属于 ${m.follower}`);
+    const pending = (await db.query(
+      `select 1 from holder_ledger_moves s where s.scope = $1 and s.holder = $2 and s.kind = 'settle' and s.ref like 'sale:%'
+          and not exists (select 1 from holder_ledger_moves c where c.scope = s.scope and c.holder = s.holder and c.kind = 'credit' and c.ref = 'sale-proceeds:' || substr(s.ref, 6))
+        limit 1`,
+      [m.scope, m.follower],
+    )).rows[0];
+    if (pending) throw new LedgerRejected("proceeds-pending", `${m.follower} 还有卖出所得没到账，先等所得到账再折现零头`);
+    const follower = locked.find((r) => r.holder === m.follower);
+    if (!follower || !locked.some((r) => r.holder === "owner")) throw new LedgerRejected("no-holder", `账本里没有 ${follower ? "owner" : m.follower}`);
+    const held = new Decimal(follower.shares);
+    if (held.eq(0) && new Decimal(m.shares).eq(0)) {
+      await db.query("release savepoint holder_ledger_odd_lot");
+      return { applied: false, zero: true };
+    }
+    if (!held.eq(m.shares) || held.lte(0)) throw new LedgerRejected("odd-lot-mismatch", `${m.follower} 名下剩 ${held.toFixed(8)} 股，不是 ${new Decimal(m.shares).toFixed(8)}`);
+    // 地基修订 8 返修第 4 轮 F1：确有零头才要当天行情；名下没有零头的在上面已返回 zero，不要求收盘价与交易日（可传 null），不卡结算。
+    if (m.closePrice === null || !PRICE.test(m.closePrice) || !new Decimal(m.closePrice).gt(0) || m.tradingDay === null || !DAY.test(m.tradingDay)) {
+      throw new LedgerRejected("bad-amount", "有零头时收盘价要是正的十进制字符串（最多 30 位小数），交易日写成 YYYY-MM-DD");
+    }
+    const shares = held.toFixed(8);
+    const closePrice = closeText(m.closePrice);
+    const amount = new OddLotExact(shares).times(m.closePrice).toDecimalPlaces(6, Decimal.ROUND_DOWN).toFixed(6);
+    const settlement: OddLotSettlement = { redemptionId: m.redemptionId, follower: m.follower, shares, closePrice, tradingDay: m.tradingDay, amount, lockVersion: m.lockVersion };
+    const base = { scope: m.scope, ref: ODD_LOT_PREFIX + m.redemptionId, lockVersion: m.lockVersion, producedBy: m.producedBy };
+    const detail = `oddlot.v1 shares=${shares} close=${closePrice} day=${m.tradingDay} amount=${amount}`;
+    const results = [
+      await apply(db, "settle", { ...base, holder: "owner", reason: `零头折现：发起人按 ${m.tradingDay} 收盘价买下赎回 ${m.redemptionId} 的零头` }, amount, shares,
+        "available = available - $4::numeric, shares = shares + $5::numeric", [amount, shares]),
+      await apply(db, "settle", { ...base, holder: m.follower, reason: detail }, "0", new Decimal(shares).neg().toFixed(), "shares = shares - $4::numeric", [shares]),
+      await apply(db, "credit", { ...base, holder: m.follower, reason: `零头折现所得：赎回 ${m.redemptionId}` }, amount, "0", "available = available + $4::numeric", [amount]),
+      await apply(db, "move_to_payable", { ...base, holder: m.follower, reason: `零头折现所得转赎回应付：${m.redemptionId}` }, amount, "0",
+        "available = available - $4::numeric, payable = payable + $4::numeric", [amount]),
+    ];
+    if (results.some((r) => !r.applied)) throw new LedgerRejected("review-mismatch", `零头折现 ${base.ref} 只记了一部分，账本不一致`);
+    await db.query("release savepoint holder_ledger_odd_lot");
+    return { applied: true, settlement };
+  } catch (error) {
+    await db.query("rollback to savepoint holder_ledger_odd_lot");
     throw error;
   }
 }

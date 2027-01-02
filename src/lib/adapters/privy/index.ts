@@ -43,11 +43,38 @@ export const antibotOn = (c: { captcha: boolean; blockVoip: boolean; blockPlusEm
 /** PV-14：到 400 个账号就拒绝新账号登录，老账号照常（数据库里的计数见 src/lib/auth/session.ts#admitAccount）。 */
 export const admitByCount = (accountsSeen: number, existing: boolean, cap = 400): boolean => existing || accountsSeen < cap;
 
+// ── 地基修订 8（follow 审查 r1 F11）：本次操作认证用到的 Privy 多重验证接口 ──
+// 路径、请求头和返回形状取自本仓库锁定的 @privy-io/node 0.43.0 的类型与实现（resources/users/mfa/*）：
+//   POST /v1/users/<编号>/mfa/passkey/verification/init   正文 {relying_party}      → {options: WebAuthn 认证选项（含 challenge）}
+//   POST /v1/users/<编号>/mfa/passkey/verification/verify 正文 {credential}         → {token, expires_at, user}
+//   POST /v1/users/<编号>/mfa/totp/verification/verify    正文 {code}               → {token, expires_at, user}
+// 都要应用密钥（Basic 应用编号:应用密钥）与这位用户的访问令牌（privy-user-token 请求头）。没有 sms、email 的入口：本次操作认证不接受它们（plan 1.2）。
+// 还没对真实接口核对过（见 docs/decisions/foundation.md"地基修订 8"）；缺应用密钥一律 unavailable，不回落成不核验。
+export type PasskeyCredential = {
+  id: string; raw_id: string; type: "public-key";
+  response: { authenticator_data: string; client_data_json: string; signature: string; user_handle?: string };
+  client_extension_results: Record<string, unknown>; authenticator_attachment?: string;
+};
+export type MfaInitResult = { ok: true; challenge: string; options: Record<string, unknown> } | { ok: false; reason: "unavailable" | "rejected" | "malformed" };
+export type MfaVerifyResult = { ok: true; userId: string; expiresAt: number } | { ok: false; reason: "unavailable" | "rejected" | "malformed" | "wrong-user" };
+
 export type PrivyAdapter = {
   readonly real: boolean;
   verifyAccessToken(token: string, nowSeconds?: number): TokenResult;
   lookupUser(userId: string): Promise<LookupResult>;
+  mfaPasskeyInit(userId: string, userToken: string, relyingParty: string): Promise<MfaInitResult>;
+  mfaPasskeyVerify(userId: string, userToken: string, credential: PasskeyCredential): Promise<MfaVerifyResult>;
+  mfaTotpVerify(userId: string, userToken: string, code: string): Promise<MfaVerifyResult>;
 };
+
+/** Privy 多重验证完成后的返回：要有 token、还没过期的 expires_at（秒），user.id 正好是这位用户。 */
+export function judgeMfaVerification(body: unknown, userId: string, nowSeconds: number): MfaVerifyResult {
+  const b = body as { token?: unknown; expires_at?: unknown; user?: { id?: unknown } } | null;
+  if (!b || typeof b.token !== "string" || b.token === "" || typeof b.expires_at !== "number" || typeof b.user?.id !== "string") return { ok: false, reason: "malformed" };
+  if (b.user.id !== userId) return { ok: false, reason: "wrong-user" };
+  if (b.expires_at <= nowSeconds) return { ok: false, reason: "rejected" };
+  return { ok: true, userId, expiresAt: b.expires_at };
+}
 
 export function createPrivy(transport: Transport, opts: { real: boolean; appId?: string; appSecret?: string; verificationKey?: string }): PrivyAdapter {
   return {
@@ -78,5 +105,34 @@ export function createPrivy(transport: Transport, opts: { real: boolean; appId?:
       if (user && user.userId !== userId) return { ok: false, reason: "wrong-user", user: null };
       return judgeUser(user);
     },
+    mfaPasskeyInit: async (userId, userToken, relyingParty) => {
+      const res = await mfaPost("passkey/verification/init", userId, userToken, { relying_party: relyingParty });
+      if (res === "unavailable") return { ok: false, reason: "unavailable" };
+      if (res.status !== 200) return { ok: false, reason: "rejected" };
+      const options = (res.body as { options?: unknown } | null)?.options as Record<string, unknown> | undefined;
+      if (!options || typeof options !== "object" || typeof options.challenge !== "string" || options.challenge.length < 16) return { ok: false, reason: "malformed" };
+      return { ok: true, challenge: options.challenge, options };
+    },
+    mfaPasskeyVerify: async (userId, userToken, credential) => mfaVerify("passkey/verification/verify", userId, userToken, { credential }),
+    mfaTotpVerify: async (userId, userToken, code) => mfaVerify("totp/verification/verify", userId, userToken, { code }),
   };
+
+  async function mfaPost(path: string, userId: string, userToken: string, body: unknown): Promise<"unavailable" | { status: number; body: unknown }> {
+    if (!userToken || (opts.real && (!opts.appId || !opts.appSecret))) return "unavailable";
+    const headers: Record<string, string> = { "content-type": "application/json", "privy-user-token": userToken };
+    if (opts.real) Object.assign(headers, { authorization: "Basic " + Buffer.from(`${opts.appId}:${opts.appSecret}`).toString("base64"), "privy-app-id": opts.appId as string });
+    const res = await transport({ key: `POST privy /v1/users/mfa/${path}`, method: "POST", url: `https://api.privy.io/v1/users/${encodeURIComponent(userId)}/mfa/${path}`, headers, body: JSON.stringify(body), timeoutMs: 15_000 });
+    // 地基修订 8 返修第 2 轮 F4：超时（http.ts 回 status 0、timedOut）和 5xx 是 Privy 这次核验不了，回 unavailable（调用方报 step-up-unavailable，503），
+    // 不当作"没开通强认证"或"凭证错误"（403）。
+    if (res.timedOut === true || res.status === 0 || res.status >= 500) return "unavailable";
+    const json = parseJson(res.text);
+    return { status: res.status, body: json.ok ? json.value : null };
+  }
+
+  async function mfaVerify(path: string, userId: string, userToken: string, body: unknown): Promise<MfaVerifyResult> {
+    const res = await mfaPost(path, userId, userToken, body);
+    if (res === "unavailable") return { ok: false, reason: "unavailable" };
+    if (res.status !== 200) return { ok: false, reason: "rejected" };
+    return judgeMfaVerification(res.body, userId, Math.floor(Date.now() / 1000));
+  }
 }

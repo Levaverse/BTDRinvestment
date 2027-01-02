@@ -405,3 +405,193 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 ## 地基修订 5：恢复指令的暂停快照统一由 W-03 核对（console 审查 r1 F1，P1，2026-12-31，可撤回）
 
 - W-03 `transition` 的 `resume` 分支在锁住系统状态行和这条指令之后，先照旧比时刻（`resume-older-than-pause`），再把 `payload.pauseSnapshot` 和按当前状态重算的快照比（`src/lib/contracts/pause-snapshot.ts`：暂停级别加每条原因的级别、文字、时刻、红线、依据，SHA-256，格式第 1 版，与 console 原有写法逐字节一致）；缺快照或写法认不出（包括没有快照的旧指令；plan 1.5、问卷 Q11、S3 都没另作规定）拒绝为 `resume-needs-pause-snapshot`，不一致拒绝为 `pause-changed`，两种都维持暂停，原因、已知晓记录、指令状态都不动。场景 `state`、`rules-red-flag-ack-resume` 预置的恢复指令补上按预置状态算好的快照，场景结果不变；回归见 `src/lib/state/state.test.ts` 的两条"直接调用 W-03"（撤掉核对后第一条实跑失败，已恢复）。console 的 `execute.ts` 不改，板块以后可删掉重复核对；`docs/wiring.md`"已核验的恢复指令"与"恢复指令的 `payload.pauseSeenAt`"两条要补写 `pauseSnapshot` 为必填，不在本次可写范围，待 `main` 同步时补。撤回：`git revert` 本次提交。
+
+## 地基修订 8：follow 审查 r1 的 F9、F11、F12（钱与权限，2027-01-01，可撤回）
+
+依据：`local/review/follow/r1/result.md`（PR #90 第 1 轮）的 F9、F11、F12，以及 `origin/module/follow` 的 `docs/decisions/follow.md`"需要地基变更"表。计划条目：2.9"赎回""算账与付款"（F9）、1.2 与 2.9"赎回"（F11）、2.9"谁能做什么""锁定与份额"与 Q9（F12）。
+
+- **F9 零头折现**：`src/lib/ledger/holder-ledger.ts#settleOddLot`（读回 `oddLotSettlement`）。一个保存点里两边一起记，关联单号 `odd-lot:<赎回编号>`：发起人可用 − 金额、股数 + 零头；跟投人股数 − 零头，金额经 credit、move_to_payable 直接进赎回应付。金额 = 零头 × 收盘价，向下取到 6 位。重跑返回第一次的明细，只过账一次；发起人现金不够、零头不等于跟投人剩下的全部股数、赎回不属于他都整笔回滚；还有所得没到账的卖出拒绝 `proceeds-pending`。**follow 调用**：`follow.redemptions` 等卖单全到终态、所得都经 `creditSaleProceeds` 到账后，按 W-05 当天读数的收盘价调 `settleOddLot`，再调 `settleRedemptionLedger`，所得里算上 `settlement.amount`。回归：`src/lib/ledger/holder-ledger-oddlot.test.ts`。
+- **F11 本次操作认证**：`src/lib/auth/step-up.ts`，配新表 `action_auth_challenges`（迁移 `db/migrations/20270101130000_foundation_action_auth.sql`）。**follow 调用**三步：
+  1. 新开一个发挑战的入口，调 `beginActionAuth(跟投人, "follow-claim" | "follow-redeem", {method, relyingParty})`，把 `options`（Mock 下另有 `mockProof`）交给页面。
+  2. W-35、W-37 先照旧核对正文；W-37 还要先核对签名专用钱包的签名（W-30 不变）。然后调 `verifyActionAuth(跟投人, 操作, 正文.actionAuth)`。
+  3. 在写登记（`withFollowClaimGate` 的回调里）或赎回（`withSessionWrite` 的回调里）的同一事务里先调 `consumeActionAuth(db, 跟投人, 已核验, 操作)`。
+  拒绝抛 `ActionAuthRejected`，带 `reason` 和 `status`（服务端核验不了是 503，其余 403）。方式只收 passkey、totp；sms、email、只登录了邮箱（没带认证）都拒。挑战绑定账号、会话摘要和操作，5 分钟有效，只能用一次；同一份凭证不认第二次。Mock 适配器 `mockStepUp`：开通了哪些方式按 `MOCK_STEP_UP_METHODS`，认证器由服务端代做（同 Mock 登录的赎回代签）。Privy 适配器 `privyStepUp`：走 Privy 的 `mfa/passkey/verification/{init,verify}`、`mfa/totp/verification/verify`，路径与请求头取自锁定的 `@privy-io/node` 0.43.0 类型，**还没对真实接口核对过**。回归：`src/lib/auth/step-up.test.ts`（Mock 流程、Privy 脚本化接口、live 行级权限）。
+- **F12 登记与关闭的事务门禁**：`src/lib/contracts/follow-gate.ts` 的事务级咨询锁 `follow-gate:<范围>`（照 `admitAccountTx` 的写法：生产网页角色锁不住 live 状态行），两侧都要 read committed。登记一侧：`src/lib/auth/session.ts#withFollowClaimGate(跟投人, fn)`。它先以 system 身份取共享锁，经 `checkFollowGateTx` 判断批准、开关与当前锁定，再把身份改绑为跟投人、执行 fn。gate 只带开关、版本、测试账号标记。关闭一侧在改状态之前取排他锁：`transition`（follow-switch）、`closeLockOnFirstMet`、`revocationCheck({forUpdate: true})` 已接上。**follow 调用**：W-35 的写入整个放进 `withFollowClaimGate`，`FollowGateClosed.reason` 回 409，取代原来单独的只读判断；"结束跟投"改锁定为 ended 之前先调 `lockFollowGate(db, scope)`。回归：`src/lib/auth/follow-gate.test.ts`（单连接顺序、隔离级别）；`src/lib/db/run-gate-concurrency.test.ts` 新增 4 条两连接用例（关开关、截止、撤销先拿锁时登记等待后被拒；登记先拿锁时撤销等待后判为不能撤销，且跟投人读不到锁定份额）。这个文件已在 CI 的 PostgreSQL 步骤里点名，不用改 `ci.yml`。
+
+### 这次的小决定（可撤回）
+
+- 零头折现金额向下取到 6 位（和账本其他"向下取"的口径一致，差额小于 0.000001 USDC）；收盘价由 follow 传入，账本只原样记进明细。撤回：改 `settleOddLot` 的取整一行。
+- 没有当前锁定时门禁拒绝 `lock-missing`（照 follow 决策 F3"登记要求已有开放锁"）；原来网页把缺锁当开放。撤回：`checkFollowGateTx` 改回放行。
+- ~~验证器动态码的重放按"同一位跟投人的同一个码只认一次"（唯一索引 `action_auth_proof_once`）。~~ 返修第 1 轮 F4 改为只在 5 分钟内去重，见下面"返修第 1 轮"。
+- `src/lib/database.types.ts` 不手改，由可信迁移运行生成后另行同步（同 #75 的做法）。
+
+### 需要地基变更
+
+- **`PRIVY_APP_SECRET` 的落点（已由发起人 2027-01-01 决定，见下面"返修第 1 轮"F1；以下为当时原文）**：Privy 的多重验证接口要应用密钥，计划第 9 节把它放在"只在 runner"。网页（Vercel Production、manual-test）没有它，真实 Privy 登录下 `privyStepUp` 一律回 `step-up-unavailable`（503）。这是失败即拒，跟投登记和赎回在真实登录下暂时做不成。要放开，需要维护者在第 9 节给网页加这个密钥（或另配一个权限更窄的凭据），并把 V-9a 扩到这几个接口的真实核对。在此之前 Mock 登录的流程完整可用。
+- `docs/wiring.md` 的 W-35、W-37 契约要补写：正文的 `actionAuth` 一段、新的 403/503 原因、发挑战的入口，以及 W-35 的 409 原因 `lock-missing`、`not-approved`。文件不在本次可写范围，待 `main` 同步。
+
+### 验证
+
+- 本机在 `local/` 下解出 Ubuntu 的 PostgreSQL 16 服务端（不进仓库），按 CI 那一步的文件清单跑 `TEST_POSTGRES_URL` 用例：6 个文件、46 条全过。新的三份测试在 PostgreSQL 上也跑过：20 条全过。
+- 故意去掉 `transition` 里的排他锁后，"关开关先拿到门禁"一条实跑失败（登记没有等待），恢复后通过。
+
+### 返修第 1 轮（PR #92 第 1 轮审查，2027-01-02，可撤回）
+
+依据：PR #92 第 1 轮审查的 F1 到 F5；发起人 2027-01-01 在 PR #90 人工单上单选"同意"：网页服务端也拿 Privy 应用密钥核验二次认证。计划第 9 节"密钥落点"那一行的改动另开 `main` PR（本会话不改 `docs/plan.md`）。先合了 `origin/integration`（只有本文件冲突，修订 8、9 两节都保留）。
+
+- **F1（P1）真实 Privy 用户完成不了二次认证**：原来生产网页的 `ADAPTER_MODE` 不设，`effectiveMode("privy")` 落到 Mock，Mock 传输没有响应脚本、外呼闸也挡住真实请求；manual-test 走真实适配器却没有应用密钥。修法：
+  - `src/lib/adapters/mode.ts#effectiveMode`：Privy 在 Vercel Production（`VERCEL_ENV=production`）一律真实，不看 `ADAPTER_MODE`（生产没有 Mock 登录，也就不该有 Mock 的 Privy）；manual-test 预览（`VERCEL_ENV=preview`、`VERCEL_GIT_COMMIT_REF=manual-test`）除非显式 `ADAPTER_MODE=mock` 也是真实；其余（CI、普通预览、本机、自动测试）照旧按 `ADAPTER_MODE`。只动 Privy，别的适配器不变。外呼闸（`http.ts#assertEgressAllowed`）读的是同一个函数，所以生产网页真的能发出这几个请求。
+  - `src/lib/auth/step-up.ts#stepUpAdapterFor`：真实 Privy 缺 `NEXT_PUBLIC_PRIVY_APP_ID` 或 `PRIVY_APP_SECRET` 返回 null，调用方拒绝为 `step-up-unavailable`（503）：失败即拒，不回落成 Mock。
+  - 启动校验（`src/lib/env/validate.ts`、`spec.ts` 新字段 `alsoOnWeb`）：`PRIVY_APP_SECRET` 仍标 runner 专用，但 Vercel Production 与 manual-test 预览可以有；别的预览、CI 照旧拒绝启动；带 `NEXT_PUBLIC_` 前缀照旧拒绝。`alsoOnWeb` 不写进 `.env.example` 的注释（那个文件不在本次可写范围，见下面"需要地基变更"）。
+  - **变量与落点**：`PRIVY_APP_SECRET`，只给服务端（不以 `NEXT_PUBLIC_` 开头）。manual-test（Vercel Preview，只给 `manual-test` 分支）放 Privy **测试应用**的值；Vercel Production 放 Privy **生产应用**的值，发布前由发起人自己配置；runner 照旧（生产应用）。CI 与自动测试不放，只用 Mock（`ADAPTER_MODE=mock`）。本机照计划第 9 节"测试应用的值，按需"，但 `scripts/check-stage0.mjs` 照旧不许它进工作树。
+  - 回归（`src/lib/auth/step-up.test.ts`"按部署选 Privy 适配器"三条、`src/lib/env/spec.test.ts` 一条）：各部署的 Privy 模式；缺密钥或应用编号没有适配器、回 503；照 Vercel Production 设进程环境、替换 `fetch` 后真的请求 `api.privy.io` 的 `mfa/totp/verification/verify`，带 Basic 应用凭据和用户令牌，Privy 通过才认、401 不认。删掉 `mode.ts` 里那一行后三条都实跑失败；删掉缺密钥判断后第二条失败。已恢复。
+- **F2 零头折现拒收超过 6 位小数的收盘价**：W-05 的 `close_primary` 是不限精度的 `numeric`。计划 2.9 Q12"账本按 USDC 的原始 6 位小数记"——6 位是入账金额的精度，不是收盘价的。修法（`holder-ledger.ts#settleOddLot`）：收盘价收最多 12 位整数、30 位小数的正十进制字符串（科学计数法、0、负数照旧 `bad-amount`）；明细里按原值记（6 位以内照旧补到 6 位，原来的写法不变，读回的格式同步放宽）；金额 = 零头股数 × 收盘价，用 80 位有效数字精确乘出，再**向下**取到 6 位。回归：`holder-ledger-oddlot.test.ts` 三条（3.0123456789 照收、读回一致、重跑只过账一次；0.5 × 5.999999999999999999999 得 2.999999，按默认 20 位有效数字会先进位成 3.000000，换回默认精度后实跑失败；写法不对照旧拒绝）。
+- **F3 消费挑战按事务开始时间判断过期**：`consumeActionAuth` 改为按这条语句执行时的数据库时间（`clock_timestamp()`，在 `from` 子查询里只算一次，判断和 `used_at` 用同一刻）；`verifyActionAuth` 的读也一样。迁移里 live 的消费策略同步改：`USING` 看 `expires_at > clock_timestamp()`，`WITH CHECK` 要求 `used_at` 在事务开始与此刻之间、早于到期（原来是 `used_at = now()`）。发挑战仍按 `now()`（`issued_at = now()` 的策略不变，事务很短，且只会让到期更早）。回归：Mock 流程里"事务开始时没过期、等 1.2 秒过了期才消费"拒 `challenge-expired`；live 行级权限里同样的情形记不成已用，另加"`used_at` 写成将来的时刻"被拒。把两处分别改回 `now()` 后各自那一条实跑失败。
+- **F4 验证器动态码永久去重**：唯一索引 `action_auth_proof_once` 拆成 `action_auth_passkey_once`（只管通行密钥，仍永久：签名绑定一次性挑战，不会合法地再出现）和普通索引 `action_auth_totp_recent`。验证器动态码在 `consumeActionAuth` 里先取这位跟投人、这份码的事务级咨询锁，再查 `TOTP_REPLAY_WINDOW_SECONDS`（300 秒）之内有没有用过，用过拒 `proof-reused`（要 read committed）。回归：窗口内再用拒；上一次挪到 290 秒前仍拒、310 秒前照收；通行密钥签名两天前用过也拒。把窗口改成极大后"310 秒照收"那一句实跑失败。
+  - **直接改迁移的依据**：`20270101130000_foundation_action_auth.sql` 不在 `origin/integration`、`origin/main` 上（只在 `origin/fix/foundation-8`）；共享测试库和生产库只从 `integration`、`main` 上迁移。它可能被装进过本 PR 的预览槽位，但槽位每次按提交从头重建，只拒绝相对基线被改过的旧迁移（`preview-slots-entry.mjs` 的 `history-changed`），对本 PR 新增的文件照常。追加迁移又只许建表、建索引、建策略和授权（`.github/scripts/migration-sql.mjs`），删不掉旧索引、改不了旧策略，所以没有另加迁移。
+- **F5 截止的排他锁在决策写入之后才取**：`src/lib/contracts/follow.ts` 新增 `beginFollowCutoff(tx, scope, now)`：先取门禁排他锁（read committed），拿到锁之后才调 `now()` 定截止时间，并用事务本地设置 `app.follow_cutoff` 记下范围和时刻；`rules.decide` 用返回的 `at` 作决策的 `created_at`。`closeLockOnFirstMet` 最先取门禁锁；真要从开放改为已截止时，同一事务里没调过 `beginFollowCutoff`、或决策 `created_at` 不等于它给的时刻，抛 `LockCloseRejected("cutoff-not-held")`；已按同一决策截止的重跑不要求。锁定用例 `follow:lock` 要的"截止时间 = 决策写入时间 = 场景时钟"不变（`now` 传任务时钟）。回归：`contracts.test.ts`（没取截止时间、时刻对不上都拒，锁不动）；`run-gate-concurrency.test.ts` 新增一条两连接用例：登记先拿到共享锁时，截止一侧在等、还没取时钟，登记提交后才定截止时间，登记时间早于截止时间、截止时间等于决策写入时间。去掉 `beginFollowCutoff` 里的取锁后这一条实跑失败；去掉 `cutoff-not-held` 判断后 `contracts.test.ts` 那一条失败。已恢复。
+
+#### 这一轮的小决定（可撤回）
+
+- 零头折现金额**向下**取到 6 位（朝零，金额都是正数）：跟投人拿到不超过精确值的部分，舍去的不到 0.000001 USDC 留在发起人可用里，和账本其他"向下取"的口径一致（plan 2.9 Q12）。撤回：改 `settleOddLot` 的取整一行。
+- 收盘价上限 12 位整数、30 位小数：明细文字长度有界，远超任何行情源的精度。撤回：改 `PRICE` 与 `ODD_LOT_FORMAT`。
+- 动态码去重窗口 300 秒：动态码 30 秒一步，各家核验最多容忍前后几步（Privy 没公开），一份码能被接受的时长远短于 5 分钟；窗口内合法地碰上同一个码的概率约为 10 步 × 百万分之一。撤回：改 `TOTP_REPLAY_WINDOW_SECONDS`。
+- Vercel Production 的 Privy 不看 `ADAPTER_MODE`（哪怕设了 mock 也真实）；manual-test 显式 `ADAPTER_MODE=mock` 时是 Mock（这时真实 Privy 登录的二次认证回 503，失败即拒）。撤回：改 `mode.ts#privyWebReal`。
+- `closeLockOnFirstMet` 对没先取截止时间的调用直接拒绝，而不是悄悄补锁：补锁也改不了已经写下的决策时间。`rules` 在 `origin/module/rules` 上现在的写法（先按 `ctx.now` 写决策、再调 `closeLockOnFirstMet`）同步本次地基后会在 `follow:lock` 的 `close` 步被拒，要改成先调 `beginFollowCutoff`（见下）。撤回：删掉那段判断。
+
+#### 需要地基变更（这一轮）
+
+- **计划第 9 节**：`PRIVY_APP_SECRET` 一行改为"本机：测试应用的值，按需；Vercel Preview：只给 `manual-test`（测试应用）；生产：Vercel Production（生产应用）与 runner"。由发起人另开 `main` PR。
+- **`.env.example` 与 `src/lib/env/spec.ts` 的注释文字**：`PRIVY_APP_SECRET` 的"谁用、环境、缺了怎样"要补上网页（本次操作认证、Vercel Production 与 manual-test、缺了跟投登记和赎回回 503）。`.env.example` 要和 `spec.ts` 逐字一致（`spec.test.ts`），本次不在可写范围，所以这一轮只加了不渲染的 `alsoOnWeb` 字段；等上面那个 `main` PR 一起改 `who`、`where`、`missing` 并重新生成。
+- **`rules` 板块**：`rules.decide` 写先锋仓第一笔买入决策前先调 `beginFollowCutoff(db, ctx.scope, () => 任务时钟)`，用返回的 `at` 作 `created_at`，再调 `closeLockOnFirstMet`（`docs/wiring.md`"跟投截止"已改）。不改就会在 `close` 步被拒 `cutoff-not-held`。
+
+#### 验证
+
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（119 个测试文件通过、2 个跳过；1931 条通过、15 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的 PostgreSQL 用例，见下一句）。本机 `local/` 下的 PostgreSQL 16（不进仓库）上按 CI 那一步的文件清单、加上本轮改过的四个测试文件跑 `TEST_POSTGRES_URL`：10 个文件、119 条全过，没有跳过。
+- 上面每条"实跑失败"都是临时改回旧写法后跑的，跑完已恢复。
+
+### 返修第 2 轮（PR #92 第 2 轮审查，2027-01-02，可撤回）
+
+依据：PR #92 第 2 轮审查（被审 `50d1205`）的 F1 到 F6；F1 的放行规则由调度会话 2027-01-02 决定（可撤回）。先合了 `origin/integration`（带进 CR-012：网页服务端也拿 Privy 应用密钥，没有冲突），只追加提交。
+
+- **F1（P1）锁定用例 `trading:follow-chain` 不带 `actionAuth`**：锁定用例用 Mock 会话直接调 W-35、W-37，不带 `actionAuth`，要求 201；锁定用例不改。调度会话决定：Privy 适配器是 Mock（`effectiveMode("privy")` 为 `mock`）、且 `VERCEL_ENV` 不是 `production` 时，请求没带 `actionAuth` 视为这个 Mock 会话已完成本次认证。修法（`src/lib/auth/step-up.ts#verifyActionAuth`、`#implicitMockActionAuthAllowed`）：
+  - 没带时先判：`VERCEL_ENV=production` 或 Privy 是真实的（manual-test、sandbox、Vercel Production）直接 403 `step-up-required`。会话或适配器缺了也是 403，不变成 503。
+  - 再要求 Mock 登录可用、会话是 Mock 会话、认证适配器是 `mockStepUp`。满足时照常发一条挑战（先通行密钥，账号没开通再试验证器），由 Mock 认证器代做，再走和带了 `actionAuth` 一样的完整核验。挑战照旧要在写入事务里经 `consumeActionAuth` 消费，只能用一次。
+  - 账号没开通通行密钥或验证器，`beginActionAuth` 拒 `no-strong-mfa`（403），不写挑战。带了 `actionAuth` 的请求完全照旧，伪造、过期、复用仍拒。
+  - `docs/wiring.md` 的 W-35、W-37 写明 `actionAuth` 字段、403/503 和这条放行规则（上一轮"需要地基变更"里那一条就此完成）。`ActionAuthDeps` 多了可选的 `env`（默认 `process.env`），测试用。
+  - 回归（`step-up.test.ts` 四条）：① Mock 不带认证通过，挑战在写入事务里消费、重放拒；只开通验证器的账号走验证器；同一环境里带了认证照常拒伪造、过期、复用。② 没开通的 Mock 账号拒 `no-strong-mfa`，挑战数不变。③ manual-test、sandbox、Vercel Production 的真实适配器和 Privy 会话不带认证，一律 403，没有适配器也是 403，挑战数不变。④ `VERCEL_ENV=production` 没有任何放行路径：GitHub CI 里显式 mock、注入 Mock 会话与 Mock 适配器也不行。
+- **F2（P2）CI 模拟 Vercel Production 时 Privy 被切到真实**：`src/lib/adapters/mode.ts#githubCiMock`。只有 `CI=true`、`GITHUB_ACTIONS=true` 都成立、`VERCEL` 不是 `1`、且显式 `ADAPTER_MODE=mock` 时，模拟的 Vercel Production 才按 Mock；其余 Vercel Production 仍一律真实。审查的复现命令只设了 `CI`，没设 `GITHUB_ACTIONS`，照调度会话的规定那种写法仍是真实的（回归里单独断言了这一点）。回归：`step-up.test.ts`"返修第 2 轮 F2"，覆盖各组合，以及 CI 模拟生产时全部适配器都是 Mock。
+- **F3（P1）消费挑战在等行锁之前取时间**：`consumeActionAuth` 第一条语句先 `select … for update` 锁住这条挑战。锁到手之后，验证器的去重查询与 `update` 才取 `clock_timestamp()`；live 上行级策略滤掉的（已用、已过期）按原因分辨。验证器的咨询锁挪到行锁之后；两种先后都不会互相等成死锁。回归：
+  - `step-up.test.ts` 两条：第一条语句就是 `for update`，之前没有语句取时间；锁到手时已过期（用延时代替等锁）拒 `challenge-expired`，挑战仍未用。
+  - `run-gate-concurrency.test.ts` 一条两连接用例：先持锁的一笔在第二条连接上消费，挑战到期后回滚；等着的一笔拿到锁时已过期，拒 `challenge-expired`，挑战仍未用。
+- **F4（P2）Privy 超时与 5xx 回 403**：`src/lib/adapters/privy/index.ts` 的 `mfaPost` 遇到超时（`timedOut`、状态 0）或 5xx，一律回 `unavailable`；`privyStepUp` 把它报成 `step-up-unavailable`（503）。4xx 照旧：发挑战是 `no-strong-mfa`，核验是 `proof-invalid`。回归：`step-up.test.ts`"返修第 2 轮 F4"（超时、500、502、503、504 在三条路径上都是 503，400、401、403、404 照旧）；Vercel Production 经真实 `fetch` 那一条加了 503。
+- **F5（P2）动态码去重摘要能被后台和调试读回拿到**：迁移 `20270101130000_foundation_action_auth.sql` 给后台角色的 `select` 改为列授权，不含 `proof_digest`（insert、delete 不变；网页角色不变，去重要用）。调试读回（`src/lib/debug/run.ts#READ_BACK_OMIT`）整列不选 `proof_digest`。不选是必须的：后台角色没有这一列的读权限，选了会整张读回失败。回归：`step-up.test.ts` 一条（后台角色读 `proof_digest` 或 `select *` 都被拒，其余列可读）；`debug/run.test.ts` 一条（整读与只读这张表都不带这一列，读回里找不到摘要原文，清理照常）。直接改本 PR 新增迁移的依据同返修第 1 轮 F4。
+- **F6（P2）登记与截止用两个时钟**：`src/lib/contracts/follow.ts#beginFollowCutoff` 拿到门禁排他锁之后先看 `claimRegisteredAt`。
+  - 为 null（`live`，或 `e2e-` 还没跑过场景）：登记时间是数据库 `now()`，截止也取数据库时间（`clock_timestamp()` 向上取到毫秒，决策 `created_at` 要和返回的 `Date` 逐毫秒相等），不调传入的任务时钟。先收下的登记都在锁之前提交，登记时间早于这一刻，进程时钟偏差不影响。
+  - 运行记了场景时钟：照旧调传入的任务时钟。锁定用例 `follow:lock` 要的 01:30 是步骤时钟，不是 `~clock` 的 01:31，所以不能改用 `~clock`。
+  - 回归：`contracts.test.ts` 一条（任务时钟落后一小时、没被调用，`registered_at < closed_at`、`closed_at = created_at`）；原有一条补了场景时钟的运行登记。`run-gate-concurrency.test.ts` 一条两连接用例（登记先拿到共享锁、任务时钟落后一小时：截止等登记提交后取数据库时间，断言 `registered_at < closed_at`，原来那条只比 `created_at`）。
+
+#### 这一轮的小决定（可撤回）
+
+- F1 放行规则（调度会话决定）。撤回：删掉 `verifyActionAuth` 开头转到 `implicitMockActionAuth` 的那一支，改回 `step-up-required`。锁定用例 `trading:follow-chain` 随之要带 `actionAuth`，那要改锁定文件，归使用者决定。
+- F1 隐式认证先用通行密钥，账号没开通时才用验证器。验证器码 30 秒一步，同一位跟投人 5 分钟内两次隐式认证会撞上动态码去重。Mock 身份里开通了强认证的都有通行密钥。撤回：改 `implicitMockActionAuth` 的先后。
+- F2 另加 `VERCEL` 不是 `1`：Vercel 的部署都带 `VERCEL=1`，这样即使哪天 Vercel 上也有 `GITHUB_ACTIONS`，生产也不会落到 Mock。撤回：删掉 `githubCiMock` 里那一项。
+- ~~F5 只收紧后台角色与调试读回。网页以发起人或 system 身份能读 live 行的 `proof_digest`（策略 `action_auth_challenges_web_read`），没有动：审查没点这一处，网页的去重查询也要读这一列。要再收紧，得改成用带密钥的摘要，或者拆表。~~ 返修第 3 轮 F3 已收紧到只读本人的行，见下面"返修第 3 轮"。
+- F6 截止时间向上取到毫秒：比数据库真实时刻最多晚不到 1 毫秒，保证严格晚于先提交的登记。撤回：改 `databaseCutoffClock`。
+
+#### 需要地基变更（这一轮）
+
+- 无。上一轮的"计划第 9 节 `PRIVY_APP_SECRET` 一行"已由 CR-012 并回（`origin/integration` 上）；`.env.example` 与 `spec.ts` 的注释文字那一条仍待 `main` PR。
+- 提醒 `rules` 板块：live 上 `beginFollowCutoff` 返回的 `at` 改为数据库时间。`rules.decide` 照旧用返回的 `at` 作决策 `created_at` 就行，不用改。
+
+#### 验证
+
+- 本机 `local/` 下的 PostgreSQL 16（不进仓库，只听本机回环地址）跑 `TEST_POSTGRES_URL`：`run-gate-concurrency`、`step-up`、`contracts`、`debug/run`、`rls` 五个文件 118 条全过，没有跳过。
+- 临时改回旧写法，新回归都实跑失败，跑完已恢复：去掉 `for update` 后 F3 三条失败（含两连接那条）；截止改回总调任务时钟后 F6 两条失败；去掉 `githubCiMock`、5xx 判断或后台列授权，F2、F4、F5 各自那几条失败。
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（119 个测试文件通过、2 个跳过；1943 条通过、17 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的用例）。本机 PostgreSQL 上另按 CI 那一步的文件清单加本轮改过的 `step-up`、`contracts`、`debug/run` 跑：9 个文件 131 条全过。
+
+### 返修第 3 轮（PR #92 第 3 轮审查，2027-01-02，可撤回）
+
+依据：PR #92 第 3 轮审查（被审 `3f7c7e0`）的 F1 到 F4。先合了 `origin/integration`（带进 console 交付 #70，没有冲突），只追加提交。计划条目：2.9"谁能做什么""锁定与份额"（F1）、2.9"赎回""算账与付款"（F2、F4）、1.2"动钱的操作还要通行密钥或验证器"（F3）。
+
+- **F1（P1）W-35 的接线仍是"先只读判断、再写登记"**：`docs/wiring.md` 的 W-35 一条写明准入判断与写入都经 `withFollowClaimGate`（运行门禁 → 共享锁 → `checkFollowGateTx` → 改绑跟投人 → 回调里先 `consumeActionAuth`、再判链、再写），门禁不通过回 409 和 `FollowGateClosed.reason`，不要另开只读事务先判；新增"跟投登记门禁"一条，把两侧的锁、read committed 要求、关闭一侧各入口（开关、截止、撤销批准已在地基里取排他锁；"结束跟投"由 `follow.commands` 在改锁定为 `ended` 之前自己调 `lockFollowGate`）写在一处。只改文档。
+- **F2（P1）W-33 赎回交接漏了零头折现**：`docs/wiring.md`"W-33 赎回卖出的交割交接"改为到账后先 `settleOddLot`（W-05 当天收盘价；没有零头返回 `zero`）、再 `settleRedemptionLedger`，`proceeds` 算上折现金额；新增"W-33 零头折现"一条（调用时机、记账、返回与拒绝原因、读回口径、`proceeds` 的组成，照 plan 2.9"所得 = 卖出所得 + 拨出的现金 + 零头折现"）。只改文档。
+- **F3（P2）网页角色能以发起人或 system 身份跨人读动态码去重摘要**：迁移 `20270101130000_foundation_action_auth.sql` 的 `action_auth_challenges_web_read` 去掉 `app.viewer in ('owner', 'system')` 一支，live、`e2e-` 都只放行 `follower_id = app.follower_id`（`consumeActionAuth` 的去重只查本人的行，`verifyActionAuth`、`beginActionAuth` 也都以跟投人身份读写）。列授权没法按身份分，网页的去重查询要读 `proof_digest`，所以网页角色仍有这一列的 select，但只到本人的行。
+  - 连带：PR 预览里后台连接也是 `preview_web`，调试入口以 system 身份 `delete … where scope = $1` 过不了读策略、删不掉这张表的行。`src/lib/debug/run.ts#cleanupRun` 对 `FOLLOWER_ONLY_TABLES`（只有这张表）先按范围里 `followers` 的每一位逐个绑定跟投人身份删本人的行，再改回 system 照常整范围删一遍（`test_worker` 走后台策略，那一遍就删全部）。表按名字排序，这张表排在 `followers` 之前，续清时名单还在。代价：PR 预览的按范围读回（S-82）看不到这张表的行；锁定验收和 `e2e/support` 都不读它（已搜过）。
+  - 直接改本 PR 新增迁移的依据同返修第 1 轮 F4（文件仍只在 `fix/foundation-8` 上）。
+  - 回归：`step-up.test.ts` 一条（`prod_web` 以发起人、system、不绑定、B、system + B 身份都读不到 A 的摘要，A 读得到）；`debug/run.test.ts` 两条（`test_web` 以发起人、system、不绑定读不到任何行，跟投人只读到自己的，按别人的摘要查也查不到；后台连接换成 `test_web` 时清理不留残留）。把策略改回原写法，三条里的两条读权限用例实跑失败；把清理改回整范围一遍删，清理那一条实跑失败。已恢复。
+- **F4（P2）零头折现读回只数条数**：`src/lib/ledger/holder-ledger.ts` 新增 `checkOddLotRows`，读回 `oddLotSettlement` 与重跑 `settleOddLot` 用同一口径：同一关联号下正好四条，发起人 `settle`（金额 = 折现金额、股数 = +零头）、跟投人 `settle`（金额 0、股数 = −零头、明细可解析）、跟投人 `credit` 与 `move_to_payable`（金额 = 折现金额、股数 0）；跟投人（对手方）只有一位、就是这笔赎回的 `follower_id`；四条快照版本一致；明细金额等于股数 × 收盘价向下取到 6 位。都对才是 `settled`（重跑 `duplicate`），否则读回 `unreadable`、重跑 `review-mismatch`、不补记。回归：`holder-ledger-oddlot.test.ts` 十一条（照写法手写四条的对照读回 `settled`；审查复现"缺发起人 settle、第四条是别人的流水"，以及缺发起人 settle、缺应付分录、应付金额、发起人股数、跟投人股数、明细金额、快照版本各自对不上，对手方不是赎回的跟投人，赎回读不到）。换回旧的 `readOddLot` 后十条实跑失败（对照那一条照旧通过），已恢复。
+
+#### 这一轮改了 `docs/wiring.md` 的哪些条目
+
+逐处对照本 PR 的新契约（跟投登记、赎回、结算、截止、二次认证），接线表的格子不改（照"契约补充"开头的约定，改动写在契约补充里）：
+
+1. "E1b 第二轮返修（l1）追加的消费者用例"的 W-03 一行：W-35 收不收登记不单独读开关，经 `withFollowClaimGate`。
+2. 契约补充"跟投登记时间"：登记时间在 `withFollowClaimGate` 的回调里写。
+3. W-35（F1）：准入判断与写入同一事务、409 原因、不另开只读事务。
+4. W-37：签名、`verifyActionAuth`、在 `withSessionWrite` 回调里先消费再写的顺序。
+5. W-33（持有人账本）：指向零头折现的两个出口。
+6. "跟投截止"：末尾指向下一条。
+7. 新增"跟投登记门禁"（F1）：两侧的锁与"结束跟投"先取排他锁。
+8. "本次操作认证"：消费的位置（W-35、W-37 各在哪个回调里）；网页只读本人的挑战（F3）与清理的做法。
+9. 新增"W-33 零头折现"（F2、F4）。
+10. W-03 `readFollowSwitch`、`followOpenTo`：页面显示单独调，W-35 只经门禁。
+11. W-31 `revocationCheck`：`forUpdate` 先取门禁排他锁，及两种先后的结果。
+12. "W-36 撤销批准被拒"：执行时经 `revocationCheck(…, { forUpdate: true })`。
+13. "W-33 卖出两步"：零头用 `settleOddLot`。
+14. "W-33 赎回结算记录"（F2）：所得的组成、先 `settleOddLot` 再计进 `proceeds`。
+15. "W-13、W-23 网页写入的运行门禁"：W-35 改用 `withFollowClaimGate`，W-36、W-37 仍用 `withSessionWrite`。
+16. "W-33 赎回卖出的交割交接"（F2）：先折现再结算，重跑四步去重。
+
+没改的：W-35、W-37 接线表行（格子照约定不改；"最小合成输入"不带 `actionAuth` 仍成立，见返修第 2 轮 F1）；`follow:lock`、"跟投截止"正文（返修第 1、2 轮已改成先取截止时间）；付款单、提现费各条（零头折现不影响它们的口径）。
+
+#### 这一轮的小决定（可撤回）
+
+- F3 连 `e2e-` 上的 system 身份也不放行（审查要求"发起人、system 身份也不能跨人读"），清理改成逐位绑定身份删。撤回：策略加回 `scope like 'e2e-%' and current_setting('app.viewer', true) = 'system'` 一支，删掉 `FOLLOWER_ONLY_TABLES` 的特别处理。
+- F3 清理只按这个范围 `followers` 里的人删：网页写挑战时跟投人一定在名单里；只有迁移角色直接插入、且跟投人不在名单里的行，在 PR 预览上会留下（测试库、integration 的 `test_worker` 照常删全部）。撤回：同上。
+- F4 读回多核对"明细金额 = 股数 × 收盘价向下取整"和"四条快照版本一致"：`settleOddLot` 自己写出来的账一定满足，只会挡住被改过的账。撤回：删 `checkOddLotRows` 里那两行。
+
+#### 需要地基变更（这一轮）
+
+- 无。
+
+#### 验证
+
+- 本机 `local/` 下的 PostgreSQL 16（不进仓库，只听本机回环地址）跑 `TEST_POSTGRES_URL`：CI 那一步的 6 个文件，加本轮与本 PR 相关的 `step-up`、`follow-gate`、`contracts`、`debug/run`、`holder-ledger-oddlot`，11 个文件 159 条全过，没有跳过。
+- 上面每条"实跑失败"都是临时改回旧写法后跑的，跑完已恢复。
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（145 个测试文件通过、2 个跳过；2165 条通过、17 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的用例，已在上一句的 PostgreSQL 上跑过）。
+
+### 返修第 4 轮（PR #92 第 4 轮审查，2027-01-02，可撤回）
+
+依据：PR #92 第 4 轮审查（被审 `506354c`）的 F1 到 F3。`git merge origin/integration` 已是最新，只追加提交。计划条目：2.9"赎回""算账与付款"（F1）、1.2"动钱的操作还要通行密钥或验证器"（F2、F3）；接线 W-33 零头折现、W-35 到 W-37"拒绝时什么都不写"。
+
+- **F1（P1）没有零头也要求当天收盘价**：`src/lib/ledger/holder-ledger.ts#settleOddLot` 原来一进来就校验收盘价与交易日，股数为零、当天没有行情的赎回（`follow:settlement` 的夹具）卡在结算之前。改为开头只校验股数写法；锁行、重跑判断、赎回归属（`odd-lot-mismatch`）、所得未到账（`proceeds-pending`）、开户照旧先判；名下股数与入参都是 0 直接返回 `zero`，不看行情；确有零头时收盘价或交易日缺（`null`）或写法不对才拒 `bad-amount`。入参类型放宽为 `closePrice: string | null`、`tradingDay: string | null`（原来传字符串的调用不受影响）。`docs/wiring.md`"W-33 零头折现"与"W-33 赎回卖出的交割交接"同步写明。
+  - 回归：`holder-ledger-oddlot.test.ts` 一条：零头为零、收盘价与交易日为 `null`（或空串）返回 `zero`、不写；零头为零时赎回不属于他仍拒 `odd-lot-mismatch`、所得未到账仍拒 `proceeds-pending`；确有零头而缺收盘价或交易日拒 `bad-amount`、两边都不写。换回旧写法实跑失败，已恢复。
+- **F2（P2）W-35 的 Mock 隐式认证拒绝时留下挑战**：原来 `implicitMockActionAuth` 经 `beginActionAuth` 在独立事务里提交挑战，随后门禁 409（开关关闭等）时挑战仍在库里。改为不落库：`src/lib/auth/step-up.ts#implicitMockActionAuth` 直接向 Mock 适配器要挑战、代做、经适配器完整核验，返回的核验结果（挑战编号由服务端生成）和挑战原文只记在模块内的 `PENDING_IMPLICIT`（`WeakMap`，键是这个核验结果对象）里；`consumeActionAuth` 见到它先在同一事务里以本人身份插入这条挑战（数据库时间、5 分钟有效，`on conflict do nothing`），再照常锁行、去重、记成已用。门禁 409、运行已清理、写入失败时随事务一起回滚，什么都不留。自己拼的核验结果不在 `PENDING_IMPLICIT` 里，不会替它插入，照旧拒 `challenge-not-found`。`VerifiedActionAuth` 的形状和三个入口的调用顺序都不变，`follow` 不用改。
+  - 回归：`step-up.test.ts` 新增一条（登记、赎回两种操作：核验后不写；W-35 照写法经 `withFollowClaimGate`、开关缺行被拒 `FollowGateClosed` 后不写；消费后写入失败回滚不写；成功只留已用的一条；同一核验结果再用拒 `challenge-used`、不多插；拼出来的核验结果拒 `challenge-not-found`、不写），原有返修第 2 轮 F1 那条改为断言"消费前库里没有这条挑战"。换回旧写法两条实跑失败，已恢复。
+  - 按类别顺了本 PR 新增的其他写入路径：`beginActionAuth`（显式发挑战，拒绝都在插入之前抛出，写入事务先过运行门禁）、`consumeActionAuth`（在调用方事务里）、`settleOddLot`（保存点，拒绝回滚到保存点）、`withFollowClaimGate`（门禁在写之前、同一事务）、`transition` 与 `beginFollowCutoff` 的门禁锁（只取锁）、调试清理 `deleteScopedRows`（清理本身）：拒绝时都不留写入，没有别的要改。
+- **F3（P2）测试与预览网页角色能删别人的挑战**：迁移 `20270101130000_foundation_action_auth.sql` 的 `action_auth_challenges_web_delete` 加 `follower_id::text = current_setting('app.follower_id', true)`。不带 where 的 `delete` 不套读策略，所以删策略要自己限定本人。调试清理本来就逐位绑定跟投人身份删（返修第 3 轮 F3），不受影响。直接改本 PR 新增迁移的依据同返修第 1 轮 F4（文件仍只在 `fix/foundation-8` 上）。
+  - 回归：`step-up.test.ts` 新增一条（`test_web` 以 B、发起人、system、不绑定身份，按不带 where、按范围、按 A 的编号删，都删不到 A 的挑战；A 只删得到自己的）。把策略改回原写法实跑失败，已恢复。
+  - 按类别顺了这张表的其他策略：网页角色的读、新建、改、live 新建、live 消费都已限定本人；`scope_fixed` 是只管范围不变的限制性策略，叠在已限定本人的更新策略上。后台角色（`test_worker`、`preview_worker`、生产后台）的读、e2e- 新建、e2e- 删除不带跟投人身份，和其他表的后台策略同一口径（后台不以跟投人身份运行，清理要删整个范围），没改。
+
+#### 这一轮的小决定（可撤回）
+
+- F1 零头为零时连收盘价、交易日的写法也不看（传了写法不对的值照样 `zero`）：没有零头就不用行情，不因一个用不到的参数卡住结算。撤回：在 `zero` 分支前对非 `null` 的值照旧校验写法。
+- F2 用模块内 `WeakMap` 认"这个核验结果是隐式认证给的"，不在 `VerifiedActionAuth` 上加字段：不改共享形状，拼出来的对象也冒充不了。代价：核验结果只在同一进程、同一请求里有效（本来就是事务外核验、随后同一请求消费）。撤回：`implicitMockActionAuth` 改回经 `beginActionAuth` 先落库。
+- F3 后台角色的策略不加跟投人限定（见上）。撤回不适用；要收紧得先让清理改成逐位绑定身份。
+
+#### 需要地基变更（这一轮）
+
+- 无。
+
+#### 验证
+
+- 本机 `local/` 下的 PostgreSQL 16（不进仓库，只听本机回环地址）跑 `TEST_POSTGRES_URL`：CI 那一步的 6 个文件，加 `step-up`、`follow-gate`、`debug/run`、`holder-ledger-oddlot`、`contracts`，11 个文件 162 条全过，没有跳过。
+- 上面每条"实跑失败"都是临时改回旧写法后跑的，跑完已恢复。
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（145 个测试文件通过、2 个跳过；2168 条通过、17 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的用例，已在上一句的 PostgreSQL 上跑过）。
+
+## 地基修订 9：R3 锁定夹具补同季原始事实（rules 第 8 轮审查 F2，PR #80 人工单，照推荐"甲"，可撤回）
+
+- `e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only` 各补四条事实（首日与 `day-2` 各两条 `operating_cash_flow_usd`、`deferred_revenue_change_usd`，差值等于原派生值）。原有派生事实和全部断言不动。
+- 理由：计划 2.4 要求现金流量表缺递延收入变动时只通知、不触发；原夹具只给了派生值，迫使 rules 保留直接值退路。补上原始值后 rules 删掉该退路。
+- 撤回：合并后另开 PR 用 `git revert`，不涉及数据库。

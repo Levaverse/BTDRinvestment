@@ -1526,6 +1526,26 @@
             "status": "confirmed"
           },
           {
+            "fact_key": "operating_cash_flow_usd",
+            "value": "-50000000",
+            "unit": "usd",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for operating_cash_flow_usd",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "deferred_revenue_change_usd",
+            "value": "0",
+            "unit": "usd",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for deferred_revenue_change_usd",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
             "fact_key": "interest_expense_usd",
             "value": "20000000",
             "unit": "usd",
@@ -1589,6 +1609,26 @@
                 "period": "2026-Q4",
                 "accession": "0001899123-27-000053",
                 "quote": "synthetic quote for operating_cash_ex_prepayments_usd",
+                "method": "code+models",
+                "status": "confirmed"
+              },
+              {
+                "fact_key": "operating_cash_flow_usd",
+                "value": "80000000",
+                "unit": "usd",
+                "period": "2026-Q4",
+                "accession": "0001899123-27-000053",
+                "quote": "synthetic quote for operating_cash_flow_usd",
+                "method": "code+models",
+                "status": "confirmed"
+              },
+              {
+                "fact_key": "deferred_revenue_change_usd",
+                "value": "0",
+                "unit": "usd",
+                "period": "2026-Q4",
+                "accession": "0001899123-27-000053",
+                "quote": "synthetic quote for deferred_revenue_change_usd",
                 "method": "code+models",
                 "status": "confirmed"
               }
@@ -2126,6 +2166,26 @@
             "status": "confirmed"
           },
           {
+            "fact_key": "operating_cash_flow_usd",
+            "value": "-50000000",
+            "unit": "usd",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for operating_cash_flow_usd",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
+            "fact_key": "deferred_revenue_change_usd",
+            "value": "0",
+            "unit": "usd",
+            "period": "2026-Q4",
+            "accession": "0001899123-27-000023",
+            "quote": "synthetic quote for deferred_revenue_change_usd",
+            "method": "code+models",
+            "status": "confirmed"
+          },
+          {
             "fact_key": "interest_expense_usd",
             "value": "20000000",
             "unit": "usd",
@@ -2209,6 +2269,26 @@
                 "period": "2026-Q4",
                 "accession": "0001899123-27-000053",
                 "quote": "synthetic quote for operating_cash_ex_prepayments_usd",
+                "method": "code+models",
+                "status": "confirmed"
+              },
+              {
+                "fact_key": "operating_cash_flow_usd",
+                "value": "80000000",
+                "unit": "usd",
+                "period": "2026-Q4",
+                "accession": "0001899123-27-000053",
+                "quote": "synthetic quote for operating_cash_flow_usd",
+                "method": "code+models",
+                "status": "confirmed"
+              },
+              {
+                "fact_key": "deferred_revenue_change_usd",
+                "value": "0",
+                "unit": "usd",
+                "period": "2026-Q4",
+                "accession": "0001899123-27-000053",
+                "quote": "synthetic quote for deferred_revenue_change_usd",
                 "method": "code+models",
                 "status": "confirmed"
               }

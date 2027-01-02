@@ -11,6 +11,11 @@ export type EnvVar = {
   missing: string;
   /** 只有生产 runner 才能有的变量：别的环境出现就拒绝启动。 */
   runnerOnly?: boolean;
+  /**
+   * runnerOnly 的例外：这些网页部署也可以有（不写进 .env.example 的注释；地基修订 8 返修 F1，发起人 2027-01-01 决定）。
+   * production = Vercel Production；manual-test = VERCEL_GIT_COMMIT_REF 为 manual-test 的 Vercel Preview。其余预览与 CI 照旧拒绝启动。
+   */
+  alsoOnWeb?: ReadonlyArray<"production" | "manual-test">;
   /** 不得出现在本机与预览（真实资金、主网相关）。 */
   neverInTests?: boolean;
 };
@@ -31,7 +36,7 @@ export const ENV_VARS: readonly EnvVar[] = [
   { name: "NEXT_PUBLIC_PRIVY_APP_ID", who: "Privy 应用编号（浏览器可见，不是密钥；runner 批准跟投查用户、核验赎回签名也用它）", where: ["local", "preview", "production", "runner"], serverOnly: false, missing: "Privy 登录按钮不可用；runner 批准跟投查不到用户" },
   { name: "PRIVY_VERIFICATION_KEY", who: "核验 Privy 访问令牌的公钥（ES256，SPKI PEM）", where: ["local", "preview", "production", "runner"], serverOnly: true, missing: "Privy 登录一律拒绝" },
   { name: "OWNER_PRIVY_USER_ID", who: "发起人的 Privy 账号编号（did:privy:…）", where: ["local", "preview", "production", "runner"], serverOnly: true, missing: "没有人能以发起人身份进入（Privy 模式）" },
-  { name: "PRIVY_APP_SECRET", who: "查用户与签名钱包（批准跟投时）", where: ["runner"], serverOnly: true, missing: "批准跟投的指令记失败并通知", runnerOnly: true },
+  { name: "PRIVY_APP_SECRET", who: "查用户与签名钱包（批准跟投时）", where: ["runner"], serverOnly: true, missing: "批准跟投的指令记失败并通知", runnerOnly: true, alsoOnWeb: ["production", "manual-test"] },
   { name: "FOLLOW_TEST_PRIVY_USER_ID", who: "跟投开关为 test 时唯一放行的测试账号（V-11）", where: ["runner"], serverOnly: true, missing: "开关不能设为 test", runnerOnly: true },
   { name: "CHAIN_RPC_URLS", who: "每条链一个 Alchemy 地址的 JSON 对象（链编号 → 地址）", where: ["runner"], serverOnly: true, missing: "公链核对返回不可用", runnerOnly: true },
   { name: "REAL_CHAIN_TOKEN", who: "最小真实链路端点 x-real-chain-token", where: ["local", "preview"], serverOnly: true, missing: "/api/debug/real-chain 返回 401" },
