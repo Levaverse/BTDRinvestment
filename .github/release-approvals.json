@@ -82,6 +82,39 @@
         "e2e/fixtures/scenarios/rules-red-flags.json"
       ],
       "migrationMode": "none"
+    },
+    {
+      "approvalId": "pr92-b4ed826fe937",
+      "kind": "foundation-repair",
+      "pr": 92,
+      "targetSha": "b4ed826fe937622f058cb0eaa626ab9c42d14f78",
+      "baseSha": "af2b227763a00ea1c4ef7778c68dcec7d880c5d2",
+      "headSha": "ec2ded3ab83b528ed693881e51d4d5b068348105",
+      "mergedTree": "5b4119b9baf0b014781f9ea60137e8799497b8db",
+      "allowedPaths": [
+        "db/migrations/20270101130000_foundation_action_auth.sql",
+        "docs/decisions/foundation.md",
+        "docs/wiring.md",
+        "src/lib/adapters/mode.ts",
+        "src/lib/adapters/privy/index.ts",
+        "src/lib/auth/follow-gate.test.ts",
+        "src/lib/auth/session.ts",
+        "src/lib/auth/step-up.test.ts",
+        "src/lib/auth/step-up.ts",
+        "src/lib/contracts/contracts.test.ts",
+        "src/lib/contracts/follow-gate.ts",
+        "src/lib/contracts/follow.ts",
+        "src/lib/db/run-gate-concurrency.test.ts",
+        "src/lib/debug/run.test.ts",
+        "src/lib/debug/run.ts",
+        "src/lib/env/spec.test.ts",
+        "src/lib/env/spec.ts",
+        "src/lib/env/validate.ts",
+        "src/lib/ledger/holder-ledger-oddlot.test.ts",
+        "src/lib/ledger/holder-ledger.ts",
+        "src/lib/state/system-state.ts"
+      ],
+      "migrationMode": "foundation-append"
     }
   ]
 }
