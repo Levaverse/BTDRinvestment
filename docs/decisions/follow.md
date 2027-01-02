@@ -209,7 +209,7 @@ index 58edf2b..95e62cc 100644
 - 预判发起人会采纳已有补丁。实现方向由计划和测试确定，发起人只需安排 `rules` 范围内的独立返修，并按当前档位放行。把范围归为 `rules` 返修，可避免缺共享契约的自动任务重复核对已交付的地基接口。
 - 停因 `other`。本工作树的 Git 元数据只读，指定的 `delivery.sh park-cause module other` 在读取交付档位的 fetch 步骤失败，停因尚未写入工作流；本记录保留该决定。
 
-## 人工单前的复核（attempt 3，工作流第 2 步）
+## 搁置前复核（attempt 3，工作流第 2 步）
 
 - **要维护者决定的事**：只有一件，安不安排 `rules` 的独立返修（见下面人工单）。之前的 F9、F11、F12 和 `PRIVY_APP_SECRET` 都已了结。
 - **复现**：本分支 `1b69d11`（已含 `integration` `b017ad3`）上单跑 `src/features/rules/buy.test.ts`，8 项通过、1 项失败："跟投截止"一项，锁定仍是 `open`、`decision_id` 为空。
