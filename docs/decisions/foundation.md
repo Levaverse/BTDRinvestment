@@ -595,3 +595,11 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - `e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only` 各补四条事实（首日与 `day-2` 各两条 `operating_cash_flow_usd`、`deferred_revenue_change_usd`，差值等于原派生值）。原有派生事实和全部断言不动。
 - 理由：计划 2.4 要求现金流量表缺递延收入变动时只通知、不触发；原夹具只给了派生值，迫使 rules 保留直接值退路。补上原始值后 rules 删掉该退路。
 - 撤回：合并后另开 PR 用 `git revert`，不涉及数据库。
+
+## 地基修订 12：trading-full-chain 场景补前一天的行情读取（trading 人工单，照推荐，可撤回）
+
+- `e2e/fixtures/scenarios/trading-full-chain.json` 开头加一步盘后 `prices.daily`（时钟 2027-02-02T01:30:00Z，即美东 02-01 20:30）。锁定 spec 和断言一字不改。
+- 理由：计划 2.2 用事件前收盘价算防追高上限，原场景只在 `decide` 步取行情（得到 02-02 的读数），`rules.decide` 因缺 02-01 读数给 `no-buy`（`scout-1:chase-cap`），锁定用例过不了。加步骤是给场景补输入，不属于锁定用例勘误，按地基修订走。
+- 核对：把这一步套到 `module/trading` 上，`trading:full-chain` 通过。
+- 撤回：回退本次提交。
+
