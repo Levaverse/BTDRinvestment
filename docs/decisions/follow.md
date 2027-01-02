@@ -86,18 +86,21 @@
 - 续做（attempt 3，2027-01-02）：F9、F11、F12 已接上。typecheck、lint、acceptance、secrets、build 通过；`vitest` 2328 项通过、17 项跳过、1 项失败（`src/features/rules/buy.test.ts` 跟投截止，`integration` 上原样失败，见"卡点"）。锁定浏览器验收本机没跑成（预检缺 `EXPECTED_DATABASE_HOST`），页面上的认证流程没有在浏览器里跑过。
 - 接下来：`rules.decide` 修好并进 `integration` 后同步，跑 `pnpm verify` 与 CI 两视口验收，全过再打开交付开关。
 - 续做（attempt 4，2027-01-02）：分支已含 `rules` 返修（#107）。打开交付开关后 `pnpm verify`、`secrets`、`build` 本机通过；锁定浏览器验收本机没跑，等 CI。接下来：推送后看 CI 两视口结果，红了按失败返修。
-- 续做（attempt 4，第 3 步）：已核对绑定到 `6e10e09` 的 CI 报告，桌面和手机项目各通过 19 条跟投锁定验收。独立审查仍给出 `human`，本轮阻塞项与恢复条件见末尾人工单。[浏览器验收](https://github.com/Levaverse/BTDRinvestment/actions/runs/53263865911/job/164949024930)
+- 续做（attempt 4，第 3 步）：已核对绑定到 `6e10e09` 的 CI 报告，桌面和手机项目各通过 19 条跟投锁定验收。独立审查仍给出 `human`，当轮阻塞项与恢复条件见第二轮历史人工单。[浏览器验收](https://github.com/Levaverse/BTDRinvestment/actions/runs/53263865911/job/164949024930)
 - 续做（attempt 2，2027-01-01）：分支已带上交付分支的新提交（到 `1b8d654`）；typecheck 和本板块测试（`src/features/follow`、`src/lib/testing/follow-share-view.test.ts`）通过。板块内没有新的代码改动可做。接下来等地基修订 8（PR #92）合入并同步进 `integration`，再接 F9、F11、F12；`rules.decide` 交付后由 CI 跑完整锁定验收。
-- 续做（attempt 5，2027-01-02）：按人工单的推荐项做板块内返修（审查 r2 的 F1–F8），见"PR #90 返修第 2 轮"。本次运行即为这轮返修。本机 `pnpm verify`（2336 项通过、17 项跳过）、`secrets`、`build` 通过；锁定浏览器验收本机没跑。接下来：工作流推送、CI 两视口锁定验收、独立复审。
+- 续做（attempt 5，2027-01-02）：按第二轮历史人工单的推荐项做板块内返修（审查 r2 的 F1–F8），见"PR #90 返修第 2 轮"。本次运行即为这轮返修。本机 `pnpm verify`（2336 项通过、17 项跳过）、`secrets`、`build` 通过；锁定浏览器验收本机没跑。接下来：工作流推送、CI 两视口锁定验收、独立复审。
+- 续做（attempt 5，第 3 步）：PR #90 已推送 `5dc24ed`，CI 的 `verify`、`guard`、`e2e` 和 `Vercel` 通过。浏览器日志记录 `CHECK-DELIVERED sha=5dc24ed9a9cc module=follow cases=19 pass=38 skipped=0 missing=-`，桌面、手机各通过 19 条锁定验收。第三轮独立审查结论为 `human`，F1–F7 仍待处理。[浏览器验收](https://github.com/Levaverse/BTDRinvestment/actions/runs/53270226236/job/164969141401) · [独立审查](https://github.com/Levaverse/BTDRinvestment/actions/runs/53271838528)
 
 ## 卡点
 
-- 板块内返修（第 2 轮）已做完，等 CI 两视口锁定验收与独立复审（新提交尚未推送，旧的 [浏览器验收](https://github.com/Levaverse/BTDRinvestment/actions/runs/53263865911/job/164949024930) 绑定 `6e10e09`，不代表返修后的提交）。
-- 历史：`rules.decide` 过不了跟投截止，已由 [#107](https://github.com/Levaverse/BTDRinvestment/pull/107) 解决；审查 r2 的停因见下面"人工单"。
+- 两轮板块返修用完。第三轮独立审查确认 F6、F7 涉及共享契约，F2、F3、F5 需要跨板块的发起人核验入口。PR #90 保持草稿，恢复条件见"人工单"。
+- 历史：开放锁已存在时的 `cutoff-not-held` 已由 [#107](https://github.com/Levaverse/BTDRinvestment/pull/107) 修复。空范围缺首条锁仍触发第三轮 F6。
 
 ### 需要地基变更
 
-- 拦交付：无。原先登记的"改 `closeLockOnFirstMet` 的缺锁行为"经工作流第 2 步复核撤回，见下面"停因复核"。
+- **F6 · 首次截止**（计划 §2.9、§4.8 的 `follow:lock`、§6 W-08）：`rules.decide` 写入首笔买入决策后调用 `closeLockOnFirstMet`。缺当前锁时，契约返回 `no-current-lock`，决策仍可提交。`follow.lock` 会补写已截止记录，空档里登记也会被拒收。计划要求缺锁时同样在决策事务内写入截止。单独修订需复用现有门禁和决策时刻，幂等创建已截止首锁，并保留历史补建；验证空范围只执行 `rules.decide` 就能读到同决策、同时刻的截止记录。
+- **F7 · 原路退款来源**（计划 §2.9、§5 `Payout`、§6 W-29）：`refundTransfer` 把链上来源的去重 UUID 写进 `refund_deposit_id`，`openPayouts` 直接映射为 `refundDepositId`，但该 UUID 指不到 `follow_deposits` 的充值记录。单独修订需为原路退款提供可追查的链上来源及按范围、链和交易编号去重的持久化字段，未入子账户的退款保留空充值引用。验证重跑只出一张单，已入账退款仍可回查对应充值，既有原路退款和补付仍可追查。
+- **F2、F3、F5 · 发起人核验入口**：与 `console` 对齐经动态码核验的来款确认、错误付款凭证更正及执行状态（计划 §4.6、§4.8，W-29/W-31）。没有可归属登记的来款先待核实；稳定保存结束时刻，并以认领窗口和候选关系判断是否还有归属可能。更正凭证时同一事务保留旧提交、结束旧指令并恢复待付，保留已核销交易的去重。需要的共享指令契约由独立修订提供。
 - 不拦交付：`docs/wiring.md` 的"本次操作认证"一条还没登记发挑战入口 `POST /api/follow/auth`，请求 `{action, method, relyingParty?}`，成功 201 返回 `beginActionAuth` 的结果。
 
 ## AI 代决（第一阶段到第三阶段）
@@ -222,7 +225,7 @@
 
 **要维护者决定的事**：只有一件，是否让 follow 在原分支、PR #90 上再做一轮板块内返修（F1–F8）。按预判，你会回"照推荐"。按记录已返修过 1 轮，这是第 2 轮，也是最后一轮；再不过就熔断。
 
-## 人工单
+## 历史人工单（第二轮，返修已执行）
 
 - 类别：独立审查结论 `human`（第 2 轮），停因 `other`；不涉及资金、生产、新密钥或改护栏。
 - 待决定事项：是否在 `module/follow`、草稿 PR #90 上安排一轮板块内返修，修审查的 F1–F8，F1 按上面"停因复核"的修法做，不开地基修订。
@@ -254,4 +257,13 @@
 
 ### 看到但没改
 
-- 付款凭证的交易编号填错（链上一直查不到）时，付款单停在"等待链上核对"，控制台不收新凭证。审查没提这一条，"查不到"也可能只是还没上链，本轮不改。
+- 付款凭证的交易编号填错（链上一直查不到）时，付款单停在"等待链上核对"，控制台不收新凭证。第三轮审查 F5 重新列为必修，见上方"需要地基变更"。
+
+## 人工单
+
+- **类别与停因**：手册 §3.1c 的 B 类地基修订（`foundation-repair`），停因 `contract-missing`。第三轮审查对应 `5dc24ed9a9ccf9001c00f38adfb1461af292d0ce`。本轮在既有代码中核对了 F6、F7 的缺口。旧的补写截止方案覆盖了登记安全，但决策提交和截止记录仍分两次提交，见上方"需要地基变更"。
+- **推荐**：★ 保持 PR #90 为草稿，先由独立地基修订补首笔买入截止和真实退款来源的共享接口，并安排 `console` 接入发起人核验。通过更严清单并由维护者按高保障档放行后，在原分支恢复。建议的工程方向可直接采用，预计维护者会采纳；需要维护者决定的是是否安排这项独立修订并在审查通过后放行。
+- **备选**：暂缓跟投及依赖跟投快照的场景，待共享修订可以排期再恢复。
+- **恢复条件**：共享修订合入 `integration` 后，随正式续做流程验证 F2、F3、F5 的接线；F1 等预留及未交割款结清后重新计算再允许赎回结算；F4 核对结束前已发起的转入，金额和状态以实际到账及资金位置为准。用 Mock 补这些边界场景，要求新提交的 `pnpm verify`、两视口锁定验收和独立复审通过。
+- **撤回**：可取消排程并保留草稿；已合入的修订经各自 PR 的回退流程处理。
+- **记录状态**：已调用指定的 `delivery.sh park-cause module contract-missing`。本工作树 Git 元数据只读，使 `delivery-base.mjs` 拉取 `main` 失败，脚本未写入停因文件。请由可写的工作流节点用原命令补录，以便提交服务识别停因。
