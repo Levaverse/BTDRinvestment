@@ -8,18 +8,14 @@
 - 通过的测试：`src/features/trading/scenarios.test.ts` 把锁定验收 `e2e/acceptance/trading.spec.ts` 原样放进 PGlite 跑，28 条里 27 条通过（`follow-chain` 靠测试里一处时间补正，见下），`full-chain` 跳过；另有一条分步跑的全链路用例通过。合计 28 过、1 跳过。
 - `corepack pnpm verify` 全绿（2027-01-02）。
 - 没做：`pnpm build`；真实浏览器 e2e（桌面、手机两个视口）没有跑成；`e2e/acceptance/delivered/trading.json` 仍是 `false`。
-- 下一步：下面"需要地基变更""需要发起人决定"处理完后跑 `pnpm e2e e2e/acceptance/trading.spec.ts`，通过再改交付开关。
+- 下一步：上游修复合入后，在登记的测试环境跑 `pnpm e2e e2e/acceptance/trading.spec.ts`，桌面和手机均通过后再改交付开关。
 
 ## 需要地基变更
 
-两条锁定用例在本板块之外过不去，本板块不改：
+两条锁定用例卡在上游。现有 W-05 行情读取与 W-36 网页提交契约已具备，建议分别补齐场景的行情输入和控制台的场景时钟。
 
-1. **`trading:full-chain`**：`rules` 算防追高上限要"披露日前一个交易日"（2027-02-01）的收盘（`src/features/rules/engine.ts#eventClose`），这个场景里 `prices.daily` 只在决策那一步写 2027-02-02 一天的读数，于是 `rules.decide` 给出 `no-buy`（`scout-1:chase-cap`），到不了买入。建议：`rules` 在读数缺那一天时从已入库的日线取收盘；或 `prices.daily` 补写此前交易日的读数；或地基给场景预置这一天的读数。测试里补上这条读数后，`trading` 这一段正常。
-2. **`trading:follow-chain`**（以及任何场景时钟在真实时间之后的指令用例）：`command_secrets.created_at` 取数据库 `now()`，`console.commands` 用任务时钟判断"动态码存了超过 2 小时"（`src/features/console/verify.ts`）。场景时钟是 2027-02-01、真实时间更早时，刚提交的码被当成过期清掉，`moved-in` 记 `code-cleaned-up`，跟投本金冻结成 1000 而不是 1500。建议：网页写 `command_secrets.created_at` 时和 `submitted_at` 一样用 `webSubmittedAt`。真实时间过了场景时间后这条会自己消失。
-
-## 需要发起人决定
-
-- 本机 `.env.local` 没有 `EXPECTED_DATABASE_HOST`，e2e 预检中止。这一项用来核对打的是登记的测试项目，本会话没有从连接串里抄一个填进去（那样等于没核对）。请补上，或让 CI 跑这份验收。
+1. **`trading:full-chain`**。计划 §2.2 要用事件前收盘价计算防追高上限。`rules` 查的是 2027-02-01 的行情读数。两家 Mock 行情源都有这天的日线，但场景只在决策步骤运行 `prices.daily`，生成 2027-02-02 的读数。`rules.decide` 因此给出 `no-buy`（`scout-1:chase-cap`）。建议另行修订受保护的场景，在披露前加一步，以美东 2027-02-01 20:30 运行真实的 `prices.daily`，用现有 Mock 日线生成所需读数。这样符合计划 §4.5、§6 对全链路的要求。替代方案是单独交给 `rules`、`prices` 排查如何在正常运行中补齐历史读数，再按原场景验收。场景方案可移除新增步骤撤回；撤回后需要重新验证全链路。本分支此前只验证了补入读数后的交易分段，尚未验证新增行情步骤。
+2. **`trading:follow-chain`**。网页用 `webSubmittedAt` 写 `commands.submitted_at`，但 `command_secrets.created_at` 使用数据库 `now()`。`console.commands` 按场景的 2027-02-01 时钟清理已存超过 2 小时的动态码，导致 `moved-in` 记为 `code-cleaned-up`，冻结本金只有 1000，验收要求 1500。建议另派 `console` 返修，让两条记录使用同一时刻，沿用 `webSubmittedAt` 返回空时由数据库取当前时间的行为。替代方案是仅修本地夹具来诊断交易段，当前测试已用过这种办法。上游修复经锁定验收验证后，应移除测试里的时间补正。控制台修订可单独撤回。
 
 ## AI 代决（可撤回，撤回办法都是改 `src/features/trading/` 里对应一处）
 
@@ -36,3 +32,10 @@
 
 - 成交查询接口不带订单号，靠"同一时间只有一张未了结订单"和订单成交股数对齐来归属成交；对不上时这一轮不记，超过 10 分钟全停。
 - `rules.replay`、网页展示不在本板块。
+
+## 人工单
+
+- **类别与停因**。按手册 §3.1c 走 B 类单独修订受保护的全链路场景，另行派 `console` 返修。停因选 `other`，因为两处是现有契约的上游实现或场景输入问题，锁定断言符合计划，亦不需要变更表结构。分支没有 `local/review/*/latest.md`。本次环境的 Git 元数据只读，`git fetch origin main` 失败，`delivery.sh park-cause module other` 也因无法刷新并读取 `main` 的档位而退出。停因码尚待有权限的工作流登记。
+- **待决定事项与推荐**。请发起人安排上述两项独立返修，按高保障档放行受保护的场景修订。工程方案已给出，发起人只需决定是否安排并在审查通过后放行。也可以把交易交付留到下一批，继续已交付板块允许的监测工作。
+- **恢复条件**。两项修复合入后，使用 CI 已登记的测试库配置跑桌面和手机验收。本机运行时需要由维护者提供独立登记的 `EXPECTED_DATABASE_HOST`，此前预检因此中止。构建尚未执行。所有交付检查通过前，`e2e/acceptance/delivered/trading.json` 保持 `false`。决定时点为交易交付恢复前。
+- **生产事项**。计划 §2.1、§2.8 按实际入金及期初余额对账。当前代码在期初建账后收到发起人追加款会判为账实不符并全停。是否支持发起人在建账后追加款，应在任何真实入金或启用交易前确认。这项运营决定与本次 Mock 验收的恢复条件分开。
