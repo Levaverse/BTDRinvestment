@@ -9,6 +9,7 @@
 > 2026-12-29 并回 CR-008（心跳失败"在状态页可见"改由 `console:status` 证明，`notify:heartbeat-body` 只证明记为失败并写入通知；板块顺序不变）。改动处都注明（CR-008）。
 > 2026-12-29 并回 CR-009（`notify:daily-budget` 的"25 件"改为"26 件"，第 20 封之后四类例外各至少一件）。改动处都注明（CR-009）。
 > 2026-12-29 并回 CR-010（名称表补暂停级别的三个显示名；发起人转进子账户的钱少于授权上限属正常）。改动处都注明（CR-010）。
+> 2027-01-01 并回 CR-012（网页服务端也拿 Privy 应用密钥核验二次认证）。改动处都注明（CR-012）。
 > 本仓库以后公开：不写密钥、账号、邮箱、服务器地址和所在地区。
 
 ## 0. 开发档位
@@ -874,7 +875,7 @@ Neon 免费档每个项目每月 100 CU-小时，规格固定 0.25 CU。生产�
 | `HEALTH_DEEP_ENABLED` | — | — | 全部预览 | — | — |
 | `NEXT_PUBLIC_PRIVY_APP_ID`、`PRIVY_VERIFICATION_KEY`（CR-002，替换 Neon Auth 的三个变量） | 测试应用的值 | — | 只给 `manual-test`（测试应用） | — | Vercel Production（生产应用） |
 | `OWNER_PRIVY_USER_ID`（CR-002） | 测试应用里发起人的账号编号 | — | 只给 `manual-test`，测试应用里的编号 | — | Vercel Production、runner，生产应用里的编号 |
-| `PRIVY_APP_SECRET`（CR-002，查用户和签名钱包） | 测试应用的值，按需 | — | — | — | **只在 runner**（生产应用） |
+| `PRIVY_APP_SECRET`（CR-002，查用户和签名钱包；CR-012，网页服务端核验本次操作的二次认证；只给服务端） | 测试应用的值，按需 | — | 只给 `manual-test`，测试应用的值（CR-012） | — | runner 与 Vercel Production（CR-012），生产应用的值；Production 的值发布前由发起人配置 |
 | `CHAIN_RPC_URLS`（CR-002；CR-004 改为每条链一个地址） | 测试网，只给 D1 的探针脚本用 | — | — | — | runner |
 | `REAL_CHAIN_TOKEN`、`REAL_CHAIN_ENABLED`、`PREVIEW_SCOPE_MARKER` | 只有令牌 | — | 只给 `manual-test` | — | — |
 | `SEC_CONTACT_EMAIL` | 按需 | — | 只给 `manual-test` | — | runner |
