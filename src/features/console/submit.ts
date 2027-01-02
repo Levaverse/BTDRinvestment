@@ -304,6 +304,7 @@ export async function prepareCommand(db: Queryable, scope: string, input: Submit
 
 /**
  * 在调用方的网页事务里写入一条指令（W-36）。提交时刻 = coalesce(webSubmittedAt, now())：live 和时钟为 "now" 的场景由数据库 now() 写。
+ * commands.submitted_at 与 command_secrets.created_at 写同一个时刻：动态码的 2 小时期限按任务时钟算（verify.ts），两者不在一条时间线上会把刚提交的码删掉。
  * 先在同一个事务里读出这个时刻，用它算卖出确认的有效期，再以同一个表达式写入（now() 在事务里不变）。
  */
 export async function insertCommand(db: Queryable, scope: string, input: SubmitInput): Promise<Accepted | Rejection> {
@@ -329,7 +330,10 @@ export async function insertCommand(db: Queryable, scope: string, input: SubmitI
   if (!row) throw new Error("command-not-written");
   // live 的网页角色能写、不能读 command_secrets（plan 3.1），所以这里不用 returning。
   if (prepared.code !== null) {
-    await db.query("insert into command_secrets (scope, produced_by, command_id, code) values ($1, $2, $3, $4)", [scope, WEB_PRODUCER, row.id, prepared.code]);
+    await db.query(
+      "insert into command_secrets (scope, produced_by, command_id, code, created_at) values ($1, $2, $3, $4, coalesce($5::timestamptz, now()))",
+      [scope, WEB_PRODUCER, row.id, prepared.code, stepClock],
+    );
   }
   return { ok: true, commandId: row.id };
 }
