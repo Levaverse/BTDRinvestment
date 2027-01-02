@@ -5,7 +5,7 @@ import { CommandSchema, verifiedCommands } from "./command";
 import { activeDecision, DecisionSchema } from "./decision";
 import { DisclosureSchema, readComplete } from "./disclosure";
 import { confirmedFacts, FactSchema } from "./fact";
-import { approvedFollowers, AllocationMismatchError, closeLockOnFirstMet, FollowAllocationSchema, FollowClaimSchema, FollowerSchema, FollowLockSchema, holderAllocation, LockCloseRejected, lockedPrincipal, openClaims } from "./follow";
+import { approvedFollowers, AllocationMismatchError, beginFollowCutoff, closeLockOnFirstMet, FollowAllocationSchema, FollowClaimSchema, FollowerSchema, FollowLockSchema, holderAllocation, LockCloseRejected, lockedPrincipal, openClaims } from "./follow";
 import { FillSchema, OrderIntentSchema } from "./order";
 import { openPayouts, payoutHistory, PayoutSchema } from "./payout";
 import { PositionMismatchError, PositionSchema, readPositions } from "./position";
@@ -259,7 +259,14 @@ describe("读取函数（真实表结构）", () => {
       await expect(closeLockOnFirstMet(q, t, await decide(q, "scout-1", 1, "no-buy", "2027-02-01T01:30:00Z", "2027-01-31"), "rules.decide")).rejects.toBeInstanceOf(LockCloseRejected);
       await expect(closeLockOnFirstMet(q, t, "00000000-0000-4000-8000-000000000000", "rules.decide")).rejects.toMatchObject({ code: "decision-not-found" });
       expect((await q.query("select state from follow_locks where scope = $1", [t])).rows).toEqual([{ state: "open" }]);
-      const first = await decide(q, "scout-1", 1);
+      // 地基修订 8 返修 F5：决策写在取门禁锁之前（没调 beginFollowCutoff）不能截止；截止时间和决策写入时间不是同一刻也不能。锁都不动。
+      const early = await decide(q, "scout-1", 1, "buy", "2027-01-29T01:30:00Z", "2027-01-28");
+      await expect(closeLockOnFirstMet(q, t, early, "rules.decide")).rejects.toMatchObject({ code: "cutoff-not-held" });
+      const cut = await beginFollowCutoff(q, t, () => new Date("2027-02-02T01:30:00Z"));
+      expect(cut).toEqual({ scope: t, at: new Date("2027-02-02T01:30:00Z") });
+      await expect(closeLockOnFirstMet(q, t, early, "rules.decide")).rejects.toMatchObject({ code: "cutoff-not-held" });
+      expect((await q.query("select state from follow_locks where scope = $1", [t])).rows).toEqual([{ state: "open" }]);
+      const first = await decide(q, "scout-1", 1, "buy", cut.at.toISOString());
       expect(await closeLockOnFirstMet(q, t, first, "rules.decide")).toEqual({ closed: true, closedAt: "2027-02-02T01:30:00.000Z", decisionId: first });
       const row = (await q.query<Record<string, unknown>>("select version, is_current, state, decision_id, closed_at, produced_by from follow_locks where scope = $1", [t])).rows;
       expect(row).toHaveLength(1);

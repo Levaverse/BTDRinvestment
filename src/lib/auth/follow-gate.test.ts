@@ -17,7 +17,7 @@ vi.mock("@/lib/db/server", () => ({
 }));
 
 const { withFollowClaimGate } = await import("@/lib/auth/session");
-const { checkFollowGateTx, closeLockOnFirstMet, revocationCheck } = await import("@/lib/contracts/follow");
+const { beginFollowCutoff, checkFollowGateTx, closeLockOnFirstMet, revocationCheck } = await import("@/lib/contracts/follow");
 const { FollowGateClosed, FollowGateIsolationError } = await import("@/lib/contracts/follow-gate");
 const { transition } = await import("@/lib/state/system-state");
 
@@ -110,9 +110,10 @@ describe("跟投登记的事务门禁（地基修订 8 F12，单连接顺序口�
     const s = "e2e-f12-cutoff";
     const { A } = await seed(s);
     await worker(async (q) => {
+      const cut = await beginFollowCutoff(q, s, () => new Date());
       const d = (await q.query<{ id: string }>(
-        "insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, tranche) values ($1, 'rules.decide', '2027-01-05', 'v1', '{}'::jsonb, '{}'::jsonb, 'buy', 'scout-1', 1) returning id",
-        [s],
+        "insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, tranche, created_at) values ($1, 'rules.decide', '2027-01-05', 'v1', '{}'::jsonb, '{}'::jsonb, 'buy', 'scout-1', 1, $2) returning id",
+        [s, cut.at.toISOString()],
       )).rows[0];
       expect(await closeLockOnFirstMet(q, s, String(d?.id), "rules.decide")).toMatchObject({ closed: true });
     });

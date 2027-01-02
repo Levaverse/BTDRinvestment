@@ -17,10 +17,24 @@ export function adapterMode(env: Env = process.env): AdapterMode {
 
 const SANDBOX_REAL = new Set<AdapterName>(["edgar", "privy", "chain"]);
 
+/**
+ * 地基修订 8 返修（PR #92 r1 F1，发起人 2027-01-01 决定网页服务端也拿 Privy 应用密钥核验本次操作认证）：
+ * 网页服务端的 Privy 适配器按部署走真实，不跟着 ADAPTER_MODE 的默认值落到 Mock（Mock 传输没有响应脚本，真实 Privy 登录的人永远过不了二次认证）：
+ *   - Vercel Production（VERCEL_ENV=production）：一律真实。生产里没有 Mock 登录，也就没有 Mock 的 Privy；
+ *   - manual-test 预览（VERCEL_ENV=preview、VERCEL_GIT_COMMIT_REF=manual-test）：真实，除非显式设了 ADAPTER_MODE=mock；
+ *   - 其余（CI、普通预览、本机、自动测试）：照旧按 ADAPTER_MODE（mock 或不设 → Mock；sandbox → 真实）。
+ * 真实 Privy 缺应用编号或 PRIVY_APP_SECRET 时由调用方失败即拒（src/lib/auth/step-up.ts#stepUpAdapterFor），不回落成 Mock。
+ */
+function privyWebReal(env: Env): boolean {
+  if (env.VERCEL_ENV === "production") return true;
+  return env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF === "manual-test" && env.ADAPTER_MODE !== "mock";
+}
+
 export function effectiveMode(name: AdapterName, env: Env = process.env): "mock" | "real" {
   const mode = adapterMode(env);
   if (mode === "real") return "real";
   if (mode === "sandbox" && SANDBOX_REAL.has(name)) return "real";
+  if (name === "privy" && privyWebReal(env)) return "real";
   return "mock";
 }
 

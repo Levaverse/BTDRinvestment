@@ -20,7 +20,8 @@ vi.mock("@/lib/db/server", () => ({
   },
 }));
 
-const { ActionAuthRejected, beginActionAuth, consumeActionAuth, mockPasskeyAssertion, mockStepUp, mockTotpCode, privyStepUp, verifyActionAuth } = await import("./step-up");
+const { ActionAuthRejected, beginActionAuth, consumeActionAuth, mockPasskeyAssertion, mockStepUp, mockTotpCode, privyStepUp, stepUpAdapterFor, TOTP_REPLAY_WINDOW_SECONDS, verifyActionAuth } = await import("./step-up");
+const { effectiveMode } = await import("@/lib/adapters/mode");
 const { withSessionWrite } = await import("./session");
 type Follower = Parameters<typeof beginActionAuth>[0];
 
@@ -151,6 +152,42 @@ describe("本次操作认证（地基修订 8 F11，Mock 适配器）", () => {
     expect((await row(t2.challengeId))?.used_at).toBeNull();
   });
 
+  // 地基修订 8 返修（PR #92 r1 F4）：验证器动态码只在时间窗口内去重，过了窗口碰巧再生成同样的码照常收下；通行密钥签名照旧永久只认一次。
+  it("同一个验证器动态码：窗口内再用拒 proof-reused；上一次用过超过 5 分钟之后（碰巧又是同一个码）照常收下", async () => {
+    expect(TOTP_REPLAY_WINDOW_SECONDS).toBe(300);
+    const now = Date.UTC(2027, 0, 6, 15, 0, 0);
+    const fixed = mockStepUp(SECRET, { now: () => now });
+    const code = mockTotpCode(SECRET, USER_B, now);
+    const use = async () => {
+      const c = await beginActionAuth(B, "follow-redeem", { method: "totp" }, { session: S1, adapter: fixed });
+      return { id: c.challengeId, r: await reason(act(B, await verifyActionAuth(B, "follow-redeem", { challengeId: c.challengeId, method: "totp", code }, { session: S1, adapter: fixed }), "follow-redeem")) };
+    };
+    const first = await use();
+    expect(first.r).toBe("ok");
+    expect((await use()).r).toBe("proof-reused");
+    // 把第一次的使用时刻挪到窗口边上（4 分 50 秒前）：仍在窗口内，照旧拒。
+    const backdate = (id: string, ago: string) => db.as("test_migrator", (q) => q.query(
+      `update action_auth_challenges set issued_at = clock_timestamp() - interval '${ago}' - interval '1 minute', expires_at = clock_timestamp() - interval '${ago}' + interval '1 minute', used_at = clock_timestamp() - interval '${ago}' where id = $1`,
+      [id],
+    ));
+    await backdate(first.id, "290 seconds");
+    expect((await use()).r).toBe("proof-reused");
+    await backdate(first.id, "310 seconds");
+    expect((await use()).r).toBe("ok");
+    // 刚收下的这一次又在窗口内了：再用拒。
+    expect((await use()).r).toBe("proof-reused");
+  });
+
+  it("通行密钥签名永久只认一次：同一份签名的摘要哪怕是很久以前用过的，也拒 proof-reused（签名绑定了一次性挑战，不会合法地再出现）", async () => {
+    const c = await beginActionAuth(B, "follow-claim", { method: "passkey" }, { session: S1, adapter });
+    const verified = await verifyActionAuth(B, "follow-claim", { challengeId: c.challengeId, ...c.mockProof }, { session: S1, adapter });
+    expect(await act(B, verified)).toBe("written");
+    await db.as("test_migrator", (q) => q.query("update action_auth_challenges set issued_at = now() - interval '2 days', expires_at = now() - interval '2 days' + interval '5 minutes', used_at = now() - interval '2 days' + interval '1 minute' where id = $1", [c.challengeId]));
+    const next = await beginActionAuth(B, "follow-claim", { method: "passkey" }, { session: S1, adapter });
+    expect(await reason(act(B, { ...verified, challengeId: next.challengeId }))).toBe("proof-reused");
+    expect((await row(next.challengeId))?.used_at).toBeNull();
+  });
+
   it("过期的挑战（数据库时间）：核验拒 challenge-expired；核验之后才过期的，消费时拒", async () => {
     const c = await beginActionAuth(A, "follow-claim", { method: "passkey" }, { session: S1, adapter });
     const body = { challengeId: c.challengeId, ...c.mockProof };
@@ -158,6 +195,96 @@ describe("本次操作认证（地基修订 8 F11，Mock 适配器）", () => {
     await db.as("test_migrator", (q) => q.query("update action_auth_challenges set issued_at = now() - interval '6 minutes', expires_at = now() - interval '1 minute' where id = $1", [c.challengeId]));
     expect(await reason(verifyActionAuth(A, "follow-claim", body, { session: S1, adapter }))).toBe("challenge-expired");
     expect(await reason(act(A, verified))).toBe("challenge-expired");
+  });
+
+  // 地基修订 8 返修（PR #92 r1 F3）：过期按语句执行时的数据库时间判断。事务开始时还没过期、等锁（这里用等待代替）期间过了期的，消费时拒。
+  it("事务开始时还没过期、事务里等到过了期才消费：拒 challenge-expired，挑战仍是未用（按 now() 判断会收下）", async () => {
+    const c = await beginActionAuth(A, "follow-claim", { method: "passkey" }, { session: S1, adapter });
+    const verified = await verifyActionAuth(A, "follow-claim", { challengeId: c.challengeId, ...c.mockProof }, { session: S1, adapter });
+    await db.as("test_migrator", (q) => q.query("update action_auth_challenges set expires_at = clock_timestamp() + interval '800 milliseconds' where id = $1", [c.challengeId]));
+    const r = await reason(withSessionWrite(A, async (q) => {
+      const started = (await q.query<{ fresh: boolean }>("select expires_at > now() as fresh from action_auth_challenges where id = $1", [c.challengeId])).rows[0];
+      expect(started?.fresh).toBe(true);
+      await new Promise((done) => setTimeout(done, 1_200));
+      await consumeActionAuth(q, A, verified, "follow-claim");
+      return "written";
+    }));
+    expect(r).toBe("challenge-expired");
+    expect((await row(c.challengeId))?.used_at).toBeNull();
+  });
+});
+
+// 地基修订 8 返修（PR #92 r1 F1，发起人 2027-01-01 决定）：网页服务端在 manual-test 与 Vercel Production 用真实 Privy 适配器核验本次操作认证，
+// 缺应用密钥失败即拒，绝不落到 Mock（Mock 传输没有响应脚本，真实 Privy 登录的人永远过不了）；Mock 只在 ADAPTER_MODE=mock（CI、自动测试）。
+describe("本次操作认证按部署选 Privy 适配器（F1）", () => {
+  const USER = "did:privy:" + "e".repeat(25);
+  const session = { via: "privy" as const, ref: "e".repeat(64), accessToken: "user-access-token" };
+  const APP = { NEXT_PUBLIC_PRIVY_APP_ID: "app_test_0001", PRIVY_APP_SECRET: "app-secret-value" };
+  const production = { VERCEL_ENV: "production", AUTH_ADAPTER: "privy", ...APP };
+  const manualTest = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "manual-test", AUTH_ADAPTER: "privy", ...APP };
+
+  it("Vercel Production（ADAPTER_MODE 不设，也不看它）与 manual-test 预览：Privy 是真实的；CI、普通预览、本机、显式 mock 的 manual-test 才是 Mock", () => {
+    expect(effectiveMode("privy", production)).toBe("real");
+    expect(effectiveMode("privy", { ...production, ADAPTER_MODE: "mock" })).toBe("real");
+    expect(effectiveMode("privy", manualTest)).toBe("real");
+    expect(effectiveMode("privy", { ...manualTest, ADAPTER_MODE: "sandbox" })).toBe("real");
+    expect(effectiveMode("privy", { ...manualTest, ADAPTER_MODE: "mock" })).toBe("mock");
+    expect(effectiveMode("privy", { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "feature", ...APP })).toBe("mock");
+    expect(effectiveMode("privy", { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "integration", ...APP })).toBe("mock");
+    expect(effectiveMode("privy", { CI: "true", ADAPTER_MODE: "mock", ...APP })).toBe("mock");
+    expect(effectiveMode("privy", {})).toBe("mock");
+    // 只动 Privy：别的适配器在 Vercel Production 照旧是 Mock（网页不调它们）。
+    expect(effectiveMode("exchange", production)).toBe("mock");
+    expect(effectiveMode("chain", manualTest)).toBe("mock");
+  });
+
+  it("真实 Privy 缺应用密钥或应用编号：没有适配器，beginActionAuth、verifyActionAuth 都回 step-up-unavailable（503），不发请求、不落到 Mock", async () => {
+    for (const env of [production, manualTest]) {
+      expect(stepUpAdapterFor(session, env)?.kind).toBe("privy");
+      expect(stepUpAdapterFor(session, { ...env, PRIVY_APP_SECRET: "" })).toBeNull();
+      expect(stepUpAdapterFor(session, { ...env, PRIVY_APP_SECRET: undefined })).toBeNull();
+      expect(stepUpAdapterFor(session, { ...env, NEXT_PUBLIC_PRIVY_APP_ID: undefined })).toBeNull();
+    }
+    const who = {
+      viewer: { userId: USER, scope: "e2e-manual-test", via: "privy" as const, debug: false }, role: "follower" as const,
+      follower: { id: "00000000-0000-4000-8000-0000000000e1", privyUserId: USER, signerAddress: "0x00000000000000000000000000000000000000d1", testAccount: false },
+    };
+    const none = stepUpAdapterFor(session, { ...production, PRIVY_APP_SECRET: undefined });
+    const err = await beginActionAuth(who, "follow-claim", { method: "totp" }, { session, adapter: none }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ActionAuthRejected);
+    expect((err as InstanceType<typeof ActionAuthRejected>).reason).toBe("step-up-unavailable");
+    expect((err as InstanceType<typeof ActionAuthRejected>).status).toBe(503);
+  });
+
+  it("Vercel Production 上真的经 Privy 接口核验（外呼闸放行、带应用密钥与用户令牌），Privy 通过才认、拒绝就不认", async () => {
+    const saved = { VERCEL_ENV: process.env.VERCEL_ENV, ADAPTER_MODE: process.env.ADAPTER_MODE, RUNNER_ENV: process.env.RUNNER_ENV };
+    const calls: Array<{ url: string; auth: string | null; token: string | null }> = [];
+    let status = 200;
+    vi.stubGlobal("fetch", async (url: string, init: { headers?: Record<string, string> }) => {
+      calls.push({ url, auth: init.headers?.authorization ?? null, token: init.headers?.["privy-user-token"] ?? null });
+      return new Response(JSON.stringify({ token: "mfa-token", expires_at: Math.floor(Date.now() / 1000) + 600, user: { id: USER } }), { status });
+    });
+    try {
+      // 外呼闸（src/lib/adapters/http.ts#assertEgressAllowed）读进程的环境：照 Vercel Production 设，ADAPTER_MODE 不设。
+      process.env.VERCEL_ENV = "production";
+      delete process.env.ADAPTER_MODE;
+      delete process.env.RUNNER_ENV;
+      const adapter = stepUpAdapterFor(session, production);
+      expect(adapter?.kind).toBe("privy");
+      expect(await adapter?.verify({ userId: USER, session, challenge: "c".repeat(32), proof: { method: "totp", code: "123456" } })).toMatchObject({ ok: true });
+      status = 401;
+      expect(await adapter?.verify({ userId: USER, session, challenge: "c".repeat(32), proof: { method: "totp", code: "123456" } })).toEqual({ ok: false, reason: "proof-invalid" });
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.url).toBe(`https://api.privy.io/v1/users/${encodeURIComponent(USER)}/mfa/totp/verification/verify`);
+      expect(calls[0]?.auth).toMatch(/^Basic /);
+      expect(calls[0]?.token).toBe("user-access-token");
+    } finally {
+      vi.unstubAllGlobals();
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 });
 
@@ -238,6 +365,7 @@ describe("action_auth_challenges 的 live 行级权限（prod_web）", () => {
       expect(await insert(q, A, "challenge-live-000000000003", ", now() - interval '1 minute'")).toMatch(/row-level security/);
       expect(await rejected(q, "update action_auth_challenges set challenge = 'x' where challenge = 'challenge-live-000000000001'")).toMatch(/permission denied/);
       expect(await rejected(q, "update action_auth_challenges set used_at = now() - interval '1 second', proof_digest = 'd' where challenge = 'challenge-live-000000000001'")).toMatch(/row-level security|violates check/);
+      expect(await rejected(q, "update action_auth_challenges set used_at = clock_timestamp() + interval '1 minute', proof_digest = 'd' where challenge = 'challenge-live-000000000001'")).toMatch(/row-level security|violates check/);
       expect((await q.query("update action_auth_challenges set used_at = now(), proof_digest = 'd1' where challenge = 'challenge-live-000000000001' and used_at is null")).rowCount).toBe(1);
     }, { followerId: A });
     await db.as("prod_web", async (q) => {
@@ -256,6 +384,18 @@ describe("action_auth_challenges 的 live 行级权限（prod_web）", () => {
       expect((await q.query("update action_auth_challenges set used_at = now(), proof_digest = 'd4' where challenge = 'challenge-live-expired-00001'")).rowCount).toBe(0);
       expect(await rejected(q, "delete from action_auth_challenges where scope = 'live'")).toBeNull();
       expect((await q.query("select 1 from action_auth_challenges where scope = 'live'")).rows.length).toBe(2);
+    }, { followerId: A });
+  });
+
+  it("地基修订 8 返修 F3：事务开始时还没过期、事务里过了期：live 上记不成已用（策略按语句执行时刻看到期，不按事务开始时间）", async () => {
+    await db.as("prod_migrator", (q) => q.query(
+      "insert into action_auth_challenges (scope, produced_by, follower_id, privy_user_id, session_ref, action, method, challenge, issued_at, expires_at) values ('live', 'fixture', $1, 'did:privy:x', $2, 'follow-claim', 'totp', 'challenge-live-lapsing-00001', now(), clock_timestamp() + interval '800 milliseconds')",
+      [A, "s".repeat(64)],
+    ));
+    await db.as("prod_web", async (q) => {
+      expect((await q.query<{ fresh: boolean }>("select expires_at > now() as fresh from action_auth_challenges where challenge = 'challenge-live-lapsing-00001'")).rows[0]?.fresh).toBe(true);
+      await new Promise((done) => setTimeout(done, 1_200));
+      expect((await q.query("update action_auth_challenges set used_at = now(), proof_digest = 'd5' where challenge = 'challenge-live-lapsing-00001'")).rowCount).toBe(0);
     }, { followerId: A });
   });
 });

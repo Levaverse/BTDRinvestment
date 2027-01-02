@@ -29,7 +29,7 @@ vi.mock("@/lib/db/admin", () => ({
 }));
 
 const { RunClosedError, withFollowClaimGate, withSessionWrite } = await import("@/lib/auth/session");
-const { closeLockOnFirstMet, revocationCheck } = await import("@/lib/contracts/follow");
+const { beginFollowCutoff, closeLockOnFirstMet, revocationCheck } = await import("@/lib/contracts/follow");
 const { FollowGateClosed } = await import("@/lib/contracts/follow-gate");
 const { transition } = await import("@/lib/state/system-state");
 const { cleanupRun, readBack, registerRun } = await import("@/lib/debug/run");
@@ -139,6 +139,10 @@ describe.skipIf(!URL)("网页写入与清理在两条连接上并发（只在 TE
     });
   const insertClaim = (q: Queryable, scope: string, id: string) =>
     q.query("insert into follow_claims (scope, produced_by, follower_id, chain_id, amount, payout_address, status) values ($1, 'follow.web', $2, 8453, 500, '0x00000000000000000000000000000000000000c3', 'searching')", [scope, id]);
+  const insertDecision = async (q: Queryable, scope: string, at: Date) => String((await q.query<{ id: string }>(
+    "insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, tranche, created_at) values ($1, 'rules.decide', '2027-01-05', 'v1', '{}'::jsonb, '{}'::jsonb, 'buy', 'scout-1', 1, $2) returning id",
+    [scope, at.toISOString()],
+  )).rows[0]?.id);
   const claimCount = (scope: string) => db.as("test_worker", async (q) => (await q.query("select 1 from follow_claims where scope = $1", [scope])).rows.length);
   const outcome = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e instanceof FollowGateClosed ? e.reason : String(e)));
   const settledAfter = async (p: Promise<unknown>, ms: number) => {
@@ -179,13 +183,49 @@ describe.skipIf(!URL)("网页写入与清理在两条连接上并发（只在 TE
   it("F12 截止（closeLockOnFirstMet）先拿到门禁：登记等它提交，之后被拒 lock-closed，没有新登记", async () => {
     const s = "e2e-f12-race-cutoff";
     const { A } = await seedFollow(s);
-    const decision = await db.as("test_worker", async (q) => String((await q.query<{ id: string }>(
-      "insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, tranche) values ($1, 'rules.decide', '2027-01-05', 'v1', '{}'::jsonb, '{}'::jsonb, 'buy', 'scout-1', 1) returning id",
-      [s],
-    )).rows[0]?.id));
-    const r = await claimWhileClosing(s, A, async (q) => expect(await closeLockOnFirstMet(q, s, decision, "rules.decide")).toMatchObject({ closed: true }));
+    const r = await claimWhileClosing(s, A, async (q) => {
+      const cut = await beginFollowCutoff(q, s, () => new Date());
+      const decision = await insertDecision(q, s, cut.at);
+      expect(await closeLockOnFirstMet(q, s, decision, "rules.decide")).toMatchObject({ closed: true });
+    });
     expect(r).toBe("lock-closed");
     expect(await claimCount(s)).toBe(0);
+  }, 60_000);
+
+  // 地基修订 8 返修（PR #92 r1 F5）：截止时间在门禁排他锁之内定。登记先拿到共享锁时，截止一侧等它提交之后才取时钟，
+  // 所以已收下的登记时间都早于截止时间，决策写入时间就是截止时间。
+  it("F5 登记先拿到门禁：截止等登记提交之后才定截止时间；收下的登记时间早于截止时间，截止时间等于决策写入时间", async () => {
+    const s = "e2e-f5-race-cutoff-time";
+    const { A } = await seedFollow(s);
+    const inserted = deferred();
+    const release = deferred();
+    const claimed = withFollowClaimGate(follower(s, A), async (q) => {
+      await insertClaim(q, s, A);
+      inserted.resolve();
+      await release.promise;
+    });
+    await inserted.promise;
+    let clockRead = false;
+    const closing = h.worker!(async (q) => {
+      const cut = await beginFollowCutoff(q, s, () => {
+        clockRead = true;
+        return new Date();
+      });
+      const decision = await insertDecision(q, s, cut.at);
+      return closeLockOnFirstMet(q, s, decision, "rules.decide");
+    });
+    expect(await settledAfter(closing, 500), "登记没提交时截止应在等门禁").toBe(false);
+    expect(clockRead, "拿到门禁锁之前不该取截止时间").toBe(false);
+    release.resolve();
+    await claimed;
+    expect(await closing).toMatchObject({ closed: true });
+    const times = await db.as("test_worker", async (q) => (await q.query<{ claimed: boolean; same: boolean }>(
+      `select (select created_at from follow_claims where scope = $1) < l.closed_at as claimed, l.closed_at = d.created_at as same
+         from follow_locks l join decisions d on d.id = l.decision_id where l.scope = $1 and l.is_current`,
+      [s],
+    )).rows[0]);
+    expect(times).toEqual({ claimed: true, same: true });
+    expect(await claimCount(s)).toBe(1);
   }, 60_000);
 
   it("F12 撤销批准先拿到门禁：登记等它提交，之后被拒 not-approved，没有新登记", async () => {

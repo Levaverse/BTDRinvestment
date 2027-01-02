@@ -94,6 +94,36 @@ describe("持有人账本：零头折现（W-33 补充，地基修订 8 F9）", 
     expect(r).toMatchObject({ applied: true, settlement: { amount: "1.003333" } });
   });
 
+  // 地基修订 8 返修（PR #92 r1 F2）：W-05 的收盘价是不限精度的 numeric，可以超过 6 位小数；6 位只是 USDC 入账金额的精度（plan 2.9 Q12）。
+  it("收盘价超过 6 位小数照收：明细原样记收盘价，金额精确相乘后向下取到 6 位；读回一致；重跑只过账一次", async () => {
+    const s = "e2e-f9-odd-lot-precise-close";
+    const id = await seed(s, { ownerCash: "1000", aShares: "0.25", aCash: "0" });
+    const input = { scope: s, follower: A, redemptionId: id, shares: "0.25", closePrice: "3.0123456789", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" };
+    const r = await worker((q) => settleOddLot(q, input));
+    // 0.25 × 3.0123456789 = 0.753086419725 → 0.753086
+    expect(r).toEqual({ applied: true, settlement: { redemptionId: id, follower: A, shares: "0.25000000", closePrice: "3.0123456789", tradingDay: "2027-01-05", amount: "0.753086", lockVersion: 1 } });
+    expect((await totals(s)).a).toEqual({ available: "0.000000", payable: "0.753086", shares: "0.00000000" });
+    expect(await worker((q) => oddLotSettlement(q, s, id))).toEqual({ status: "settled", ...(r.applied ? r.settlement : {}) });
+    expect(await worker((q) => settleOddLot(q, input))).toEqual({ applied: false, duplicate: true, settlement: r.applied ? r.settlement : null });
+    expect(await oddMoves(s, id)).toHaveLength(4);
+  });
+
+  it("精确相乘再向下取：0.5 股 × 5.999999999999999999999 = 2.9999999999999999999995 → 2.999999（按 20 位有效数字先进位会错成 3.000000）", async () => {
+    const s = "e2e-f9-odd-lot-exact-floor";
+    const id = await seed(s, { ownerCash: "1000", aShares: "0.5", aCash: "0" });
+    const r = await worker((q) => settleOddLot(q, { scope: s, follower: A, redemptionId: id, shares: "0.5", closePrice: "5.999999999999999999999", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" }));
+    expect(r).toMatchObject({ applied: true, settlement: { amount: "2.999999", closePrice: "5.999999999999999999999" } });
+  });
+
+  it("收盘价写法不对照旧拒绝 bad-amount：0、负数、科学计数法、超过 30 位小数", async () => {
+    const s = "e2e-f9-odd-lot-bad-close";
+    const id = await seed(s, { ownerCash: "1000", aShares: "0.25", aCash: "0" });
+    for (const closePrice of ["0", "0.000000", "-3", "3e0", "3." + "1".repeat(31)]) {
+      expect(await code(worker((q) => settleOddLot(q, { scope: s, follower: A, redemptionId: id, shares: "0.25", closePrice, tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" }))), closePrice).toBe("bad-amount");
+    }
+    expect(await oddMoves(s, id)).toEqual([]);
+  });
+
   it("发起人可用不够买下零头：整笔拒绝 insufficient，两边都不写（A 的股数、应付不变，没有任何 odd-lot 流水）", async () => {
     const s = "e2e-f9-odd-lot-poor-owner";
     const id = await seed(s, { ownerCash: "0.5", aShares: "0.25", aCash: "0" });

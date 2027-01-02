@@ -1,8 +1,11 @@
 -- 地基修订 8（follow 审查 r1 F11，plan 1.2"动钱的操作（登记跟投、赎回签名）还要通行密钥或验证器，不接受短信"）：本次操作认证的一次性挑战。
 -- 每条挑战绑定这位跟投人（follower_id、privy_user_id）、发起它的会话（session_ref，会话编号的摘要）、操作（action）和方式（method：passkey 或 totp，没有 sms、email）；
--- 5 分钟内有效（表上限 10 分钟），消费时在写登记或赎回的同一事务里把 used_at 记成数据库时间、proof_digest 记成这次凭证的摘要：
--- 用过的挑战不能再用，同一位跟投人的同一份凭证（同一个通行密钥签名、同一个验证器动态码）只认一次。写法见 src/lib/auth/step-up.ts。
--- 行级权限照地基迁移的写法，策略同时看 scope 与 current_user：网页只读写本人（app.follower_id）的行；live 上只许以数据库时间新建、只许把未过期未用的行记成已用；
+-- 5 分钟内有效（表上限 10 分钟），消费时在写登记或赎回的同一事务里把 used_at 记成那条语句执行时的数据库时间（clock_timestamp()，不是事务开始时间）、
+-- proof_digest 记成这次凭证的摘要：用过的挑战不能再用；同一位跟投人的同一个通行密钥签名只认一次（唯一索引）；
+-- 同一个验证器动态码只在 5 分钟内去重（由 src/lib/auth/step-up.ts#consumeActionAuth 在咨询锁下查，索引 action_auth_totp_recent 供它查），
+-- 过了这段时间碰巧再生成同样的 6 位码照常收下（地基修订 8 返修 F4）。写法见 src/lib/auth/step-up.ts。
+-- 行级权限照地基迁移的写法，策略同时看 scope 与 current_user：网页只读写本人（app.follower_id）的行；live 上只许以数据库时间新建、
+-- 只许把按语句执行时刻仍未过期、未用的行记成已用（used_at 落在事务开始与此刻之间，且早于到期）；
 -- 网页角色只能改 used_at、proof_digest 两列；测试角色对 e2e- 行可读写可删；后台只读、只在 e2e- 上删（清理）。
 
 create table action_auth_challenges (
@@ -29,7 +32,8 @@ create table action_auth_challenges (
   check (used_at is null or (used_at >= issued_at and used_at <= expires_at)),
   unique (scope, challenge)
 );
-create unique index action_auth_proof_once on action_auth_challenges (scope, follower_id, proof_digest) where proof_digest is not null;
+create unique index action_auth_passkey_once on action_auth_challenges (scope, follower_id, proof_digest) where method = 'passkey' and proof_digest is not null;
+create index action_auth_totp_recent on action_auth_challenges (scope, follower_id, proof_digest, used_at) where method = 'totp' and proof_digest is not null;
 create index action_auth_by_session on action_auth_challenges (scope, follower_id, session_ref, action);
 
 alter table action_auth_challenges enable row level security;
@@ -48,8 +52,8 @@ create policy action_auth_challenges_web_delete on action_auth_challenges for de
 create policy action_auth_challenges_web_issue_live on action_auth_challenges for insert to :"web_role"
   with check (scope = 'live' and follower_id::text = current_setting('app.follower_id', true) and issued_at = now() and expires_at <= now() + interval '5 minutes' and used_at is null and proof_digest is null);
 create policy action_auth_challenges_web_consume_live on action_auth_challenges for update to :"web_role"
-  using (scope = 'live' and follower_id::text = current_setting('app.follower_id', true) and used_at is null and expires_at > now())
-  with check (scope = 'live' and follower_id::text = current_setting('app.follower_id', true) and used_at = now() and proof_digest is not null);
+  using (scope = 'live' and follower_id::text = current_setting('app.follower_id', true) and used_at is null and expires_at > clock_timestamp())
+  with check (scope = 'live' and follower_id::text = current_setting('app.follower_id', true) and used_at >= now() and used_at <= clock_timestamp() and used_at < expires_at and proof_digest is not null);
 create policy action_auth_challenges_worker_read on action_auth_challenges for select to :"worker_role"
   using (scope = 'live' or (scope like 'e2e-%' and current_user in ('test_worker', 'preview_worker')));
 create policy action_auth_challenges_worker_insert on action_auth_challenges for insert to :"worker_role"

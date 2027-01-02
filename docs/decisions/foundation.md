@@ -422,18 +422,53 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 
 - 零头折现金额向下取到 6 位（和账本其他"向下取"的口径一致，差额小于 0.000001 USDC）；收盘价由 follow 传入，账本只原样记进明细。撤回：改 `settleOddLot` 的取整一行。
 - 没有当前锁定时门禁拒绝 `lock-missing`（照 follow 决策 F3"登记要求已有开放锁"）；原来网页把缺锁当开放。撤回：`checkFollowGateTx` 改回放行。
-- 验证器动态码的重放按"同一位跟投人的同一个码只认一次"（唯一索引 `action_auth_proof_once`）。同一码日后碰巧再出现的概率约百万分之一，碰上时拒 `proof-reused`，用户等下一个码再试。撤回：把摘要改为带时间步。
+- ~~验证器动态码的重放按"同一位跟投人的同一个码只认一次"（唯一索引 `action_auth_proof_once`）。~~ 返修第 1 轮 F4 改为只在 5 分钟内去重，见下面"返修第 1 轮"。
 - `src/lib/database.types.ts` 不手改，由可信迁移运行生成后另行同步（同 #75 的做法）。
 
 ### 需要地基变更
 
-- **`PRIVY_APP_SECRET` 的落点（要维护者决定，属新密钥落点）**：Privy 的多重验证接口要应用密钥，计划第 9 节把它放在"只在 runner"。网页（Vercel Production、manual-test）没有它，真实 Privy 登录下 `privyStepUp` 一律回 `step-up-unavailable`（503）。这是失败即拒，跟投登记和赎回在真实登录下暂时做不成。要放开，需要维护者在第 9 节给网页加这个密钥（或另配一个权限更窄的凭据），并把 V-9a 扩到这几个接口的真实核对。在此之前 Mock 登录的流程完整可用。
+- **`PRIVY_APP_SECRET` 的落点（已由发起人 2027-01-01 决定，见下面"返修第 1 轮"F1；以下为当时原文）**：Privy 的多重验证接口要应用密钥，计划第 9 节把它放在"只在 runner"。网页（Vercel Production、manual-test）没有它，真实 Privy 登录下 `privyStepUp` 一律回 `step-up-unavailable`（503）。这是失败即拒，跟投登记和赎回在真实登录下暂时做不成。要放开，需要维护者在第 9 节给网页加这个密钥（或另配一个权限更窄的凭据），并把 V-9a 扩到这几个接口的真实核对。在此之前 Mock 登录的流程完整可用。
 - `docs/wiring.md` 的 W-35、W-37 契约要补写：正文的 `actionAuth` 一段、新的 403/503 原因、发挑战的入口，以及 W-35 的 409 原因 `lock-missing`、`not-approved`。文件不在本次可写范围，待 `main` 同步。
 
 ### 验证
 
 - 本机在 `local/` 下解出 Ubuntu 的 PostgreSQL 16 服务端（不进仓库），按 CI 那一步的文件清单跑 `TEST_POSTGRES_URL` 用例：6 个文件、46 条全过。新的三份测试在 PostgreSQL 上也跑过：20 条全过。
 - 故意去掉 `transition` 里的排他锁后，"关开关先拿到门禁"一条实跑失败（登记没有等待），恢复后通过。
+
+### 返修第 1 轮（PR #92 第 1 轮审查，2027-01-02，可撤回）
+
+依据：PR #92 第 1 轮审查的 F1 到 F5；发起人 2027-01-01 在 PR #90 人工单上单选"同意"：网页服务端也拿 Privy 应用密钥核验二次认证。计划第 9 节"密钥落点"那一行的改动另开 `main` PR（本会话不改 `docs/plan.md`）。先合了 `origin/integration`（只有本文件冲突，修订 8、9 两节都保留）。
+
+- **F1（P1）真实 Privy 用户完成不了二次认证**：原来生产网页的 `ADAPTER_MODE` 不设，`effectiveMode("privy")` 落到 Mock，Mock 传输没有响应脚本、外呼闸也挡住真实请求；manual-test 走真实适配器却没有应用密钥。修法：
+  - `src/lib/adapters/mode.ts#effectiveMode`：Privy 在 Vercel Production（`VERCEL_ENV=production`）一律真实，不看 `ADAPTER_MODE`（生产没有 Mock 登录，也就不该有 Mock 的 Privy）；manual-test 预览（`VERCEL_ENV=preview`、`VERCEL_GIT_COMMIT_REF=manual-test`）除非显式 `ADAPTER_MODE=mock` 也是真实；其余（CI、普通预览、本机、自动测试）照旧按 `ADAPTER_MODE`。只动 Privy，别的适配器不变。外呼闸（`http.ts#assertEgressAllowed`）读的是同一个函数，所以生产网页真的能发出这几个请求。
+  - `src/lib/auth/step-up.ts#stepUpAdapterFor`：真实 Privy 缺 `NEXT_PUBLIC_PRIVY_APP_ID` 或 `PRIVY_APP_SECRET` 返回 null，调用方拒绝为 `step-up-unavailable`（503）：失败即拒，不回落成 Mock。
+  - 启动校验（`src/lib/env/validate.ts`、`spec.ts` 新字段 `alsoOnWeb`）：`PRIVY_APP_SECRET` 仍标 runner 专用，但 Vercel Production 与 manual-test 预览可以有；别的预览、CI 照旧拒绝启动；带 `NEXT_PUBLIC_` 前缀照旧拒绝。`alsoOnWeb` 不写进 `.env.example` 的注释（那个文件不在本次可写范围，见下面"需要地基变更"）。
+  - **变量与落点**：`PRIVY_APP_SECRET`，只给服务端（不以 `NEXT_PUBLIC_` 开头）。manual-test（Vercel Preview，只给 `manual-test` 分支）放 Privy **测试应用**的值；Vercel Production 放 Privy **生产应用**的值，发布前由发起人自己配置；runner 照旧（生产应用）。CI 与自动测试不放，只用 Mock（`ADAPTER_MODE=mock`）。本机照计划第 9 节"测试应用的值，按需"，但 `scripts/check-stage0.mjs` 照旧不许它进工作树。
+  - 回归（`src/lib/auth/step-up.test.ts`"按部署选 Privy 适配器"三条、`src/lib/env/spec.test.ts` 一条）：各部署的 Privy 模式；缺密钥或应用编号没有适配器、回 503；照 Vercel Production 设进程环境、替换 `fetch` 后真的请求 `api.privy.io` 的 `mfa/totp/verification/verify`，带 Basic 应用凭据和用户令牌，Privy 通过才认、401 不认。删掉 `mode.ts` 里那一行后三条都实跑失败；删掉缺密钥判断后第二条失败。已恢复。
+- **F2 零头折现拒收超过 6 位小数的收盘价**：W-05 的 `close_primary` 是不限精度的 `numeric`。计划 2.9 Q12"账本按 USDC 的原始 6 位小数记"——6 位是入账金额的精度，不是收盘价的。修法（`holder-ledger.ts#settleOddLot`）：收盘价收最多 12 位整数、30 位小数的正十进制字符串（科学计数法、0、负数照旧 `bad-amount`）；明细里按原值记（6 位以内照旧补到 6 位，原来的写法不变，读回的格式同步放宽）；金额 = 零头股数 × 收盘价，用 80 位有效数字精确乘出，再**向下**取到 6 位。回归：`holder-ledger-oddlot.test.ts` 三条（3.0123456789 照收、读回一致、重跑只过账一次；0.5 × 5.999999999999999999999 得 2.999999，按默认 20 位有效数字会先进位成 3.000000，换回默认精度后实跑失败；写法不对照旧拒绝）。
+- **F3 消费挑战按事务开始时间判断过期**：`consumeActionAuth` 改为按这条语句执行时的数据库时间（`clock_timestamp()`，在 `from` 子查询里只算一次，判断和 `used_at` 用同一刻）；`verifyActionAuth` 的读也一样。迁移里 live 的消费策略同步改：`USING` 看 `expires_at > clock_timestamp()`，`WITH CHECK` 要求 `used_at` 在事务开始与此刻之间、早于到期（原来是 `used_at = now()`）。发挑战仍按 `now()`（`issued_at = now()` 的策略不变，事务很短，且只会让到期更早）。回归：Mock 流程里"事务开始时没过期、等 1.2 秒过了期才消费"拒 `challenge-expired`；live 行级权限里同样的情形记不成已用，另加"`used_at` 写成将来的时刻"被拒。把两处分别改回 `now()` 后各自那一条实跑失败。
+- **F4 验证器动态码永久去重**：唯一索引 `action_auth_proof_once` 拆成 `action_auth_passkey_once`（只管通行密钥，仍永久：签名绑定一次性挑战，不会合法地再出现）和普通索引 `action_auth_totp_recent`。验证器动态码在 `consumeActionAuth` 里先取这位跟投人、这份码的事务级咨询锁，再查 `TOTP_REPLAY_WINDOW_SECONDS`（300 秒）之内有没有用过，用过拒 `proof-reused`（要 read committed）。回归：窗口内再用拒；上一次挪到 290 秒前仍拒、310 秒前照收；通行密钥签名两天前用过也拒。把窗口改成极大后"310 秒照收"那一句实跑失败。
+  - **直接改迁移的依据**：`20270101130000_foundation_action_auth.sql` 不在 `origin/integration`、`origin/main` 上（只在 `origin/fix/foundation-8`）；共享测试库和生产库只从 `integration`、`main` 上迁移。它可能被装进过本 PR 的预览槽位，但槽位每次按提交从头重建，只拒绝相对基线被改过的旧迁移（`preview-slots-entry.mjs` 的 `history-changed`），对本 PR 新增的文件照常。追加迁移又只许建表、建索引、建策略和授权（`.github/scripts/migration-sql.mjs`），删不掉旧索引、改不了旧策略，所以没有另加迁移。
+- **F5 截止的排他锁在决策写入之后才取**：`src/lib/contracts/follow.ts` 新增 `beginFollowCutoff(tx, scope, now)`：先取门禁排他锁（read committed），拿到锁之后才调 `now()` 定截止时间，并用事务本地设置 `app.follow_cutoff` 记下范围和时刻；`rules.decide` 用返回的 `at` 作决策的 `created_at`。`closeLockOnFirstMet` 最先取门禁锁；真要从开放改为已截止时，同一事务里没调过 `beginFollowCutoff`、或决策 `created_at` 不等于它给的时刻，抛 `LockCloseRejected("cutoff-not-held")`；已按同一决策截止的重跑不要求。锁定用例 `follow:lock` 要的"截止时间 = 决策写入时间 = 场景时钟"不变（`now` 传任务时钟）。回归：`contracts.test.ts`（没取截止时间、时刻对不上都拒，锁不动）；`run-gate-concurrency.test.ts` 新增一条两连接用例：登记先拿到共享锁时，截止一侧在等、还没取时钟，登记提交后才定截止时间，登记时间早于截止时间、截止时间等于决策写入时间。去掉 `beginFollowCutoff` 里的取锁后这一条实跑失败；去掉 `cutoff-not-held` 判断后 `contracts.test.ts` 那一条失败。已恢复。
+
+#### 这一轮的小决定（可撤回）
+
+- 零头折现金额**向下**取到 6 位（朝零，金额都是正数）：跟投人拿到不超过精确值的部分，舍去的不到 0.000001 USDC 留在发起人可用里，和账本其他"向下取"的口径一致（plan 2.9 Q12）。撤回：改 `settleOddLot` 的取整一行。
+- 收盘价上限 12 位整数、30 位小数：明细文字长度有界，远超任何行情源的精度。撤回：改 `PRICE` 与 `ODD_LOT_FORMAT`。
+- 动态码去重窗口 300 秒：动态码 30 秒一步，各家核验最多容忍前后几步（Privy 没公开），一份码能被接受的时长远短于 5 分钟；窗口内合法地碰上同一个码的概率约为 10 步 × 百万分之一。撤回：改 `TOTP_REPLAY_WINDOW_SECONDS`。
+- Vercel Production 的 Privy 不看 `ADAPTER_MODE`（哪怕设了 mock 也真实）；manual-test 显式 `ADAPTER_MODE=mock` 时是 Mock（这时真实 Privy 登录的二次认证回 503，失败即拒）。撤回：改 `mode.ts#privyWebReal`。
+- `closeLockOnFirstMet` 对没先取截止时间的调用直接拒绝，而不是悄悄补锁：补锁也改不了已经写下的决策时间。`rules` 在 `origin/module/rules` 上现在的写法（先按 `ctx.now` 写决策、再调 `closeLockOnFirstMet`）同步本次地基后会在 `follow:lock` 的 `close` 步被拒，要改成先调 `beginFollowCutoff`（见下）。撤回：删掉那段判断。
+
+#### 需要地基变更（这一轮）
+
+- **计划第 9 节**：`PRIVY_APP_SECRET` 一行改为"本机：测试应用的值，按需；Vercel Preview：只给 `manual-test`（测试应用）；生产：Vercel Production（生产应用）与 runner"。由发起人另开 `main` PR。
+- **`.env.example` 与 `src/lib/env/spec.ts` 的注释文字**：`PRIVY_APP_SECRET` 的"谁用、环境、缺了怎样"要补上网页（本次操作认证、Vercel Production 与 manual-test、缺了跟投登记和赎回回 503）。`.env.example` 要和 `spec.ts` 逐字一致（`spec.test.ts`），本次不在可写范围，所以这一轮只加了不渲染的 `alsoOnWeb` 字段；等上面那个 `main` PR 一起改 `who`、`where`、`missing` 并重新生成。
+- **`rules` 板块**：`rules.decide` 写先锋仓第一笔买入决策前先调 `beginFollowCutoff(db, ctx.scope, () => 任务时钟)`，用返回的 `at` 作 `created_at`，再调 `closeLockOnFirstMet`（`docs/wiring.md`"跟投截止"已改）。不改就会在 `close` 步被拒 `cutoff-not-held`。
+
+#### 验证
+
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（119 个测试文件通过、2 个跳过；1931 条通过、15 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的 PostgreSQL 用例，见下一句）。本机 `local/` 下的 PostgreSQL 16（不进仓库）上按 CI 那一步的文件清单、加上本轮改过的四个测试文件跑 `TEST_POSTGRES_URL`：10 个文件、119 条全过，没有跳过。
+- 上面每条"实跑失败"都是临时改回旧写法后跑的，跑完已恢复。
 
 ## 地基修订 9：R3 锁定夹具补同季原始事实（rules 第 8 轮审查 F2，PR #80 人工单，照推荐"甲"，可撤回）
 

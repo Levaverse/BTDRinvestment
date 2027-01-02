@@ -11,6 +11,10 @@ export function checkEnv(env: Env = process.env): EnvProblem[] {
   const where = deployEnv(env);
   const onRunner = env.RUNNER_ENV === "production";
   const set = (name: string) => typeof env[name] === "string" && env[name] !== "";
+  const manualTest = where === "preview" && env.VERCEL_GIT_COMMIT_REF === "manual-test";
+  // 地基修订 8 返修 F1：PRIVY_APP_SECRET 网页服务端也要（本次操作认证），只许 Vercel Production 与 manual-test；别的预览、CI 照旧拒绝。
+  const webAllowed = (v: (typeof ENV_VARS)[number]) =>
+    (where === "production" && !onRunner && v.alsoOnWeb?.includes("production") === true) || (manualTest && v.alsoOnWeb?.includes("manual-test") === true);
   for (const v of ENV_VARS) {
     if (v.serverOnly && set("NEXT_PUBLIC_" + v.name)) {
       problems.push({ name: "NEXT_PUBLIC_" + v.name, fatal: true, message: "密钥变量不得以 NEXT_PUBLIC_ 开头：删掉这个变量" });
@@ -18,7 +22,7 @@ export function checkEnv(env: Env = process.env): EnvProblem[] {
     if (!set(v.name)) continue;
     if (v.neverInTests && !onRunner) {
       problems.push({ name: v.name, fatal: true, message: "这个变量只许在生产 runner 上设置：从本机、预览或 CI 的配置里删掉" });
-    } else if (v.runnerOnly && !onRunner && where !== "local") {
+    } else if (v.runnerOnly && !onRunner && where !== "local" && !webAllowed(v)) {
       problems.push({ name: v.name, fatal: true, message: "这个变量只属于生产 runner：从 Vercel 的配置里删掉" });
     }
   }
@@ -40,7 +44,6 @@ export function checkEnv(env: Env = process.env): EnvProblem[] {
   // CI 和普通预览只用 Mock；sandbox（会真的调 EDGAR 等外部服务）和真实 Privy 登录只给 manual-test（plan 3.1、3.3、第 9 节，第四次审查 F26）。
   // 本机按计划也是 mock，设了别的只提醒：D1 探针等脚本显式读 .env.local，不经过这里。
   const ci = env.CI === "true" || env.GITHUB_ACTIONS === "true";
-  const manualTest = where === "preview" && env.VERCEL_GIT_COMMIT_REF === "manual-test";
   const mockOnly = ci || (where === "preview" && !manualTest);
   if (env.ADAPTER_MODE === "sandbox" && !onRunner) {
     if (mockOnly) problems.push({ name: "ADAPTER_MODE", fatal: true, message: "CI 和普通预览只用 mock；sandbox 只给 manual-test 分支" });

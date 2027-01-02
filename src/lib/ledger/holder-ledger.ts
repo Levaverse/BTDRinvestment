@@ -569,7 +569,7 @@ export async function payOutForPayoutSheet(
 // 再调 settleRedemptionLedger（所得里算上这里的 amount）。一个保存点里两边一起记，要么都记、要么都不记：
 //   - 发起人：可用 − amount，股数 + shares（settle，ref = odd-lot:<赎回编号>）；
 //   - 跟投人：股数 − shares（settle，金额 0，reason 是固定格式的折现明细），再 credit amount、move_to_payable amount（同一个 ref），现金直接进赎回应付。
-//   amount = shares × closePrice，向下取到 6 位小数（账本精度，plan 2.9 Q12）；两边股数合计、现金合计都不变。
+//   amount = shares × closePrice 精确算出后向下取到 6 位小数（账本精度，plan 2.9 Q12；收盘价本身不限 6 位，见 ODD_LOT_FORMAT 上的说明）；两边股数合计、现金合计都不变。
 // 先按持有人名排序锁两行，再判断：
 //   - 同一赎回已记全四条：返回 duplicate 和第一次记下的明细，不按这次的入参重算；只记了一部分（不该出现）按账本不一致拒绝，不补记；
 //   - 赎回要在本范围里读得到、follower_id 等于 follower，否则 odd-lot-mismatch；
@@ -585,8 +585,16 @@ export type OddLotResult =
 export type OddLotReading = ({ status: "settled" } & OddLotSettlement) | { status: "unsettled" } | { status: "unreadable" };
 
 const ODD_LOT_PREFIX = "odd-lot:";
-const ODD_LOT_FORMAT = /^oddlot\.v1 shares=(\d+\.\d{8}) close=(\d+\.\d{6}) day=(\d{4}-\d{2}-\d{2}) amount=(\d+\.\d{6})$/;
-const PRICE = /^\d+(\.\d{1,6})?$/;
+// 地基修订 8 返修 F2：收盘价不是 USDC 入账金额，不限 6 位小数（W-05 的 close_primary 是不限精度的 numeric）；
+// 6 位只是入账金额 amount 的精度（plan 2.9 Q12"账本按 USDC 的原始 6 位小数记"）。明细里的收盘价按原值记（至少写到 6 位，原来 6 位以内的写法不变）。
+// 乘积按足够的有效位精确算出再向下取到 6 位（默认的 20 位有效数字可能在取整之前就先进位）。
+const ODD_LOT_FORMAT = /^oddlot\.v1 shares=(\d+\.\d{8}) close=(\d+\.\d{6,30}) day=(\d{4}-\d{2}-\d{2}) amount=(\d+\.\d{6})$/;
+const PRICE = /^\d{1,12}(\.\d{1,30})?$/;
+const OddLotExact = Decimal.clone({ precision: 80, rounding: Decimal.ROUND_DOWN });
+const closeText = (price: string) => {
+  const c = new OddLotExact(price);
+  return c.decimalPlaces() <= 6 ? c.toFixed(6) : c.toFixed();
+};
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ODD_LOT_SIDES = ["owner:settle", "follower:settle", "follower:credit", "follower:move_to_payable"] as const;
 
@@ -617,7 +625,7 @@ export async function settleOddLot(
 ): Promise<OddLotResult> {
   if (m.follower === "owner" || !m.redemptionId) throw new LedgerRejected("bad-amount", "零头折现只在跟投人与发起人之间做，赎回编号不能为空");
   if (!POSITIVE_SHARES.test(m.shares) || !PRICE.test(m.closePrice) || !new Decimal(m.closePrice).gt(0) || !DAY.test(m.tradingDay)) {
-    throw new LedgerRejected("bad-amount", "零头股数要是非负十进制字符串（最多 8 位小数），收盘价要是正数（最多 6 位小数），交易日写成 YYYY-MM-DD");
+    throw new LedgerRejected("bad-amount", "零头股数要是非负十进制字符串（最多 8 位小数），收盘价要是正的十进制字符串（最多 30 位小数），交易日写成 YYYY-MM-DD");
   }
   await db.query("savepoint holder_ledger_odd_lot");
   try {
@@ -650,8 +658,8 @@ export async function settleOddLot(
     }
     if (!held.eq(m.shares) || held.lte(0)) throw new LedgerRejected("odd-lot-mismatch", `${m.follower} 名下剩 ${held.toFixed(8)} 股，不是 ${new Decimal(m.shares).toFixed(8)}`);
     const shares = held.toFixed(8);
-    const closePrice = new Decimal(m.closePrice).toFixed(6);
-    const amount = held.times(m.closePrice).toDecimalPlaces(6, Decimal.ROUND_DOWN).toFixed(6);
+    const closePrice = closeText(m.closePrice);
+    const amount = new OddLotExact(shares).times(m.closePrice).toDecimalPlaces(6, Decimal.ROUND_DOWN).toFixed(6);
     const settlement: OddLotSettlement = { redemptionId: m.redemptionId, follower: m.follower, shares, closePrice, tradingDay: m.tradingDay, amount, lockVersion: m.lockVersion };
     const base = { scope: m.scope, ref: ODD_LOT_PREFIX + m.redemptionId, lockVersion: m.lockVersion, producedBy: m.producedBy };
     const detail = `oddlot.v1 shares=${shares} close=${closePrice} day=${m.tradingDay} amount=${amount}`;

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createAdapters } from "@/lib/adapters";
 import type { PasskeyCredential, PrivyAdapter } from "@/lib/adapters/privy";
 import { loadVerificationKey, verifyAccessToken } from "@/lib/adapters/privy/token";
+import { requireReadCommitted } from "@/lib/contracts/follow-gate";
 import type { Queryable } from "@/lib/db/types";
 import { MOCK_USERS, PRIVY_COOKIE, SESSION_COOKIE } from "./identities";
 import { bindingFor, mockLoginAvailable, withSessionWrite, withViewer, type FollowerRecord, type Resolved, type Viewer } from "./session";
@@ -17,8 +18,8 @@ import { bindingFor, mockLoginAvailable, withSessionWrite, withViewer, type Foll
 //      verifyActionAuth(跟投人, 操作, 这一段)：挑战要是本人、本会话、本操作、同一方式、没用过、没过期（数据库时间）的；
 //      通行密钥还要 clientDataJSON 里的 challenge 正好是这条挑战、type 是 webauthn.get；再由适配器核验（Privy 的 verify 接口，或 Mock 认证器）。
 //      没带这一段（只登录了邮箱）→ step-up-required。网络核验在事务之外做。
-//   3. consumeActionAuth(db, 跟投人, 已核验, 操作)：在写登记或赎回的同一个事务里把挑战记成已用（used_at = 数据库时间、proof_digest = 凭证摘要）；
-//      挑战已用过 → challenge-used；同一份凭证（同一个通行密钥签名、同一个验证器动态码）已被这位跟投人用过 → proof-reused。事务回滚时挑战也不算用过。
+//   3. consumeActionAuth(db, 跟投人, 已核验, 操作)：在写登记或赎回的同一个事务里把挑战记成已用（used_at = 这条语句执行时的数据库时间、proof_digest = 凭证摘要）；
+//      挑战已用过 → challenge-used；同一个通行密钥签名已被这位跟投人用过、或 5 分钟内用过同一个验证器动态码 → proof-reused。事务回滚时挑战也不算用过。
 // 赎回的签名专用钱包签名（W-30、W-37）照旧另行核对，这里不代替它。
 // 适配器：Privy 登录用 privyStepUp（经 Privy 的多重验证接口，要应用密钥 PRIVY_APP_SECRET；缺了一律 step-up-unavailable，不回落成不核验）；
 // Mock 登录用 mockStepUp（只在 Mock 登录可用时，生产里没有）：按 MOCK_STEP_UP_METHODS 判断开通了哪些方式，认证器由服务端代做（同赎回签名在 Mock 登录下由服务端代签），
@@ -179,9 +180,19 @@ export async function currentActionSession(viewer: Viewer, env: Record<string, s
   return { via: "privy", ref: sha256(`privy-session:${r.claims.userId}:${r.claims.sessionId}`), accessToken: token };
 }
 
+/**
+ * 这一次会话用哪个本次操作认证适配器（地基修订 8 返修 F1）：
+ *   - Mock 登录：mockStepUp（只在 Mock 登录可用时，生产里没有）。
+ *   - Privy 登录：Privy 适配器的真假由 src/lib/adapters/mode.ts#effectiveMode("privy") 定——Vercel Production 一律真实，
+ *     manual-test 预览除非显式 ADAPTER_MODE=mock 也是真实，其余按 ADAPTER_MODE（CI 与自动测试只用 Mock）。
+ *     真实时缺 NEXT_PUBLIC_PRIVY_APP_ID 或 PRIVY_APP_SECRET（只给服务端，发起人 2027-01-01 决定放进 manual-test 与 Vercel Production）
+ *     返回 null，调用方拒绝为 step-up-unavailable（503）：失败即拒，不回落成 Mock。
+ */
 export function stepUpAdapterFor(session: ActionSession, env: Record<string, string | undefined> = process.env): StepUpAdapter | null {
   if (session.via === "mock") return mockLoginAvailable(env) && env.MOCK_SESSION_SECRET ? mockStepUp(env.MOCK_SESSION_SECRET) : null;
-  return privyStepUp(createAdapters({ env }).privy);
+  const privy = createAdapters({ env }).privy;
+  if (privy.real && (!env.NEXT_PUBLIC_PRIVY_APP_ID || !env.PRIVY_APP_SECRET)) return null;
+  return privyStepUp(privy);
 }
 
 // ── 给 follow 的三个入口 ──
@@ -191,7 +202,7 @@ export type ActionAuthChallenge = {
   challengeId: string; action: ActionKind; method: StepUpMethod; challenge: string; expiresAt: string;
   options: Record<string, unknown> | null; mockProof?: StepUpProof;
 };
-export type VerifiedActionAuth = { readonly challengeId: string; readonly action: ActionKind; readonly followerId: string; readonly sessionRef: string; readonly digest: string };
+export type VerifiedActionAuth = { readonly challengeId: string; readonly action: ActionKind; readonly method: StepUpMethod; readonly followerId: string; readonly sessionRef: string; readonly digest: string };
 
 const METHOD = z.enum(["passkey", "totp"]);
 const BeginBody = z.object({ method: z.string(), relyingParty: z.string().max(200).optional() });
@@ -244,7 +255,7 @@ export async function verifyActionAuth(resolved: Follower, action: ActionKind, i
   if (!proof) throw new ActionAuthRejected("step-up-required");
   const { session, adapter } = await resolveDeps(resolved, deps);
   const row = await withViewer(bindingFor(resolved), async (db) => (await db.query<{ privy_user_id: string; session_ref: string; action: string; method: string; challenge: string; used: boolean; expired: boolean }>(
-    `select privy_user_id, session_ref, action, method, challenge, used_at is not null as used, expires_at <= now() as expired
+    `select privy_user_id, session_ref, action, method, challenge, used_at is not null as used, expires_at <= clock_timestamp() as expired
        from action_auth_challenges where scope = $1 and id::text = $2 and follower_id::text = $3`,
     [resolved.viewer.scope, parsed.data.challengeId, resolved.follower.id],
   )).rows[0], { readOnly: true });
@@ -255,24 +266,52 @@ export async function verifyActionAuth(resolved: Follower, action: ActionKind, i
   if (row.expired) throw new ActionAuthRejected("challenge-expired");
   const checked = await adapter.verify({ userId: resolved.viewer.userId, session, challenge: row.challenge, proof });
   if (!checked.ok) throw new ActionAuthRejected(checked.reason);
-  return Object.freeze({ challengeId: parsed.data.challengeId, action, followerId: resolved.follower.id, sessionRef: session.ref, digest: checked.digest });
+  return Object.freeze({ challengeId: parsed.data.challengeId, action, method: method.data, followerId: resolved.follower.id, sessionRef: session.ref, digest: checked.digest });
 }
 
-/** 第 3 步：在写登记或赎回的同一个事务里（跟投人身份）把挑战记成已用。用过、过期、换了人或操作都抛 ActionAuthRejected，调用方事务随之回滚。 */
+/**
+ * 验证器动态码的重放只在这段时间里去重（地基修订 8 返修 F4）：动态码按 30 秒一步，各家核验时最多容忍前后几步（Privy 没公开，常见是前后 1 步），
+ * 一份码能被接受的时长远短于 5 分钟；过了这段时间，同一位跟投人碰巧又生成同样的 6 位码是新的一份，照常收下。
+ * 通行密钥的签名绑定了一次性挑战，不会合法地再出现，照旧永久只认一次（唯一索引 action_auth_passkey_once）。
+ */
+export const TOTP_REPLAY_WINDOW_SECONDS = 300;
+
+/**
+ * 第 3 步：在写登记或赎回的同一个事务里（跟投人身份）把挑战记成已用。用过、过期、换了人或操作都抛 ActionAuthRejected，调用方事务随之回滚。
+ * 过期按这条语句执行时的数据库时间（clock_timestamp()）判断，不按事务开始时间（now()）：调用方可能先等跟投门禁的锁（withFollowClaimGate），
+ * 等的时候挑战过了期，就不能再收（地基修订 8 返修 F3）。used_at 记的就是判断用的那一刻。
+ * 验证器动态码：先取这位跟投人、这份码的事务级咨询锁，再查 TOTP_REPLAY_WINDOW_SECONDS 之内有没有用过同一份码（要 read committed，
+ * 先提交的那一笔在锁之后的语句里看得见），用过拒绝 proof-reused；通行密钥由唯一索引挡住，撞上同样回 proof-reused。
+ */
 export async function consumeActionAuth(db: Queryable, resolved: Follower, verified: VerifiedActionAuth, action: ActionKind): Promise<void> {
   if (verified.action !== action || verified.followerId !== resolved.follower.id) throw new ActionAuthRejected("challenge-not-found");
+  const scope = resolved.viewer.scope;
+  if (verified.method === "totp") {
+    await db.query("select pg_advisory_xact_lock(hashtextextended('action-auth-totp:' || $1 || ':' || $2 || ':' || $3, 0))", [scope, verified.followerId, verified.digest]);
+    await requireReadCommitted(db);
+    const reused = (await db.query(
+      `select 1 from action_auth_challenges
+        where scope = $1 and follower_id::text = $2 and method = 'totp' and proof_digest = $3 and used_at > clock_timestamp() - make_interval(secs => $4)
+        limit 1`,
+      [scope, verified.followerId, verified.digest, TOTP_REPLAY_WINDOW_SECONDS],
+    )).rows[0];
+    if (reused) throw new ActionAuthRejected("proof-reused");
+  }
   let updated: number;
   try {
+    // 判断过期和记 used_at 用同一刻：clock_timestamp() 在 from 子查询里只算一次。
     updated = (await db.query(
-      `update action_auth_challenges set used_at = now(), proof_digest = $5
-        where scope = $1 and id::text = $2 and follower_id::text = $3 and session_ref = $4 and action = $6 and used_at is null and expires_at > now()`,
-      [resolved.viewer.scope, verified.challengeId, verified.followerId, verified.sessionRef, verified.digest, action],
+      `update action_auth_challenges c set used_at = t.at, proof_digest = $5
+         from (select clock_timestamp() as at) t
+        where c.scope = $1 and c.id::text = $2 and c.follower_id::text = $3 and c.session_ref = $4 and c.action = $6 and c.method = $7
+          and c.used_at is null and c.expires_at > t.at`,
+      [scope, verified.challengeId, verified.followerId, verified.sessionRef, verified.digest, action, verified.method],
     )).rowCount ?? 0;
   } catch (error) {
     if (error && typeof error === "object" && (error as { code?: string }).code === "23505") throw new ActionAuthRejected("proof-reused");
     throw error;
   }
   if (updated === 1) return;
-  const r = (await db.query<{ used: boolean }>("select used_at is not null as used from action_auth_challenges where scope = $1 and id::text = $2 and follower_id::text = $3", [resolved.viewer.scope, verified.challengeId, verified.followerId])).rows[0];
+  const r = (await db.query<{ used: boolean }>("select used_at is not null as used from action_auth_challenges where scope = $1 and id::text = $2 and follower_id::text = $3", [scope, verified.challengeId, verified.followerId])).rows[0];
   throw new ActionAuthRejected(!r ? "challenge-not-found" : r.used ? "challenge-used" : "challenge-expired");
 }

@@ -147,28 +147,50 @@ export type LockCloseResult =
   | { closed: true; closedAt: string; decisionId: string }
   | { closed: false; reason: "already-closed" | "not-open" | "no-current-lock" };
 export class LockCloseRejected extends Error {
-  constructor(readonly code: "decision-not-found" | "not-first-scout-buy") {
+  constructor(readonly code: "decision-not-found" | "not-first-scout-buy" | "cutoff-not-held") {
     super(`不能按这条决策截止跟投：${code}`);
     this.name = "LockCloseRejected";
   }
 }
 
+// 地基修订 8 返修（PR #92 r1 F5）：截止时间要在跟投门禁的排他锁之内定。
+// 原来 rules 先按任务时钟写决策、closeLockOnFirstMet 才取锁：等锁的时候提交的跟投登记，登记时间晚于记下的截止时间，却照样收下了。
+// 现在分两步，都在 rules.decide 写决策的同一个事务里：
+//   1. beginFollowCutoff(tx, scope, now)：先取门禁排他锁（src/lib/contracts/follow-gate.ts，要 read committed），拿到锁之后才调 now() 取截止时间，
+//      并在事务本地设置 app.follow_cutoff 记下"这个范围、这一刻"。rules 用返回的 at 作为这条决策的 created_at。
+//      拿到锁时，先前持有共享锁的登记都已提交（登记时间都早于 at）；之后的登记要等这个事务结束，读到已截止，被拒。
+//   2. 写决策，再调 closeLockOnFirstMet(tx, scope, 决策编号, producedBy)。
+const CUTOFF_SETTING = "app.follow_cutoff";
+export type FollowCutoff = { readonly scope: string; readonly at: Date };
+
+/** 截止第 1 步：先取门禁排他锁，再取时钟（now 在拿到锁之后才调用）。返回的 at 就是决策的写入时间，也就是截止时间。 */
+export async function beginFollowCutoff(tx: Queryable, scope: string, now: () => Date): Promise<FollowCutoff> {
+  await lockFollowGate(tx, scope);
+  await requireReadCommitted(tx);
+  const at = now();
+  if (Number.isNaN(at.getTime())) throw new Error("截止时间不是合法时刻");
+  await tx.query("select set_config($1, $2, true)", [CUTOFF_SETTING, `${scope}|${at.toISOString()}`]);
+  return Object.freeze({ scope, at });
+}
+
 /**
  * 截止跟投（plan 2.9 第 2 项）：先锋仓第一笔的条件第一次全部满足的决策写入时，由 `rules.decide` 在写这条决策的同一个事务里调用（`tx` 就是那个事务）。
  * 截止时间取这条决策行自己的 `created_at`（"截止时间就是这条决策的写入时间"），不由调用方传。
+ * 真要从开放改为已截止时，这个事务必须先调过 beginFollowCutoff（同一范围），且决策的 created_at 正好是它给的时刻：截止时间是在锁内定的；
+ * 否则抛 `LockCloseRejected("cutoff-not-held")`，什么都不改，调用方事务随之回滚（地基修订 8 返修 F5）。
  * 只改当前那一行（`is_current`）：开放 → 已截止，记下 `decision_id`，不写新版本（版本号只给本金快照用，2.9"有人赎回后写新版本"）。
- * 已经按同一条决策截止过：照样返回已截止（可以重跑）；已截止、已冻结、已结束或没有当前行：不动，返回原因。
+ * 已经按同一条决策截止过：照样返回已截止（可以重跑，不要求再取一次截止时间）；已截止、已冻结、已结束或没有当前行：不动，返回原因。
  * 决策不在这个范围、或不是"先锋仓第一笔、结论买入"：抛 `LockCloseRejected`，什么都不改，调用方的事务随之回滚。
  */
 export async function closeLockOnFirstMet(tx: Queryable, scope: string, decisionId: string, producedBy: string): Promise<LockCloseResult> {
+  // 门禁锁最先取（同一事务里已由 beginFollowCutoff 取过时可重入），再读决策、锁 follow_locks 行。
+  await lockFollowGate(tx, scope);
   const d = (await tx.query<{ conclusion: string; tier: string | null; tranche: number | null; created_at: Date | string }>(
     "select conclusion, tier, tranche, created_at from decisions where scope = $1 and id = $2",
     [scope, decisionId],
   )).rows[0];
   if (!d) throw new LockCloseRejected("decision-not-found");
   if (d.conclusion !== "buy" || d.tier !== "scout-1" || Number(d.tranche) !== 1) throw new LockCloseRejected("not-first-scout-buy");
-  // 地基修订 8（F12）：截止和正在写的跟投登记串行（src/lib/contracts/follow-gate.ts），在锁 follow_locks 行之前取。
-  await lockFollowGate(tx, scope);
   const lock = (await tx.query<{ id: string; state: string; decision_id: string | null; closed_at: Date | string | null }>(
     "select id, state, decision_id, closed_at from follow_locks where scope = $1 and is_current for update",
     [scope],
@@ -177,6 +199,12 @@ export async function closeLockOnFirstMet(tx: Queryable, scope: string, decision
   if (lock.state === "closed" && lock.decision_id === decisionId) return { closed: true, closedAt: iso(lock.closed_at) as string, decisionId };
   if (lock.state === "closed") return { closed: false, reason: "already-closed" };
   if (lock.state !== "open") return { closed: false, reason: "not-open" };
+  const held = (await tx.query<{ v: string | null }>("select current_setting($1, true) as v", [CUTOFF_SETTING])).rows[0]?.v ?? "";
+  const sep = held.lastIndexOf("|");
+  const heldAt = sep > 0 ? new Date(held.slice(sep + 1)).getTime() : Number.NaN;
+  if (sep <= 0 || held.slice(0, sep) !== scope || Number.isNaN(heldAt) || heldAt !== new Date(iso(d.created_at) as string).getTime()) {
+    throw new LockCloseRejected("cutoff-not-held");
+  }
   const done = (await tx.query<{ closed_at: Date | string }>(
     "update follow_locks set state = 'closed', closed_at = $3, decision_id = $4, produced_by = $5 where scope = $1 and id = $2 and state = 'open' returning closed_at",
     [scope, lock.id, d.created_at, decisionId, producedBy],
