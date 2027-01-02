@@ -232,7 +232,7 @@ export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
     forbid: ["pay-steps"],
   },
   superseded: {
-    label: "已被新版本取代", detail: () => null, alert: false, group: "history", addressLabel: "旧版本的收款地址（不要向它转账）", txLabel: PLAIN_TX, actions: [],
+    label: "已被新版本取代", detail: () => null, alert: false, group: "history", addressLabel: "旧版本的收款地址（不要按这一版付款）", txLabel: PLAIN_TX, actions: [],
     next: () => "这一版已被新版本取代，不要按这一版付款，按待付款单里的新版本处理。",
     forbid: ["pay-steps", "payee-address"],
   },
@@ -249,7 +249,7 @@ export const PAYOUT_GUIDE: Record<PayoutState, PayoutEntry> = {
   paid: { label: text("payouts.paid"), detail: () => null, alert: false, group: "history", addressLabel: PAYEE, txLabel: APPLIED_TX, actions: [], next: () => null, forbid: ["pay-steps"] },
   settled: { label: "已人工结清", detail: () => null, alert: false, group: "history", addressLabel: PAYEE, txLabel: APPLIED_TX, actions: [], next: () => null, forbid: ["pay-steps"] },
   void: {
-    label: "已作废", detail: (f) => f.payout.voidReason, alert: false, group: "history", addressLabel: "作废版本的收款地址（不要向它转账）", txLabel: PLAIN_TX, actions: [],
+    label: "已作废", detail: (f) => f.payout.voidReason, alert: false, group: "history", addressLabel: "作废版本的收款地址（不要按这一版付款）", txLabel: PLAIN_TX, actions: [],
     next: () => "这一版已作废，不要按这一版付款。",
     forbid: ["pay-steps", "payee-address"],
   },

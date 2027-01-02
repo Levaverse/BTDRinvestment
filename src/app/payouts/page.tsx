@@ -46,12 +46,15 @@ function PayoutItem({ p, g, priors, data }: { p: Payout; g: PayoutGuide; priors:
       </dl>
       {priors.length > 0 ? (
         <div className="flex flex-col gap-1 text-sm">
-          <p className="font-medium">付款前核对这些旧版本的到账和退款（不要向这些地址付款）</p>
+          <p className="font-medium">付款前核对这些旧版本的到账和退款（不要再按原单或旧版本付款）</p>
           {priors.map((old) => (
             <p key={old.id} className="break-all">
               第 {old.version} 版{old.status === "void" ? "（已作废）" : "（原单）"}：链 {old.chainId}，地址 <span className="font-mono">{old.payoutAddress}</span>
             </p>
           ))}
+          <p className="break-all">
+            核对清楚、确认仍然欠款后，才按当前这张单付款：链 {p.chainId}，地址 <span className="font-mono">{p.payoutAddress}</span>，付 {amountText(p.amount)} USDC；没查清之前暂停转账。
+          </p>
         </div>
       ) : null}
       {g.next ? <Muted className="break-all">{g.next}</Muted> : null}
