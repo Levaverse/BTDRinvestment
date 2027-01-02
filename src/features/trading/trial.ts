@@ -3,7 +3,7 @@ import { easternDate } from "@/lib/calendar";
 import type { Queryable } from "@/lib/db/types";
 import { buyQuantity, roundDown2, sellLimitPrice } from "@/lib/money";
 import type { JobContext, JobResult } from "@/lib/runner/types";
-import { settleArrived, uncredited } from "./account";
+import { readEvidence, settleArrived, uncredited } from "./account";
 import { marketChecks, openOrderBlock, stateBlock, tooSmall, windowBlock } from "./checks";
 import { createIntent, submit } from "./orders";
 import { fillsOf, halt, intents, JOB, ledgerMap, notify, sentToday, TERMINAL } from "./store";
@@ -133,8 +133,9 @@ async function continueSell(ctx: JobContext, t: Trial): Promise<JobResult> {
 async function settleTrial(ctx: JobContext): Promise<JobResult> {
   const balances = await ctx.adapters.exchange.balances();
   if (!balances.ok) return skipped("balance-unreadable");
+  const evidence = await readEvidence(ctx, balances.value);
   return ctx.db(async (db) => {
-    await settleArrived(db, ctx, JOB.trial, balances.value);
+    await settleArrived(db, ctx, JOB.trial, balances.value, evidence);
     const buy = await traded(db, ctx.scope, "trial-buy");
     const sell = await traded(db, ctx.scope, "trial-sell");
     const sold = new Set((await fillsOf(db, ctx.scope)).filter((f) => sell.orders.some((o) => o.id === f.orderIntentId)).map((f) => f.executionId));

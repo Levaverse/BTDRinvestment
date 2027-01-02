@@ -2,9 +2,10 @@ import Decimal from "decimal.js";
 import { addTradingDays, easternDate } from "@/lib/calendar";
 import type { Queryable } from "@/lib/db/types";
 import { openHolder, credit } from "@/lib/ledger/holder-ledger";
+import type { Balances } from "@/lib/adapters/exchange/parse";
 import { Deferred, type JobContext, type JobResult, type JsonValue } from "@/lib/runner/types";
-import { accountProblem, settleArrived, uncredited } from "./account";
-import { reference } from "./checks";
+import { checkAccount, claimDeposits, readEvidence, settleArrived, sumOf, unbookedDeposits, uncredited, type Evidence } from "./account";
+import { permissionsFor, reference, stateBlock } from "./checks";
 import { resolve } from "./orders";
 import { fillsOf, halt, intents, JOB, notify, openIntents } from "./store";
 
@@ -29,18 +30,29 @@ export async function runRecover(ctx: JobContext): Promise<JobResult> {
 }
 
 /**
- * 发起人的期初余额（plan 2.8；CR-010 按实际入金算）：账本里还没有发起人这一行、也从来没有订单时，
- * 把子账户里不属于别人的 USDC 记为发起人可用。只做一次。
+ * 发起人的期初余额（plan 2.8；CR-010 按实际入金算）：账本里发起人还没有任何记录、也从来没有订单时，
+ * 把子账户里不属于别人的 USDC（减掉别人账上的钱和充值记录里认得出的跟投款）记为发起人可用。
+ * 只在真的看到钱时算完成：空账户先监测的，等首次入金到了再记。当时已在的充值记进账本，之后不再当作新充值。
  */
-async function openingBalance(db: Queryable, ctx: JobContext, free: string | null) {
-  if (free === null) return;
-  const owner = await db.query("select 1 from holder_ledger where scope = $1 and holder = 'owner'", [ctx.scope]);
-  if (owner.rows.length > 0 || (await intents(db, ctx.scope)).length > 0) return;
-  if ((await db.query("select 1 from follow_claims where scope = $1 and status = 'confirmed'", [ctx.scope])).rows.length > 0) return;
+async function openingBalance(db: Queryable, ctx: JobContext, balances: Balances, evidence: Evidence) {
+  const free = balances.usdcFree;
+  if (free === null || evidence.deposits === null) return;
+  const done = await db.query(
+    `select 1 from holder_ledger_moves where scope = $1 and holder = 'owner'
+     union all select 1 from holder_ledger where scope = $1 and holder = 'owner' and (available + reserved + payable + pending_review + paid_out <> 0 or shares <> 0)`,
+    [ctx.scope],
+  );
+  if (done.rows.length > 0 || (await intents(db, ctx.scope)).length > 0) return;
   const others = (await db.query<{ total: string }>("select coalesce(sum(available + reserved + payable + pending_review), 0)::text as total from holder_ledger where scope = $1", [ctx.scope])).rows[0];
-  const amount = new Decimal(free).minus(others?.total ?? "0");
+  const followers = await claimDeposits(db, ctx.scope, evidence.deposits);
+  const amount = new Decimal(free).minus(others?.total ?? "0").minus(sumOf(followers));
+  if (amount.lte(0)) return;
+  const move = { scope: ctx.scope, holder: "owner", lockVersion: null, producedBy: JOB.reconcile };
+  const theirs = new Set(followers.map((d) => d.id));
+  const included = (await unbookedDeposits(db, ctx.scope, evidence.deposits)).filter((d) => !theirs.has(d.id));
   await openHolder(db, ctx.scope, "owner", JOB.reconcile);
-  if (amount.gt(0)) await credit(db, { scope: ctx.scope, holder: "owner", ref: "opening-balance", reason: "期初余额", lockVersion: null, producedBy: JOB.reconcile, amount: amount.toFixed(6) });
+  await credit(db, { ...move, ref: "opening-balance", reason: "期初余额", amount: amount.toFixed(6) });
+  for (const d of included) await credit(db, { ...move, ref: `opening-deposit:${d.id}`, reason: "期初余额已含这笔充值", amount: "0" });
 }
 
 export async function runReconcile(ctx: JobContext): Promise<JobResult> {
@@ -48,7 +60,7 @@ export async function runReconcile(ctx: JobContext): Promise<JobResult> {
   const day = easternDate(ctx.now);
   const details = await confirmQuote(ctx);
 
-  const permissions = await ctx.adapters.exchange.permissions();
+  const permissions = await permissionsFor(ctx, (await stateBlock(ctx, "SELL")).mode);
   if (!permissions.ok || !permissions.value.tradeable) {
     problems.push("permissions");
     await ctx.db((db) => notify(db, ctx, JOB.reconcile, `permissions:${day}`, "generic", { title: "交易密钥权限检查没过" }));
@@ -90,15 +102,24 @@ export async function runReconcile(ctx: JobContext): Promise<JobResult> {
     problems.push("trade-history-unreadable");
   }
 
+  const evidence = await readEvidence(ctx, balances.value);
   await ctx.db(async (db) => {
-    await openingBalance(db, ctx, balances.value.usdcFree);
-    await settleArrived(db, ctx, JOB.reconcile, balances.value);
+    await openingBalance(db, ctx, balances.value, evidence);
+    await settleArrived(db, ctx, JOB.reconcile, balances.value, evidence);
     const known = new Set((await fillsOf(db, ctx.scope)).map((f) => f.executionId));
+    const account = await checkAccount(db, ctx, balances.value, evidence);
     // 子账户里出现系统没记过的成交：账实不符（plan 第 7 节"发起人手动买入"）。
-    const mismatch = history.some((id) => !known.has(id)) ? "unknown-trade" : await accountProblem(db, ctx, balances.value);
+    const mismatch = history.some((id) => !known.has(id)) ? "unknown-trade" : account.problem;
     if (mismatch) {
       problems.push(mismatch);
-      await halt(db, ctx, JOB.reconcile, mismatch);
+      // 充值记录读不到是证据缺失，不是查出了差异：记下、挡住下单，不全停。
+      if (mismatch !== "deposit-history-unreadable") await halt(db, ctx, JOB.reconcile, mismatch);
+    }
+    // 在途提现超过 3 个交易日还没在付款单上登记交易编号，提醒发起人（plan 2.8）。
+    for (const sheet of account.inTransit) {
+      if (sheet.status === "pending" && day > addTradingDays(easternDate(sheet.createdAt), 3)) {
+        await notify(db, ctx, JOB.reconcile, `withdrawal-unregistered:${sheet.id}`, "generic", { title: "提现超过 3 个交易日还没登记交易编号", amount: new Decimal(sheet.amount).toFixed(2) });
+      }
     }
     const pending = await uncredited(db, ctx.scope);
     // 卖出款 3 个交易日还没到账就通知。
@@ -110,5 +131,7 @@ export async function runReconcile(ctx: JobContext): Promise<JobResult> {
       [ctx.scope, JOB.reconcile, ctx.now.toISOString(), balances.value.usdcFree, balances.value.usdcLocked, pending.reduce((s, x) => s.plus(x.net), new Decimal(0)).toFixed(6), balances.value.shares],
     );
   });
-  return { status: "ok", ...(problems.length ? { reason: problems.join(",") } : {}), details };
+  // 关键证据缺失或账实有差异，这一次对账不算成功（进 live 的证据看它，src/runner/evidence.ts）。权限没过另有通知，不影响账实结论。
+  const status = problems.some((p) => p !== "permissions") ? "failed" : "ok";
+  return { status, ...(problems.length ? { reason: problems.join(",") } : {}), details };
 }

@@ -138,7 +138,9 @@ export async function resolve(ctx: JobContext, job: string, id: string, allowCan
   const d = q.detail;
   const filled = new Decimal(d.filledQty ?? "0");
   const recorded = await recordFills(ctx, job, o, filled);
-  const complete = recorded.total.eq(filled) && (d.terminal ? filled.eq(0) || d.fee !== null : true);
+  // 终态却没给成交数量，或数量和终态对不上：不知道到底成交了多少，订单不了结、预留不释放，接着按同一编号查，超时全停。
+  const contradiction = d.terminal && (d.filledQty === null || filled.gt(o.quantity) || (d.status === "FILLED" && !filled.eq(o.quantity)) || (d.status === "REJECTED" && filled.gt(0)));
+  const complete = !contradiction && recorded.total.eq(filled) && (d.terminal ? filled.eq(0) || d.fee !== null : true);
   if (d.terminal && complete) {
     const status = filled.gt(0) ? (filled.gte(o.quantity) ? "filled" : "partial_canceled") : d.status === "REJECTED" ? "rejected" : d.status === "EXPIRED" ? "expired" : "canceled";
     await ctx.db((db) => finalize(db, ctx, job, id, status, d.fee ?? "0", null));
@@ -235,17 +237,28 @@ async function fillShares(db: Queryable, scope: string, o: Intent, qty: string):
   return holders.map((h) => [h, new Decimal(now[h] ?? "0")]);
 }
 
-/** 订单级手续费记在这张单第一笔成交的分摊上（plan 2.7 第 4 项"手续费到终态时只记一次"）。 */
+/**
+ * 订单级手续费到终态时只记一次（plan 2.7 第 4 项）：先按持有人分，再记到他自己实际有股数进出的成交上（按成交先后，一笔装不下顺延），
+ * 这样每个人的手续费都在他自己的卖出所得里扣掉。
+ */
 async function allocateFee(db: Queryable, scope: string, o: Intent, fills: Fill[], fee: Decimal) {
-  const first = fills[0];
-  if (!first || fee.lte(0)) return;
-  const ids = new Set(fills.map((f) => f.executionId));
-  const mine = (await allocations(db, scope)).filter((a) => ids.has(a.fillId));
+  if (fills.length === 0 || fee.lte(0)) return;
+  const order = new Map(fills.map((f, i) => [f.executionId, i]));
+  const mine = (await allocations(db, scope)).filter((a) => order.has(a.fillId)).sort((a, b) => order.get(a.fillId)! - order.get(b.fillId)!);
   const weights = o.side === "BUY"
     ? (await lockPrincipals(db, scope, o.lockVersion!)).map((p) => ({ holder: p.holder, weight: p.principal }))
     : [...new Set(mine.map((a) => a.holder))].map((holder) => ({ holder, weight: mine.filter((a) => a.holder === holder).reduce((s, a) => s.plus(a.shares.abs()), new Decimal(0)) }));
-  const parts = split(fee, weights, feeStep(fee));
-  for (const [holder, part] of Object.entries(parts)) await db.query("update follow_allocations set fee = $4 where scope = $1 and fill_id = $2 and holder = $3", [scope, first.executionId, holder, part]);
+  for (const [holder, part] of Object.entries(split(fee, weights, feeStep(fee)))) {
+    const rows = mine.filter((a) => a.holder === holder);
+    const traded = rows.filter((a) => !a.shares.isZero());
+    const targets = traded.length > 0 ? traded : rows.slice(0, 1);
+    let left = new Decimal(part);
+    for (const [i, a] of targets.entries()) {
+      const take = i === targets.length - 1 ? left : Decimal.min(left, a.amount);
+      left = left.minus(take);
+      await db.query("update follow_allocations set fee = $4 where scope = $1 and fill_id = $2 and holder = $3", [scope, a.fillId, holder, take.toFixed()]);
+    }
+  }
 }
 
 /** 到终态：记状态与手续费，按实际数字结算或释放预留，发通知、写复盘；连续两次被拒就全停。 */
