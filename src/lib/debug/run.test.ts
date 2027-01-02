@@ -4,9 +4,11 @@ import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 
 // 调试入口背后的实现，用 PGlite 里的 test_worker 实跑（后台事务换成测试库，其余照旧）。
 let tdb: TestDb;
+// 后台连接的角色：默认 test_worker；返修第 3 轮 F3 的用例换成 test_web，模拟 PR 预览里后台连接也是网页角色（preview_web）。
+const workerRole = vi.hoisted(() => ({ name: "test_worker" }));
 vi.mock("@/lib/db/admin", () => ({
   withWorkerTransaction: async <T,>(fn: (db: Queryable, ctx: { slot: null }) => Promise<T>, opts: { prepare?: (db: Queryable) => Promise<void> } = {}) =>
-    tdb.as("test_worker", async (q) => {
+    tdb.as(workerRole.name, async (q) => {
       if (opts.prepare) await opts.prepare(q);
       return fn(q, { slot: null });
     }),
@@ -160,6 +162,82 @@ describe("清理之后不再有写入（a4 审计 F10）", () => {
     const back = await readBack(scope);
     expect(back.status).toBe("cleaned");
     expect(Object.entries(back.tables).filter(([, rows]) => rows.length > 0)).toEqual([]);
+  });
+
+  // 地基修订 8 返修第 2 轮 F5：验证器动态码的去重摘要不随调试读回返回（整读、只读这一张表都一样），后台角色也读不到这一列。
+  it("返修第 2 轮 F5：读回 action_auth_challenges 不带 proof_digest，其余列照常", async () => {
+    const scope = "e2e-f5-readback-digest";
+    await registerRun(scope);
+    const digest = "d".repeat(64);
+    await tdb.as("test_migrator", (q) => q.query(
+      `insert into action_auth_challenges (scope, produced_by, follower_id, privy_user_id, session_ref, action, method, challenge, expires_at, used_at, proof_digest)
+       values ($1, 'foundation.step-up', gen_random_uuid(), 'did:privy:mockfollowera000000000000', $2, 'follow-claim', 'totp', $3, now() + interval '5 minutes', now(), $4)`,
+      [scope, "s".repeat(64), "c".repeat(43), digest],
+    ));
+    for (const back of [await readBack(scope), await readBack(scope, { table: "action_auth_challenges" })]) {
+      const rows = back.tables.action_auth_challenges ?? [];
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ method: "totp", action: "follow-claim" });
+      expect(rows[0]?.used_at).not.toBeNull();
+      expect(Object.keys(rows[0] ?? {})).not.toContain("proof_digest");
+      expect(JSON.stringify(back)).not.toContain(digest);
+    }
+    const denied = await tdb.as("test_worker", (q) => q.query("select proof_digest from action_auth_challenges where scope = $1", [scope])).then(() => "read", (e: unknown) => String(e));
+    expect(denied).toMatch(/permission denied/);
+    expect(await cleanupRun(scope)).toMatchObject({ status: "cleaned" });
+  });
+});
+
+describe("返修第 3 轮 F3：动态码去重摘要只对本人可读，清理照常", () => {
+  const A = "00000000-0000-4000-8000-0000000f3a01";
+  const B = "00000000-0000-4000-8000-0000000f3b02";
+  const C = "00000000-0000-4000-8000-0000000f3c03";
+  const D = "00000000-0000-4000-8000-0000000f3d04";
+  const seedTwo = async (scope: string, [A, B]: readonly [string, string]) => {
+    await registerRun(scope);
+    await tdb.as("test_migrator", async (q) => {
+      for (const [id, n] of [[A, "a"], [B, "b"]] as const) {
+        await q.query(
+          "insert into followers (id, scope, produced_by, privy_user_id, signer_address, email, approved_at, status) values ($1, $2, 'fixture', $3, '0x00000000000000000000000000000000000000d1', 'f@example.com', now(), 'approved')",
+          [id, scope, `did:privy:f3${n}`],
+        );
+        await q.query(
+          `insert into action_auth_challenges (scope, produced_by, follower_id, privy_user_id, session_ref, action, method, challenge, expires_at, used_at, proof_digest)
+           values ($1, 'foundation.step-up', $2, $3, $4, 'follow-claim', 'totp', $5, now() + interval '5 minutes', now(), $6)`,
+          [scope, id, `did:privy:f3${n}`, "s".repeat(64), n.repeat(43), n.repeat(64)],
+        );
+      }
+    });
+  };
+  const visible = (scope: string, opts: { viewer?: string; followerId?: string }) =>
+    tdb.as("test_web", async (q) => (await q.query<{ follower_id: string; proof_digest: string }>(
+      "select follower_id::text as follower_id, proof_digest from action_auth_challenges where scope = $1 order by follower_id", [scope],
+    )).rows, opts);
+
+  it("网页角色以发起人、system 身份或不绑定，读不到任何人的挑战与摘要；跟投人只读得到自己的", async () => {
+    const scope = "e2e-f3-digest-web-read";
+    await seedTwo(scope, [A, B]);
+    expect(await visible(scope, { viewer: "owner" })).toEqual([]);
+    expect(await visible(scope, { viewer: "system" })).toEqual([]);
+    expect(await visible(scope, {})).toEqual([]);
+    expect(await visible(scope, { viewer: "system", followerId: B })).toEqual([{ follower_id: B, proof_digest: "b".repeat(64) }]);
+    expect(await visible(scope, { followerId: A })).toEqual([{ follower_id: A, proof_digest: "a".repeat(64) }]);
+    // 去重查询按别人的摘要查也查不到（只看得见本人的行）。
+    expect((await tdb.as("test_web", (q) => q.query("select 1 from action_auth_challenges where scope = $1 and proof_digest = $2", [scope, "b".repeat(64)]), { followerId: A })).rows).toEqual([]);
+    expect(await cleanupRun(scope)).toMatchObject({ status: "cleaned" });
+  });
+
+  it("后台连接是网页角色时（PR 预览的 preview_web）：清理逐位绑定跟投人删掉这张表的行，不留残留", async () => {
+    const scope = "e2e-f3-digest-cleanup-web";
+    await seedTwo(scope, [C, D]);
+    workerRole.name = "test_web";
+    try {
+      expect(await cleanupRun(scope)).toMatchObject({ status: "cleaned" });
+    } finally {
+      workerRole.name = "test_worker";
+    }
+    const left = await tdb.as("test_migrator", async (q) => (await q.query<{ n: string }>("select count(*)::text as n from action_auth_challenges where scope = $1", [scope])).rows[0]?.n);
+    expect(left).toBe("0");
   });
 });
 

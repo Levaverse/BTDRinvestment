@@ -2,6 +2,7 @@ import type { Queryable } from "@/lib/db/types";
 import { toSystemState, type SystemState } from "@/lib/contracts/system-state";
 import { pauseSeenAtOf } from "@/lib/contracts/command";
 import { pauseSnapshot, pauseSnapshotOf } from "@/lib/contracts/pause-snapshot";
+import { lockFollowGate } from "@/lib/contracts/follow-gate";
 
 // 改暂停和模式的唯一入口（plan 1.5、W-03）。
 //   暂停只能自动升级（none → buy → all），不能自动降级；恢复必须带一条已核验、还没执行的"恢复"指令，
@@ -34,6 +35,8 @@ async function record(db: Queryable, scope: string, producedBy: string, kind: st
 }
 
 export async function transition(db: Queryable, req: TransitionRequest): Promise<TransitionResult> {
+  // 地基修订 8（F12）：改跟投开关之前先取跟投门禁的排他锁（src/lib/contracts/follow-gate.ts），和正在写的跟投登记串行；在锁状态行之前取，和登记一侧同一个加锁顺序。
+  if (req.kind === "follow-switch" && req.actor === "operator") await lockFollowGate(db, req.scope);
   const state = await loadState(db, req.scope, req.producedBy, true);
   const at = req.now.toISOString();
   if (req.kind === "pause") {

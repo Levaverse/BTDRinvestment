@@ -2,6 +2,8 @@ import Decimal from "decimal.js";
 import { z } from "zod";
 import type { Queryable } from "@/lib/db/types";
 import { plain } from "@/lib/money";
+import { followOpenTo, readFollowSwitch } from "@/lib/state/system-state";
+import { FollowGateClosed, lockFollowGate, lockFollowGateShared, requireReadCommitted } from "./follow-gate";
 import { Address, dec, DecimalString, iso, IsoTime, PrivyUserId, Scope } from "./common";
 
 // 跟投相关契约（CR-002、CR-003）：函数由地基交付，数据分别由 follow、trading 写。
@@ -145,20 +147,63 @@ export type LockCloseResult =
   | { closed: true; closedAt: string; decisionId: string }
   | { closed: false; reason: "already-closed" | "not-open" | "no-current-lock" };
 export class LockCloseRejected extends Error {
-  constructor(readonly code: "decision-not-found" | "not-first-scout-buy") {
+  constructor(readonly code: "decision-not-found" | "not-first-scout-buy" | "cutoff-not-held") {
     super(`不能按这条决策截止跟投：${code}`);
     this.name = "LockCloseRejected";
   }
 }
 
+// 地基修订 8 返修（PR #92 r1 F5）：截止时间要在跟投门禁的排他锁之内定。
+// 原来 rules 先按任务时钟写决策、closeLockOnFirstMet 才取锁：等锁的时候提交的跟投登记，登记时间晚于记下的截止时间，却照样收下了。
+// 现在分两步，都在 rules.decide 写决策的同一个事务里：
+//   1. beginFollowCutoff(tx, scope, now)：先取门禁排他锁（src/lib/contracts/follow-gate.ts，要 read committed），拿到锁之后才调 now() 取截止时间，
+//      并在事务本地设置 app.follow_cutoff 记下"这个范围、这一刻"。rules 用返回的 at 作为这条决策的 created_at。
+//      拿到锁时，先前持有共享锁的登记都已提交（登记时间都早于 at）；之后的登记要等这个事务结束，读到已截止，被拒。
+//   2. 写决策，再调 closeLockOnFirstMet(tx, scope, 决策编号, producedBy)。
+const CUTOFF_SETTING = "app.follow_cutoff";
+export type FollowCutoff = { readonly scope: string; readonly at: Date };
+
+/** 数据库此刻（clock_timestamp()，不是事务开始时间），向上取到毫秒：只会比真实时刻晚不到 1 毫秒，不会早。 */
+async function databaseCutoffClock(tx: Queryable): Promise<Date> {
+  const r = (await tx.query<{ at: string }>(
+    `select to_char((case when t = date_trunc('milliseconds', t) then t else date_trunc('milliseconds', t) + interval '1 millisecond' end) at time zone 'UTC',
+                    'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at
+       from (select clock_timestamp() as t) s`,
+  )).rows[0];
+  if (!r) throw new Error("读不到数据库时间");
+  return new Date(r.at);
+}
+
+/**
+ * 截止第 1 步：先取门禁排他锁，再取时钟（拿到锁之后才取）。返回的 at 就是决策的写入时间，也就是截止时间。
+ * 地基修订 8 返修第 2 轮 F6：截止时间和登记时间（claimRegisteredAt）用同一个时钟来源——
+ *   - claimRegisteredAt 返回 null 时（live，或 e2e- 范围还没跑过场景），登记时间是数据库 now()，截止也取数据库时间：
+ *     拿到锁之后的 clock_timestamp()，向上取到毫秒（决策的 created_at 要和这个 Date 逐毫秒相等）。不调传入的 now（任务进程时钟可能和数据库有偏差）。
+ *     先收下的登记都已在锁之前提交，登记时间（它的事务开始时刻）早于提交、早于这一刻，所以 registered_at < closed_at 不受进程时钟偏差影响。
+ *   - 运行记了场景时钟时（e2e- 范围），登记时间取场景时钟，截止也取传入的任务时钟（场景里的假时钟），照旧调 now()。
+ */
+export async function beginFollowCutoff(tx: Queryable, scope: string, now: () => Date): Promise<FollowCutoff> {
+  await lockFollowGate(tx, scope);
+  await requireReadCommitted(tx);
+  const scenario = await claimRegisteredAt(tx, scope);
+  const at = scenario !== null ? now() : await databaseCutoffClock(tx);
+  if (Number.isNaN(at.getTime())) throw new Error("截止时间不是合法时刻");
+  await tx.query("select set_config($1, $2, true)", [CUTOFF_SETTING, `${scope}|${at.toISOString()}`]);
+  return Object.freeze({ scope, at });
+}
+
 /**
  * 截止跟投（plan 2.9 第 2 项）：先锋仓第一笔的条件第一次全部满足的决策写入时，由 `rules.decide` 在写这条决策的同一个事务里调用（`tx` 就是那个事务）。
  * 截止时间取这条决策行自己的 `created_at`（"截止时间就是这条决策的写入时间"），不由调用方传。
+ * 真要从开放改为已截止时，这个事务必须先调过 beginFollowCutoff（同一范围），且决策的 created_at 正好是它给的时刻：截止时间是在锁内定的；
+ * 否则抛 `LockCloseRejected("cutoff-not-held")`，什么都不改，调用方事务随之回滚（地基修订 8 返修 F5）。
  * 只改当前那一行（`is_current`）：开放 → 已截止，记下 `decision_id`，不写新版本（版本号只给本金快照用，2.9"有人赎回后写新版本"）。
- * 已经按同一条决策截止过：照样返回已截止（可以重跑）；已截止、已冻结、已结束或没有当前行：不动，返回原因。
+ * 已经按同一条决策截止过：照样返回已截止（可以重跑，不要求再取一次截止时间）；已截止、已冻结、已结束或没有当前行：不动，返回原因。
  * 决策不在这个范围、或不是"先锋仓第一笔、结论买入"：抛 `LockCloseRejected`，什么都不改，调用方的事务随之回滚。
  */
 export async function closeLockOnFirstMet(tx: Queryable, scope: string, decisionId: string, producedBy: string): Promise<LockCloseResult> {
+  // 门禁锁最先取（同一事务里已由 beginFollowCutoff 取过时可重入），再读决策、锁 follow_locks 行。
+  await lockFollowGate(tx, scope);
   const d = (await tx.query<{ conclusion: string; tier: string | null; tranche: number | null; created_at: Date | string }>(
     "select conclusion, tier, tranche, created_at from decisions where scope = $1 and id = $2",
     [scope, decisionId],
@@ -173,6 +218,12 @@ export async function closeLockOnFirstMet(tx: Queryable, scope: string, decision
   if (lock.state === "closed" && lock.decision_id === decisionId) return { closed: true, closedAt: iso(lock.closed_at) as string, decisionId };
   if (lock.state === "closed") return { closed: false, reason: "already-closed" };
   if (lock.state !== "open") return { closed: false, reason: "not-open" };
+  const held = (await tx.query<{ v: string | null }>("select current_setting($1, true) as v", [CUTOFF_SETTING])).rows[0]?.v ?? "";
+  const sep = held.lastIndexOf("|");
+  const heldAt = sep > 0 ? new Date(held.slice(sep + 1)).getTime() : Number.NaN;
+  if (sep <= 0 || held.slice(0, sep) !== scope || Number.isNaN(heldAt) || heldAt !== new Date(iso(d.created_at) as string).getTime()) {
+    throw new LockCloseRejected("cutoff-not-held");
+  }
   const done = (await tx.query<{ closed_at: Date | string }>(
     "update follow_locks set state = 'closed', closed_at = $3, decision_id = $4, produced_by = $5 where scope = $1 and id = $2 and state = 'open' returning closed_at",
     [scope, lock.id, d.created_at, decisionId, producedBy],
@@ -325,6 +376,12 @@ function revocationBasis(x: { registered: boolean; credited: string; deposited: 
 }
 
 export async function revocationCheck(db: Queryable, scope: string, followerId: string, opts: { forUpdate?: boolean } = {}): Promise<RevocationCheck> {
+  // 地基修订 8（F12）：执行撤销（forUpdate）时先取跟投门禁的排他锁，再锁 followers 行、判断有没有登记：
+  // 正在写的登记提交之前这里等着，之后用新快照读得到那条登记，判为不能撤销；撤销提交之前新的登记等着，之后读到已撤销，被拒。
+  if (opts.forUpdate) {
+    await lockFollowGate(db, scope);
+    await requireReadCommitted(db);
+  }
   const f = (await db.query<{ id: string }>(
     `select id from followers where scope = $1 and id::text = $2 and status = 'approved'${opts.forUpdate ? " for update" : ""}`,
     [scope, followerId],
@@ -490,4 +547,24 @@ export async function holderBoughtAfterLock(db: Queryable, scope: string, holder
     [scope, holder, lockVersion ?? null],
   );
   return r.rows.length > 0;
+}
+
+// ── 地基修订 8（follow 审查 r1 F12）：W-35 登记的门禁判断 ──
+// 在调用方的网页事务里（要绑定 system 身份：follow_locks 对跟投人不可见）先取跟投门禁的共享锁，再判断：
+//   这位跟投人仍是 approved（revoked 或没有 → not-approved）；跟投开关对他开放（followOpenTo：on，或 test 且是测试账号，否则 follow-switch-off）；
+//   当前锁定存在且为 open（没有当前锁定 → lock-missing，follow 审查 F3"登记要求已有开放锁"；closed、frozen、ended → lock-<状态>）。
+// 任一不满足抛 FollowGateClosed(reason)，调用方事务随之回滚。通过时只返回开关、锁定版本和测试账号标记，不返回快照里的本金和份额。
+// 网页只经 src/lib/auth/session.ts#withFollowClaimGate 调用（它在判断之后把身份改绑为会话的跟投人，再执行写登记的回调）。
+export type FollowGatePass = { followSwitch: "on" | "test"; lockVersion: number; testAccount: boolean };
+
+export async function checkFollowGateTx(db: Queryable, scope: string, followerId: string): Promise<FollowGatePass> {
+  await lockFollowGateShared(db, scope);
+  const f = (await db.query<{ status: string; test_account: boolean }>("select status, test_account from followers where scope = $1 and id::text = $2", [scope, followerId])).rows[0];
+  if (!f || f.status !== "approved") throw new FollowGateClosed("not-approved");
+  const { followSwitch } = await readFollowSwitch(db, scope);
+  if (followSwitch === "off" || !followOpenTo(followSwitch, { testAccount: f.test_account === true })) throw new FollowGateClosed("follow-switch-off");
+  const lock = (await db.query<{ state: string; version: number }>("select state, version from follow_locks where scope = $1 and is_current", [scope])).rows[0];
+  if (!lock) throw new FollowGateClosed("lock-missing");
+  if (lock.state !== "open") throw new FollowGateClosed(lock.state === "closed" ? "lock-closed" : lock.state === "frozen" ? "lock-frozen" : "lock-ended");
+  return { followSwitch, lockVersion: Number(lock.version), testAccount: f.test_account === true };
 }
