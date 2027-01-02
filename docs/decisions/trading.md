@@ -6,7 +6,8 @@
 
 - 已做：三段（账本与买入、异常与对账、试单与卖出与跟投）的任务代码和模块测试。没有迁移、没有界面改动。
 - 通过的测试：`src/features/trading/scenarios.test.ts` 把锁定验收 `e2e/acceptance/trading.spec.ts` 原样放进 PGlite 跑，28 条里 27 条通过（`follow-chain` 靠测试里一处时间补正，见下），`full-chain` 跳过；另有一条分步跑的全链路用例通过。合计 28 过、1 跳过。
-- 没做：真实浏览器 e2e（桌面、手机两个视口）没有跑成；`e2e/acceptance/delivered/trading.json` 仍是 `false`。
+- `corepack pnpm verify` 全绿（2027-01-02）。
+- 没做：`pnpm build`；真实浏览器 e2e（桌面、手机两个视口）没有跑成；`e2e/acceptance/delivered/trading.json` 仍是 `false`。
 - 下一步：下面"需要地基变更""需要发起人决定"处理完后跑 `pnpm e2e e2e/acceptance/trading.spec.ts`，通过再改交付开关。
 
 ## 需要地基变更
