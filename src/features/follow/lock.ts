@@ -1,21 +1,21 @@
 import Decimal from "decimal.js";
 import { DateTime } from "luxon";
 import { addTradingDays, easternDate, isTradingDay, ZONE } from "@/lib/calendar";
-import { getAddress, isAddress } from "viem";
+import { verifiedCommands } from "@/lib/contracts/command";
 import { transferClaimedBy } from "@/lib/contracts/follow";
 import { lockFollowGate } from "@/lib/contracts/follow-gate";
 import type { Queryable } from "@/lib/db/types";
 import { LedgerRejected, moveToPayable, openHolder } from "@/lib/ledger/holder-ledger";
 import type { JobContext, JobResult } from "@/lib/runner/types";
-import { receiveConfigFor, type ChainConfig } from "@/lib/policy/receive";
-import { chainConfig, currentLock, ensureOpenLock, JOB, key, lockTransfer, notifyOwner, RetryLater, shareRow, transferRefunded, unattributedRefundKey, type LockRow } from "./store";
+import { receiveConfigFor } from "@/lib/policy/receive";
+import { chainConfig, currentLock, ensureOpenLock, JOB, key, notifyOwner, RetryLater, shareRow, type LockRow } from "./store";
 
 // follow.lock（plan 2.9"锁定与份额"第 3 项、"冻结时还没转进子账户的……生成退款付款单"）。
 // 截止由 rules.decide 在写决策的同一个事务里经 closeLockOnFirstMet 做（docs/wiring.md"契约补充·跟投截止"），这里只做截止之后的事：
 //   1. 已截止：等截止前到达发起人钱包的款转进子账户，最多等 1 个交易日；期满（或截止前到达的款都已有结果）写本金快照，改为已冻结。
 //      等待期间重启不要紧：判断只看数据库里的截止时间和登记状态，不记内存里的计时。
 //   2. 已冻结之后每轮：截止后才到的、冻结时还没转入的款，各生成一张退款付款单（每条登记一张，按唯一索引不重复）；
-//      冻结后仍"待核实"的登记所列的候选转账（指定不了归属的款），经链上复核后原路退回（审查 F8）。
+//      没有任何登记认领的来款只记任务记录、通知发起人"待核实"，不开单。
 //   0. 范围里还没有任何锁定记录：建首条锁（审查 F3），登记入口要看到它才收登记；已有首个先锋仓买入决策时直接建"已截止"。
 // 快照里的本金按原值存：分子 = 本金，分母 = 锁定总本金（shareRow）。发起人本金 = 授权预算 − 试单损耗（Q11，与 W-26 lockedPrincipal 同一口径）。
 
@@ -85,9 +85,12 @@ export async function runLock(ctx: JobContext): Promise<JobResult> {
   });
   if (step.status !== "ok" || step.details?.created !== undefined) return step;
   const late = await refundLate(ctx);
-  const unattributed = await refundUnattributed(ctx);
-  const unregistered = await refundUnregistered(ctx);
-  return { status: "ok", details: { ...step.details, refunds: late.made, unattributedRefunds: unattributed.made + unregistered.made, ...(Object.keys({ ...late.issues, ...unattributed.issues, ...unregistered.issues }).length ? { issues: { ...late.issues, ...unattributed.issues, ...unregistered.issues } } : {}) } };
+  const scan = await reportUnclaimed(ctx);
+  const issues = { ...late.issues, ...scan.issues };
+  return {
+    status: "ok",
+    details: { ...step.details, refunds: late.made, ...(Object.keys(scan.unclaimed).length ? { unclaimed: scan.unclaimed } : {}), ...(Object.keys(issues).length ? { issues } : {}) },
+  };
 }
 
 async function freezeIfDue(db: Queryable, ctx: JobContext, lock: LockRow): Promise<JobResult> {
@@ -129,8 +132,10 @@ type RefundCandidate = {
 /** 不再进任何快照的两种情形：已冻结；冻结前就"结束跟投"（审查 r2 F5）。 */
 const SHUT = `state = 'frozen' or (state = 'ended' and is_current)`;
 
-/** 冻结（或结束）之后还留着的登记（已认领未转入、已转入子账户），带"算不算进快照""是不是已被赎回拨走"两个判断（都在 SQL 里比时刻）。 */
-async function refundCandidates(db: Queryable, scope: string, claimId: string | null): Promise<RefundCandidate[]> {
+/**
+ * 冻结（或结束）之后还留着的登记（已认领未转入、已转入子账户；includeMoved 时结束跟投后刚转入的也算），带"算不算进快照""是不是已被赎回拨走"两个判断（都在 SQL 里比时刻）。 */
+// 结束跟投（没冻结）后，发起人说已经转了、但入账核对没通过的款（有"待核实"的充值记录）钱在哪里还没定，先不开退款单。
+async function refundCandidates(db: Queryable, scope: string, claimId: string | null, includeMoved = false): Promise<RefundCandidate[]> {
   return (await db.query<RefundCandidate>(
     `select c.id::text as id, c.follower_id::text as follower_id, c.chain_id, c.amount::text as amount, c.payout_address, c.status,
             d.id::text as dep_id, d.credited_amount::text as dep_amount,
@@ -138,9 +143,10 @@ async function refundCandidates(db: Queryable, scope: string, claimId: string | 
        from follow_claims c
        join lateral (select * from follow_locks where scope = $1 and (${SHUT}) order by (state = 'frozen') desc, version limit 1) l on true
        left join follow_deposits d on d.scope = c.scope and d.claim_id = c.id and d.status = 'credited'
-      where c.scope = $1 and (${UNMOVED} or (c.status = 'moved_in' and l.state = 'frozen')) and ($3::uuid is null or c.id = $3::uuid)
+      where c.scope = $1 and (${UNMOVED} or (c.status = 'moved_in' and (l.state = 'frozen' or $4::boolean))) and ($3::uuid is null or c.id = $3::uuid)
+        and not (l.state = 'ended' and exists (select 1 from follow_deposits p where p.scope = c.scope and p.claim_id = c.id and p.status = 'pending_review'))
       order by c.registered_at, c.id`,
-    [scope, null, claimId],
+    [scope, null, claimId, includeMoved],
   )).rows;
 }
 
@@ -151,11 +157,16 @@ async function refundCandidates(db: Queryable, scope: string, claimId: string | 
  * 不影响别的登记。已被赎回拨走（redeemed:）的款只走赎回，不再退款。
  */
 async function refundLate(ctx: JobContext): Promise<{ made: number; issues: Record<string, string> }> {
-  const list = await ctx.db((db) => refundCandidates(db, ctx.scope, null), { readOnly: true });
+  // 有还没执行的"已转入子账户"指令的登记，钱在哪里要等 follow.commands 核对完（结束跟投后转入的由它入账并退款）。
+  const { list, movingIn } = await ctx.db(async (db) => {
+    const ended = (await currentLock(db, ctx.scope))?.state === "ended";
+    const cmds = ended ? await verifiedCommands(db, ctx.scope, ctx.now, ["moved-in"]) : [];
+    return { list: await refundCandidates(db, ctx.scope, null), movingIn: new Set(cmds.map((c) => (typeof c.payload.claimId === "string" ? c.payload.claimId : c.target))) };
+  }, { readOnly: true });
   let made = 0;
   const issues: Record<string, string> = {};
   for (const c of list) {
-    if (c.counted || c.redeemed) continue;
+    if (c.counted || c.redeemed || movingIn.has(c.id)) continue;
     try {
       if (await ctx.db((db) => refundOne(db, ctx, c.id))) made += 1;
     } catch (error) {
@@ -166,10 +177,10 @@ async function refundLate(ctx: JobContext): Promise<{ made: number; issues: Reco
   return { made, issues };
 }
 
-async function refundOne(db: Queryable, ctx: JobContext, claimId: string): Promise<boolean> {
+export async function refundOne(db: Queryable, ctx: JobContext, claimId: string, includeMoved = false): Promise<boolean> {
   await db.query("select 1 from follow_claims where scope = $1 and id = $2 for update", [ctx.scope, claimId]);
   await db.query("select 1 from follow_deposits where scope = $1 and claim_id = $2 for update", [ctx.scope, claimId]);
-  const c = (await refundCandidates(db, ctx.scope, claimId))[0];
+  const c = (await refundCandidates(db, ctx.scope, claimId, includeMoved))[0];
   if (!c || c.counted || c.redeemed) return false;
   const conf = chainConfig(ctx.scope, Number(c.chain_id));
   if (!conf) return false;
@@ -197,104 +208,34 @@ async function refundOne(db: Queryable, ctx: JobContext, claimId: string): Promi
   return true;
 }
 
-// ── 指定不了归属的款（plan 2.9"冻结时……指定不了归属的款……没有的原路退回"，审查 r1 F8、r2 F4）──
-// 两个来源：冻结后仍"待核实"的登记所列的候选转账；完全没有登记的来款（扫收款地址的入账）。
-// 每笔都经 W-24 transferByHash 在链上重新核对（最终确认、成功、原生 USDC、转到这条链的收款地址），按链上读到的转出地址原路退回、按链上金额退。
-// 去重：退款单的 refund_deposit_id 取 unattributedRefundKey（范围 + 链 + 交易编号），唯一索引保证同一笔只有一张；refund_claim_id 记列出它的登记（没有就空）。
-// 与认领互斥：生成退款单前在同一把转账咨询锁下核对没有登记认领过它；认领、指定归属也在这把锁下核对没有退款单（claims.ts、commands.ts）。
-// 钱没进过子账户账本：退款单不带跟投人，核销时不经持有人账本。
-type Issues = Record<string, string>;
+// ── 没有任何登记认领的来款（plan 2.9"指定不了归属的款"；维护者处理，docs/decisions/follow.md）──
+// 不自动开退款单、不动账本：收款地址是发起人自己的钱包，系统分不清是不是跟投款。只写进任务记录，并给发起人发"待核实"通知（每笔一次）。
+// 发起人确认后开退款单的入口是推迟项。
 
-async function isShut(db: Queryable, scope: string): Promise<boolean> {
-  return (await db.query(`select 1 from follow_locks where scope = $1 and (${SHUT}) limit 1`, [scope])).rows.length > 0;
-}
-
-/** 核对一笔来款并生成原路退款单；已认领或已退过的直接跳过。生成了返回 true，核对不过的原因写进 issues。 */
-async function refundTransfer(ctx: JobContext, conf: ChainConfig, rawTxHash: string, claimId: string | null, issues: Issues): Promise<boolean> {
-  const chainId = conf.chainId;
-  const txHash = rawTxHash.toLowerCase();
-  const taken = async (db: Queryable) => (await transferRefunded(db, ctx.scope, chainId, txHash)) !== null || (await transferClaimedBy(db, ctx.scope, chainId, txHash, "")) !== null;
-  if (await ctx.db(taken, { readOnly: true })) return false;
-  const found = await ctx.adapters.chain.transferByHash({ chainId, txHash, usdc: conf.usdc });
-  const k = `tx:${chainId}:${txHash}`;
-  const skip = (reason: string) => {
-    issues[k] = reason;
-    return false;
-  };
-  if (!found.ok) return skip(`chain-${found.reason}`);
-  const tx = found.value;
-  if (!tx.found) return skip("not-found");
-  if (!tx.finalized) return skip("not-finalized");
-  if (!tx.success || tx.chainId !== chainId) return skip(tx.success ? "wrong-chain" : "tx-failed");
-  const to = getAddress(conf.receiveAddress);
-  const logs = tx.transfers.filter((l) => l.isUsdc && isAddress(l.contract) && getAddress(l.contract) === getAddress(conf.usdc) && isAddress(l.to) && getAddress(l.to) === to && l.value !== null);
-  if (logs.length !== 1 || !isAddress(logs[0]!.from) || !new Decimal(logs[0]!.value as string).gt(0)) return skip("not-unique-transfer");
-  const log = logs[0]!;
-  const amount = new Decimal(log.value as string).toFixed(6);
-  const origin = getAddress(log.from).toLowerCase();
-  return ctx.db(async (db) => {
-    await lockTransfer(db, ctx.scope, chainId, txHash);
-    if (await taken(db)) return false;
-    const inserted = await db.query<{ id: string }>(
-      `insert into payouts (scope, produced_by, created_at, follower_id, refund_deposit_id, refund_claim_id, payout_address, chain_id, usdc_contract, amount, status, kind)
-       values ($1, $2, $3, null, $4, $5, $6, $7, $8, $9, 'pending', 'refund') on conflict do nothing returning id::text as id`,
-      [ctx.scope, JOB.lock, ctx.now.toISOString(), unattributedRefundKey(ctx.scope, chainId, txHash), claimId, origin, chainId, conf.usdc, amount],
-    );
-    const payoutId = inserted.rows[0]?.id;
-    if (!payoutId) return false;
-    await notifyOwner(db, ctx, JOB.lock, key("refund-unattributed", String(chainId), txHash), "payable-ready", { kind: "refund", source: "unattributed", claimId, payoutId, txHash, amount: new Decimal(amount).toFixed(2), refundDays: ctx.rules.follow.refundDays });
-    return true;
-  });
-}
+/** 扫描期限：冻结（或结束跟投）之后的天数。收款地址是发起人自己的钱包，不设期限会把他日后的普通入账一直报出来。 */
+export const UNCLAIMED_SCAN_DAYS = 30;
+/** 低于 1 分的来款不通知（多半是撒尘地址）。 */
+const UNCLAIMED_MIN_USDC = "0.01";
 
 const isTxHash = (x: string): boolean => /^0x[0-9a-fA-F]{64}$/.test(x);
 
-async function refundUnattributed(ctx: JobContext): Promise<{ made: number; issues: Issues }> {
-  const rows = await ctx.db(async (db) => {
-    if (!(await isShut(db, ctx.scope))) return [];
-    return (await db.query<{ id: string; chain_id: number; candidates: unknown }>(
-      "select id::text as id, chain_id, candidates from follow_claims where scope = $1 and status = 'pending_review' and jsonb_array_length(candidates) > 0 order by registered_at, id",
-      [ctx.scope],
-    )).rows;
-  }, { readOnly: true });
-  let made = 0;
-  const issues: Issues = {};
-  for (const r of rows) {
-    const conf = chainConfig(ctx.scope, Number(r.chain_id));
-    if (!conf) continue;
-    const txs = (Array.isArray(r.candidates) ? r.candidates : [])
-      .map((x) => (x && typeof x === "object" ? String((x as Record<string, unknown>).txHash ?? "") : ""))
-      .filter(isTxHash);
-    for (const txHash of [...new Set(txs.map((t) => t.toLowerCase()))]) {
-      if (await refundTransfer(ctx, conf, txHash, r.id, issues)) made += 1;
-    }
-  }
-  return { made, issues };
-}
+type Issues = Record<string, string>;
 
-/** 扫描无登记来款的期限：冻结（或结束）之后的天数。收款地址是发起人自己的钱包，不设期限会把他日后的普通入账也生成退款单。 */
-export const UNREGISTERED_SCAN_DAYS = 30;
-/** 低于 1 分的来款不生成退款单（提现最小精度付不出去，多半是撒尘地址）。 */
-const UNREGISTERED_MIN_USDC = "0.01";
-
-/**
- * 完全没有登记的来款（审查 r2 F4）：冻结或结束之后，扫每条配置链上转到收款地址的 USDC。起点是第一位跟投人的批准时刻（地址从那时起才发给别人）。
- * 还可能被认领或指定归属的不动：同链同额还有"查找中、已看到"或没认领到转账的"待核实"登记时，等它有结果。
- */
-async function refundUnregistered(ctx: JobContext): Promise<{ made: number; issues: Issues }> {
+/** 冻结或结束之后，扫每条配置链上转到收款地址的 USDC。起点是第一位跟投人的批准时刻（地址从那时起才发给别人），终点从结束时刻起固定。 */
+async function reportUnclaimed(ctx: JobContext): Promise<{ unclaimed: Record<string, string>; issues: Issues }> {
+  const unclaimed: Record<string, string> = {};
   const issues: Issues = {};
   const range = await ctx.db(async (db) => {
     const r = (await db.query<{ since: string | null; shut_at: string | null }>(
       `select (select min(approved_at) from followers where scope = $1) as since,
-              (select coalesce(frozen_at, $2::timestamptz) from follow_locks where scope = $1 and (${SHUT}) order by (state = 'frozen') desc, version limit 1) as shut_at`,
-      [ctx.scope, ctx.now.toISOString()],
+              (select coalesce(frozen_at, closed_at, created_at) from follow_locks where scope = $1 and (${SHUT}) order by (state = 'frozen') desc, version limit 1) as shut_at`,
+      [ctx.scope],
     )).rows[0];
     return r?.since && r.shut_at ? { since: new Date(r.since), shutAt: new Date(r.shut_at) } : null;
   }, { readOnly: true });
-  if (!range) return { made: 0, issues };
-  const windowEnd = new Date(Math.min(ctx.now.getTime(), range.shutAt.getTime() + UNREGISTERED_SCAN_DAYS * 86_400_000));
-  if (windowEnd.getTime() <= range.since.getTime()) return { made: 0, issues };
-  let made = 0;
+  if (!range) return { unclaimed, issues };
+  const windowEnd = new Date(Math.min(ctx.now.getTime(), range.shutAt.getTime() + UNCLAIMED_SCAN_DAYS * 86_400_000));
+  if (windowEnd.getTime() <= range.since.getTime()) return { unclaimed, issues };
   for (const conf of receiveConfigFor(ctx.scope).chains) {
     // 扫描是冻结之后的附带步骤：一条链查不动（包括适配器抛错）只记原因、下一轮再扫，不让整个任务失败。
     const found = await ctx.adapters.chain
@@ -305,15 +246,18 @@ async function refundUnregistered(ctx: JobContext): Promise<{ made: number; issu
       continue;
     }
     for (const t of found.value.transfers) {
-      if (!t.finalized || !isTxHash(t.txHash) || new Decimal(t.value).lt(UNREGISTERED_MIN_USDC)) continue;
-      const claimable = await ctx.db(async (db) => (await db.query(
-        `select 1 from follow_claims where scope = $1 and chain_id = $2 and amount = $3::numeric
-           and (status in ('searching', 'seen') or (status = 'pending_review' and tx_hash is null))`,
-        [ctx.scope, conf.chainId, t.value],
-      )).rows.length > 0, { readOnly: true });
-      if (claimable) continue;
-      if (await refundTransfer(ctx, conf, t.txHash, null, issues)) made += 1;
+      if (!t.finalized || !isTxHash(t.txHash) || new Decimal(t.value).lt(UNCLAIMED_MIN_USDC)) continue;
+      const txHash = t.txHash.toLowerCase();
+      const reported = await ctx.db(async (db) => {
+        if ((await transferClaimedBy(db, ctx.scope, conf.chainId, txHash, "")) !== null) return false;
+        // 同链同额的认领还在查找中：等它有结果再说。
+        const searching = (await db.query("select 1 from follow_claims where scope = $1 and chain_id = $2 and amount = $3::numeric and status in ('searching', 'seen')", [ctx.scope, conf.chainId, t.value])).rows.length > 0;
+        if (searching) return false;
+        await notifyOwner(db, ctx, JOB.lock, key("unclaimed-transfer", String(conf.chainId), txHash), "deposit-pending-review", { source: "unclaimed", chainId: conf.chainId, txHash, amount: new Decimal(t.value).toFixed(2) });
+        return true;
+      });
+      if (reported) unclaimed[`tx:${conf.chainId}:${txHash}`] = new Decimal(t.value).toFixed(6);
     }
   }
-  return { made, issues };
+  return { unclaimed, issues };
 }

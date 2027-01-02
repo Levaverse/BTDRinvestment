@@ -4,7 +4,7 @@ import type { Queryable } from "@/lib/db/types";
 import { enqueueAt, FOLLOWER_TEMPLATE } from "@/lib/notify/outbox";
 import type { ChainCheck } from "@/lib/policy/receive";
 import type { JobContext, JobResult } from "@/lib/runner/types";
-import { chainConfig, JOB, key, lockTransfer, notifyOwner, transferRefunded, type Row } from "./store";
+import { chainConfig, JOB, key, lockTransfer, notifyOwner, type Row } from "./store";
 
 // follow.claims（plan 2.9"入金"，CR-003、CR-004、CR-005）：链上认领与"到账超过 24 小时还没转入子账户"的提醒。
 // 认领条件：区块时间在认领窗口里、转到发起人收款地址、币种是配置的原生 USDC、金额正好等于登记金额、交易成功、还没被认领；不看转出方。
@@ -23,7 +23,7 @@ export type ClaimRef = { id: string; followerId: string; chainId: number; amount
  * 只从调用方看到的状态改一次；一笔链上转账只能被认领一次（唯一索引 follow_claims_tx_once）。改成了返回 true。
  */
 export async function confirmClaim(db: Queryable, ctx: JobContext, producedBy: string, claim: ClaimRef, tx: { txHash: string; blockTime: string }): Promise<boolean> {
-  // 审查 F8：与"指定不了归属"的原路退款互斥——同一把转账咨询锁下核对，已生成退款单的转账不能再被认领。
+  // 与指定归属互斥：同一把转账咨询锁下核对没有别的登记认领过。
   await lockTransfer(db, ctx.scope, claim.chainId, tx.txHash);
   if (await transferTaken(db, ctx.scope, claim.chainId, tx.txHash, claim.id)) return false;
   const updated = await db.query(
@@ -44,10 +44,9 @@ export async function confirmClaim(db: Queryable, ctx: JobContext, producedBy: s
   return true;
 }
 
-/** 这笔转账已被别的登记认领，或已作为指定不了归属的款生成了原路退款单。 */
+/** 这笔转账已被别的登记认领。 */
 export async function transferTaken(db: Queryable, scope: string, chainId: number, txHash: string, exceptClaimId: string): Promise<boolean> {
-  const claimed = (await db.query("select 1 from follow_claims where scope = $1 and chain_id = $2 and lower(tx_hash) = lower($3) and id::text <> $4", [scope, chainId, txHash, exceptClaimId])).rows.length > 0;
-  return claimed || (await transferRefunded(db, scope, chainId, txHash)) !== null;
+  return (await db.query("select 1 from follow_claims where scope = $1 and chain_id = $2 and lower(tx_hash) = lower($3) and id::text <> $4", [scope, chainId, txHash, exceptClaimId])).rows.length > 0;
 }
 
 type Candidate = { txHash: string; amount: string; blockTime: string };

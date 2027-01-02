@@ -263,6 +263,8 @@ async function finishOne(db: Queryable, ctx: JobContext, id: string, oddLot: Dec
   await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [ctx.scope, holder]);
   const row = holderRow(await readLedger(db, ctx.scope), holder);
   if (!row || new Decimal(row.shares).gt(oddLot)) return false;
+  // 审查 r3 F1：买单还占着他的预留时，成交或释放的股数、现金都还属于这次赎回，落定了再转应付。
+  if (new Decimal(row.reserved).gt(0)) return false;
   if ((await redemptionSellState(db, ctx.scope, id)).status === "open") return false;
   // 成交了、股数扣了，但钱还没交割到账：等到账再算账（plan 2.8"未到账"）。
   if ((await pendingSaleProceeds(db, ctx.scope)).some((s) => s.holder === holder)) return false;
@@ -285,7 +287,8 @@ async function endFollow(ctx: JobContext): Promise<number> {
       // 改锁定状态前先取跟投门禁的排他锁，和网页登记串行（docs/wiring.md"跟投登记门禁"）。
       await lockFollowGate(db, ctx.scope);
       const lock = await currentLock(db, ctx.scope, true);
-      if (lock && (lock.state === "open" || lock.state === "closed")) await db.query("update follow_locks set state = 'ended', produced_by = $3 where scope = $1 and id = $2", [ctx.scope, lock.id, JOB.redemptions]);
+      // closed_at 同时固定结束时刻（已截止的保留截止时间），来款扫描的期限从它起算。
+      if (lock && (lock.state === "open" || lock.state === "closed")) await db.query("update follow_locks set state = 'ended', closed_at = coalesce(closed_at, $4), produced_by = $3 where scope = $1 and id = $2", [ctx.scope, lock.id, JOB.redemptions, ctx.now.toISOString()]);
       const created = await createPassive(db, ctx, "end_follow");
       await markCommandExecuted(db, { scope: ctx.scope, commandId: cmd.id, status: "done", at: ctx.now });
       return created;
@@ -373,7 +376,8 @@ async function processOne(db: Queryable, ctx: JobContext, id: string): Promise<b
   if (row && new Decimal(row.available).gt(0)) {
     await toPayable(db, { scope: ctx.scope, holder, ref: `redeem-cash:${id}`, reason: "赎回：没投出去的现金转为赎回应付", lockVersion: version, producedBy: JOB.redemptions, amount: new Decimal(row.available).toFixed(6) });
   }
-  const selling = !!row && new Decimal(row.shares).gt(0);
+  // 名下还有股数、还有买单预留（审查 r3 F1）或卖出所得没到账的，留在"处理中"，由 finishOne 在全部落定后转应付。
+  const selling = !!row && (new Decimal(row.shares).gt(0) || new Decimal(row.reserved).gt(0) || (await pendingSaleProceeds(db, ctx.scope)).some((s) => s.holder === holder));
   await db.query("update redemptions set exec_status = $3, reason = null where scope = $1 and id = $2 and exec_status = 'pending'", [ctx.scope, id, selling ? "selling" : "payable"]);
   return true;
 }
