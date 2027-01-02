@@ -561,6 +561,35 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - 上面每条"实跑失败"都是临时改回旧写法后跑的，跑完已恢复。
 - `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（145 个测试文件通过、2 个跳过；2165 条通过、17 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的用例，已在上一句的 PostgreSQL 上跑过）。
 
+### 返修第 4 轮（PR #92 第 4 轮审查，2027-01-02，可撤回）
+
+依据：PR #92 第 4 轮审查（被审 `506354c`）的 F1 到 F3。`git merge origin/integration` 已是最新，只追加提交。计划条目：2.9"赎回""算账与付款"（F1）、1.2"动钱的操作还要通行密钥或验证器"（F2、F3）；接线 W-33 零头折现、W-35 到 W-37"拒绝时什么都不写"。
+
+- **F1（P1）没有零头也要求当天收盘价**：`src/lib/ledger/holder-ledger.ts#settleOddLot` 原来一进来就校验收盘价与交易日，股数为零、当天没有行情的赎回（`follow:settlement` 的夹具）卡在结算之前。改为开头只校验股数写法；锁行、重跑判断、赎回归属（`odd-lot-mismatch`）、所得未到账（`proceeds-pending`）、开户照旧先判；名下股数与入参都是 0 直接返回 `zero`，不看行情；确有零头时收盘价或交易日缺（`null`）或写法不对才拒 `bad-amount`。入参类型放宽为 `closePrice: string | null`、`tradingDay: string | null`（原来传字符串的调用不受影响）。`docs/wiring.md`"W-33 零头折现"与"W-33 赎回卖出的交割交接"同步写明。
+  - 回归：`holder-ledger-oddlot.test.ts` 一条：零头为零、收盘价与交易日为 `null`（或空串）返回 `zero`、不写；零头为零时赎回不属于他仍拒 `odd-lot-mismatch`、所得未到账仍拒 `proceeds-pending`；确有零头而缺收盘价或交易日拒 `bad-amount`、两边都不写。换回旧写法实跑失败，已恢复。
+- **F2（P2）W-35 的 Mock 隐式认证拒绝时留下挑战**：原来 `implicitMockActionAuth` 经 `beginActionAuth` 在独立事务里提交挑战，随后门禁 409（开关关闭等）时挑战仍在库里。改为不落库：`src/lib/auth/step-up.ts#implicitMockActionAuth` 直接向 Mock 适配器要挑战、代做、经适配器完整核验，返回的核验结果（挑战编号由服务端生成）和挑战原文只记在模块内的 `PENDING_IMPLICIT`（`WeakMap`，键是这个核验结果对象）里；`consumeActionAuth` 见到它先在同一事务里以本人身份插入这条挑战（数据库时间、5 分钟有效，`on conflict do nothing`），再照常锁行、去重、记成已用。门禁 409、运行已清理、写入失败时随事务一起回滚，什么都不留。自己拼的核验结果不在 `PENDING_IMPLICIT` 里，不会替它插入，照旧拒 `challenge-not-found`。`VerifiedActionAuth` 的形状和三个入口的调用顺序都不变，`follow` 不用改。
+  - 回归：`step-up.test.ts` 新增一条（登记、赎回两种操作：核验后不写；W-35 照写法经 `withFollowClaimGate`、开关缺行被拒 `FollowGateClosed` 后不写；消费后写入失败回滚不写；成功只留已用的一条；同一核验结果再用拒 `challenge-used`、不多插；拼出来的核验结果拒 `challenge-not-found`、不写），原有返修第 2 轮 F1 那条改为断言"消费前库里没有这条挑战"。换回旧写法两条实跑失败，已恢复。
+  - 按类别顺了本 PR 新增的其他写入路径：`beginActionAuth`（显式发挑战，拒绝都在插入之前抛出，写入事务先过运行门禁）、`consumeActionAuth`（在调用方事务里）、`settleOddLot`（保存点，拒绝回滚到保存点）、`withFollowClaimGate`（门禁在写之前、同一事务）、`transition` 与 `beginFollowCutoff` 的门禁锁（只取锁）、调试清理 `deleteScopedRows`（清理本身）：拒绝时都不留写入，没有别的要改。
+- **F3（P2）测试与预览网页角色能删别人的挑战**：迁移 `20270101130000_foundation_action_auth.sql` 的 `action_auth_challenges_web_delete` 加 `follower_id::text = current_setting('app.follower_id', true)`。不带 where 的 `delete` 不套读策略，所以删策略要自己限定本人。调试清理本来就逐位绑定跟投人身份删（返修第 3 轮 F3），不受影响。直接改本 PR 新增迁移的依据同返修第 1 轮 F4（文件仍只在 `fix/foundation-8` 上）。
+  - 回归：`step-up.test.ts` 新增一条（`test_web` 以 B、发起人、system、不绑定身份，按不带 where、按范围、按 A 的编号删，都删不到 A 的挑战；A 只删得到自己的）。把策略改回原写法实跑失败，已恢复。
+  - 按类别顺了这张表的其他策略：网页角色的读、新建、改、live 新建、live 消费都已限定本人；`scope_fixed` 是只管范围不变的限制性策略，叠在已限定本人的更新策略上。后台角色（`test_worker`、`preview_worker`、生产后台）的读、e2e- 新建、e2e- 删除不带跟投人身份，和其他表的后台策略同一口径（后台不以跟投人身份运行，清理要删整个范围），没改。
+
+#### 这一轮的小决定（可撤回）
+
+- F1 零头为零时连收盘价、交易日的写法也不看（传了写法不对的值照样 `zero`）：没有零头就不用行情，不因一个用不到的参数卡住结算。撤回：在 `zero` 分支前对非 `null` 的值照旧校验写法。
+- F2 用模块内 `WeakMap` 认"这个核验结果是隐式认证给的"，不在 `VerifiedActionAuth` 上加字段：不改共享形状，拼出来的对象也冒充不了。代价：核验结果只在同一进程、同一请求里有效（本来就是事务外核验、随后同一请求消费）。撤回：`implicitMockActionAuth` 改回经 `beginActionAuth` 先落库。
+- F3 后台角色的策略不加跟投人限定（见上）。撤回不适用；要收紧得先让清理改成逐位绑定身份。
+
+#### 需要地基变更（这一轮）
+
+- 无。
+
+#### 验证
+
+- 本机 `local/` 下的 PostgreSQL 16（不进仓库，只听本机回环地址）跑 `TEST_POSTGRES_URL`：CI 那一步的 6 个文件，加 `step-up`、`follow-gate`、`debug/run`、`holder-ledger-oddlot`、`contracts`，11 个文件 162 条全过，没有跳过。
+- 上面每条"实跑失败"都是临时改回旧写法后跑的，跑完已恢复。
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（145 个测试文件通过、2 个跳过；2168 条通过、17 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的用例，已在上一句的 PostgreSQL 上跑过）。
+
 ## 地基修订 9：R3 锁定夹具补同季原始事实（rules 第 8 轮审查 F2，PR #80 人工单，照推荐"甲"，可撤回）
 
 - `e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only` 各补四条事实（首日与 `day-2` 各两条 `operating_cash_flow_usd`、`deferred_revenue_change_usd`，差值等于原派生值）。原有派生事实和全部断言不动。

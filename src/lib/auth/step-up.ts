@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { createAdapters } from "@/lib/adapters";
 import { effectiveMode } from "@/lib/adapters/mode";
@@ -18,7 +18,8 @@ import { bindingFor, mockLoginAvailable, withSessionWrite, withViewer, type Foll
 //   2. 浏览器完成通行密钥或验证器之后，随登记或赎回请求带上 {challengeId, method, credential | code}。
 //      verifyActionAuth(跟投人, 操作, 这一段)：挑战要是本人、本会话、本操作、同一方式、没用过、没过期（数据库时间）的；
 //      通行密钥还要 clientDataJSON 里的 challenge 正好是这条挑战、type 是 webauthn.get；再由适配器核验（Privy 的 verify 接口，或 Mock 认证器）。
-//      没带这一段（只登录了邮箱）→ step-up-required；唯一的例外是 Mock 会话且 Privy 适配器是 Mock、不是 Vercel Production（implicitMockActionAuthAllowed，返修第 2 轮 F1）。网络核验在事务之外做。
+//      没带这一段（只登录了邮箱）→ step-up-required；唯一的例外是 Mock 会话且 Privy 适配器是 Mock、不是 Vercel Production（implicitMockActionAuthAllowed，返修第 2 轮 F1；
+//      这时挑战不提前落库，由 consumeActionAuth 在写入事务里插入并消费，返修第 4 轮 F2）。网络核验在事务之外做。
 //   3. consumeActionAuth(db, 跟投人, 已核验, 操作)：在写登记或赎回的同一个事务里把挑战记成已用（used_at = 这条语句执行时的数据库时间、proof_digest = 凭证摘要）；
 //      挑战已用过 → challenge-used；同一个通行密钥签名已被这位跟投人用过、或 5 分钟内用过同一个验证器动态码 → proof-reused。事务回滚时挑战也不算用过。
 // 赎回的签名专用钱包签名（W-30、W-37）照旧另行核对，这里不代替它。
@@ -259,10 +260,13 @@ export async function beginActionAuth(resolved: Follower, action: ActionKind, in
 }
 
 /**
- * 没带 actionAuth、且 implicitMockActionAuthAllowed 成立：按这个 Mock 账号开通的方式（先通行密钥，没有再验证器）照常发一条挑战、
- * 由 Mock 认证器代做，再走和带了 actionAuth 一样的完整核验；挑战照旧要在写入事务里经 consumeActionAuth 消费。
- * 账号没开通强认证时 beginActionAuth 拒 no-strong-mfa。
+ * 没带 actionAuth、且 implicitMockActionAuthAllowed 成立：按这个 Mock 账号开通的方式（先通行密钥，没有再验证器）照常向适配器要一条挑战、
+ * 由 Mock 认证器代做，再经适配器完整核验（凭证绑定账号、会话与这条挑战）；账号没开通强认证时拒 no-strong-mfa。
+ * 地基修订 8 返修第 4 轮 F2：这里不落库。挑战只记在 PENDING_IMPLICIT 里（键是返回的这个核验结果），
+ * 由 consumeActionAuth 在写登记或赎回的同一个事务里先插入、再记成已用：门禁 409、运行已清理、写入失败时事务回滚，挑战也不留（W-35 至 W-37"拒绝时什么都不写"）。
  */
+const PENDING_IMPLICIT = new WeakMap<VerifiedActionAuth, string>();
+
 async function implicitMockActionAuth(resolved: Follower, action: ActionKind, deps: ActionAuthDeps): Promise<VerifiedActionAuth> {
   const env = deps.env ?? process.env;
   // 真实适配器（含生产）先判，缺 actionAuth 一律 403，不因会话或密钥缺失变成 503。
@@ -270,17 +274,21 @@ async function implicitMockActionAuth(resolved: Follower, action: ActionKind, de
   const { session, adapter } = await resolveDeps(resolved, deps).catch(() => {
     throw new ActionAuthRejected("step-up-required");
   });
-  if (!implicitMockActionAuthAllowed(session, adapter, env)) throw new ActionAuthRejected("step-up-required");
-  const fixed = { ...deps, session, adapter };
-  let started: ActionAuthChallenge;
-  try {
-    started = await beginActionAuth(resolved, action, { method: "passkey" }, fixed);
-  } catch (error) {
-    if (!(error instanceof ActionAuthRejected) || error.reason !== "method-not-enrolled") throw error;
-    started = await beginActionAuth(resolved, action, { method: "totp" }, fixed);
+  if (!implicitMockActionAuthAllowed(session, adapter, env) || !adapter.mockAuthenticate) throw new ActionAuthRejected("step-up-required");
+  const userId = resolved.viewer.userId;
+  let method: StepUpMethod = "passkey";
+  let started = await adapter.begin({ userId, session, method, relyingParty: null });
+  if (!started.ok && started.reason === "method-not-enrolled") {
+    method = "totp";
+    started = await adapter.begin({ userId, session, method, relyingParty: null });
   }
-  if (!started.mockProof) throw new ActionAuthRejected("step-up-required");
-  return verifyActionAuth(resolved, action, { challengeId: started.challengeId, ...started.mockProof }, fixed);
+  if (!started.ok) throw new ActionAuthRejected(started.reason);
+  const proof = adapter.mockAuthenticate({ userId, session, method, challenge: started.challenge });
+  const checked = await adapter.verify({ userId, session, challenge: started.challenge, proof });
+  if (!checked.ok) throw new ActionAuthRejected(checked.reason);
+  const verified: VerifiedActionAuth = Object.freeze({ challengeId: randomUUID(), action, method, followerId: resolved.follower.id, sessionRef: session.ref, digest: checked.digest });
+  PENDING_IMPLICIT.set(verified, started.challenge);
+  return verified;
 }
 
 /**
@@ -331,6 +339,16 @@ export const TOTP_REPLAY_WINDOW_SECONDS = 300;
 export async function consumeActionAuth(db: Queryable, resolved: Follower, verified: VerifiedActionAuth, action: ActionKind): Promise<void> {
   if (verified.action !== action || verified.followerId !== resolved.follower.id) throw new ActionAuthRejected("challenge-not-found");
   const scope = resolved.viewer.scope;
+  // 返修第 4 轮 F2：Mock 隐式认证的挑战没有提前落库，在这个事务里先插入（和发挑战同一口径：本人、数据库时间、5 分钟有效），
+  // 再照常锁行、消费；事务回滚时一起撤掉。重试同一个核验结果时已有这一行（上一次已提交）就不再插，下面按已用拒 challenge-used。
+  const pending = PENDING_IMPLICIT.get(verified);
+  if (pending !== undefined) {
+    await db.query(
+      `insert into action_auth_challenges (id, scope, produced_by, follower_id, privy_user_id, session_ref, action, method, challenge, expires_at)
+       values ($1::uuid, $2, 'foundation.step-up', $3, $4, $5, $6, $7, $8, now() + interval '5 minutes') on conflict do nothing`,
+      [verified.challengeId, scope, verified.followerId, resolved.viewer.userId, verified.sessionRef, action, verified.method, pending],
+    );
+  }
   // 地基修订 8 返修第 2 轮 F3：最先锁住这一行，锁到手之后才取时间（下面每条语句的 clock_timestamp() 都在这之后）。
   // 同一条挑战的另一笔消费先持锁时这里等着；它回滚后这里拿到的是未用的那一版，过期按拿到锁之后的时间重新判断，不能用等锁之前取的时刻。
   // live 上 FOR UPDATE 还要过消费策略的 USING（未用、未过期），过不了就没有这一行，最后按原因分辨。

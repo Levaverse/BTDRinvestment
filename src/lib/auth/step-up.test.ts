@@ -22,7 +22,8 @@ vi.mock("@/lib/db/server", () => ({
 
 const { ActionAuthRejected, beginActionAuth, consumeActionAuth, implicitMockActionAuthAllowed, mockPasskeyAssertion, mockStepUp, mockTotpCode, privyStepUp, stepUpAdapterFor, TOTP_REPLAY_WINDOW_SECONDS, verifyActionAuth } = await import("./step-up");
 const { adapterModes, effectiveMode, githubCiMock } = await import("@/lib/adapters/mode");
-const { withSessionWrite } = await import("./session");
+const { withFollowClaimGate, withSessionWrite } = await import("./session");
+const { FollowGateClosed } = await import("@/lib/contracts/follow-gate");
 type Follower = Parameters<typeof beginActionAuth>[0];
 
 const SECRET = "mock-session-secret-for-step-up-tests-0001";
@@ -142,7 +143,8 @@ describe("本次操作认证（地基修订 8 F11，Mock 适配器）", () => {
   it("返修第 2 轮 F1：Mock 会话、Privy 适配器是 Mock、不是 Vercel Production：不带 actionAuth 视为已完成认证，挑战照常在写入事务里消费、只能用一次", async () => {
     const verified = await verifyActionAuth(A, "follow-claim", undefined, { session: S1, adapter, env: MOCK_ENV });
     expect(verified).toMatchObject({ action: "follow-claim", method: "passkey", followerId: A.follower.id, sessionRef: S1.ref });
-    expect((await row(verified.challengeId))?.used_at).toBeNull();
+    // 返修第 4 轮 F2：隐式认证的挑战不提前落库，写入事务里才插入并消费。
+    expect(await row(verified.challengeId)).toBeUndefined();
     expect(await act(A, verified)).toBe("written");
     expect((await row(verified.challengeId))?.used_at).not.toBeNull();
     expect(await reason(act(A, verified))).toBe("challenge-used");
@@ -166,6 +168,38 @@ describe("本次操作认证（地基修订 8 F11，Mock 适配器）", () => {
     const late = await beginActionAuth(A, "follow-claim", { method: "passkey" }, { session: S1, adapter, env: MOCK_ENV });
     await db.as("test_migrator", (q) => q.query("update action_auth_challenges set issued_at = now() - interval '6 minutes', expires_at = now() - interval '1 minute' where id = $1", [late.challengeId]));
     expect(await reason(verifyActionAuth(A, "follow-claim", { challengeId: late.challengeId, ...late.mockProof }, { session: S1, adapter, env: MOCK_ENV }))).toBe("challenge-expired");
+  });
+
+  // 地基修订 8 返修第 4 轮 F2：W-35 的 Mock 隐式认证原来在独立事务里提交挑战，随后门禁回 409 时挑战留在库里；拒绝时必须什么都不写。
+  it("返修第 4 轮 F2：不带 actionAuth 的 Mock 隐式认证不提前落库；W-35 门禁 409（开关关闭）、写入失败回滚时都不留挑战；写入成功才留下已用的那一条", async () => {
+    const before = await challengeCount(A);
+    for (const action of ["follow-claim", "follow-redeem"] as const) {
+      const verified = await verifyActionAuth(A, action, undefined, { session: S1, adapter, env: MOCK_ENV });
+      expect(await challengeCount(A), action).toBe(before);
+      if (action === "follow-claim") {
+        // 这个范围没有跟投开关的行（缺行按关闭）：照 W-35 的写法，核验在事务外、消费在门禁回调里；门禁拒绝时回调不跑，事务回滚。
+        const gated = await withFollowClaimGate(A, async (q) => {
+          await consumeActionAuth(q, A, verified, action);
+          return "written";
+        }).then(() => null, (e: unknown) => e);
+        expect(gated).toBeInstanceOf(FollowGateClosed);
+        expect(await challengeCount(A)).toBe(before);
+      }
+      // 消费之后写入失败：插入与消费一起回滚。
+      expect(await reason(act(A, verified, action, true)), action).toContain("写登记失败");
+      expect(await challengeCount(A), action).toBe(before);
+      expect(await row(verified.challengeId), action).toBeUndefined();
+    }
+    const ok = await verifyActionAuth(A, "follow-claim", undefined, { session: S1, adapter, env: MOCK_ENV });
+    expect(await act(A, ok)).toBe("written");
+    expect(await challengeCount(A)).toBe(before + 1);
+    expect((await row(ok.challengeId))?.used_at).not.toBeNull();
+    // 同一个核验结果再用：不再插入，拒 challenge-used。
+    expect(await reason(act(A, ok))).toBe("challenge-used");
+    expect(await challengeCount(A)).toBe(before + 1);
+    // 自己拼的核验结果（不是 verifyActionAuth 给的）不会替它插入挑战：拒 challenge-not-found，不写。
+    expect(await reason(act(A, { ...ok, challengeId: crypto.randomUUID() }))).toBe("challenge-not-found");
+    expect(await challengeCount(A)).toBe(before + 1);
   });
 
   it("返修第 2 轮 F1：没开通通行密钥或验证器的 Mock 账号，不带 actionAuth 照样拒（no-strong-mfa，403），不写挑战", async () => {
@@ -521,6 +555,40 @@ describe("本次操作认证的 Privy 适配器（脚本化的 Privy 多重验�
       expect(await a.begin({ userId: USER, session, method: "passkey", relyingParty: "https://app.example.com" }), String(status)).toEqual({ ok: false, reason: "no-strong-mfa" });
       expect(await a.verify({ userId: USER, session, challenge, proof: { method: "totp", code: "123456" } }), String(status)).toEqual({ ok: false, reason: "proof-invalid" });
     }
+  });
+});
+
+// 地基修订 8 返修第 4 轮 F3：测试与预览网页角色删挑战也只删本人的。不带 where 的 delete 不套读策略（PostgreSQL 只在语句读到列时才套），
+// 所以删策略自己要看 follower_id：以别的跟投人、发起人、system 身份或不绑定身份都删不到 A 的行。
+describe("action_auth_challenges 的 e2e- 删除权限（test_web，返修第 4 轮 F3）", () => {
+  let db: TestDb;
+  const scope = "e2e-f3r4-delete";
+  const A = "00000000-0000-4000-8000-00000000da01";
+  const B = "00000000-0000-4000-8000-00000000db02";
+  beforeAll(async () => {
+    db = await createTestDb("test");
+  }, 120_000);
+  afterAll(() => db.close());
+  const seed = (follower: string, challenge: string) => db.as("test_migrator", (q) => q.query(
+    "insert into action_auth_challenges (scope, produced_by, follower_id, privy_user_id, session_ref, action, method, challenge, expires_at) values ($1, 'fixture', $2, 'did:privy:x', $3, 'follow-claim', 'passkey', $4, now() + interval '5 minutes')",
+    [scope, follower, "s".repeat(64), challenge],
+  ));
+  const owners = () => db.as("test_migrator", async (q) => (await q.query<{ follower_id: string }>("select follower_id::text as follower_id from action_auth_challenges where scope = $1 order by follower_id", [scope])).rows.map((r) => r.follower_id));
+
+  it("别的跟投人、发起人、system 或不绑定身份：不带 where、按范围、按编号都删不到 A 的挑战；A 只删得到自己的", async () => {
+    await seed(A, "challenge-e2e-delete-a-000001");
+    await seed(B, "challenge-e2e-delete-b-000001");
+    for (const opts of [{ followerId: B }, { viewer: "owner" }, { viewer: "system" }, {}]) {
+      for (const sql of ["delete from action_auth_challenges", `delete from action_auth_challenges where scope = '${scope}'`, `delete from action_auth_challenges where follower_id = '${A}'`]) {
+        const n = await db.as("test_web", async (q) => (await q.query(sql)).rowCount ?? 0, { ...opts, commit: true });
+        if (opts.followerId === B) continue;
+        expect(n, `${JSON.stringify(opts)} ${sql}`).toBe(0);
+      }
+      expect(await owners(), JSON.stringify(opts)).toContain(A);
+    }
+    await seed(B, "challenge-e2e-delete-b-000002");
+    expect(await db.as("test_web", async (q) => (await q.query("delete from action_auth_challenges")).rowCount, { followerId: A, commit: true })).toBe(1);
+    expect(await owners()).toEqual([B]);
   });
 });
 

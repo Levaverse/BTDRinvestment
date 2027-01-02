@@ -6,7 +6,7 @@
 -- 过了这段时间碰巧再生成同样的 6 位码照常收下（地基修订 8 返修 F4）。写法见 src/lib/auth/step-up.ts。
 -- 行级权限照地基迁移的写法，策略同时看 scope 与 current_user：网页只读写本人（app.follower_id）的行（发起人、system 身份也不例外，返修第 3 轮 F3）；live 上只许以数据库时间新建、
 -- 只许把按语句执行时刻仍未过期、未用的行记成已用（used_at 落在事务开始与此刻之间，且早于到期）；
--- 网页角色只能改 used_at、proof_digest 两列；测试角色对 e2e- 行可读写可删；后台只读（读不到 proof_digest 列）、只在 e2e- 上删（清理）。
+-- 网页角色只能改 used_at、proof_digest 两列；测试与预览网页角色对本人的 e2e- 行可读写可删（删也限定本人，返修第 4 轮 F3）；后台只读（读不到 proof_digest 列）、只在 e2e- 上删（清理）。
 
 create table action_auth_challenges (
   id uuid primary key default gen_random_uuid(),
@@ -54,8 +54,10 @@ create policy action_auth_challenges_web_insert on action_auth_challenges for in
 create policy action_auth_challenges_web_update on action_auth_challenges for update to :"web_role"
   using ((scope like 'e2e-%' and current_user in ('test_web', 'preview_web')) and follower_id::text = current_setting('app.follower_id', true))
   with check ((scope like 'e2e-%' and current_user in ('test_web', 'preview_web')) and follower_id::text = current_setting('app.follower_id', true));
+-- 地基修订 8 返修第 4 轮 F3：删除也只删本人的（delete 不带 where 之外的 select 时，读策略不替它把关，这里自己看 follower_id）；
+-- 调试入口的清理本来就按每位跟投人逐个绑定身份再删（src/lib/debug/run.ts#deleteScopedRows）。
 create policy action_auth_challenges_web_delete on action_auth_challenges for delete to :"web_role"
-  using ((scope like 'e2e-%' and current_user in ('test_web', 'preview_web')));
+  using ((scope like 'e2e-%' and current_user in ('test_web', 'preview_web')) and follower_id::text = current_setting('app.follower_id', true));
 create policy action_auth_challenges_web_issue_live on action_auth_challenges for insert to :"web_role"
   with check (scope = 'live' and follower_id::text = current_setting('app.follower_id', true) and issued_at = now() and expires_at <= now() + interval '5 minutes' and used_at is null and proof_digest is null);
 create policy action_auth_challenges_web_consume_live on action_auth_challenges for update to :"web_role"

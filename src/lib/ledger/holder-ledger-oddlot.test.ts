@@ -238,4 +238,33 @@ describe("持有人账本：零头折现（W-33 补充，地基修订 8 F9）", 
     expect(await worker((q) => settleOddLot(q, { scope: z, follower: A, redemptionId: id, shares: "0", closePrice: "3", tradingDay: "2027-01-05", lockVersion: 1, producedBy: "follow.redemptions" }))).toEqual({ applied: false, zero: true });
     expect(await oddMoves(z, id)).toEqual([]);
   });
+
+  // 地基修订 8 返修第 4 轮 F1：没有零头不要求当天行情（follow:settlement 有股数为零、无当日行情的赎回，仍要生成付款单）。
+  it("名下没有零头、当天没有行情（收盘价、交易日传 null）：返回 zero、不写；账本前提照旧核对；确有零头而没有行情拒绝 bad-amount、不写", async () => {
+    const z = "e2e-f1r4-odd-lot-zero-no-quote";
+    const id = await seed(z, { ownerCash: "1000", aShares: "0", aCash: "1" });
+    const before = await totals(z);
+    const noQuote = { scope: z, follower: A, redemptionId: id, shares: "0", closePrice: null, tradingDay: null, lockVersion: 1, producedBy: "follow.redemptions" };
+    expect(await worker((q) => settleOddLot(q, noQuote))).toEqual({ applied: false, zero: true });
+    // 收盘价写法不对也不影响零头为零的结果（零头为零时不看行情）。
+    expect(await worker((q) => settleOddLot(q, { ...noQuote, closePrice: "", tradingDay: "" }))).toEqual({ applied: false, zero: true });
+    expect(await totals(z)).toEqual(before);
+    expect(await oddMoves(z, id)).toEqual([]);
+    // 零头为零时记账前提照旧：赎回不属于他 odd-lot-mismatch；还有所得没到账 proceeds-pending。
+    const other = await seed("e2e-f1r4-odd-lot-zero-other", { ownerCash: "1000", aShares: "0", aCash: "1", redemptionOf: B });
+    expect(await code(worker((q) => settleOddLot(q, { ...noQuote, scope: "e2e-f1r4-odd-lot-zero-other", redemptionId: other })))).toBe("odd-lot-mismatch");
+    const p = "e2e-f1r4-odd-lot-zero-pending";
+    const pid = await seed(p, { ownerCash: "1000", aShares: "1", aCash: "0" });
+    await worker((q) => recordSale(q, { scope: p, holder: A, executionId: "exec-z", shares: "1", lockVersion: 1, producedBy: "follow.redemptions" }));
+    expect(await code(worker((q) => settleOddLot(q, { ...noQuote, scope: p, redemptionId: pid })))).toBe("proceeds-pending");
+    // 对照：确有零头时没有行情拒绝 bad-amount，两边都不写。
+    const n = "e2e-f1r4-odd-lot-nonzero-no-quote";
+    const nid = await seed(n, { ownerCash: "1000", aShares: "0.25", aCash: "0" });
+    const nb = await totals(n);
+    for (const quote of [{ closePrice: null, tradingDay: "2027-01-05" }, { closePrice: "3", tradingDay: null }, { closePrice: null, tradingDay: null }]) {
+      expect(await code(worker((q) => settleOddLot(q, { ...noQuote, scope: n, redemptionId: nid, shares: "0.25", ...quote }))), JSON.stringify(quote)).toBe("bad-amount");
+    }
+    expect(await totals(n)).toEqual(nb);
+    expect(await oddMoves(n, nid)).toEqual([]);
+  });
 });

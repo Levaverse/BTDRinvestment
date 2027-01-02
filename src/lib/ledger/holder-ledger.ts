@@ -576,6 +576,7 @@ export async function payOutForPayoutSheet(
 //   - 赎回要在本范围里读得到、follower_id 等于 follower，否则 odd-lot-mismatch；
 //   - 这位跟投人还有已扣股、所得没入账的卖出（pendingSaleProceeds 会列出的），拒绝 proceeds-pending：卖单终态、所得到账之后才折现；
 //   - shares 要正好等于跟投人名下剩下的全部股数（零头就是卖完整步长之后剩的），否则 odd-lot-mismatch；名下股数为 0 什么都不写，返回 zero；
+//     返回 zero 之前不看收盘价与交易日（没有零头不要求当天行情，可传 null；返修第 4 轮 F1），确有零头时两者写法不对才拒绝 bad-amount；
 //   - 发起人可用不够（insufficient）、任一边没开户（no-holder）都整笔拒绝，两边都不写。
 // 收盘价与交易日由调用方按 W-05（src/lib/contracts/price-reading.ts）取当天的读数传入，这里只记账，原样写进明细供核对。
 export type OddLotSettlement = { redemptionId: string; follower: string; shares: string; closePrice: string; tradingDay: string; amount: string; lockVersion: number | null };
@@ -657,12 +658,10 @@ export async function oddLotSettlement(db: Queryable, scope: string, redemptionI
 
 export async function settleOddLot(
   db: Queryable,
-  m: { scope: string; follower: string; redemptionId: string; shares: string; closePrice: string; tradingDay: string; lockVersion: number | null; producedBy: string },
+  m: { scope: string; follower: string; redemptionId: string; shares: string; closePrice: string | null; tradingDay: string | null; lockVersion: number | null; producedBy: string },
 ): Promise<OddLotResult> {
   if (m.follower === "owner" || !m.redemptionId) throw new LedgerRejected("bad-amount", "零头折现只在跟投人与发起人之间做，赎回编号不能为空");
-  if (!POSITIVE_SHARES.test(m.shares) || !PRICE.test(m.closePrice) || !new Decimal(m.closePrice).gt(0) || !DAY.test(m.tradingDay)) {
-    throw new LedgerRejected("bad-amount", "零头股数要是非负十进制字符串（最多 8 位小数），收盘价要是正的十进制字符串（最多 30 位小数），交易日写成 YYYY-MM-DD");
-  }
+  if (!POSITIVE_SHARES.test(m.shares)) throw new LedgerRejected("bad-amount", "零头股数要是非负十进制字符串（最多 8 位小数）");
   await db.query("savepoint holder_ledger_odd_lot");
   try {
     const locked = (await db.query<{ holder: string; shares: string }>(
@@ -695,6 +694,10 @@ export async function settleOddLot(
       return { applied: false, zero: true };
     }
     if (!held.eq(m.shares) || held.lte(0)) throw new LedgerRejected("odd-lot-mismatch", `${m.follower} 名下剩 ${held.toFixed(8)} 股，不是 ${new Decimal(m.shares).toFixed(8)}`);
+    // 地基修订 8 返修第 4 轮 F1：确有零头才要当天行情；名下没有零头的在上面已返回 zero，不要求收盘价与交易日（可传 null），不卡结算。
+    if (m.closePrice === null || !PRICE.test(m.closePrice) || !new Decimal(m.closePrice).gt(0) || m.tradingDay === null || !DAY.test(m.tradingDay)) {
+      throw new LedgerRejected("bad-amount", "有零头时收盘价要是正的十进制字符串（最多 30 位小数），交易日写成 YYYY-MM-DD");
+    }
     const shares = held.toFixed(8);
     const closePrice = closeText(m.closePrice);
     const amount = new OddLotExact(shares).times(m.closePrice).toDecimalPlaces(6, Decimal.ROUND_DOWN).toFixed(6);
