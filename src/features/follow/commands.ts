@@ -10,7 +10,7 @@ import { enabledChainsFor } from "@/lib/policy/receive";
 import { depositDestinationFor, matchesDestination } from "@/lib/policy/deposit";
 import type { JobContext, JobResult } from "@/lib/runner/types";
 import { confirmClaim, readChecks } from "./claims";
-import { refundOne } from "./lock";
+import { freezeDueAt, refundOne } from "./lock";
 import { chainConfig, currentLock, isUuid, JOB, key, lockTransfer, notifyOwner, RetryLater, type Row } from "./store";
 
 // follow.commands（docs/wiring.md"任务名"）：执行已核验的跟投类指令（W-10 verifiedCommands 读，W-10 markCommandExecuted 回写）。
@@ -197,6 +197,18 @@ async function movedIn(ctx: JobContext, cmd: Command): Promise<Outcome> {
   const dep = history.value.find((d) => d.txId.toLowerCase() === binanceTxId.toLowerCase()) ?? null;
   const chainId = Number(claim.chain_id);
   const claimAmount = new Decimal(String(claim.amount));
+  // 审查第四轮 F4：款是不是在固定的等待期限内到达子账户。过了期限才核对时，按币安的到账时间（充值记录查询窗口到期限为止）判断，
+  // 和任务什么时候跑没有关系；到账时间查不到就先不入账。
+  let late = false;
+  if (dep) {
+    const lock = await ctx.db((db) => currentLock(db, ctx.scope), { readOnly: true });
+    const due = lock?.state === "closed" && lock.closedAt ? freezeDueAt(new Date(lock.closedAt)) : null;
+    if (due && ctx.now.getTime() > due.getTime()) {
+      const inTime = await ctx.adapters.exchange.withPriority("deposit").depositHistory(since, due.getTime());
+      if (!inTime.ok) return { status: "wait", reason: "arrival-time-unknown" };
+      late = !inTime.value.some((d) => d.id === dep.id);
+    }
+  }
   try {
     return await ctx.db(async (db) => {
       // 入账事务里锁住登记再核一遍（别的指令、退款可能在查充值记录期间改了它）。
@@ -228,11 +240,11 @@ async function movedIn(ctx: JobContext, cmd: Command): Promise<Outcome> {
       )).rows[0]?.total ?? "0";
       if (new Decimal(credited).plus(amount).gt(claimAmount)) return finish(db, ctx, cmd, { status: "failed", reason: "exceeds-claim-amount" });
       const written = await db.query(
-        `insert into follow_deposits (scope, produced_by, claim_id, follower_id, binance_deposit_id, credited_amount, credited_at, status)
-         values ($1, $2, $3, $4, $5, $6, $7, 'credited')
-         on conflict (scope, binance_deposit_id) do update set status = 'credited', credited_amount = excluded.credited_amount, credited_at = excluded.credited_at, reason = null
+        `insert into follow_deposits (scope, produced_by, claim_id, follower_id, binance_deposit_id, credited_amount, credited_at, status, reason)
+         values ($1, $2, $3, $4, $5, $6, $7, 'credited', $8)
+         on conflict (scope, binance_deposit_id) do update set status = 'credited', credited_amount = excluded.credited_amount, credited_at = excluded.credited_at, reason = excluded.reason
            where follow_deposits.claim_id = excluded.claim_id and follow_deposits.status = 'pending_review'`,
-        [ctx.scope, JOB.commands, claimId, followerId, dep.id, amount, ctx.now.toISOString()],
+        [ctx.scope, JOB.commands, claimId, followerId, dep.id, amount, ctx.now.toISOString(), late ? "late-arrival" : null],
       );
       if ((written.rowCount ?? 0) !== 1) return finish(db, ctx, cmd, { status: "failed", reason: "deposit-already-recorded" });
       try {
@@ -242,8 +254,11 @@ async function movedIn(ctx: JobContext, cmd: Command): Promise<Outcome> {
         throw error;
       }
       await db.query("update follow_claims set status = 'moved_in', reason = null where scope = $1 and id = $2", [ctx.scope, claimId]);
+      // 审查第四轮 F2：这条登记之前没通过的充值记录被这次成功的核对更正，结清（这条登记不再接别的转入），免得挡住退款。
+      await db.query("update follow_deposits set reason = $4 where scope = $1 and claim_id = $2 and status = 'pending_review' and binance_deposit_id <> $3", [ctx.scope, claimId, dep.id, `superseded:${dep.id}`]);
       // 结束跟投（没冻结）后才核对到的转入（审查 r3 F4）：照样入账，同一事务里按到账金额开退款单——这时已没有赎回会带走它。
-      if ((await currentLock(db, ctx.scope))?.state === "ended") await refundOne(db, ctx, claimId, true);
+      // 开不出来就整笔回滚、指令留着重试，不能记完成却没有退款单。
+      if ((await currentLock(db, ctx.scope))?.state === "ended" && !(await refundOne(db, ctx, claimId, true))) throw new RetryLater("refund-not-opened");
       return finish(db, ctx, cmd, { status: "done" });
     });
   } catch (error) {

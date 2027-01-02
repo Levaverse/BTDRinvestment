@@ -91,6 +91,118 @@ async function sessionFor(scope: string, userId: string = MOCK_USERS.follower) {
   return { viewer: { userId, scope, via: "mock" as const, debug: false }, role: "follower" as const, follower };
 }
 
+/** follow-moved-in 场景上给跟投人 B 加一条已确认到账、还没转入的登记。 */
+async function confirmed(scope: string, follower: string, amount = "250") {
+  const [c] = await q(
+    `insert into follow_claims (scope, produced_by, follower_id, chain_id, amount, payout_address, registered_at, status, tx_hash, block_time)
+     values ($1, 'fixture', $2, 8453, $3, $4, '2027-02-01T13:50:00Z', 'confirmed', $5, '2027-02-01T14:00:00Z') returning id::text as id`,
+    [scope, follower, amount, addr(0xc8), hash(0x8000 + ++seq)],
+  );
+  return String(c?.id);
+}
+const sheetsOf = async (scope: string, claimId: string) => (await q("select amount::text as amount, refund_deposit_id from payouts where scope = $1 and refund_claim_id = $2", [scope, claimId]));
+const endFollow = (scope: string) => q("update follow_locks set state = 'ended' where scope = $1 and is_current", [scope]);
+const statusOf = async (id: string) => (await q("select status from follow_claims where id = $1", [id]))[0]?.status;
+
+describe("F1 开退款单前确认资金位置", () => {
+  it("结束跟投后，钱已进子账户、指令还没提交：不按登记金额开单，提交后按到账金额入账并退款", async () => {
+    const scope = await play("follow-moved-in");
+    const c = await confirmed(scope, (await refs(scope))["@follower-b"] as string);
+    await endFollow(scope);
+    const dep = deposit(scope, "dep_f1", "249.5", "2027-02-01T15:00:00.000Z");
+    const now = "2027-02-02T11:00:00.000Z";
+    expect((await runLock(ctxFor(scope, now, { deposits: [dep] }))).details).toMatchObject({ issues: { [`claim:${c}`]: "money-maybe-moved" } });
+    expect(await sheetsOf(scope, c)).toEqual([]);
+    const cmd = await command(scope, "moved-in", { claimId: c, binanceTxId: dep.txId }, now);
+    await runCommands(ctxFor(scope, now, { deposits: [dep] }));
+    expect(await cmdRow(cmd)).toMatchObject({ exec_status: "done" });
+    expect((await sheetsOf(scope, c)).map((x) => Number(x.amount))).toEqual([249.5]);
+  });
+
+  it("先查不到、之后才到账：中间不开单，再提交照常入账；充值记录读不到时也不开单", async () => {
+    const scope = await play("follow-moved-in");
+    const c = await confirmed(scope, (await refs(scope))["@follower-b"] as string);
+    await endFollow(scope);
+    const dep = deposit(scope, "dep_late", "249.5", "2027-02-02T12:00:00.000Z");
+    const first = await command(scope, "moved-in", { claimId: c, binanceTxId: dep.txId }, "2027-02-02T10:00:00.000Z");
+    const early = ctxFor(scope, "2027-02-02T11:00:00.000Z", { deposits: [dep] });
+    await runCommands(early);
+    expect(await cmdRow(first)).toMatchObject({ exec_status: "failed", reason: "deposit-not-found" });
+    await runLock(early);
+    expect(await sheetsOf(scope, c)).toEqual([]);
+    const other = await confirmed(scope, (await refs(scope))["@follower-b"] as string, "70");
+    const down = ctxFor(scope, "2027-02-02T11:30:00.000Z");
+    down.adapters.exchange.withPriority("deposit").depositHistory = async () => ({ ok: false, failure: { kind: "malformed" } });
+    await runLock(down);
+    expect(await sheetsOf(scope, other)).toEqual([]);
+    await command(scope, "moved-in", { claimId: c, binanceTxId: dep.txId }, "2027-02-02T13:00:00.000Z");
+    await runCommands(ctxFor(scope, "2027-02-02T13:10:00.000Z", { deposits: [dep] }));
+    expect((await sheetsOf(scope, c)).map((x) => Number(x.amount))).toEqual([249.5]);
+    expect(await statusOf(c)).toBe("refunded");
+  });
+});
+
+describe("F2 被更正的旧待核实记录不挡退款", () => {
+  it("结束跟投后第一笔充值记待核实，更正为另一笔成功：按到账金额开退款单，旧记录结清", async () => {
+    const scope = await play("follow-moved-in");
+    const c = await confirmed(scope, (await refs(scope))["@follower-b"] as string);
+    await endFollow(scope);
+    const wrong = deposit(scope, "dep_wrong", "260", "2027-02-01T15:00:00.000Z");
+    const right = deposit(scope, "dep_right", "249.5", "2027-02-01T15:30:00.000Z");
+    const fakes = { deposits: [wrong, right] };
+    await command(scope, "moved-in", { claimId: c, binanceTxId: wrong.txId }, "2027-02-02T10:00:00.000Z");
+    await runCommands(ctxFor(scope, "2027-02-02T10:10:00.000Z", fakes));
+    const fix = await command(scope, "moved-in", { claimId: c, binanceTxId: right.txId }, "2027-02-02T11:00:00.000Z");
+    await runCommands(ctxFor(scope, "2027-02-02T11:10:00.000Z", fakes));
+    expect(await cmdRow(fix)).toMatchObject({ exec_status: "done" });
+    const sheets = await sheetsOf(scope, c);
+    expect(sheets.map((x) => Number(x.amount))).toEqual([249.5]);
+    expect(sheets[0]?.refund_deposit_id).not.toBeNull();
+    expect((await q("select reason from follow_deposits where scope = $1 and binance_deposit_id = 'dep_wrong'", [scope]))[0]).toMatchObject({ reason: "superseded:dep_right" });
+  });
+});
+
+describe("F4 按固定期限和实际到账时刻划分本金与退款", () => {
+  // 截止 2027-02-01T15:00Z，等待期限是下一个交易日的同一美东时刻；runner 过了期限才恢复。
+  const closedAt = "2027-02-01T15:00:00.000Z";
+  const resumed = "2027-02-04T16:00:00.000Z";
+
+  it("期限前到账的算本金，期限后才转进子账户的不算、按到账金额退", async () => {
+    const scope = await play("follow-moved-in");
+    const fb = (await refs(scope))["@follower-b"] as string;
+    const early = await confirmed(scope, fb, "250");
+    const late = await confirmed(scope, fb, "100");
+    await q("update follow_locks set state = 'closed', closed_at = $2 where scope = $1 and is_current", [scope, closedAt]);
+    const a = deposit(scope, "dep_intime", "250", "2027-02-02T14:00:00.000Z");
+    const b = deposit(scope, "dep_overdue", "100", "2027-02-03T15:00:00.000Z");
+    await command(scope, "moved-in", { claimId: early, binanceTxId: a.txId }, "2027-02-02T14:10:00.000Z");
+    await command(scope, "moved-in", { claimId: late, binanceTxId: b.txId }, "2027-02-03T15:10:00.000Z");
+    const ctx = ctxFor(scope, resumed, { deposits: [a, b] });
+    await runCommands(ctx);
+    await runLock(ctx);
+    const [lock] = await q("select shares from follow_locks where scope = $1 and is_current", [scope]);
+    const shares = lock?.shares as Array<{ holder: string; principal: string }>;
+    expect(Number(shares.find((s) => s.holder === fb)?.principal)).toBe(250);
+    expect(await sheetsOf(scope, early)).toEqual([]);
+    expect((await sheetsOf(scope, late)).map((x) => Number(x.amount))).toEqual([100]);
+  });
+
+  it("到账时间还查不到：指令等下一轮，快照先不写", async () => {
+    const scope = await play("follow-moved-in");
+    const c = await confirmed(scope, (await refs(scope))["@follower-b"] as string);
+    await q("update follow_locks set state = 'closed', closed_at = $2 where scope = $1 and is_current", [scope, closedAt]);
+    const a = deposit(scope, "dep_unknown", "250", "2027-02-02T14:00:00.000Z");
+    const cmd = await command(scope, "moved-in", { claimId: c, binanceTxId: a.txId }, "2027-02-02T14:10:00.000Z");
+    const ctx = ctxFor(scope, resumed, { deposits: [a] });
+    const full = ctx.adapters.exchange.depositHistory;
+    ctx.adapters.exchange.withPriority("deposit").depositHistory = async (start, end) => (end < Date.parse(resumed) ? { ok: false, failure: { kind: "malformed" } } : full(start, end));
+    await runCommands(ctx);
+    expect(await cmdRow(cmd)).toMatchObject({ exec_status: "pending" });
+    expect(await runLock(ctx)).toMatchObject({ status: "skipped", reason: "verifying-move-in" });
+    expect(await statusOf(c)).toBe("confirmed");
+  });
+});
+
 describe("F7 结算时定下付款目标", () => {
   it("链 A 结算之后新入链 B，付款单仍用链 A 的地址、合约和金额", async () => {
     const scope = await play("follow-moved-in");

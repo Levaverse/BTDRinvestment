@@ -71,12 +71,12 @@ async function toPayable(db: Queryable, m: Parameters<typeof moveToPayable>[1]):
 async function absorbDeposits(db: Queryable, scope: string, holder: string, redemptionId: string): Promise<void> {
   await db.query(
     `update follow_deposits d set reason = $3
-      where d.scope = $1 and d.follower_id::text = $2 and d.status = 'credited' and d.reason is null
-        and not exists (
+      where d.scope = $1 and d.follower_id::text = $2 and d.status = 'credited' and (d.reason is null or d.reason = 'late-arrival')
+        and (d.reason = 'late-arrival' or not exists (
           select 1 from follow_claims c
             join lateral (select closed_at, frozen_at from follow_locks where scope = d.scope and state = 'frozen' order by version limit 1) l on true
            where c.scope = d.scope and c.id = d.claim_id and c.status = 'moved_in' and c.block_time < l.closed_at
-             and (d.credited_at is null or d.credited_at <= l.frozen_at))`,
+             and (d.credited_at is null or d.credited_at <= l.frozen_at)))`,
     [scope, holder, `redeemed:${redemptionId}`],
   );
 }

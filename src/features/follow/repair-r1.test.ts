@@ -489,10 +489,13 @@ describe("第二轮审查返修", () => {
     await q("update follow_locks set state = 'ended' where scope = $1 and is_current", [scope]);
     const moveIn = await command(scope, "moved-in", { claimId: c, binanceTxId: "anything" }, "2027-02-02T10:00:00.000Z");
     const ctx = ctxFor(scope, "2027-02-02T11:00:00.000Z");
+    const idle = await claim(scope, fb, { amount: "60", txHash: hash(0x7301) });
     await runCommands(ctx);
     expect(await cmdRow(moveIn)).toMatchObject({ exec_status: "failed", reason: "deposit-not-found" });
     await runLock(ctx);
-    expect((await refundsOf(scope, c)).map((x) => Number(x.amount))).toEqual([250]);
+    // 发起人说转了、币安查不到：钱的位置未定（第四轮 F1），不按登记金额开单；没人说转过的照样退。
+    expect(await refundsOf(scope, c)).toEqual([]);
+    expect((await refundsOf(scope, idle)).map((x) => Number(x.amount))).toEqual([60]);
     expect(await refundsOf(scope, r["@claim-a"] as string)).toEqual([]);
   });
 
