@@ -1,5 +1,6 @@
 import { Secret, TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { STEP_CLOCK_REF } from "@/lib/contracts/web-clock";
 import type { JobContext } from "@/lib/runner/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 import { insertCommand } from "./submit";
@@ -105,6 +106,25 @@ describe("console.commands 核验（plan 4.6）", () => {
     expect(await tdb.as("test_worker", (db) => cleanupCodes(db, scope, new Date()), { viewer: "system" })).toBe(1);
     expect(await row(scope, id)).toMatchObject({ verify_status: "expired", exec_status: "skipped" });
     expect(await secrets(scope)).toBe(0);
+  });
+
+  it("场景时钟与数据库时间相差很远：刚提交指令的码不被清理、核验通过；按场景时钟过了 2 小时照删", async () => {
+    const scope = "e2e-console-unit-step-clock";
+    const step = new Date(Date.now() + 30 * 86_400_000);
+    await tdb.as("test_migrator", (q) => q.query("insert into e2e_runs (scope, produced_by, refs) values ($1, 'fixture', $2::jsonb)", [scope, JSON.stringify({ [STEP_CLOCK_REF]: step.toISOString() })]));
+    const id = await submit(scope, "approve-follower", totp.generate({ timestamp: step.getTime() }));
+    const times = await tdb.as("test_migrator", async (q) => (await q.query<{ submitted_at: Date; created_at: Date }>("select c.submitted_at, s.created_at from commands c join command_secrets s on s.scope = c.scope and s.command_id = c.id where c.scope = $1 and c.id = $2", [scope, id])).rows[0]);
+    expect(new Date(times!.submitted_at).toISOString()).toBe(step.toISOString());
+    expect(new Date(times!.created_at).toISOString()).toBe(step.toISOString());
+
+    const later = new Date(step.getTime() + 5 * 60_000);
+    expect(await tdb.as("test_worker", (db) => cleanupCodes(db, scope, later), { viewer: "system" })).toBe(0);
+    expect(await tdb.as("test_worker", (db) => verifyOne(db, { ...ctx(scope), now: later }, id), { viewer: "system" })).toBe("verified");
+    expect(await row(scope, id)).toMatchObject({ verify_status: "verified", exec_status: "pending" });
+
+    const stale = await submit(scope, "approve-follower", totp.generate({ timestamp: step.getTime() }));
+    expect(await tdb.as("test_worker", (db) => cleanupCodes(db, scope, new Date(step.getTime() + 3 * 3_600_000)), { viewer: "system" })).toBe(1);
+    expect(await row(scope, stale)).toMatchObject({ verify_status: "expired", exec_status: "skipped" });
   });
 
   it("网页拒绝格式不对的码，不写指令", async () => {
