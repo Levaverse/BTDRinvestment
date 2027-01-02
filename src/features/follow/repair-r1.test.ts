@@ -460,3 +460,136 @@ describe("第 3 类：网页接口与显示", () => {
     expect(handle).not.toHaveBeenCalled();
   });
 });
+
+// PR #90 第二轮审查返修（r2 F1–F7）。
+describe("第二轮审查返修", () => {
+  const cutoff = "2027-02-01T15:00:00.000Z";
+  const freeze = "2027-02-04T16:00:00.000Z";
+  const closeLock = (scope: string) => q("update follow_locks set state = 'closed', closed_at = $2 where scope = $1 and is_current", [scope, cutoff]);
+  async function claim(scope: string, follower: string, opts: { status?: string; amount?: string; txHash?: string | null; blockTime?: string | null } = {}) {
+    const [c] = await q(
+      `insert into follow_claims (scope, produced_by, follower_id, chain_id, amount, payout_address, registered_at, status, tx_hash, block_time)
+       values ($1, 'fixture', $2, 8453, $3, $4, '2027-02-01T13:50:00Z', $5, $6, $7) returning id::text as id`,
+      [scope, follower, opts.amount ?? "250", addr(0xc8), opts.status ?? "confirmed", opts.txHash === undefined ? hash(0x7001) : opts.txHash, opts.blockTime === undefined ? "2027-02-01T14:00:00.000Z" : opts.blockTime],
+    );
+    return String(c?.id);
+  }
+  const refundsOf = (scope: string, claimId: string) => q("select id::text as id, follower_id::text as follower_id, refund_deposit_id, amount::text as amount, status from payouts where scope = $1 and kind = 'refund' and refund_claim_id = $2", [scope, claimId]);
+  const ledgerRows = (scope: string, holder: string) => q("select available::text as available, payable::text as payable, paid_out::text as paid_out from holder_ledger where scope = $1 and holder = $2", [scope, holder]);
+
+  it("F1 首个买入决策早于任何锁定记录：建首条锁时直接已截止，截止时间取决策写入时间，登记拒收", async () => {
+    const scope = await play("follow-claim");
+    await q("delete from follow_locks where scope = $1", [scope]);
+    await q("delete from decisions where scope = $1", [scope]);
+    const decidedAt = "2027-02-02T01:30:00.000Z";
+    const [d] = await q(
+      `insert into decisions (scope, produced_by, created_at, decision_date, rule_version, results, condition_states, conclusion, tier, tranche)
+       values ($1, 'fixture', $2, '2027-02-01', 'v1', '{}'::jsonb, '[]'::jsonb, 'buy', 'scout-1', 1) returning id::text as id`,
+      [scope, decidedAt],
+    );
+    const ctx = ctxFor(scope, "2027-02-03T15:00:00.000Z");
+    expect((await runLock(ctx)).details).toMatchObject({ created: true, state: "closed" });
+    const lock = (await q("select state, closed_at, decision_id::text as decision_id from follow_locks where scope = $1 and is_current", [scope]))[0];
+    expect(lock).toMatchObject({ state: "closed", decision_id: d?.id });
+    expect(new Date(String(lock?.closed_at)).toISOString()).toBe(decidedAt);
+    expect(await outcome(submitClaim(await sessionFor(scope), claimBody))).toEqual({ status: 409, reason: "lock-closed" });
+  });
+
+  it("F2 没转进子账户的退款核销不动跟投人账本", async () => {
+    const scope = await play("follow-moved-in");
+    const fb = (await refs(scope))["@follower-b"] as string;
+    const c = await claim(scope, fb);
+    await closeLock(scope);
+    await runLock(ctxFor(scope, freeze));
+    const [sheet] = await refundsOf(scope, c);
+    expect(sheet).toMatchObject({ follower_id: fb, refund_deposit_id: null });
+    const before = await ledgerRows(scope, fb);
+    const txs = { [hash(0x7002)]: txTo(hash(0x7002), addr(0xc8), "250", "2027-02-04T17:00:00.000Z") };
+    await proof(scope, String(sheet?.id), hash(0x7002), "2027-02-04T17:10:00.000Z");
+    await runPayouts(ctxFor(scope, "2027-02-04T17:20:00.000Z", { txs }));
+    expect(await payout(String(sheet?.id))).toMatchObject({ status: "paid", tx_hash: hash(0x7002) });
+    expect(await ledgerRows(scope, fb)).toEqual(before);
+  });
+
+  it("F3 入账核对没通过、改为待核实的已认领款：期限内接着等，期满生成退款单", async () => {
+    const scope = await play("follow-moved-in");
+    const fb = (await refs(scope))["@follower-b"] as string;
+    const c = await claim(scope, fb, { status: "pending_review" });
+    await closeLock(scope);
+    expect(await runLock(ctxFor(scope, "2027-02-01T20:00:00.000Z"))).toMatchObject({ status: "skipped", reason: "waiting-move-in" });
+    await runLock(ctxFor(scope, freeze));
+    expect((await refundsOf(scope, c)).map((x) => Number(x.amount))).toEqual([250]);
+  });
+
+  it("F5 冻结前结束跟投：还没转入的款照样退，已转入的不走退款，之后不再收转入", async () => {
+    const scope = await play("follow-moved-in");
+    const r = await refs(scope);
+    const fb = r["@follower-b"] as string;
+    const c = await claim(scope, fb);
+    await q("update follow_locks set state = 'ended' where scope = $1 and is_current", [scope]);
+    const moveIn = await command(scope, "moved-in", { claimId: c, binanceTxId: "anything" }, "2027-02-02T10:00:00.000Z");
+    const ctx = ctxFor(scope, "2027-02-02T11:00:00.000Z");
+    await runCommands(ctx);
+    expect(await cmdRow(moveIn)).toMatchObject({ exec_status: "failed", reason: "follow-ended" });
+    await runLock(ctx);
+    expect((await refundsOf(scope, c)).map((x) => Number(x.amount))).toEqual([250]);
+    expect(await refundsOf(scope, r["@claim-a"] as string)).toEqual([]);
+  });
+
+  it("F4 完全没登记的来款按转出地址原路退回；认领过的、还可能认领的不动，重扫不重复", async () => {
+    const scope = await play("follow-moved-in");
+    const fb = (await refs(scope))["@follower-b"] as string;
+    await claim(scope, fb, { txHash: hash(0x7101) });
+    await claim(scope, fb, { status: "searching", amount: "33", txHash: null, blockTime: null });
+    await q("update followers set approved_at = '2027-01-01T00:00:00Z' where scope = $1", [scope]);
+    await closeLock(scope);
+    const receive = chainConfig(scope, 8453)?.receiveAddress as string;
+    const incoming = [[hash(0x7101), "250"], [hash(0x7102), "33"], [hash(0x7103), "77"]] as const;
+    const txs = Object.fromEntries(incoming.map(([h, v]) => [h, txTo(h, receive, v, "2027-02-01T14:00:00.000Z", addr(0xe5))]));
+    const ctx = ctxFor(scope, freeze, { txs });
+    ctx.adapters.chain.usdcTransfersTo = async (x) => ({
+      ok: true,
+      value: { transfers: x.chainId === 8453 ? incoming.map(([h, v]) => ({ txHash: h, blockNumber: 60, blockTime: "2027-02-01T14:00:00.000Z", value: Number(v).toFixed(6), finalized: true })) : [], windowFinalized: true, fromBlock: 1, toBlock: 2 },
+    });
+    await runLock(ctx);
+    await runLock(ctx);
+    const sheets = await q("select payout_address, amount::text as amount, follower_id, refund_claim_id from payouts where scope = $1 and kind = 'refund' and follower_id is null", [scope]);
+    expect(sheets).toHaveLength(1);
+    expect(sheets[0]).toMatchObject({ payout_address: addr(0xe5), refund_claim_id: null });
+    expect(Number(sheets[0]?.amount)).toBe(77);
+  });
+
+  it("F6 等待链上核对后确定交易失败：付款单回到待付，可以改交凭证", async () => {
+    const scope = await play("follow-moved-in");
+    const fb = (await refs(scope))["@follower-b"] as string;
+    const c = await claim(scope, fb);
+    await closeLock(scope);
+    await runLock(ctxFor(scope, freeze));
+    const id = String((await refundsOf(scope, c))[0]?.id);
+    const h = hash(0x7201);
+    const good = txTo(h, addr(0xc8), "250", "2027-02-04T17:00:00.000Z") as Extract<TxLookup, { found: true }>;
+    const cmd = await proof(scope, id, h, "2027-02-04T17:10:00.000Z");
+    await runPayouts(ctxFor(scope, "2027-02-04T17:20:00.000Z", { txs: { [h]: { ...good, finalized: false } } }));
+    expect(await payout(id)).toMatchObject({ status: "awaiting_chain" });
+    await runPayouts(ctxFor(scope, "2027-02-04T17:30:00.000Z", { txs: { [h]: { ...good, success: false } } }));
+    expect(await payout(id)).toMatchObject({ status: "pending", tx_hash: null });
+    expect(await cmdRow(cmd)).toMatchObject({ exec_status: "failed", reason: "tx-failed" });
+  });
+
+  it("F7 提现费吃掉全部所得、应付为零：赎回结束、不生成付款单", async () => {
+    const scope = await play("follow-moved-in");
+    const fa = (await refs(scope))["@follower-a"] as string;
+    const t0 = "2027-02-01T18:00:00.000Z";
+    const [red] = await q("insert into redemptions (scope, produced_by, follower_id, trigger_kind, submitted_at, verify_status, exec_status) values ($1, 'fixture', $2, 'expiry', $3, 'verified', 'pending') returning id::text as id", [scope, fa, at(t0, -5)]);
+    const ctx = (now: string) => {
+      const c = ctxFor(scope, now);
+      c.adapters.exchange.withPriority("deposit").depositConfig = async () => ({ ok: true, value: NETS.map((n) => ({ ...n, withdrawFee: "1000" })) });
+      return c;
+    };
+    await runRedemptions(ctx(t0));
+    await runRedemptions(ctx(at(t0, 10)));
+    expect((await q("select exec_status, reason from redemptions where id = $1", [red?.id]))[0]).toMatchObject({ exec_status: "done", reason: "nothing-to-pay" });
+    await runPayouts(ctx(at(t0, 20)));
+    expect(await q("select 1 from payouts where scope = $1 and redemption_id = $2", [scope, red?.id])).toEqual([]);
+  });
+});

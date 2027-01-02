@@ -47,12 +47,14 @@ export function ClaimForm({ chains, showCode }: { chains: Array<{ chainId: numbe
   const [payout, setPayout] = useState("");
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
+  const [busy, setBusy] = useState(false);
   const ready = chainId !== "" && AMOUNT.test(amount) && Number(amount) > 0 && ADDRESS.test(payout);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!ready || sending.current) return;
     sending.current = true;
+    setBusy(true);
     setError(null);
     try {
       const auth = await actionAuthFor("follow-claim", code);
@@ -72,8 +74,11 @@ export function ClaimForm({ chains, showCode }: { chains: Array<{ chainId: numbe
       } else {
         setError(await reasonOf(res));
       }
+    } catch {
+      setError("network");
     } finally {
       sending.current = false;
+      setBusy(false);
     }
   }
 
@@ -98,7 +103,7 @@ export function ClaimForm({ chains, showCode }: { chains: Array<{ chainId: numbe
         <Input id={ids.payout} autoComplete="off" spellCheck={false} value={payout} onChange={(e) => setPayout(e.target.value.trim())} />
       </div>
       {showCode ? <CodeInput value={code} onChange={setCode} /> : null}
-      <Button type="submit" disabled={!ready}>
+      <Button type="submit" disabled={!ready || busy}>
         {text("invest.claim")}
       </Button>
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

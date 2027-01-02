@@ -9,7 +9,12 @@ export const dynamic = "force-dynamic";
 
 // 展示页（plan 4.8"展示页"）：任何登录的人都能看；策略说明、三档条件进度、最近结论（已过期也显示）。
 // 只读 W-32 的展示视图：视图里没有金额、股数、地址列，页面上也不写这些。
-const TIER: Record<string, string> = { "scout-1": "先锋仓", scout: "先锋仓", confirm: "确认仓", upgrade: "升级仓" };
+// 三档固定都列（plan 4.8"三档条件进度"，审查 r2 F8）：某一档还没有读数也照样出现，状态写"无法判断"。
+const TIERS = [
+  { name: "先锋仓", keys: ["scout", "scout-1", "scout-2"] },
+  { name: "确认仓", keys: ["confirm"] },
+  { name: "升级仓", keys: ["upgrade"] },
+];
 // 条件状态复用名称表的 condition.*（审查 F17）；档名、结论和说明文字还没有条目，按接线流程登记（见 docs/decisions/follow.md）。
 const STATE: Record<string, string> = { met: text("condition.met"), unmet: text("condition.unmet"), pending: text("condition.pending"), unknown: text("condition.unknown") };
 const CONCLUSION: Record<string, string> = { buy: "买入", "no-buy": "不买", no_buy: "不买", hold: "不动", sell: "卖出" };
@@ -18,7 +23,6 @@ export default async function StrategyPage() {
   const visitor = await pageGuard(await requireVisitor());
   if (!visitor) return null;
   const view = await withViewer({ kind: "system" }, (db) => showcase(db, visitor.viewer.scope), { readOnly: true });
-  const tiers = [...new Set(view.conditions.map((c) => c.tier))];
 
   return (
     <PageBody>
@@ -36,23 +40,28 @@ export default async function StrategyPage() {
       <Card>
         <div className="flex flex-col gap-3">
           <CardTitle>{text("strategy.tiers")}</CardTitle>
-          {tiers.length === 0 ? (
-            <Muted>还没有决策记录。</Muted>
-          ) : (
-            tiers.map((tier) => (
-              <div key={tier} className="flex flex-col gap-2">
-                <h3 className="font-heading text-sm font-semibold">{TIER[tier] ?? tier}</h3>
+          {TIERS.map((tier) => {
+            const conditions = view.conditions.filter((c) => tier.keys.includes(c.tier));
+            return (
+              <div key={tier.name} className="flex flex-col gap-2">
+                <h3 className="font-heading text-sm font-semibold">{tier.name}</h3>
                 <ul className="flex flex-wrap gap-2">
-                  {view.conditions.filter((c) => c.tier === tier).map((c) => (
-                    <li key={`${c.tier}:${c.key}`} className="flex items-center gap-1 text-sm">
-                      <span>{c.key}</span>
-                      <Badge tone={c.state === "met" ? "strong" : "neutral"}>{STATE[c.state] ?? c.state}</Badge>
+                  {conditions.length === 0 ? (
+                    <li className="text-sm">
+                      <Badge tone="neutral">{STATE.unknown}</Badge>
                     </li>
-                  ))}
+                  ) : (
+                    conditions.map((c) => (
+                      <li key={`${c.tier}:${c.key}`} className="flex items-center gap-1 text-sm">
+                        <span>{c.key}</span>
+                        <Badge tone={c.state === "met" ? "strong" : "neutral"}>{STATE[c.state] ?? c.state}</Badge>
+                      </li>
+                    ))
+                  )}
                 </ul>
               </div>
-            ))
-          )}
+            );
+          })}
         </div>
       </Card>
 

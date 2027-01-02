@@ -294,7 +294,7 @@ export async function investView(f: Follower, projection: { principal: string | 
     const exec = String(red.exec_status);
     return {
       id, trigger: String(red.trigger_kind), execStatus: exec, verifyStatus: String(red.verify_status), submittedAt: isoOf(red.submitted_at),
-      open: String(red.verify_status) !== "rejected" && ["pending", "selling", "payable"].includes(exec), paid: exec === "paid" || exec === "done",
+      open: String(red.verify_status) !== "rejected" && ["pending", "selling", "payable"].includes(exec), paid: exec === "paid",
       payouts: chain.map((p) => p.view),
     };
   })() : null;
