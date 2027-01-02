@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastOp": "d721a1bb-c612-4fd0-8423-93291d7fd8d3",
+  "lastOp": "d295fbd9-2a8d-48e3-bb68-a512e37db85c",
   "claims": [
     {
       "id": "c-6e69983563ff",
@@ -14,6 +14,25 @@
       "startedAt": "2027-01-02T09:41:24.904Z",
       "heartbeatAt": "2027-01-02T09:41:24.904Z",
       "expiresAt": "2027-01-02T15:41:24.904Z",
+      "pr": null
+    },
+    {
+      "id": "c-b15775da07ca",
+      "ref": "cezar:btdrinvestment/f1b4:trading:attempt-1",
+      "module": "trading",
+      "kind": "module",
+      "branch": "module/trading",
+      "holder": "cezar:btdrinvestment/f1b4",
+      "base": null,
+      "paths": [
+        "src/features/trading/**",
+        "src/features/trading/jobs.ts",
+        "e2e/features/trading/**",
+        "docs/decisions/trading.md"
+      ],
+      "startedAt": "2027-01-02T10:02:18.721Z",
+      "heartbeatAt": "2027-01-02T10:02:18.721Z",
+      "expiresAt": "2027-01-02T16:02:18.721Z",
       "pr": null
     }
   ],
