@@ -1,7 +1,22 @@
 {
   "version": 1,
-  "lastOp": "404f56c6-f4e0-4f1f-a612-1227bea948d7",
-  "claims": [],
+  "lastOp": "d721a1bb-c612-4fd0-8423-93291d7fd8d3",
+  "claims": [
+    {
+      "id": "c-6e69983563ff",
+      "ref": "session:61321799:follow",
+      "module": "follow",
+      "kind": "fix",
+      "branch": "fix/follow-1",
+      "holder": "session:61321799",
+      "base": "935b02ce2c968fbb419309395bedc118dd3b4ef8",
+      "paths": [],
+      "startedAt": "2027-01-02T09:41:24.904Z",
+      "heartbeatAt": "2027-01-02T09:41:24.904Z",
+      "expiresAt": "2027-01-02T15:41:24.904Z",
+      "pr": null
+    }
+  ],
   "released": [
     {
       "id": "c-acf2de7033b1",
@@ -286,7 +301,8 @@
   ],
   "seq": {
     "fix/foundation": 11,
-    "fix/rules": 1
+    "fix/rules": 1,
+    "fix/follow": 1
   },
   "mergeLocks": {
     "integration": null,
