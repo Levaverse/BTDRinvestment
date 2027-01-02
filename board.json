@@ -1,22 +1,7 @@
 {
   "version": 1,
-  "lastOp": "755fa024-3766-4409-b421-503bf3cba436",
-  "claims": [
-    {
-      "id": "c-770129f050fa",
-      "ref": "session:61321799:rules",
-      "module": "rules",
-      "kind": "fix",
-      "branch": "fix/rules-1",
-      "holder": "session:61321799",
-      "base": "b017ad39d8fc807c1ab81f473e776cfd2612d6c6",
-      "paths": [],
-      "startedAt": "2027-01-02T05:24:21.950Z",
-      "heartbeatAt": "2027-01-02T05:24:21.950Z",
-      "expiresAt": "2027-01-02T11:24:21.950Z",
-      "pr": null
-    }
-  ],
+  "lastOp": "4ed1c34e-645a-4ffb-8f5f-547bb4884a0e",
+  "claims": [],
   "released": [
     {
       "id": "c-acf2de7033b1",
@@ -265,6 +250,14 @@
       "holder": "cezar:btdrinvestment/f1b3",
       "releasedAt": "2027-01-02T05:19:02.081Z",
       "reason": "parked"
+    },
+    {
+      "id": "c-770129f050fa",
+      "module": "rules",
+      "branch": "fix/rules-1",
+      "holder": "session:61321799",
+      "releasedAt": "2027-01-02T06:16:01.201Z",
+      "reason": "PR #107 已合入"
     }
   ],
   "seq": {
