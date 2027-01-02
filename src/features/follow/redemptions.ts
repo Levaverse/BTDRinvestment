@@ -140,6 +140,8 @@ async function settlePayable(ctx: JobContext, issues: Record<string, string>): P
   const config = await readWithdrawConfig(ctx);
   let n = 0;
   for (const r of rows) {
+    // 之前已经算过账、应付为零的：直接结束（审查 r2 F7），不用读提现设置。
+    await ctx.db((db) => closeZeroPayable(db, ctx.scope, String(r.id)));
     const id = String(r.id);
     const follower = String(r.follower_id);
     let done = false;
@@ -179,6 +181,7 @@ async function settlePayable(ctx: JobContext, issues: Record<string, string>): P
             scope: ctx.scope, follower, redemptionId: id, proceeds: proceeds.toFixed(6), principal: principal.toFixed(6), withdrawFee: net.withdrawFee, withdrawMultiple: net.withdrawMultiple,
             lockVersion: lock?.version ?? null, producedBy: JOB.redemptions, at: ctx.now,
           });
+          await closeZeroPayable(db, ctx.scope, id);
           return res.applied;
         } catch (error) {
           if (error instanceof LedgerRejected) throw new RetryLater(`ledger-${error.code}`);
@@ -192,6 +195,16 @@ async function settlePayable(ctx: JobContext, issues: Record<string, string>): P
     if (done) n++;
   }
   return n;
+}
+
+/**
+ * 算完账应付为零（提现费或链上精度吃掉了全部所得，审查 r2 F7）：不会有付款单，赎回到此结束。
+ * 费用与付不出去的余额照旧留在账本和结算记录里可查。
+ */
+async function closeZeroPayable(db: Queryable, scope: string, redemptionId: string): Promise<void> {
+  const s = await redemptionSettlement(db, scope, redemptionId);
+  if (s.status !== "settled" || new Decimal(s.payable).gt(0)) return;
+  await db.query("update redemptions set exec_status = 'done', reason = 'nothing-to-pay' where scope = $1 and id = $2 and exec_status = 'payable'", [scope, redemptionId]);
 }
 
 /** 用当天（美东）的收盘价折现零头，返回过账后的赎回应付。当天读数还没有或不可用就等下一轮。 */

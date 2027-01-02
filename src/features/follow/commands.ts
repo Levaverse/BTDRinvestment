@@ -10,7 +10,7 @@ import { enabledChainsFor } from "@/lib/policy/receive";
 import { depositDestinationFor, matchesDestination } from "@/lib/policy/deposit";
 import type { JobContext, JobResult } from "@/lib/runner/types";
 import { confirmClaim, readChecks } from "./claims";
-import { chainConfig, isUuid, JOB, key, lockTransfer, notifyOwner, RetryLater, transferRefunded, type Row } from "./store";
+import { chainConfig, currentLock, isUuid, JOB, key, lockTransfer, notifyOwner, RetryLater, transferRefunded, type Row } from "./store";
 
 // follow.commands（docs/wiring.md"任务名"）：执行已核验的跟投类指令（W-10 verifiedCommands 读，W-10 markCommandExecuted 回写）。
 // 批准跟投、撤销批准、指定归属、已转入子账户、登记新收款地址、人工结清在这里；结束跟投由 follow.redemptions 执行（它要在同一事务里生成被动赎回，
@@ -201,7 +201,9 @@ async function movedIn(ctx: JobContext, cmd: Command): Promise<Outcome> {
     return await ctx.db(async (db) => {
       // 入账事务里锁住登记再核一遍（别的指令、退款可能在查充值记录期间改了它）。
       const now = (await db.query<Row>("select * from follow_claims where scope = $1 and id = $2 for update", [ctx.scope, claimId])).rows[0];
-      const changed = now ? movedInBlocker(now) : "no-claim";
+      // 结束跟投之后不再收转入（审查 r2 F5）：这笔款走退款单，入了账反而没有赎回能带走它。
+      const ended = (await currentLock(db, ctx.scope))?.state === "ended";
+      const changed = now ? (ended ? "follow-ended" : movedInBlocker(now)) : "no-claim";
       if (changed) return finish(db, ctx, cmd, { status: "failed", reason: changed });
       const problem = await depositProblem(db, ctx.scope, claimId, chainId, claimAmount, dep);
       const followerId = String(claim.follower_id);

@@ -85,8 +85,15 @@ async function verifyProofs(ctx: JobContext): Promise<Record<string, string>> {
   return out;
 }
 
-async function failCommand(ctx: JobContext, cmd: Command, reason: string): Promise<string> {
-  await ctx.db((db) => markCommandExecuted(db, { scope: ctx.scope, commandId: cmd.id, status: "failed", reason, at: ctx.now }));
+/**
+ * 指令记失败。带上付款单编号时（凭证确定不能用），同一事务把"等待链上核对"的单改回待付，控制台才肯收更正的凭证（审查 r2 F6）；
+ * 原核验结果留在这条指令的执行记录里。
+ */
+async function failCommand(ctx: JobContext, cmd: Command, reason: string, reopenPayoutId?: string): Promise<string> {
+  await ctx.db(async (db) => {
+    await markCommandExecuted(db, { scope: ctx.scope, commandId: cmd.id, status: "failed", reason, at: ctx.now });
+    if (reopenPayoutId) await db.query("update payouts set status = 'pending' where scope = $1 and id = $2 and status = 'awaiting_chain'", [ctx.scope, reopenPayoutId]);
+  });
   return `failed:${reason}`;
 }
 
@@ -115,7 +122,7 @@ async function verifyOne(ctx: JobContext, cmd: Command): Promise<string> {
     async (db) => (await db.query("select 1 from payouts where scope = $1 and chain_id = $2 and lower(tx_hash) = lower($3) and id <> $4 and status = any($5::text[])", [ctx.scope, chainId, txHash, payoutId, APPLIED])).rows.length > 0,
     { readOnly: true },
   );
-  if (used) return failCommand(ctx, cmd, "tx-already-used");
+  if (used) return failCommand(ctx, cmd, "tx-already-used", payoutId);
   const found = await lookupAnyChain(ctx, chainId, String(p.usdc_contract), txHash);
   if (!found.ok || !found.tx.finalized) {
     // 查不到、没最终确认：等下一轮，付款单显示"等待链上核对"。
@@ -123,10 +130,10 @@ async function verifyOne(ctx: JobContext, cmd: Command): Promise<string> {
     return `wait:${found.ok ? "not-finalized" : found.reason}`;
   }
   const tx = found.tx;
-  if (!tx.success) return failCommand(ctx, cmd, "tx-failed");
+  if (!tx.success) return failCommand(ctx, cmd, "tx-failed", payoutId);
   // 提现费由发起人承担的单（退款单、补付单），过账要带这条链这次的实际提现费（W-15）；读不到就等下一轮，状态与账本一起提交。
   let actualWithdrawFee = "0";
-  if (PAYOUT_FEE_BEARER[String(p.kind) as PayoutSheetKind] === "owner" && p.follower_id) {
+  if (PAYOUT_FEE_BEARER[String(p.kind) as PayoutSheetKind] === "owner" && inLedger(p)) {
     const config = await readWithdrawConfig(ctx);
     const fee = config ? networkFor(ctx.scope, chainId, config)?.withdrawFee ?? null : null;
     if (fee === null) {
@@ -138,7 +145,7 @@ async function verifyOne(ctx: JobContext, cmd: Command): Promise<string> {
   const to = getAddress(String(p.payout_address));
   const usdcLogs = tx.transfers.filter((l) => l.isUsdc);
   const log = usdcLogs.find((l) => isAddress(l.to) && getAddress(l.to) === to) ?? usdcLogs[0] ?? tx.transfers[0];
-  if (!log) return failCommand(ctx, cmd, "no-transfer-in-tx");
+  if (!log) return failCommand(ctx, cmd, "no-transfer-in-tx", payoutId);
   const judged = judgePayoutDetail(
     { to, chainId, usdc: String(p.usdc_contract), amount: new Decimal(String(p.amount)).toFixed(), createdAt: iso(p.created_at) ?? "" },
     { to: log.to, chainId: tx.chainId, usdc: log.contract, value: log.value ?? "0", blockTime: tx.blockTime },
@@ -195,11 +202,17 @@ async function verifyOne(ctx: JobContext, cmd: Command): Promise<string> {
 }
 
 /**
+ * 这张单的钱是不是记在跟投人账本的"赎回应付"里（审查 r2 F2）：赎回单（含补付）是；退款单（含补付）只有钱转进过子账户、生成时转成应付的才是
+ * （带 refund_deposit_id 和跟投人）。还在发起人钱包里的退款、指定不了归属的原路退款都不经账本，链上交易去重由付款单的 tx_hash 唯一索引兜住。
+ */
+const inLedger = (p: Row): boolean => !!p.follower_id && !!(p.redemption_id || p.refund_deposit_id);
+
+/**
  * 核销的付款过账（W-33 payOutForPayoutSheet：应付 → 已付出；提现费按付款单种类由跟投人或发起人承担）。
- * 审查 F2：账本拒绝就抛 RetryLater，由调用方整笔回滚（不再"账本对不上也照样核销"）。没有归属跟投人的单（指定不了归属的原路退款）不经账本。
+ * 审查 F2：账本拒绝就抛 RetryLater，由调用方整笔回滚（不再"账本对不上也照样核销"）。钱没进过账本的单不过账。
  */
 async function postToLedger(db: Queryable, ctx: JobContext, p: Row, txHash: string, transferred: string, actualWithdrawFee: string): Promise<void> {
-  if (!p.follower_id) return;
+  if (!inLedger(p)) return;
   const settlement = p.redemption_id ? await redemptionSettlement(db, ctx.scope, String(p.redemption_id)) : null;
   try {
     await payOutForPayoutSheet(db, {
