@@ -8,7 +8,7 @@ import { lockFollowGate } from "@/lib/contracts/follow-gate";
 import { latestReading } from "@/lib/contracts/price-reading";
 import { LedgerRejected, moveToPayable, pendingSaleProceeds, readLedger, redemptionSettlement, settleOddLot, settleRedemptionLedger, type HolderLedgerRow } from "@/lib/ledger/holder-ledger";
 import type { JobContext, JobResult } from "@/lib/runner/types";
-import { networkFor, payoutTarget, readWithdrawConfig } from "./payout-target";
+import { networkFor, payoutTarget, pinTarget, readWithdrawConfig } from "./payout-target";
 import { checkRedeemSignature } from "./redeem-sign";
 import { currentLock, followerById, JOB, key, lastLockWith, notifyOwner, RetryLater, shareRow, writeLockVersion, type Row } from "./store";
 
@@ -71,12 +71,12 @@ async function toPayable(db: Queryable, m: Parameters<typeof moveToPayable>[1]):
 async function absorbDeposits(db: Queryable, scope: string, holder: string, redemptionId: string): Promise<void> {
   await db.query(
     `update follow_deposits d set reason = $3
-      where d.scope = $1 and d.follower_id::text = $2 and d.status = 'credited' and d.reason is null
-        and not exists (
+      where d.scope = $1 and d.follower_id::text = $2 and d.status = 'credited' and (d.reason is null or d.reason = 'late-arrival')
+        and (d.reason = 'late-arrival' or not exists (
           select 1 from follow_claims c
             join lateral (select closed_at, frozen_at from follow_locks where scope = d.scope and state = 'frozen' order by version limit 1) l on true
            where c.scope = d.scope and c.id = d.claim_id and c.status = 'moved_in' and c.block_time < l.closed_at
-             and (d.credited_at is null or d.credited_at <= l.frozen_at))`,
+             and (d.credited_at is null or d.credited_at <= l.frozen_at)))`,
     [scope, holder, `redeemed:${redemptionId}`],
   );
 }
@@ -181,6 +181,8 @@ async function settlePayable(ctx: JobContext, issues: Record<string, string>): P
             scope: ctx.scope, follower, redemptionId: id, proceeds: proceeds.toFixed(6), principal: principal.toFixed(6), withdrawFee: net.withdrawFee, withdrawMultiple: net.withdrawMultiple,
             lockVersion: lock?.version ?? null, producedBy: JOB.redemptions, at: ctx.now,
           });
+          // 审查 F7：按哪条链、哪个地址算的费用和精度，同一事务里记下来，出单复用。
+          if (res.applied) await db.query("update redemptions set reason = $3 where scope = $1 and id = $2 and exec_status = 'payable'", [ctx.scope, id, pinTarget(target)]);
           await closeZeroPayable(db, ctx.scope, id);
           return res.applied;
         } catch (error) {

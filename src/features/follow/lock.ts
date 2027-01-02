@@ -1,11 +1,13 @@
 import Decimal from "decimal.js";
 import { DateTime } from "luxon";
 import { addTradingDays, easternDate, isTradingDay, ZONE } from "@/lib/calendar";
-import { verifiedCommands } from "@/lib/contracts/command";
+import { verifiedCommands, type Command } from "@/lib/contracts/command";
 import { transferClaimedBy } from "@/lib/contracts/follow";
 import { lockFollowGate } from "@/lib/contracts/follow-gate";
 import type { Queryable } from "@/lib/db/types";
 import { LedgerRejected, moveToPayable, openHolder } from "@/lib/ledger/holder-ledger";
+import type { Deposit } from "@/lib/adapters/exchange/parse";
+import { depositDestinationFor, matchesDestination } from "@/lib/policy/deposit";
 import type { JobContext, JobResult } from "@/lib/runner/types";
 import { receiveConfigFor } from "@/lib/policy/receive";
 import { chainConfig, currentLock, ensureOpenLock, JOB, key, notifyOwner, RetryLater, shareRow, type LockRow } from "./store";
@@ -13,6 +15,7 @@ import { chainConfig, currentLock, ensureOpenLock, JOB, key, notifyOwner, RetryL
 // follow.lock（plan 2.9"锁定与份额"第 3 项、"冻结时还没转进子账户的……生成退款付款单"）。
 // 截止由 rules.decide 在写决策的同一个事务里经 closeLockOnFirstMet 做（docs/wiring.md"契约补充·跟投截止"），这里只做截止之后的事：
 //   1. 已截止：等截止前到达发起人钱包的款转进子账户，最多等 1 个交易日；期满（或截止前到达的款都已有结果）写本金快照，改为已冻结。
+//      期限是固定的：任务晚跑也不放宽，期限之后才到子账户的款由 follow.commands 记 late-arrival，不算本金、走退款。
 //      等待期间重启不要紧：判断只看数据库里的截止时间和登记状态，不记内存里的计时。
 //   2. 已冻结之后每轮：截止后才到的、冻结时还没转入的款，各生成一张退款付款单（每条登记一张，按唯一索引不重复）；
 //      没有任何登记认领的来款只记任务记录、通知发起人"待核实"，不开单。
@@ -30,12 +33,12 @@ export function freezeDueAt(closedAt: Date): Date {
 
 
 // 时刻一律在 SQL 里比（审查 F1 同类）：截止、冻结时刻读自锁定行本身，不经 JavaScript Date 往返（数据库时间有微秒，Date 只到毫秒）。
-// "算进快照"：登记已转进子账户、认领到的区块时间早于截止、充值入账不晚于冻结时刻，且这笔款没被冻结前的赎回拨走（reason 以 redeemed: 开头）。
+// "算进快照"：登记已转进子账户、认领到的区块时间早于截止、款在等待期限内到达子账户（不是 late-arrival）、充值入账不晚于冻结时刻，且这笔款没被冻结前的赎回拨走（reason 以 redeemed: 开头）。
 // "已认领到链上转账、还没转进子账户"按认领凭证判断，不只看状态：入账核对没通过的登记改成"待核实"，款仍在发起人钱包里（审查 r2 F3）。
 const UNMOVED = `(c.status = 'confirmed' or (c.status = 'pending_review' and c.tx_hash is not null and c.block_time is not null))`;
 
 const COUNTED = `c.status = 'moved_in' and d.id is not null and c.block_time < l.closed_at
-  and (d.credited_at is null or d.credited_at <= coalesce(l.frozen_at, $2::timestamptz)) and coalesce(d.reason, '') not like 'redeemed:%'`;
+  and (d.credited_at is null or d.credited_at <= coalesce(l.frozen_at, $2::timestamptz)) and coalesce(d.reason, '') not like 'redeemed:%' and coalesce(d.reason, '') <> 'late-arrival'`;
 
 /** 截止前到达、还在等转入（或等认领结果）的登记条数：有这样的就接着等。 */
 async function waitingCount(db: Queryable, scope: string, lockId: string): Promise<number> {
@@ -100,6 +103,10 @@ async function freezeIfDue(db: Queryable, ctx: JobContext, lock: LockRow): Promi
   if (ctx.now.getTime() < due.getTime() && waiting > 0) {
     return { status: "skipped", reason: "waiting-move-in", details: { waiting, dueAt: due.toISOString() } };
   }
+  // 审查 F4：截止前到达的款有已核验、还没执行完的"已转入子账户"指令（查不到到账时间、账本拒绝等）：钱到没到、何时到还没核实，
+  // 先不写快照（买单在冻结前一律不发），免得按时到账的款被当成没转入。
+  const pending = await verifyingMoveIns(db, ctx, lock.id);
+  if (pending > 0) return { status: "skipped", reason: "verifying-move-in", details: { pending, dueAt: due.toISOString() } };
   const frozenAt = ctx.now.toISOString();
   const counted = (await db.query<{ follower_id: string; amount: string }>(
     `select d.follower_id::text as follower_id, d.credited_amount::text as amount
@@ -124,9 +131,23 @@ async function freezeIfDue(db: Queryable, ctx: JobContext, lock: LockRow): Promi
   return { status: "ok", details: { frozen: true, version: lock.version, holders: shares.length, total: total.toFixed(6) } };
 }
 
+/** 指向"截止前到达、还没转进子账户"的登记的、已核验未执行的"已转入子账户"指令有几条。 */
+async function verifyingMoveIns(db: Queryable, ctx: JobContext, lockId: string): Promise<number> {
+  const ids = (await verifiedCommands(db, ctx.scope, ctx.now, ["moved-in"])).map(claimOf);
+  if (ids.length === 0) return 0;
+  const r = (await db.query<{ n: string }>(
+    `select count(*)::text as n from follow_claims c join follow_locks l on l.scope = c.scope and l.id = $2
+      where c.scope = $1 and c.id::text = any($3::text[]) and ${UNMOVED} and c.block_time < l.closed_at`,
+    [ctx.scope, lockId, ids],
+  )).rows[0];
+  return Number(r?.n ?? 0);
+}
+
+const claimOf = (c: Command): string => (typeof c.payload.claimId === "string" ? c.payload.claimId : (c.target ?? ""));
+
 type RefundCandidate = {
   id: string; follower_id: string; chain_id: number; amount: string; payout_address: string; status: string;
-  dep_id: string | null; dep_amount: string | null; counted: boolean; redeemed: boolean;
+  dep_id: string | null; dep_amount: string | null; counted: boolean; redeemed: boolean; reason: string | null; block_time: unknown; registered_at: unknown;
 };
 
 /** 不再进任何快照的两种情形：已冻结；冻结前就"结束跟投"（审查 r2 F5）。 */
@@ -134,17 +155,18 @@ const SHUT = `state = 'frozen' or (state = 'ended' and is_current)`;
 
 /**
  * 冻结（或结束）之后还留着的登记（已认领未转入、已转入子账户；includeMoved 时结束跟投后刚转入的也算），带"算不算进快照""是不是已被赎回拨走"两个判断（都在 SQL 里比时刻）。 */
-// 结束跟投（没冻结）后，发起人说已经转了、但入账核对没通过的款（有"待核实"的充值记录）钱在哪里还没定，先不开退款单。
+// 结束跟投（没冻结）后，发起人说已经转了、但入账核对没通过的款（有没被更正的"待核实"充值记录）钱在哪里还没定，先不开退款单；
+// 已经核对成功转入的登记不受旧记录影响（审查第四轮 F2）。
 async function refundCandidates(db: Queryable, scope: string, claimId: string | null, includeMoved = false): Promise<RefundCandidate[]> {
   return (await db.query<RefundCandidate>(
     `select c.id::text as id, c.follower_id::text as follower_id, c.chain_id, c.amount::text as amount, c.payout_address, c.status,
-            d.id::text as dep_id, d.credited_amount::text as dep_amount,
+            d.id::text as dep_id, d.credited_amount::text as dep_amount, c.reason, c.block_time, c.registered_at,
             (${COUNTED}) as counted, coalesce(d.reason, '') like 'redeemed:%' as redeemed
        from follow_claims c
        join lateral (select * from follow_locks where scope = $1 and (${SHUT}) order by (state = 'frozen') desc, version limit 1) l on true
        left join follow_deposits d on d.scope = c.scope and d.claim_id = c.id and d.status = 'credited'
       where c.scope = $1 and (${UNMOVED} or (c.status = 'moved_in' and (l.state = 'frozen' or $4::boolean))) and ($3::uuid is null or c.id = $3::uuid)
-        and not (l.state = 'ended' and exists (select 1 from follow_deposits p where p.scope = c.scope and p.claim_id = c.id and p.status = 'pending_review'))
+        and not (l.state = 'ended' and c.status <> 'moved_in' and exists (select 1 from follow_deposits p where p.scope = c.scope and p.claim_id = c.id and p.status = 'pending_review' and coalesce(p.reason, '') not like 'superseded:%'))
       order by c.registered_at, c.id`,
     [scope, null, claimId, includeMoved],
   )).rows;
@@ -159,29 +181,64 @@ async function refundCandidates(db: Queryable, scope: string, claimId: string | 
 async function refundLate(ctx: JobContext): Promise<{ made: number; issues: Record<string, string> }> {
   // 有还没执行的"已转入子账户"指令的登记，钱在哪里要等 follow.commands 核对完（结束跟投后转入的由它入账并退款）。
   const { list, movingIn } = await ctx.db(async (db) => {
-    const ended = (await currentLock(db, ctx.scope))?.state === "ended";
-    const cmds = ended ? await verifiedCommands(db, ctx.scope, ctx.now, ["moved-in"]) : [];
-    return { list: await refundCandidates(db, ctx.scope, null), movingIn: new Set(cmds.map((c) => (typeof c.payload.claimId === "string" ? c.payload.claimId : c.target))) };
+    const cmds = await verifiedCommands(db, ctx.scope, ctx.now, ["moved-in"]);
+    return { list: await refundCandidates(db, ctx.scope, null), movingIn: new Set(cmds.map(claimOf)) };
   }, { readOnly: true });
   let made = 0;
   const issues: Record<string, string> = {};
   for (const c of list) {
     if (c.counted || c.redeemed || movingIn.has(c.id)) continue;
+    // 审查第四轮 F1：还记在"没转入"的款，开单前看子账户充值记录里有没有可能就是它的那一笔（网络请求放在事务外）。
+    const history = c.status === "moved_in" ? null : await subAccountDeposits(ctx, c);
     try {
-      if (await ctx.db((db) => refundOne(db, ctx, c.id))) made += 1;
+      if (await ctx.db((db) => refundOne(db, ctx, c.id, false, history))) made += 1;
     } catch (error) {
       if (!(error instanceof RetryLater)) throw error;
       issues[`claim:${c.id}`] = error.reason;
+      // 钱可能已经在子账户：请发起人提交（或更正）"已转入子账户"，每条登记提醒一次。
+      if (error.reason === "money-maybe-moved" || error.reason === "moved-in-unverified") {
+        await ctx.db((db) => notifyOwner(db, ctx, JOB.lock, key("refund-held", c.id), "deposit-pending-review", { claimId: c.id, reason: error.reason }));
+      }
     }
   }
   return { made, issues };
 }
 
-export async function refundOne(db: Queryable, ctx: JobContext, claimId: string, includeMoved = false): Promise<boolean> {
+const instant = (v: unknown): number => new Date(String(v instanceof Date ? v.toISOString() : v)).getTime();
+
+/** 这笔款到发起人钱包之后，币安子账户收到的 USDC 充值；读不到返回 null。 */
+async function subAccountDeposits(ctx: JobContext, c: RefundCandidate): Promise<Deposit[] | null> {
+  const since = instant(c.block_time ?? c.registered_at);
+  const r = await ctx.adapters.exchange.withPriority("deposit").depositHistory(since, ctx.now.getTime()).catch(() => null);
+  return r?.ok ? r.value : null;
+}
+
+/** 转账费由跟投人承担，子账户到账可能比登记金额少一点；少得超过这个比例的充值不当作这笔款（docs/decisions/follow.md，AI 代决）。 */
+export const MOVED_MIN_RATIO = "0.9";
+
+/** 还记在"没转入"的款能不能开退款单：不能就抛 RetryLater（原因写进任务记录），登记原样留着，之后的"已转入子账户"照常能入账。 */
+async function assertStillOutside(db: Queryable, scope: string, c: RefundCandidate, history: Deposit[] | null): Promise<void> {
+  // 发起人说已经转了、但币安还查不到：不能当作钱还在原钱包。
+  if (c.reason === "deposit-not-found") throw new RetryLater("moved-in-unverified");
+  if (history === null) throw new RetryLater("money-position-unknown");
+  const claimAmount = new Decimal(c.amount);
+  const destination = depositDestinationFor(scope, Number(c.chain_id));
+  for (const d of history) {
+    if (d.verdict === "ignore" || d.coin !== "USDC" || !matchesDestination(d, destination)) continue;
+    if (d.amount !== null && (new Decimal(d.amount).gt(claimAmount) || new Decimal(d.amount).lt(claimAmount.times(MOVED_MIN_RATIO)))) continue;
+    const used = (await db.query("select 1 from follow_deposits where scope = $1 and binance_deposit_id = $2 and (claim_id::text <> $3 or status <> 'pending_review')", [scope, d.id, c.id])).rows.length > 0;
+    if (!used) throw new RetryLater("money-maybe-moved");
+  }
+}
+
+/** history 是这笔款可能对应的子账户充值记录（只有还没转入的登记用得到）；给不出就不开单。 */
+export async function refundOne(db: Queryable, ctx: JobContext, claimId: string, includeMoved = false, history: Deposit[] | null = null): Promise<boolean> {
   await db.query("select 1 from follow_claims where scope = $1 and id = $2 for update", [ctx.scope, claimId]);
   await db.query("select 1 from follow_deposits where scope = $1 and claim_id = $2 for update", [ctx.scope, claimId]);
   const c = (await refundCandidates(db, ctx.scope, claimId, includeMoved))[0];
   if (!c || c.counted || c.redeemed) return false;
+  // 审查第四轮 F1：开单的同一事务里确认资金位置。
+  if (c.status !== "moved_in") await assertStillOutside(db, ctx.scope, c, history);
   const conf = chainConfig(ctx.scope, Number(c.chain_id));
   if (!conf) return false;
   const inLedger = c.status === "moved_in" && c.dep_id !== null;

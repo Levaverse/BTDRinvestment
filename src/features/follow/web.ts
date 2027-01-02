@@ -16,7 +16,7 @@ import { loadRules } from "@/lib/policy/rules";
 import { followOpenTo, readFollowSwitch } from "@/lib/state/system-state";
 import { readChecks } from "./claims";
 import { checkRedeemSignature, allowedChainIds } from "./redeem-sign";
-import { currentLock, JOB, type Row } from "./store";
+import { currentLock, freezeKey, isUuid, JOB, type Row } from "./store";
 
 // 跟投页与 W-35、W-37 两个网页入口（plan 2.9、4.8；docs/wiring.md"契约补充·W-35 到 W-37"）。
 // 网页只写"指令"性质的行（登记、赎回申请）；核对、执行都由 runner 的 follow.* 任务做。
@@ -209,6 +209,41 @@ export async function submitRedemption(f: Follower, body: unknown) {
     }
     throw error;
   }
+}
+
+// ── 冻结付款单 POST /api/follow/payouts/<编号>/freeze（plan 2.9"例外"）──
+const FreezeBody = z.object({ version: z.number().int().positive() });
+
+/**
+ * 跟投人要换收款地址：先停掉本人这张待付单的付款。只认会话绑定的跟投人、他看到的那个版本；这里只写请求，
+ * follow.payouts 执行（冻结只停付款；换地址仍由发起人核实身份后在控制台带动态码登记）。重复提交不重复写。
+ */
+export async function requestPayoutFreeze(f: Follower, payoutId: string, body: unknown) {
+  await asFollower(f, async () => undefined);
+  const parsed = FreezeBody.safeParse(body);
+  if (!parsed.success || !isUuid(payoutId)) throw new WebRejected(400, "bad-body");
+  const { version } = parsed.data;
+  const stepClock = await system((db) => webSubmittedAt(db, f.viewer.scope));
+  return asFollower(f, async (db) => {
+    await serializeFollower(db, f);
+    const p = (await db.query<Row>(
+      "select version, status, mismatch_reason, tx_hash from payouts where scope = $1 and id = $2 and follower_id = $3",
+      [f.viewer.scope, payoutId, f.follower.id],
+    )).rows[0];
+    if (!p) throw new WebRejected(403, "forbidden");
+    const stoppable = p.status === "pending" || (p.status === "mismatch" && p.mismatch_reason !== "short" && p.tx_hash === null);
+    if (Number(p.version) !== version || !stoppable) throw new WebRejected(409, "payout-changed");
+    const nonce = freezeKey(f.follower.id, payoutId.toLowerCase(), version);
+    const used = (await db.query("select 1 from redeem_nonces where scope = $1 and nonce = $2", [f.viewer.scope, nonce])).rows.length > 0;
+    if (!used) {
+      if ((await recentWrites(db, "redeem_nonces", f)) >= WEB_LIMITS.writesPer10Min) throw new WebRejected(429, "rate-limited");
+      await db.query(
+        "insert into redeem_nonces (scope, produced_by, follower_id, nonce, used_at) values ($1, $2, $3, $4, coalesce($5::timestamptz, now())) on conflict do nothing",
+        [f.viewer.scope, JOB.web, f.follower.id, nonce, stepClock],
+      );
+    }
+    return { payoutId, version, status: "freeze-requested" as const };
+  });
 }
 
 /** 赎回签名用哪条链的编号：跟投人登记的链；没有就取第一条开放的链。 */

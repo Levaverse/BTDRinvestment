@@ -140,6 +140,13 @@ export class RetryLater extends Error {
   }
 }
 
+/** 冻结请求在 redeem_nonces 里的编号：带跟投人、付款单和版本（每个版本只需一次）。 */
+export const freezeKey = (followerId: string, payoutId: string, version: number): string => `freeze:${followerId}:${payoutId}:${version}`;
+export function parseFreezeKey(nonce: string): { followerId: string; payoutId: string; version: number } | null {
+  const m = /^freeze:([0-9a-f-]{36}):([0-9a-f-]{36}):([1-9]\d{0,8})$/i.exec(nonce);
+  return m ? { followerId: m[1] as string, payoutId: m[2] as string, version: Number(m[3]) } : null;
+}
+
 /** 事件键只许小写字母、数字和 :._-。 */
 export const key = (...parts: string[]): string => parts.map((p) => p.toLowerCase().replace(/[^a-z0-9._-]/g, "-")).join(":");
 
