@@ -233,3 +233,31 @@ describe("C28 换过版本的付款单：卡片上配对旧地址和链", () => 
     expect(beforeSteps(html, addr("e8"))).not.toContain("地址 0x");
   });
 });
+
+// 第 7 轮审查 F1（docs/decisions/console.md C30）：旧版本区只列对账信息；金额和付款步骤按当前单的状态给，部分到账不得按全额再付。
+describe("C30 换过版本的付款单：付款步骤只由状态指南给", () => {
+  const ZERO_ONLY = "只有确认此前每一笔可能付给这张单的转账都没有给这张单付到任何金额，才按当前付款单的金额补转";
+
+  it.each([
+    ["金额读不出", "mismatch", "unreadable", "verified", "done", null, "redemption"],
+    ["地址不对", "mismatch", "wrong-address", "verified", "done", null, "redemption"],
+    ["凭证提交失败", "pending", null, "verified", "failed", "receipt-unreadable", "redemption"],
+    ["补付单金额读不出", "mismatch", "unreadable", "verified", "done", null, "topup"],
+  ] as const)("%s", async (_name, status, mismatch, verify, exec, reason, kind) => {
+    const scope = `e2e-console-c30-${mismatch ?? "retry"}-${kind}`;
+    const old = await insertPayout(scope, "100.20", "void");
+    const id = await insertPayout(scope, "100.21", status, mismatch);
+    await version(id, old, kind);
+    const tx = txHash();
+    await proof(scope, id, tx, 30, verify, exec, reason);
+    const card = cardOf(await payoutsHtml(scope), "100.21");
+    expect(card).toContain("第 1 版（已作废）：链 8453，地址 0x");
+    expect(card).toContain(tx);
+    expect(card).toContain("就提交实际到账那一笔的交易编号");
+    expect(card).toContain(ZERO_ONLY);
+    // 全额付款的话只出现在零到账条件里，旧版本区和它前面不另给一条。
+    expect(card).not.toContain("才按当前这张单付款");
+    expect(card).not.toMatch(/(?<!应)付 100\.21 USDC/);
+    expect(card).not.toContain("提现白名单");
+  });
+});

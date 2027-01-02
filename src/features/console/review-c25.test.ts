@@ -83,8 +83,8 @@ describe("F1 多笔到账与补付单：先人工核对", () => {
     expect(topup.indexOf(TOPUP_FIRST)).toBeLessThan(topup.indexOf("提现白名单"));
   });
 
-  // 第 6 轮审查 F1（C29）：原单与补付单同链同址时，禁令只针对旧单，确认仍欠后按当前单付差额。
-  it("原单与补付单同链同址：不禁止向该地址付款；确认仍欠后按当前单的链、地址、差额付", async () => {
+  // 第 6 轮审查 F1（C29）：原单与补付单同链同址时，禁令只针对旧单，付款步骤由当前单的状态指南给。
+  it("原单与补付单同链同址：不禁止向该地址付款；原单对账在当前单的提现步骤之前", async () => {
     const scope = "e2e-console-c29-same-address";
     await seed(scope);
     const address = "0x" + "c3".repeat(20);
@@ -92,9 +92,10 @@ describe("F1 多笔到账与补付单：先人工核对", () => {
     expect(topup).toContain(`（原单）：链 8453，地址 ${address}`);
     expect(topup).toContain("不要再按原单或旧版本付款");
     expect(topup).not.toMatch(/不要向(这些地址|它)(付款|转账)/);
-    const pay = `确认仍然欠款后，才按当前这张单付款：链 8453，地址 ${address}，付 40.01 USDC`;
-    expect(topup).toContain(pay);
-    expect(topup.indexOf(pay)).toBeLessThan(topup.indexOf("提现白名单"));
+    // C30：旧版本区只给对账信息，付款步骤只由状态指南给。
+    expect(topup).not.toContain("才按当前这张单付款");
+    expect(topup.indexOf(`链 8453，地址 ${address}`)).toBeLessThan(topup.indexOf("提现白名单"));
+    expect(topup.indexOf("确认仍然欠这个差额才按下面操作")).toBeLessThan(topup.indexOf("提现白名单"));
   });
 
   it("从未提交过凭证的待付单：转过多笔的先核对", async () => {
