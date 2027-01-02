@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastOp": "c8b46908-e3a4-4842-9c65-5579e9c31b4d",
+  "lastOp": "1c8b469a-73d7-43ea-b9b7-0bc371320473",
   "claims": [
     {
       "id": "c-b90bbf1f003e",
@@ -330,7 +330,14 @@
     "fix/console": 1
   },
   "mergeLocks": {
-    "integration": null,
+    "integration": {
+      "holder": "0xLeva-3722108",
+      "pr": 114,
+      "headSha": "36174c5ba84bf7031b07d6aab86e9a517551aa7e",
+      "token": "5706153706e6ede5f6c6e089709b5e1e",
+      "since": "2027-01-02T11:43:17.022Z",
+      "expiresAt": "2027-01-02T11:53:17.022Z"
+    },
     "main": null
   }
 }
