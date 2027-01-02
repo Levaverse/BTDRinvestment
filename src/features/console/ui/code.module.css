@@ -1,0 +1,4 @@
+/* 动态码只显示圆点（docs/decisions/console.md C12 F5）。颜色、尺寸仍由 src/components/ui/input.tsx 定。 */
+.masked {
+  -webkit-text-security: disc;
+}
