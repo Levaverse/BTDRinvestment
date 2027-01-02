@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastOp": "2e555003-e451-4cf9-b38c-053b6970516e",
+  "lastOp": "c8b46908-e3a4-4842-9c65-5579e9c31b4d",
   "claims": [
     {
       "id": "c-b90bbf1f003e",
@@ -14,20 +14,6 @@
       "startedAt": "2027-01-02T10:57:48.993Z",
       "heartbeatAt": "2027-01-02T10:57:48.993Z",
       "expiresAt": "2027-01-02T16:57:48.993Z",
-      "pr": null
-    },
-    {
-      "id": "c-5acd04695b36",
-      "ref": "session:61321799:foundation",
-      "module": "foundation",
-      "kind": "fix",
-      "branch": "fix/foundation-12",
-      "holder": "session:61321799",
-      "base": "0ef87b6b923bd5e8a6f6a8edd26813d01f663e03",
-      "paths": [],
-      "startedAt": "2027-01-02T10:59:39.128Z",
-      "heartbeatAt": "2027-01-02T10:59:39.128Z",
-      "expiresAt": "2027-01-02T16:59:39.128Z",
       "pr": null
     }
   ],
@@ -327,6 +313,14 @@
       "holder": "session:61321799",
       "releasedAt": "2027-01-02T11:04:21.936Z",
       "reason": "fix/follow-1 不收敛，停止；欠账保留"
+    },
+    {
+      "id": "c-5acd04695b36",
+      "module": "foundation",
+      "branch": "fix/foundation-12",
+      "holder": "session:61321799",
+      "releasedAt": "2027-01-02T11:40:45.970Z",
+      "reason": "PR #112 已合入"
     }
   ],
   "seq": {
