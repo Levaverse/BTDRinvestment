@@ -4,18 +4,15 @@
 
 ## 进度
 
-- 已做：三段（账本与买入、异常与对账、试单与卖出与跟投）的任务代码和模块测试。没有迁移、没有界面改动。
-- 通过的测试：`src/features/trading/scenarios.test.ts` 把锁定验收 `e2e/acceptance/trading.spec.ts` 原样放进 PGlite 跑，28 条里 27 条通过（`follow-chain` 靠测试里一处时间补正，见下），`full-chain` 跳过；另有一条分步跑的全链路用例通过。合计 28 过、1 跳过。
-- `corepack pnpm verify` 全绿（2027-01-02）。
-- 没做：`pnpm build`；真实浏览器 e2e（桌面、手机两个视口）没有跑成；`e2e/acceptance/delivered/trading.json` 仍是 `false`。
-- 下一步：上游修复合入后，在登记的测试环境跑 `pnpm e2e e2e/acceptance/trading.spec.ts`，桌面和手机均通过后再改交付开关。
+- 已做：三段（账本与买入、异常与对账、试单与卖出与跟投）的任务代码和模块测试。没有迁移、没有界面改动。两项上游返修（#112、#114）同步后，`scenarios.test.ts` 里的时间补正和 `full-chain` 跳过已删掉。
+- 通过的测试（2027-01-02，第二次尝试）：`src/features/trading/scenarios.test.ts` 28 条锁定用例在 PGlite 里全部通过、无跳过；`corepack pnpm verify`、`pnpm build`、`pnpm secrets` 通过。
+- 原来分步跑、手工补读数的那条全链路模块测试删掉了：锁定的 `trading:full-chain` 现在直接跑通，且断言更严（只有一笔成交、只下一次买单、重跑不下单）。
+- 没做：真实浏览器 e2e（桌面、手机两个视口），见下面"AI 代决"第 9 条。
+- 下一步：推送后由 CI 跑两个视口的 28 条锁定用例；全部通过才能合并，有红就返修，修不好把开关改回 `false`。
 
 ## 需要地基变更
 
-两条锁定用例卡在上游，本板块的可写路径改不到。现有 W-05 行情读取与 W-36 网页提交契约已具备，缺的是一处场景行情输入和控制台的一处时钟写法。
-
-1. **`trading:full-chain`**。计划 §2.2 用事件前收盘价算防追高上限。`rules` 查的是 2027-02-01 的行情读数。两家 Mock 行情源都有这天的日线，但场景只在 `decide` 步运行 `prices.daily`，生成的是 2027-02-02 的读数，`rules.decide` 因此给出 `no-buy`（`scout-1:chase-cap`）。建议在受保护的 `e2e/fixtures/scenarios/trading-full-chain.json` 开头加一步：时钟 `2027-02-02T01:30:00Z`（美东 2027-02-01 20:30），只跑 `prices.daily`。锁定用例不带步名运行全部步骤，spec 不用改。加步骤不属于锁定用例勘误，按地基修订（手册 3.1c B 类 `foundation-repair`）办。替代方案是让 `rules`、`prices` 排查能否在正常运行中补齐历史读数，再按原场景验收。撤回办法是删掉新增步骤，撤回后全链路要重新验证。本分支只验证过手工补入读数后的交易分段，新增步骤本身没跑过。
-2. **`trading:follow-chain`**。网页用 `webSubmittedAt` 写 `commands.submitted_at`，而 `command_secrets.created_at` 用数据库 `now()`。`console.commands` 按场景的 2027-02-01 时钟清理存了超过 2 小时的动态码，`moved-in` 记为 `code-cleaned-up`，冻结本金只有 1000，验收要求 1500。建议另派 `console` 返修 `src/features/console/submit.ts#insertCommand`：两张表写同一时刻，场景时钟为空时仍由数据库取当前时间。表级插入授权已覆盖该列，不需要迁移。替代方案是只改本地夹具来诊断交易段，当前模块测试用的就是这个办法。返修经锁定验收验证后，移除 `scenarios.test.ts` 里的时间补正。该返修可单独撤回。
+无。上一次尝试卡住的两项都已合入 `integration`：`trading-full-chain` 场景补前一天的行情读取（地基修订 12，#112）；console 动态码与指令写同一时刻（#114）。
 
 ## AI 代决（可撤回，撤回办法都是改 `src/features/trading/` 里对应一处）
 
@@ -27,6 +24,7 @@
 6. **试单限价**：参考价 × 1.02，不套防追高上限（plan 2.6 第 6 项只对买入决策）。
 7. **订单手续费**：记在这张单第一笔成交的分摊行上。
 8. **模块测试直接导入锁定 spec**：只换夹具，断言不改。锁定 spec 或 `e2e/support/run.ts` 改了写法时这份测试要跟着改。
+9. **交付开关先于浏览器验收改为 `true`**：下面"维护者处理"写的是验收通过后才改。本机缺 `EXPECTED_DATABASE_HOST`（不绕过预检），而 CI 的全量 e2e 在开关为 `false` 时整份跳过本板块，不改就无法"交 CI"。做法同 console 的 C11：只在本分支改，合并前提是 CI 在待合并提交上桌面、手机各 28 条实际通过。撤回：把 `e2e/acceptance/delivered/trading.json` 改回 `false`。
 
 ## 已知限制
 
@@ -34,6 +32,8 @@
 - `rules.replay`、网页展示不在本板块。
 
 ## 人工单
+
+已结（2027-01-02）：见下面"维护者处理"。以下保留当时原文。
 
 - **类别**：手册 §3.1c B 类（`foundation-repair`，改受保护的场景夹具），属"必须你"⑥；另附一个 `console` 板块返修（本板块做不了）。停因码 `other`。
 - **待决定事项**：是否安排两项独立返修：① `trading-full-chain.json` 开头加一步盘后 `prices.daily`（地基修订，本项目高保障档，审查通过后由你点合并）；② `console` 让动态码与指令写同一提交时刻。回复"照推荐"或"推迟到下一批"即可。
@@ -48,3 +48,4 @@
 
 两项上游返修都已合入 `integration`：场景补行情步（地基修订 12，#112）、console 动态码与指令写同一时刻（#114）。按上面的恢复条件做：同步后删掉 `scenarios.test.ts` 里的时间补正和 `full-chain` 跳过，验收通过后才把交付开关改为 `true`。
 
+追加入金（AI 代决第 1 条）仍未定：任何真实入金或启用交易之前要先确认是否支持。本次交付只在 Mock 与测试环境。

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, vi } from "vitest";
 import type { Queryable } from "@/lib/db/types";
 import { createTestDb, type TestDb } from "@/lib/testing/pglite";
 
@@ -53,11 +53,6 @@ vi.mock("../../../e2e/support/fixtures", async () => {
           jar.set(name!, value!);
         }
         const text = await res.text();
-        // console 的缺口：动态码行的 created_at 取数据库真实时间，场景时钟在将来时会被当成存了两小时以上清掉。
-        // 这里按场景时钟改回来，好让链条往下走（见 docs/decisions/trading.md"需要地基变更"）。
-        if (url === "/api/commands" && res.ok) {
-          await tdb.as("test_worker", (db) => db.query("update command_secrets s set created_at = c.submitted_at from commands c where c.id = s.command_id"), { commit: true, viewer: "system" });
-        }
         return { status: () => res.status, json: async () => JSON.parse(text) as unknown, text: async () => text };
       },
       get: async (url: string) => {
@@ -68,8 +63,7 @@ vi.mock("../../../e2e/support/fixtures", async () => {
   };
   let seq = 0;
   const test = (title: string, body: (fixtures: { run: InstanceType<typeof Run>; page: typeof page }) => Promise<void>) =>
-    // full-chain 在本机和 CI 上都会停在 rules：它要披露日前一个交易日的读数，prices.daily 只写当天的（见 docs/decisions/trading.md"需要地基变更"）。
-    (title.startsWith("trading:full-chain") ? vitest.it.skip : vitest.it)(title, async () => {
+    vitest.it(title, async () => {
       const run = new Run(page as never, `e2e-trading-${++seq}`);
       await run.register();
       await body({ run, page });
@@ -89,21 +83,3 @@ afterAll(() => tdb.close());
 
 // 锁定用例在导入时登记。
 await import("../../../e2e/acceptance/trading.spec");
-
-// full-chain 在本机缺 rules 要的那一天读数，这里分步跑、在决策之前补上，核对 trading 这一段。
-it("trading 全链路（补上披露日前一个交易日的读数后）：买一次、成交由 trading.buy 记、重跑不再下单", async () => {
-  const { registerRun, runScenario, readBack } = await import("@/lib/debug/run");
-  const scope = "e2e-trading-fullchain";
-  await registerRun(scope);
-  for (const step of ["scan", "extract"]) await runScenario({ scope, scenario: "trading-full-chain", step });
-  await tdb.as("test_worker", (db) => db.query(
-    `insert into price_readings (scope, produced_by, trading_day, close_primary, close_secondary, source_primary, source_secondary, usable)
-     values ($1, 'fixture', '2027-02-01', 3, 3, 'tiingo', 'alpaca', true)`, [scope]), { commit: true, viewer: "system" });
-  for (const step of ["decide", "buy", "rerun"]) await runScenario({ scope, scenario: "trading-full-chain", step });
-  const back = await readBack(scope);
-  const fills = (back.tables.fills ?? []) as Array<{ produced_by: string }>;
-  expect(fills.map((f) => f.produced_by)).toEqual(["trading.buy"]);
-  const log = back.mockLog as Array<{ requests: Array<{ key: string }> }>;
-  const places = log.flatMap((s) => s.requests).filter((r) => r.key === "POST /sapi/v1/equity/order/place");
-  expect(places).toHaveLength(1);
-}, 240_000);
