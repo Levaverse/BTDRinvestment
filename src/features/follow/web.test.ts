@@ -18,6 +18,10 @@ const tx = (role: string) => async <T,>(fn: (db: Queryable, ctx: { slot: null })
 vi.mock("@/lib/db/admin", () => ({ withWorkerTransaction: tx("test_worker"), workerConnectionUrl: () => undefined }));
 vi.mock("@/lib/db/server", () => ({ withWebTransaction: tx("test_web") }));
 
+// 本次操作认证：没带 actionAuth 的 Mock 会话按服务端代做认证器处理（地基修订 8），会话摘要取自这个签名 Cookie。
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => (name === "btdr_session" ? { value: "unit-test-session" } : undefined) }) }));
+vi.stubEnv("MOCK_SESSION_SECRET", "unit-test-mock-session-secret-0123456789");
+
 const { readBack, registerRun, runScenario } = await import("@/lib/debug/run");
 const { findFollower, withViewer } = await import("@/lib/auth/session");
 const { submitClaim, submitRedemption, investView, redeemChainFor, WebRejected } = await import("./web");

@@ -38,6 +38,10 @@ vi.mock("@/lib/auth/session", async (importOriginal) => {
   return { ...actual, requireFollower: vi.fn(actual.requireFollower) };
 });
 
+// 本次操作认证：没带 actionAuth 的 Mock 会话按服务端代做认证器处理（地基修订 8），会话摘要取自这个签名 Cookie。
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => (name === "btdr_session" ? { value: "unit-test-session" } : undefined) }) }));
+vi.stubEnv("MOCK_SESSION_SECRET", "unit-test-mock-session-secret-0123456789");
+
 const { activeRunDb, readBack, registerRun, runScenario } = await import("@/lib/debug/run");
 const session = await import("@/lib/auth/session");
 const { followerProjectionTx } = await import("@/lib/contracts/follow");

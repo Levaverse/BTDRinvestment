@@ -72,7 +72,7 @@ export default async function InvestPage() {
               <Image src={qr} alt={text("invest.qr")} width={192} height={192} unoptimized />
             ) : null}
             <Muted>只转原生 USDC，只用下面列出的链；转账后在这里登记到账金额和赎回收款地址。</Muted>
-            <ClaimForm chains={view.receive.chains.map((c) => ({ chainId: c.chainId, name: c.name }))} />
+            <ClaimForm chains={view.receive.chains.map((c) => ({ chainId: c.chainId, name: c.name }))} showCode={loginMode() === "privy"} />
           </div>
         </Card>
       ) : null}

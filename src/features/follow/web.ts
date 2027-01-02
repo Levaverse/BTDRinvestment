@@ -3,9 +3,11 @@ import { DateTime } from "luxon";
 import { isAddress } from "viem";
 import { z } from "zod";
 import type { FollowerRecord, Resolved } from "@/lib/auth/session";
-import { RunClosedError, withSessionWrite, withViewer } from "@/lib/auth/session";
+import { RunClosedError, withFollowClaimGate, withSessionWrite, withViewer } from "@/lib/auth/session";
+import { ActionAuthRejected, beginActionAuth, consumeActionAuth, verifyActionAuth, type ActionKind } from "@/lib/auth/step-up";
 import { tradingDay } from "@/lib/calendar";
 import { claimRegisteredAt } from "@/lib/contracts/follow";
+import { FollowGateClosed } from "@/lib/contracts/follow-gate";
 import { latestReading } from "@/lib/contracts/price-reading";
 import { webSubmittedAt } from "@/lib/contracts/web-clock";
 import type { Queryable } from "@/lib/db/types";
@@ -23,9 +25,9 @@ import { currentLock, JOB, type Row } from "./store";
 type Follower = Resolved & { follower: FollowerRecord };
 
 export class WebRejected extends Error {
-  readonly status: 400 | 409 | 429;
+  readonly status: 400 | 403 | 409 | 429 | 503;
   readonly reason: string;
-  constructor(status: 400 | 409 | 429, reason: string) {
+  constructor(status: 400 | 403 | 409 | 429 | 503, reason: string) {
     super(reason);
     this.status = status;
     this.reason = reason;
@@ -33,15 +35,20 @@ export class WebRejected extends Error {
 }
 
 const system = <T,>(fn: (db: Queryable) => Promise<T>) => withViewer({ kind: "system" }, fn, { readOnly: true });
-/** 网页写入一律经 W-13/W-23 的运行门禁：已清理的 e2e- 范围回 409 run-not-active，什么都不写。 */
-async function asFollower<T>(f: Follower, fn: (db: Queryable) => Promise<T>): Promise<T> {
+/** 网页写入的共同拒绝：已清理的范围 409、跟投门禁关着 409、本次操作认证没通过 403（核验不了 503）。事务整个回滚，什么都不写。 */
+async function rejecting<T>(fn: () => Promise<T>): Promise<T> {
   try {
-    return await withSessionWrite(f, fn);
+    return await fn();
   } catch (error) {
     if (error instanceof RunClosedError) throw new WebRejected(409, "run-not-active");
+    if (error instanceof FollowGateClosed) throw new WebRejected(409, error.reason);
+    if (error instanceof ActionAuthRejected) throw new WebRejected(error.status, error.reason);
     throw error;
   }
 }
+
+/** 网页写入一律经 W-13/W-23 的运行门禁。 */
+const asFollower = <T,>(f: Follower, fn: (db: Queryable) => Promise<T>): Promise<T> => rejecting(() => withSessionWrite(f, fn));
 
 /**
  * 收款地址这一块显示不显示（plan 1.3"跟投开关"、2.9"入金"）：开关为 on，或为 test 且是测试账号；锁定为开放。
@@ -61,6 +68,7 @@ const ClaimBody = z.object({
   chainId: z.number().int().positive(),
   amount: z.string().regex(/^\d+(\.\d{1,2})?$/).refine((x) => new Decimal(x).gt(0)),
   payoutAddress: z.string().refine((x) => isAddress(x)),
+  actionAuth: z.unknown().optional(),
 });
 
 // 审查 F13：资金入口的服务端上限（板块内的可撤回小决定，见 docs/decisions/follow.md）。按会话绑定的跟投人计，在写入事务里
@@ -76,18 +84,7 @@ async function serializeFollower(db: Queryable, f: Follower): Promise<void> {
   await db.query("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`follow-web:${f.viewer.scope}:${f.follower.id}`]);
 }
 
-/**
- * 审查 F12 的板块部分：在写入事务里按会话身份重查看得到的门禁——跟投人仍在批准名单里、开关仍对他开放（system_state 网页可读）。
- * 锁定状态对跟投人身份不可见、关开关与撤销批准也还没有同一个协调点，这两样等地基修订（见决策记录"需要地基变更"F12）。
- */
-async function recheckInWrite(db: Queryable, f: Follower): Promise<void> {
-  const me = (await db.query<{ status: string; test_account: boolean }>("select status, test_account from followers where scope = $1 and id = $2", [f.viewer.scope, f.follower.id])).rows[0];
-  if (!me || me.status !== "approved") throw new WebRejected(409, "not-approved");
-  const { followSwitch } = await readFollowSwitch(db, f.viewer.scope);
-  if (!followOpenTo(followSwitch, { testAccount: me.test_account === true })) throw new WebRejected(409, "follow-switch-off");
-}
-
-async function recentWrites(db: Queryable, table: "follow_claims" | "redeem_nonces", f: Follower): Promise<number> {
+async function recentWrites(db: Queryable, table: "follow_claims" | "redeem_nonces" | "action_auth_challenges", f: Follower): Promise<number> {
   const r = (await db.query<{ n: string }>(
     `select count(*)::text as n from ${table} where scope = $1 and follower_id = $2 and created_at > now() - interval '10 minutes'`,
     [f.viewer.scope, f.follower.id],
@@ -99,14 +96,19 @@ export async function submitClaim(f: Follower, body: unknown) {
   await asFollower(f, async () => undefined);
   const parsed = ClaimBody.safeParse(body);
   if (!parsed.success) throw new WebRejected(400, "bad-body");
-  const { chainId, amount, payoutAddress } = parsed.data;
+  const { chainId, amount, payoutAddress, actionAuth } = parsed.data;
   const rules = loadRules();
-  const gate = await system(async (db) => ({ ...(await receiveOpen(db, f)), registeredAt: await claimRegisteredAt(db, f.viewer.scope) }));
-  if (!gate.open) throw new WebRejected(409, gate.reason);
-  if (!gate.chains.some((c) => c.chainId === chainId)) throw new WebRejected(409, "chain-not-open");
-  const row = await asFollower(f, async (db) => {
+  // 本次操作认证（plan 1.2）在写事务之外核验，在写登记的同一事务里消费。
+  const verified = await rejecting(() => verifyActionAuth(f, "follow-claim", actionAuth));
+  const before = await system(async (db) => ({
+    chains: enabledChainsFor(f.viewer.scope, await readChecks(db, f.viewer.scope)),
+    registeredAt: await claimRegisteredAt(db, f.viewer.scope),
+  }));
+  // 批准、开关、锁定的判断和写入在同一个事务里，和"关开关、截止、撤销批准、结束跟投"串行（docs/wiring.md"跟投登记门禁"）。
+  const row = await rejecting(() => withFollowClaimGate(f, async (db) => {
+    await consumeActionAuth(db, f, verified, "follow-claim");
+    if (!before.chains.some((c) => c.chainId === chainId)) throw new WebRejected(409, "chain-not-open");
     await serializeFollower(db, f);
-    await recheckInWrite(db, f);
     const open = Number((await db.query<{ n: string }>(
       "select count(*)::text as n from follow_claims where scope = $1 and follower_id = $2 and status in ('searching', 'seen', 'pending_review')",
       [f.viewer.scope, f.follower.id],
@@ -118,12 +120,28 @@ export async function submitClaim(f: Follower, body: unknown) {
        select $1, $2, $3, $4, $5, $6, t, t - make_interval(mins => $8), t + make_interval(mins => $9), 'searching'
          from (select coalesce($7::timestamptz, now()) as t) as clock
        returning id, registered_at, window_start, window_end`,
-      [f.viewer.scope, JOB.web, f.follower.id, chainId, amount, payoutAddress.toLowerCase(), gate.registeredAt, rules.follow.claimWindowBeforeMinutes, rules.follow.claimWindowAfterMinutes],
+      [f.viewer.scope, JOB.web, f.follower.id, chainId, amount, payoutAddress.toLowerCase(), before.registeredAt, rules.follow.claimWindowBeforeMinutes, rules.follow.claimWindowAfterMinutes],
     )).rows[0];
-  });
+  }));
   if (!row) throw new Error("登记没写进去");
   const at = (v: unknown) => new Date(String(v instanceof Date ? v.toISOString() : v)).toISOString();
   return { claimId: row.id, status: "searching", registeredAt: at(row.registered_at), windowStart: at(row.window_start), windowEnd: at(row.window_end) };
+}
+
+// ── 本次操作认证的发挑战入口（W-35、W-37 的 actionAuth）──
+const AuthBody = z.object({ action: z.enum(["follow-claim", "follow-redeem"]), method: z.string(), relyingParty: z.string().max(200).optional() });
+
+/** 发一条挑战：同一位跟投人 10 分钟里最多这么多条（每条都会落库、通行密钥还要请求 Privy）。 */
+export const CHALLENGES_PER_10_MIN = 20;
+
+export async function startActionAuth(f: Follower, body: unknown, deps: Parameters<typeof beginActionAuth>[3] = {}) {
+  await asFollower(f, async () => undefined);
+  const parsed = AuthBody.safeParse(body);
+  if (!parsed.success) throw new WebRejected(400, "bad-body");
+  const action: ActionKind = parsed.data.action;
+  const count = await withViewer({ kind: "follower", followerId: f.follower.id }, (db) => recentWrites(db, "action_auth_challenges", f), { readOnly: true });
+  if (count >= CHALLENGES_PER_10_MIN) throw new WebRejected(429, "rate-limited");
+  return rejecting(() => beginActionAuth(f, action, parsed.data, deps));
 }
 
 // ── W-37 POST /api/follow/redemptions ──
@@ -131,28 +149,35 @@ const RedeemBody = z.object({
   chainId: z.number().int(),
   message: z.object({ appId: z.string(), signer: z.string(), nonce: z.string(), signedAt: z.string() }),
   signature: z.string(),
+  actionAuth: z.unknown().optional(),
 });
 
 const OPEN_EXEC = ["pending", "selling", "payable"];
+const dbDate = (t: unknown) => new Date(String(t instanceof Date ? t.toISOString() : t));
 
 export async function submitRedemption(f: Follower, body: unknown) {
   await asFollower(f, async () => undefined);
   const parsed = RedeemBody.safeParse(body);
   if (!parsed.success) throw new WebRejected(400, "bad-body");
-  const { chainId, message, signature } = parsed.data;
+  const { chainId, message, signature, actionAuth } = parsed.data;
   const rules = loadRules();
   const stepClock = await system((db) => webSubmittedAt(db, f.viewer.scope));
+  const check = (submittedAt: Date) => checkRedeemSignature({
+    scope: f.viewer.scope, chainId, message, signature, submittedAt, signer: f.follower.signerAddress, maxAgeSeconds: rules.follow.signatureMaxAgeSeconds,
+  });
+  // 顺序（docs/wiring.md W-37）：签名专用钱包的签名先核对，再核验本次操作认证（都在写事务之外），写事务里先消费认证再写。
+  const early = await check(await system(async (db) => dbDate((await db.query<{ t: unknown }>("select coalesce($1::timestamptz, now()) as t", [stepClock])).rows[0]?.t)));
+  if (!early.ok) throw new WebRejected(400, early.reason);
+  const verified = await rejecting(() => verifyActionAuth(f, "follow-redeem", actionAuth));
   try {
     return await asFollower(f, async (db) => {
+      await consumeActionAuth(db, f, verified, "follow-redeem");
       await serializeFollower(db, f);
       // 提交时刻由数据库给（live 的写入策略要求 submitted_at = now()、used_at = now()）；固定时钟的场景取最近一步的时钟（W-37）。
       // 审查 F1：两行的时刻都在 INSERT 里写 coalesce($n::timestamptz, now())（同一事务的 now() 相同），不把数据库时间读进 Date
       // 再写回去——Date 只到毫秒，微秒被截掉后过不了 live 的两条写入策略。读进 Date 的这一份只用来判断签名时间新不新。
       const t = (await db.query<{ t: unknown }>("select coalesce($1::timestamptz, now()) as t", [stepClock])).rows[0]?.t;
-      const submittedAt = new Date(String(t instanceof Date ? t.toISOString() : t));
-      const verdict = await checkRedeemSignature({
-        scope: f.viewer.scope, chainId, message, signature, submittedAt, signer: f.follower.signerAddress, maxAgeSeconds: rules.follow.signatureMaxAgeSeconds,
-      });
+      const verdict = await check(dbDate(t));
       if (!verdict.ok) throw new WebRejected(400, verdict.reason);
       // 一次性编号用过的先判，返回它自己的原因（W-37：不被"已在处理"盖掉）。
       const used = (await db.query("select 1 from redeem_nonces where scope = $1 and nonce = $2", [f.viewer.scope, message.nonce])).rows.length > 0;

@@ -11,11 +11,23 @@ import { text } from "@/lib/ui/labels";
 import { PrivyProvider, useSignTypedData } from "@privy-io/react-auth";
 import { redeemTypedData } from "@/lib/follow/eip712";
 import { prepareRedeem, signRedeemMock, type SignedRedeem } from "../sign-action";
+import { actionAuthFor } from "./action-auth";
 
 // 跟投页上的两个提交：登记跟投（W-35）和赎回（W-37）。页面上只做防连点和即时格式提示，校验都在接口里。
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/** 验证器动态码（只在 Privy 登录时显示）：填了用验证器，不填用通行密钥。 */
+function CodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={id}>{text("sell.code")}</Label>
+      <Input id={id} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={value} onChange={(e) => onChange(e.target.value.trim())} />
+    </div>
+  );
+}
 
 async function reasonOf(res: Response): Promise<string> {
   try {
@@ -26,7 +38,8 @@ async function reasonOf(res: Response): Promise<string> {
   }
 }
 
-export function ClaimForm({ chains }: { chains: Array<{ chainId: number; name: string }> }) {
+export function ClaimForm({ chains, showCode }: { chains: Array<{ chainId: number; name: string }>; showCode: boolean }) {
+  const [code, setCode] = useState("");
   const router = useRouter();
   const ids = { chain: useId(), amount: useId(), payout: useId() };
   const [chainId, setChainId] = useState(String(chains[0]?.chainId ?? ""));
@@ -42,10 +55,16 @@ export function ClaimForm({ chains }: { chains: Array<{ chainId: number; name: s
     sending.current = true;
     setError(null);
     try {
+      const auth = await actionAuthFor("follow-claim", code);
+      if (!auth.ok) {
+        setError(auth.reason);
+        return;
+      }
+      setCode("");
       const res = await fetch("/api/follow/claims", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chainId: Number(chainId), amount, payoutAddress: payout }),
+        body: JSON.stringify({ chainId: Number(chainId), amount, payoutAddress: payout, actionAuth: auth.actionAuth }),
       });
       if (res.status === 201) {
         setAmount("");
@@ -78,6 +97,7 @@ export function ClaimForm({ chains }: { chains: Array<{ chainId: number; name: s
         <Label htmlFor={ids.payout}>{text("invest.payoutAddress")}</Label>
         <Input id={ids.payout} autoComplete="off" spellCheck={false} value={payout} onChange={(e) => setPayout(e.target.value.trim())} />
       </div>
+      {showCode ? <CodeInput value={code} onChange={setCode} /> : null}
       <Button type="submit" disabled={!ready}>
         {text("invest.claim")}
       </Button>
@@ -92,7 +112,7 @@ type Signer = () => Promise<SignedRedeem>;
 
 /** 赎回签名：Mock 登录由服务端用公开测试私钥代签；Privy 登录用他的 Privy 签名专用钱包在浏览器里签（plan 2.9"签名"）。 */
 export function RedeemPanel({ privyAppId }: { privyAppId?: string | null }) {
-  if (!privyAppId) return <RedeemFlow sign={signRedeemMock} />;
+  if (!privyAppId) return <RedeemFlow sign={signRedeemMock} showCode={false} />;
   return (
     <PrivyProvider appId={privyAppId} config={{ loginMethods: ["email"], embeddedWallets: { ethereum: { createOnLogin: "all-users" } } }}>
       <PrivyRedeem />
@@ -112,10 +132,11 @@ function PrivyRedeem() {
     );
     return { ok: true, body: { chainId: prepared.chainId, message: prepared.message, signature } };
   };
-  return <RedeemFlow sign={sign} />;
+  return <RedeemFlow sign={sign} showCode />;
 }
 
-function RedeemFlow({ sign }: { sign: Signer }) {
+function RedeemFlow({ sign, showCode }: { sign: Signer; showCode: boolean }) {
+  const [code, setCode] = useState("");
   const [state, setState] = useState<RedeemState>({ step: "idle" });
   const sending = useRef(false);
 
@@ -124,12 +145,19 @@ function RedeemFlow({ sign }: { sign: Signer }) {
     sending.current = true;
     setState({ step: "sending" });
     try {
+      // 先做本次操作认证，再签名：签名时间离提交越近越好（超过 5 分钟会被拒）。
+      const auth = await actionAuthFor("follow-redeem", code);
+      if (!auth.ok) {
+        setState({ step: "error", reason: auth.reason });
+        return;
+      }
+      setCode("");
       const signed = await sign();
       if (!signed.ok) {
         setState({ step: "error", reason: signed.reason });
         return;
       }
-      const res = await fetch("/api/follow/redemptions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(signed.body) });
+      const res = await fetch("/api/follow/redemptions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...signed.body, actionAuth: auth.actionAuth }) });
       if (res.status === 201) setState({ step: "accepted" });
       else if (res.status === 409) setState({ step: "processing" });
       else setState({ step: "error", reason: await reasonOf(res) });
@@ -152,6 +180,7 @@ function RedeemFlow({ sign }: { sign: Signer }) {
   return (
     <div className="flex flex-col gap-3">
       <Muted>{text("invest.confirmHint")}</Muted>
+      {showCode ? <CodeInput value={code} onChange={setCode} /> : null}
       <div className="flex flex-wrap gap-2">
         <Button variant="destructive" disabled={state.step === "sending"} onClick={confirm}>
           {text("invest.confirmRedeem")}

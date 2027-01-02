@@ -1,9 +1,12 @@
 import Decimal from "decimal.js";
+import { DateTime } from "luxon";
 import { verifiedCommands, markCommandExecuted } from "@/lib/contracts/command";
 import type { Queryable } from "@/lib/db/types";
 import type { RedeemMessage } from "@/lib/follow/eip712";
 import { holderBoughtAfterLock, redemptionSellState } from "@/lib/contracts/follow";
-import { LedgerRejected, moveToPayable, pendingSaleProceeds, readLedger, redemptionSettlement, settleRedemptionLedger, type HolderLedgerRow } from "@/lib/ledger/holder-ledger";
+import { lockFollowGate } from "@/lib/contracts/follow-gate";
+import { latestReading } from "@/lib/contracts/price-reading";
+import { LedgerRejected, moveToPayable, pendingSaleProceeds, readLedger, redemptionSettlement, settleOddLot, settleRedemptionLedger, type HolderLedgerRow } from "@/lib/ledger/holder-ledger";
 import type { JobContext, JobResult } from "@/lib/runner/types";
 import { networkFor, payoutTarget, readWithdrawConfig } from "./payout-target";
 import { checkRedeemSignature } from "./redeem-sign";
@@ -22,7 +25,7 @@ export async function runRedemptions(ctx: JobContext): Promise<JobResult> {
   const issues: Record<string, string> = {};
   details.verified = await verifyPending(ctx);
   details.settled = await settlePayable(ctx, issues);
-  details.toPayable = await eachRedemption(ctx, "selling", finishOne, issues);
+  details.toPayable = await finishSold(ctx, issues);
   details.ended = await endFollow(ctx);
   details.passive = await ctx.db((db) => passiveTriggers(db, ctx));
   details.processed = await eachRedemption(ctx, "pending", processOne, issues);
@@ -157,8 +160,11 @@ async function settlePayable(ctx: JobContext, issues: Record<string, string>): P
           [ctx.scope, follower, `redeemed:${id}`],
         )).rows[0]?.total ?? "0");
         const principal = new Decimal(basis?.share.principal ?? "0").plus(absorbed);
+        const lock = await currentLock(db, ctx.scope);
+        // 零头折现（plan 2.9，W-33）在结算前、同一事务里：发起人按当天收盘价买下名下剩的股数，现金进他的赎回应付；结算失败一起回滚。
+        const payable = new Decimal(ledger.shares).gt(0) ? await buyOddLot(db, ctx, { follower, redemptionId: id, shares: ledger.shares, lockVersion: lock?.version ?? null }) : ledger.payable;
         // 所得只算这次赎回的：他应付里还没付完的退款不算（同一笔款只走一条路径）。
-        const proceeds = new Decimal(ledger.payable).minus(await refundOutstanding(db, ctx.scope, follower));
+        const proceeds = new Decimal(payable).minus(await refundOutstanding(db, ctx.scope, follower));
         if (proceeds.lt(0)) throw new RetryLater("payable-below-refunds");
         if (!basis && absorbed.lte(0)) {
           // 没进过快照、也没拨走任何充值：他名下的钱都在退款路径上，这笔赎回没有可付的，结束它，不生成付款单。
@@ -168,7 +174,6 @@ async function settlePayable(ctx: JobContext, issues: Record<string, string>): P
           }
           throw new RetryLater("no-principal-basis");
         }
-        const lock = await currentLock(db, ctx.scope);
         try {
           const res = await settleRedemptionLedger(db, {
             scope: ctx.scope, follower, redemptionId: id, proceeds: proceeds.toFixed(6), principal: principal.toFixed(6), withdrawFee: net.withdrawFee, withdrawMultiple: net.withdrawMultiple,
@@ -189,14 +194,62 @@ async function settlePayable(ctx: JobContext, issues: Record<string, string>): P
   return n;
 }
 
-// ── 3. 卖完转应付：名下股数为 0、卖单都到了终态、卖出所得都已到账，把还留在可用里的钱转为"赎回应付" ──
-async function finishOne(db: Queryable, ctx: JobContext, id: string): Promise<boolean> {
+/** 用当天（美东）的收盘价折现零头，返回过账后的赎回应付。当天读数还没有或不可用就等下一轮。 */
+async function buyOddLot(db: Queryable, ctx: JobContext, m: { follower: string; redemptionId: string; shares: string; lockVersion: number | null }): Promise<string> {
+  const today = DateTime.fromJSDate(ctx.now).setZone("America/New_York").toISODate();
+  const reading = await latestReading(db, ctx.scope, today ?? undefined);
+  if (!("closePrimary" in reading) || reading.closePrimary === null || reading.tradingDay !== today) throw new RetryLater("odd-lot-waiting-close");
+  try {
+    await settleOddLot(db, { scope: ctx.scope, ...m, closePrice: reading.closePrimary, tradingDay: reading.tradingDay, producedBy: JOB.redemptions });
+  } catch (error) {
+    if (error instanceof LedgerRejected) throw new RetryLater(`ledger-${error.code}`);
+    throw error;
+  }
+  return holderRow(await readLedger(db, ctx.scope), m.follower)?.payable ?? "0";
+}
+
+/** 币安的最小下单量；读不到返回 null（这时只按股数步长判零头）。 */
+async function minOrderQty(ctx: JobContext): Promise<string | null> {
+  try {
+    const r = await ctx.adapters.exchange.rules();
+    return r.ok && r.value ? r.value.minQty : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 名下剩下的股数还能不能卖（plan 2.9"取整剩下、或低于币安最小下单量的零头"）：不足一个股数步长，或低于币安最小下单量，就是零头。
+ * 只有确实剩着不少于一个步长时才去问币安。
+ */
+async function unsellable(ctx: JobContext, shares: Decimal): Promise<boolean> {
+  if (shares.lt(ctx.rules.money.defaultShareStep)) return true;
+  const min = await minOrderQty(ctx);
+  return min !== null && shares.lt(min);
+}
+
+// ── 3. 卖完转应付：名下只剩零头或为 0、卖单都到了终态、卖出所得都已到账，把还留在可用里的钱转为"赎回应付"；零头在算账时折现 ──
+async function finishSold(ctx: JobContext, issues: Record<string, string>): Promise<number> {
+  const held = await ctx.db(async (db) => {
+    const ledger = await readLedger(db, ctx.scope);
+    const rows = (await db.query<{ id: string; follower_id: string }>(
+      "select id::text as id, follower_id::text as follower_id from redemptions where scope = $1 and verify_status = 'verified' and exec_status = 'selling'", [ctx.scope],
+    )).rows;
+    return rows.map((r) => ({ id: r.id, shares: new Decimal(holderRow(ledger, r.follower_id)?.shares ?? "0") }));
+  }, { readOnly: true });
+  // 最小下单量在写事务之外读；写事务里再核对股数没有超过这次判过的数。
+  const sellable = new Map<string, Decimal>();
+  for (const h of held) if (h.shares.eq(0) || (await unsellable(ctx, h.shares))) sellable.set(h.id, h.shares);
+  return eachRedemption(ctx, "selling", (db, c, id) => finishOne(db, c, id, sellable.get(id) ?? new Decimal(0)), issues);
+}
+
+async function finishOne(db: Queryable, ctx: JobContext, id: string, oddLot: Decimal): Promise<boolean> {
   const r = (await db.query<Row>("select id, follower_id from redemptions where scope = $1 and id = $2 and verify_status = 'verified' and exec_status = 'selling' for update", [ctx.scope, id])).rows[0];
   if (!r) return false;
   const holder = String(r.follower_id);
   await db.query("select 1 from holder_ledger where scope = $1 and holder = $2 for update", [ctx.scope, holder]);
   const row = holderRow(await readLedger(db, ctx.scope), holder);
-  if (!row || new Decimal(row.shares).gt(0)) return false;
+  if (!row || new Decimal(row.shares).gt(oddLot)) return false;
   if ((await redemptionSellState(db, ctx.scope, id)).status === "open") return false;
   // 成交了、股数扣了，但钱还没交割到账：等到账再算账（plan 2.8"未到账"）。
   if ((await pendingSaleProceeds(db, ctx.scope)).some((s) => s.holder === holder)) return false;
@@ -216,6 +269,8 @@ async function endFollow(ctx: JobContext): Promise<number> {
   let n = 0;
   for (const cmd of cmds) {
     n += await ctx.db(async (db) => {
+      // 改锁定状态前先取跟投门禁的排他锁，和网页登记串行（docs/wiring.md"跟投登记门禁"）。
+      await lockFollowGate(db, ctx.scope);
       const lock = await currentLock(db, ctx.scope, true);
       if (lock && (lock.state === "open" || lock.state === "closed")) await db.query("update follow_locks set state = 'ended', produced_by = $3 where scope = $1 and id = $2", [ctx.scope, lock.id, JOB.redemptions]);
       const created = await createPassive(db, ctx, "end_follow");

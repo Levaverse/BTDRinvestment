@@ -82,7 +82,7 @@ export function sessionAllowed(key: string, now = Date.now()): boolean {
 type SessionFollower = Resolved & { follower: FollowerRecord };
 
 /**
- * W-35、W-37 两个 POST 的共同顺序（审查 F14，docs/wiring.md"W-13、W-23 网页写入的运行门禁"）：
+ * W-35、W-37 两个 POST（和本次操作认证的发挑战入口）的共同顺序（审查 F14，docs/wiring.md"W-13、W-23 网页写入的运行门禁"）：
  *   身份（没登录 401 unauthenticated、不在批准名单 403 not-approved，正文都是 reason）→ 会话范围仍可写（已清理的 e2e- 范围 409 run-not-active）
  *   → 按会话限流（429 rate-limited）→ 限制大小后解析正文（413、400）→ 各入口自己的格式与业务判断。
  */
