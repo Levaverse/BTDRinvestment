@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "lastOp": "7cd7b608-cf78-4d7c-94a3-c366e112d758",
+  "lastOp": "755fa024-3766-4409-b421-503bf3cba436",
   "claims": [
     {
       "id": "c-770129f050fa",
@@ -272,14 +272,7 @@
     "fix/rules": 1
   },
   "mergeLocks": {
-    "integration": {
-      "holder": "0xLeva-3177524",
-      "pr": 107,
-      "headSha": "77d2884f4c92bc63c70c19cc356807a16507e5c7",
-      "token": "5bc19e28ef7cca154c59d71f7006058d",
-      "since": "2027-01-02T06:14:21.501Z",
-      "expiresAt": "2027-01-02T06:24:21.501Z"
-    },
+    "integration": null,
     "main": null
   }
 }
