@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import zlib from "node:zlib";
-import { ADAPTER_SECRETS, createHttp, makeCtxFactory, makeRedactor, parsePlanSection, precheck, runChain, runIsolated, synthPng, writeEvidence } from "../../../.ai/bin/real-chain.mjs";
+import { ADAPTER_SECRETS, createHttp, makeCtxFactory, makeRedactor, parsePlanSection, precheck, prepareManualTest, runChain, runIsolated, synthPng, wrapsTested, writeEvidence } from "../../../.ai/bin/real-chain.mjs";
+import { createRepo } from "./helpers/fake-repo.mjs";
 import { makeFixtureDir, removeFixtureDir } from "./helpers/fixture-root.mjs";
 import { makeAdapter } from "./helpers/m4a-fake-adapter.mjs";
 import { MOCK_SIGNING_SECRET, MOCK_TOKEN, startMockApp, startRelay } from "./helpers/m4a-mock-app.mjs";
@@ -14,6 +15,9 @@ import { MOCK_SIGNING_SECRET, MOCK_TOKEN, startMockApp, startRelay } from "./hel
 const SHA = "a".repeat(40);
 const OTHER = "c".repeat(40);
 const MERGE = "b".repeat(40);
+// 联调分支上的包装提交（real-chain.mjs --prepare）：树与受测提交 SHA 一样，SHA 是它的父提交之一；部署与应用报的版本都是它。
+const WRAP = "d".repeat(40);
+const PREV = "e".repeat(40);
 const FAST = { pollMs: 20, pollMaxMs: 500, settleMs: 50, callMs: 20000 };
 const script = fileURLToPath(new URL("../../../.ai/bin/real-chain.mjs", import.meta.url));
 const fakeAdapterPath = fileURLToPath(new URL("./helpers/m4a-fake-adapter.mjs", import.meta.url));
@@ -168,7 +172,7 @@ describe("runChain：逐项判定", () => {
     assert.notEqual(one.file, two.file);
     assert.deepEqual(readdirSync(dir).sort(), ["real-chain-" + SHA + "-rcrun1.json", "real-chain-" + SHA + "-rcrun2.json"]);
     const json = JSON.parse(readFileSync(one.file, "utf8"));
-    assert.deepEqual(Object.keys(json).sort(), ["deploymentId", "finishedAt", "headMovedDuringRun", "pilot", "results", "runId", "sha", "startedAt", "version", "via"]);
+    assert.deepEqual(Object.keys(json).sort(), ["deployedCommit", "deploymentId", "finishedAt", "headMovedDuringRun", "pilot", "results", "runId", "sha", "startedAt", "version", "via"]);
     assert.equal(json.version, 2);
     assert.equal(json.headMovedDuringRun, true);
     for (const item of json.results) {
@@ -240,13 +244,14 @@ describe("synthPng、parsePlanSection", () => {
 
 const VARIABLES = { TEST_VERCEL_PROJECT_ID: "prj_abc123", TEST_VERCEL_DEPLOYMENT_ENV: "Preview", TEST_VERCEL_ACTOR_ID: "4242", TEST_VERCEL_PROJECT_SLUG: "shop", TEST_VERCEL_PREVIEW_SUFFIX: "acme.vercel.app" };
 const PLAN_TEXT = "## 最小真实链路\n\n- callback：做\n- upload：做；下限 1048576 字节；类型 image/png；方式 经应用\n- failure：做\n- external：做；服务 sandbox\n- topology：不适用：没有中转和保护层\n\n## 别的\n";
-const deploymentRecord = (extra = {}) => ({ id: 100, sha: SHA, ref: "manual-test", environment: "Preview", production_environment: false, creator: { id: 4242 }, payload: { projectId: "prj_abc123" }, ...extra });
+const deploymentRecord = (extra = {}) => ({ id: 100, sha: WRAP, ref: "manual-test", environment: "Preview", production_environment: false, creator: { id: 4242 }, payload: { projectId: "prj_abc123" }, ...extra });
 const statusRecord = (extra = {}) => ({ id: 900, state: "success", creator: { id: 4242 }, environment_url: scheme("shop-abcdefghi-acme.vercel.app"), ...extra });
 const pilotPr = (extra = {}) => ({ number: 7, state: "MERGED", isCrossRepository: false, baseRefName: "integration", headRefName: "module/shop", mergeCommit: { oid: MERGE }, ...extra });
 
 function world(change = {}) {
   const w = {
     ihCode: 0, ihReason: "ok", ihTip: SHA, pr: pilotPr(), modules: ["shop", "cart"], ancestor: true, added: ["db/migrations/20261201000000_shop_create.sql"], plan: PLAN_TEXT,
+    wrapper: WRAP, wrapperParents: [PREV, SHA], trees: { [WRAP]: "t1", [SHA]: "t1" },
     variables: { ...VARIABLES }, deployments: [deploymentRecord()], statuses: [statusRecord()], env: "REAL_CHAIN_TOKEN=" + MOCK_TOKEN + "\n", adapterFiles: ["scripts/real-chain-adapter.mjs"], topologyFiles: ["e2e/support/topology.json"],
     ...change,
   };
@@ -264,6 +269,14 @@ function world(change = {}) {
       throw Object.assign(new Error("not ancestor"), { status: 1 });
     }
     if (args[0] === "diff") return w.added.join("\n");
+    if (args[0] === "fetch") return "";
+    if (key === "rev-parse --verify refs/remotes/origin/manual-test^{commit}") {
+      if (w.wrapper === null) throw new Error("no such branch");
+      return w.wrapper;
+    }
+    if (args[0] === "rev-list" && args[1] === "--parents") return [args[4], ...(args[4] === w.wrapper ? w.wrapperParents : [])].join(" ");
+    const tree = /^rev-parse ([0-9a-f]{40})\^\{tree\}$/.exec(key);
+    if (tree) return w.trees[tree[1]] ?? "tree-" + tree[1];
     if (args[0] === "ls-tree" && key.includes("scripts/real-chain-adapter.mjs")) return w.adapterFiles.join("\n");
     if (args[0] === "ls-tree" && key.includes("e2e/support/topology.json")) return w.topologyFiles.join("\n");
     throw new Error("unexpected git " + key);
@@ -290,7 +303,7 @@ function world(change = {}) {
 
 describe("precheck：机械前提，第一条不成立即返回", () => {
   async function run(change, { flags = {}, env = {} } = {}) {
-    const app = await startMockApp({ revision: SHA, ...flags });
+    const app = await startMockApp({ revision: WRAP, ...flags });
     const root = fixture();
     try {
       const made = world(change);
@@ -319,6 +332,10 @@ describe("precheck：机械前提，第一条不成立即返回", () => {
     ["计划四项都不适用", { plan: NOTHING }, "plan-nothing-to-verify"],
     ["缺仓库变量", { variables: { ...VARIABLES, TEST_VERCEL_PROJECT_ID: undefined } }, "preview-config-missing:TEST_VERCEL_PROJECT_ID"],
     ["没有部署记录", { deployments: [] }, "deployment-not-found:manual-test"],
+    ["没有联调分支", { wrapper: null }, "via-missing:manual-test"],
+    ["联调分支停在受测提交本身（旧做法）", { wrapper: SHA }, "via-is-tested-commit"],
+    ["联调分支的头不是它的包装：受测提交不是父提交", { wrapperParents: [PREV] }, "via-not-prepared"],
+    ["联调分支的头不是它的包装：内容不一样", { trees: { [WRAP]: "t2", [SHA]: "t1" } }, "via-not-prepared"],
     ["缺测试令牌", { env: "# nothing\n" }, "secret-missing:REAL_CHAIN_TOKEN"],
     ["没有 .env.local", { env: null }, "secret-missing:REAL_CHAIN_TOKEN"],
     ["没有适配器", { adapterFiles: [] }, "adapter-missing"],
@@ -342,7 +359,7 @@ describe("precheck：机械前提，第一条不成立即返回", () => {
   test("R-19 第 4 步：按提交号查部署、从新到旧；旧的 ref 不对、新的对也选得中；最新的一条状态是 success 才算（更早是 failure 不碍事）", async () => {
     const { result, made } = await run({ deployments: [deploymentRecord({ id: 50, ref: "integration" }), deploymentRecord({ id: 100 })], statuses: [statusRecord({ id: 5, state: "failure" }), statusRecord({ id: 6 })] });
     assert.equal(result.ok, true, JSON.stringify(result));
-    assert.ok(made.calls.gh.some((path) => path.includes("deployments?sha=" + SHA)));
+    assert.ok(made.calls.gh.some((path) => path.includes("deployments?sha=" + WRAP)), "按包装提交的提交号查部署");
   });
   test("R-19 第 4 步：旧的 success、最新的是 failure（不管返回顺序）→ deployment-not-found，没有请求；最新 error、inactive、pending 同样", async () => {
     for (const latest of ["failure", "error", "inactive", "pending", "in_progress", "queued"]) {
@@ -386,29 +403,80 @@ describe("precheck：机械前提，第一条不成立即返回", () => {
       assert.equal(requests, 0);
     }
   });
-  test("R-20b Vercel 原生记录（ref 是提交号、没有项目编号）：success 状态作候选，令牌确认后选中，ref 记联调分支；状态都不是 success → 找不到，没有请求", async () => {
-    const nativeRecord = deploymentRecord({ ref: SHA, payload: {} });
+  test("R-20b Vercel 原生记录（没有项目号、ref 就是提交号）：按包装提交的提交号认得出", async () => {
+    const native = deploymentRecord({ ref: WRAP, payload: {} });
+    const url = scheme("shop-abcdefghi-acme.vercel.app");
+    const { result } = await run({ deployments: [native], statuses: [statusRecord({ target_url: url, log_url: url })] });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.deepEqual([result.deployment.ref, result.deployment.commit], [WRAP, WRAP]);
+  });
+  test("R-20c 原生记录追加了多条状态：success 状态作候选，令牌确认后选中，只发一次请求；状态都不是 success → 找不到，没有请求", async () => {
+    const nativeRecord = deploymentRecord({ ref: WRAP, payload: {} });
     const url = scheme("shop-abcdefghi-acme.vercel.app");
     const nativeStatus = (extra) => statusRecord({ target_url: url, log_url: url, ...extra });
     const picked = await run({ deployments: [nativeRecord], statuses: [nativeStatus({ id: 5 }), nativeStatus({ id: 6 })] });
     assert.equal(picked.result.ok, true, JSON.stringify(picked.result));
-    assert.equal(picked.result.deployment.ref, "manual-test");
+    assert.deepEqual([picked.result.deployment.ref, picked.result.deployment.commit], [WRAP, WRAP]);
     assert.equal(picked.requests, 1);
     const none = await run({ deployments: [nativeRecord], statuses: [nativeStatus({ id: 6, state: "failure" })] });
     assert.deepEqual([none.result.ok, none.result.reason, none.requests], [false, "deployment-not-found:manual-test", 0]);
   });
-  test("R-20b 原生记录的候选版本不对 → preview-revision-mismatch", async () => {
+  test("R-20c 原生记录的候选版本不对 → preview-revision-mismatch", async () => {
     const url = scheme("shop-abcdefghi-acme.vercel.app");
-    const { result } = await run({ deployments: [deploymentRecord({ ref: SHA, payload: {} })], statuses: [statusRecord({ target_url: url, log_url: url })] }, { flags: { revision: OTHER } });
+    const { result } = await run({ deployments: [deploymentRecord({ ref: WRAP, payload: {} })], statuses: [statusRecord({ target_url: url, log_url: url })] }, { flags: { revision: OTHER } });
     assert.equal(result.reason, "preview-revision-mismatch");
   });
-  test("R-21 版本：模拟应用的版本是别的提交 → preview-revision-mismatch；端点返回 HTML 401 → preview-protected", async () => {
+  test("R-21 版本：模拟应用的版本是别的提交（包括受测提交本身）→ preview-revision-mismatch；端点返回 HTML 401 → preview-protected", async () => {
     assert.equal((await run({}, { flags: { revision: OTHER } })).result.reason, "preview-revision-mismatch");
+    assert.equal((await run({}, { flags: { revision: SHA } })).result.reason, "preview-revision-mismatch");
     assert.equal((await run({}, { flags: { protectedHtml: true } })).result.reason, "preview-protected");
   });
 });
 
 // ───────────────────────── 子进程、重定向、主程序 ─────────────────────────
+
+describe("--prepare：联调分支推包装提交（树与受测提交一样，不强推）", () => {
+  const dirs = [];
+  after(() => dirs.forEach(removeFixtureDir));
+  function repoFor(name) {
+    const repo = createRepo(name);
+    dirs.push(repo.dir);
+    const tested = repo.commit({ "src/app.ts": "v1\n" }, "tested", "main");
+    repo.git("remote", "add", "origin", repo.dir);
+    const git = (...args) => repo.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args).trim();
+    return { repo, tested, git };
+  }
+  test("P-1 联调分支还没有：包装提交只以受测提交为父；推上去以后 wrapsTested 成立", () => {
+    const { tested, git } = repoFor("rc-prepare-new");
+    const { wrapper, previous } = prepareManualTest({ sha: tested, via: "manual-test", git });
+    assert.equal(previous, null);
+    assert.equal(git("rev-parse", "refs/heads/manual-test"), wrapper);
+    assert.equal(git("rev-parse", wrapper + "^{tree}"), git("rev-parse", tested + "^{tree}"));
+    assert.ok(wrapsTested(git, wrapper, tested));
+    assert.notEqual(wrapper, tested, "提交号和受测提交（也就是 integration 的头）不同");
+  });
+  test("P-2 联调分支已有更早的头：新包装提交以它为第一父，按快进推上去；再 --prepare 一次得到新的提交（再部署一次）", () => {
+    const { repo, tested, git } = repoFor("rc-prepare-ff");
+    const first = prepareManualTest({ sha: tested, via: "manual-test", git }).wrapper;
+    const next = repo.commit({ "src/app.ts": "v2\n" }, "newer integration head", "main");
+    const second = prepareManualTest({ sha: next, via: "manual-test", git });
+    assert.equal(second.previous, first);
+    assert.equal(git("rev-list", "--parents", "-n", "1", second.wrapper).split(" ").slice(1).join(" "), first + " " + next);
+    const again = prepareManualTest({ sha: next, via: "manual-test", git });
+    assert.notEqual(again.wrapper, second.wrapper);
+    assert.ok(wrapsTested(git, again.wrapper, next));
+    assert.ok(!wrapsTested(git, again.wrapper, tested), "内容不同的旧受测提交不算");
+  });
+  test("P-3 参数不对、受测提交不在本地：抛错，什么都不推", () => {
+    const { git } = repoFor("rc-prepare-bad");
+    assert.throws(() => prepareManualTest({ sha: "a".repeat(40), via: "manual-test", git }));
+    assert.throws(() => prepareManualTest({ sha: "abc", via: "manual-test", git }), /Invalid --prepare/);
+    for (const via of ["main", "integration", "production", "stage-0", "stage-0-fix1"]) {
+      assert.throws(() => prepareManualTest({ sha: "a".repeat(40), via, git }), /not a manual testing branch/, via);
+    }
+    assert.throws(() => git("rev-parse", "--verify", "refs/heads/manual-test"));
+  });
+});
 
 describe("适配器子进程与主程序", () => {
   test("R-22 子进程隔离：看不到令牌与放行密钥；放行头由父进程加；ctx.secret 只给点名的", async () => {

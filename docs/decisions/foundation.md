@@ -434,3 +434,9 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 
 - 本机在 `local/` 下解出 Ubuntu 的 PostgreSQL 16 服务端（不进仓库），按 CI 那一步的文件清单跑 `TEST_POSTGRES_URL` 用例：6 个文件、46 条全过。新的三份测试在 PostgreSQL 上也跑过：20 条全过。
 - 故意去掉 `transition` 里的排他锁后，"关开关先拿到门禁"一条实跑失败（登记没有等待），恢复后通过。
+
+## 地基修订 9：R3 锁定夹具补同季原始事实（rules 第 8 轮审查 F2，PR #80 人工单，照推荐"甲"，可撤回）
+
+- `e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only` 各补四条事实（首日与 `day-2` 各两条 `operating_cash_flow_usd`、`deferred_revenue_change_usd`，差值等于原派生值）。原有派生事实和全部断言不动。
+- 理由：计划 2.4 要求现金流量表缺递延收入变动时只通知、不触发；原夹具只给了派生值，迫使 rules 保留直接值退路。补上原始值后 rules 删掉该退路。
+- 撤回：合并后另开 PR 用 `git revert`，不涉及数据库。

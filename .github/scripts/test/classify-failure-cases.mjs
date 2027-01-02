@@ -771,12 +771,12 @@ describe("CF-6 静态断言", () => {
     assert.ok(graph.includes('command: "bash .ai/bin/ci-infra.sh quota"') && graph.includes('command: "bash .ai/bin/ci-infra.sh wait"') && graph.includes('command: "bash .ai/bin/infra-wait.sh 8"'));
     for (const edge of [
       "- { from: ci.fail, to: ci_quota }",
-      "- { from: ci_quota.pass, to: prepare_human }",
+      "- { from: ci_quota.pass, to: park_infra }",
       "- { from: ci_quota.fail, to: ci_infra }",
       "- { from: ci_infra.pass, to: infra_wait }",
       "- { from: ci_infra.fail, to: ci_red }",
       "- { from: infra_wait.repeat, to: infra_pause }",
-      "- { from: infra_wait.exhausted, to: prepare_human }",
+      "- { from: infra_wait.exhausted, to: park_infra }",
       "- { from: infra_pause.pass, to: ci }",
       "- { from: infra_pause.fail, to: prepare_blocked }",
     ]) assert.equal(count(edge), 1, edge);

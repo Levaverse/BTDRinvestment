@@ -56,7 +56,8 @@ function makeWorld(name, opts = {}) {
     signer: opts.signer ?? "ok", calls: [], spawns: [], gitCalls: [], detached: [], alive: new Set(), checks: opts.checks ?? [{ name: "verify", state: "SUCCESS", link: "https://example.invalid/1" }],
     e2e: opts.e2e ?? [], script: {}, arbitrations: [],
   };
-  const env = { GITHUB_REPOSITORY: "o/r", REVIEW_RUN_DEBUG: "1", ...opts.env };
+  // 可信入口默认指向一个不存在的路径：在装了入口的服务器上跑测试时也不碰它（要测入口的用例自己给 CEZAR_TRUST_ENTRY）。
+  const env = { GITHUB_REPOSITORY: "o/r", REVIEW_RUN_DEBUG: "1", CEZAR_TRUST_ENTRY: join(root, "no-trust-entry"), ...opts.env };
   const printed = [];
   const reply = (value) => ({ status: 0, stdout: JSON.stringify(value), stderr: "" });
   const missing = { status: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)" };
@@ -203,6 +204,16 @@ function makeWorld(name, opts = {}) {
         if (next === undefined || next === null) return { status: 1, stdout: "", stderr: "boom", signal: null };
         return { status: 0, stdout: next, stderr: "", signal: null };
       }
+      // 服务器上的可信入口（sudo -n -u cezar-trust <入口> has|dispatch-review <仓库>）：opts.trust.has 决定这个仓库有没有存机器账号令牌
+      if (command === "sudo") {
+        const action = args[4];
+        if (action === "has") return opts.trust?.broken ? { status: 1, stdout: "", stderr: "sudo: a password is required", signal: null } : { status: opts.trust?.has ? 0 : 3, stdout: "", stderr: "", signal: null };
+        if (action === "dispatch-review") {
+          signReceipt(JSON.parse(options.input));
+          return { status: 0, stdout: "", stderr: "", signal: null };
+        }
+        return { status: 2, stdout: "", stderr: "usage", signal: null };
+      }
       if (command === process.execPath && /release-preview/.test(args[0])) return { status: 0, stdout: "PREVIEW-OUTPUT\n", stderr: "", signal: null };
       if (command === process.execPath && /required-tests/.test(args[0])) return state.script.requiredTests?.(args) ?? { status: 0, stdout: "REQUIRED-TESTS-OK\n", stderr: "", signal: null };
       if (command === process.execPath && /debt/.test(args[0])) return { status: 0, stdout: "DEBT-OPEN-LIST\n", stderr: "", signal: null };
@@ -295,6 +306,29 @@ describe("review：流程与退出码", () => {
     const code = await world.go("review", "12", "--author", "openai", ...extra);
     return { world, code };
   };
+  test("可信入口：服务器装了入口、这个仓库存了机器账号令牌时，回执经 sudo 交给入口提交，不用自己的登录；没存令牌、没装入口时照旧自己提交", async () => {
+    const entryDir = makeFixtureDir("rr-trust-entry");
+    dirs.push(entryDir);
+    const entry = join(entryDir, "cezar-trust");
+    writeFileSync(entry, "#!/bin/sh\n");
+    const viaEntry = makeWorld(named("trust"), { cli: { claude: [answer("approve")] }, env: { CEZAR_TRUST_ENTRY: entry }, trust: { has: true } });
+    assert.equal(await viaEntry.go("review", "12", "--author", "openai"), 0, viaEntry.printed.join("\n"));
+    assert.equal(workflowRuns(viaEntry).length, 0, "没有用自己的登录触发");
+    const sudo = viaEntry.state.spawns.filter((call) => call.command === "sudo").map((call) => call.args.join(" "));
+    assert.deepEqual(sudo, ["-n -u cezar-trust " + entry + " has o/r", "-n -u cezar-trust " + entry + " dispatch-review o/r"]);
+    const payload = JSON.parse(viaEntry.state.spawns.find((call) => call.args[4] === "dispatch-review").input);
+    assert.deepEqual(Object.keys(payload), ["pr", "nonce", "receipt"]);
+    const noToken = makeWorld(named("trust-none"), { cli: { claude: [answer("approve")] }, env: { CEZAR_TRUST_ENTRY: entry }, trust: { has: false } });
+    assert.equal(await noToken.go("review", "12", "--author", "openai"), 0);
+    assert.equal(workflowRuns(noToken).length, 1, "这个仓库没存令牌：照旧自己触发");
+    const broken = makeWorld(named("trust-broken"), { cli: { claude: [answer("approve")] }, env: { CEZAR_TRUST_ENTRY: entry }, trust: { broken: true } });
+    assert.equal(await broken.go("review", "12", "--author", "openai"), 21, "入口用不了（sudo 要密码）：停下说清楚，不悄悄换成开发令牌");
+    assert.match(broken.printed.join("\n"), /可信入口 .* 用不了（sudo: a password is required）/);
+    assert.equal(workflowRuns(broken).length, 0);
+    const noEntry = makeWorld(named("trust-absent"), { cli: { claude: [answer("approve")] }, env: { CEZAR_TRUST_ENTRY: join(entryDir, "missing") }, trust: { has: true } });
+    assert.equal(await noEntry.go("review", "12", "--author", "openai"), 0);
+    assert.equal(noEntry.state.spawns.filter((call) => call.command === "sudo").length, 0, "没装入口：不调 sudo");
+  });
   test("approve：材料、提示词、回执都落在 r1；触发恰为 workflow run independent-review.yml --ref main --json，载荷从标准输入给出；退出 0 并打印 VERDICT", async () => {
     const { world, code } = await approveRun("approve");
     assert.equal(code, 0, world.printed.join("\n"));
@@ -399,6 +433,36 @@ describe("review：流程与退出码", () => {
     assert.match(world.printed.at(-1), /invalid high-risk-same-family/);
     assert.equal(workflowRuns(world).length, 0);
   });
+  test("收敛：板块审查带上项目的必修范围；同一类必修在另一个提交上第二次出现时 latest.md 要求按类别扫一遍；之后一轮的提示词写明扫过的类别只收 P1", async () => {
+    const race = answer("changes", [must({ category: "race-condition" })]);
+    const other = answer("changes", [must({ id: "F2", category: "Lock Order!" })]);
+    const [h1, h2] = [hex("1"), hex("2")];
+    const world = makeWorld(named("converge"), { cli: { claude: [race, race, race, other] }, main: { "docs/review-scope.md": "# 范围\n只收四类\n" },
+      ancestors: [`${h1}>${h2}`, `${h1}>${HEAD}`, `${h2}>${HEAD}`] });
+    const at = (head) => { world.state.head = head; world.state.pr.headRefOid = head; };
+    const read = (round, file) => readFileSync(join(world.root, "local", "review", "shop", "r" + round, file), "utf8");
+    at(h1);
+    assert.equal(await world.go("review", "12", "--author", "openai"), 10);
+    assert.match(read(1, "prompt.md"), /本项目的必修范围（origin\/main 的 docs\/review-scope\.md）[\s\S]*只收四类/);
+    assert.deepEqual(JSON.parse(read(1, "categories.json")).musts, [{ id: "F1", severity: "P2", category: "race-condition" }]);
+    assert.ok(!existsSync(join(world.root, "local", "review", "shop", "r1", "sweep.json")), "第一次出现不要求扫查");
+    assert.equal(await world.go("review", "12", "--author", "openai"), 10);
+    assert.ok(!existsSync(join(world.root, "local", "review", "shop", "r2", "sweep.json")), "同一个提交重审（例如仲裁之后）不算又犯了一次");
+    at(h2);
+    assert.equal(await world.go("review", "12", "--author", "openai"), 10);
+    assert.deepEqual(JSON.parse(read(3, "sweep.json")).categories, ["race-condition"]);
+    const latest = readFileSync(join(world.root, "local", "review", "shop", "latest.md"), "utf8");
+    assert.match(latest, /同类问题第二次出现：先按类别把整个板块扫一遍（race-condition）/);
+    at(HEAD);
+    assert.equal(await world.go("review", "12", "--author", "openai"), 10);
+    assert.match(read(4, "prompt.md"), /收敛规则：已按类别扫过 race-condition[\s\S]*P1 照常写成 must[\s\S]*还没修好的，照原样再写成 must/);
+    assert.deepEqual(JSON.parse(read(4, "categories.json")).musts, [{ id: "F2", severity: "P2", category: null }], "不合规的类别标签记成 null");
+  });
+  test("收敛：没有 docs/review-scope.md、不是板块审查时，提示词里没有范围一节", async () => {
+    const world = makeWorld(named("no-scope"), { cli: { claude: [answer("approve")] } });
+    assert.equal(await world.go("review", "12", "--author", "openai"), 0);
+    assert.doesNotMatch(readFileSync(join(world.root, "local", "review", "shop", "r1", "prompt.md"), "utf8"), /必修范围/);
+  });
   test("退出码：approve 0、changes 10、human 11；同一提交上重审三次 changes 仍是 10；strict 在第三个不同提交上 changes 退出 12", async () => {
     const changes = answer("changes", [must()]);
     const human = makeWorld(named("human"), { cli: { claude: [answer("human", [suggest({ summary: "要你决定" })])] } });
@@ -470,6 +534,8 @@ describe("review：流程与退出码", () => {
     moved.state.head = hex("e");
     assert.equal(await moved.go("review", "12", "--author", "openai"), 20);
     assert.match(moved.printed.at(-1), /worktree-mismatch/);
+    assert.match(moved.printed.at(-1), /git fetch origin \S+ && git merge --ff-only FETCH_HEAD/, "报错给出把工作树对到 PR 头的命令");
+    assert.match(moved.printed.at(-1), /--detached/, "也给出让脚本自己检出的办法");
     const dirty = makeWorld(named("wt2"), { cli: { claude: [answer("approve")] } });
     dirty.state.dirty = " M src/a.ts\n";
     assert.equal(await dirty.go("review", "12", "--author", "openai"), 20);

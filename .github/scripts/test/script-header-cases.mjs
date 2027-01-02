@@ -32,6 +32,7 @@ const EXEMPT_ROOT = new Map([
   ["submit-modules.sh", "systemd; cwd is not a repository"],
   ["failure-title.sh", "sourced library; also run on its own from any directory"],
   ["ledger.sh", "run from the operator's shell; the project root comes from CEZAR_PROJECT_ROOT"],
+  ["trust-entry.sh", "installed as /usr/local/bin/cezar-trust and run through sudo as the trusted user, outside any repository"],
 ]);
 
 const binDir = path.join(templateRoot(), ".ai", "bin");
@@ -545,4 +546,10 @@ describe("测试助手 shell-fixture", () => {
       assert.throws(() => gh.setPr("../x", []), /分支名/);
     });
   });
+});
+
+test("手册写明：Git Bash 下以 / 开头的接口路径（如 vercel api）要在那一条命令前加 MSYS_NO_PATHCONV=1，gh api 不写开头的 /", () => {
+  const manual = readFileSync(new URL("../../../docs/workflow-manual.md", import.meta.url), "utf8");
+  assert.ok(manual.includes('MSYS_NO_PATHCONV=1 vercel api "/v10/projects"'));
+  assert.ok(manual.includes("`gh api` 的接口路径不写开头的 `/`"));
 });

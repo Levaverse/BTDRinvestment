@@ -1,16 +1,16 @@
 // 云端版谁开发、谁审查：Cezar 的四张工作流图里写代码的节点用哪款 AI 命令行，审查和代决用另一款。只用 Node 标准库，不联网。
-//   node .ai/bin/set-agents.mjs                 看现在的分工（读 .ai/cezar/agents.json，并核对四张图）
+//   node .ai/bin/set-agents.mjs                 看现在的分工（读 .ai/cezar/agents.json，并核对五张图）
 //   node .ai/bin/set-agents.mjs claude|codex    定开发用哪款；审查和代决自动用另一款
-//   node .ai/bin/set-agents.mjs --check         只核对四张图和 agents.json 对不对得上
+//   node .ai/bin/set-agents.mjs --check         只核对五张图和 agents.json 对不对得上
 //   node .ai/bin/set-agents.mjs --print-paths   打印提交这次改动要暂存的那一行 git add
 // 模板默认 Claude Code 开发、Codex 审查和代决。C2 末尾定云端版时 AI 用一道选择题和你确认（prompts/P-C2-executor.md），
 //   你要倒过来，它就运行 node .ai/bin/set-agents.mjs codex。
-// 改的是：agents.json；四张图里每一行 runner（decide 节点、smoke 的 review 节点用审查那款，其余用开发那款）；
+// 改的是：agents.json；五张图里每一行 runner（decide 节点、smoke 的 review 节点用审查那款，其余用开发那款）；
 //   审查命令里的 --author <家族>（claude 写 anthropic，codex 写 openai；review-run.mjs 按它找另一家来审），判断命令（judge.mjs）里的 --author 同样改
 //   （判断用干活这一款的另一个型号）。别的字一个不动。
 // 提交脚本按 agents.json 的 worker 提交任务（batch-io.mjs），开跑前核对 Cezar 项目的默认 runner 和命名模型也是它（submit-modules.mjs）。
 // 提交和推送：C2 定型时改的，跟定型提交走，D1 推模板时 set-executor.mjs --print-paths 会带上；D1 之后、D2 之前改的，D2 推文档时
-//   再运行本脚本 --print-paths 打印的 git add（手册 D2 动作 1）。四张图在受保护路径里：D2 锁了 main 以后再改，要走 main 上的维护 PR（手册 B.2），
+//   再运行本脚本 --print-paths 打印的 git add（手册 D2 动作 1）。五张图在受保护路径里：D2 锁了 main 以后再改，要走 main 上的维护 PR（手册 B.2），
 //   改完让服务器副本快进。
 // 退出码：0 成功（--check：对得上）；1 对不上或文件有问题；2 用法错误。导入本文件没有副作用。
 import { readFileSync, writeFileSync } from "node:fs";
@@ -24,6 +24,7 @@ export const AGENTS_FILE = ".ai/cezar/agents.json";
 export const WORKFLOWS = Object.freeze([
   ".ai/cezar/workflows/final-report.yaml",
   ".ai/cezar/workflows/foundation-delivery.yaml",
+  ".ai/cezar/workflows/foundation-revision.yaml",
   ".ai/cezar/workflows/module-delivery.yaml",
   ".ai/cezar/workflows/smoke.yaml",
 ]);
@@ -32,7 +33,7 @@ export const FILES = Object.freeze([AGENTS_FILE, ...WORKFLOWS]);
 // 这些节点里的 runner 用审查那款：decide 是代决，smoke 的 review 是冒烟时的审查。
 const REVIEWER_NODES = new Set(["decide", "review"]);
 const NOTE = "云端版谁开发、谁审查。worker 写代码、返修、写说明；reviewer 审查和代决。两款必须不同，目前支持 claude、codex。" +
-  "只用 node .ai/bin/set-agents.mjs <claude 或 codex> 改，它会同时改 .ai/cezar/workflows/ 的四张图；提交脚本按 worker 提交任务。";
+  "只用 node .ai/bin/set-agents.mjs <claude 或 codex> 改，它会同时改 .ai/cezar/workflows/ 的五张图；提交脚本按 worker 提交任务。";
 
 export const otherOf = (cli) => CLIS.find((c) => c !== cli);
 
@@ -78,7 +79,7 @@ export function readAgentsFile(root) {
   return { worker: json.worker, reviewer: json.reviewer };
 }
 
-// 核对四张图和 agents.json：返回问题列表（空 = 对得上）。
+// 核对五张图和 agents.json：返回问题列表（空 = 对得上）。
 export function check(root) {
   const agents = readAgentsFile(root);
   if (agents.error) return [agents.error];
@@ -139,7 +140,7 @@ export function run(argv, { root }) {
     const problems = check(root);
     if (problems.length) return { code: 1, message: "对不上：\n" + problems.join("\n") + "\n用 node .ai/bin/set-agents.mjs <claude 或 codex> 统一改。" };
     const { worker } = readAgentsFile(root);
-    return { code: 0, message: summary(worker) + "；四张图对得上。" };
+    return { code: 0, message: summary(worker) + "；五张图对得上。" };
   }
   if (arg.startsWith("--")) return { code: 2, message: "不认识的参数：" + arg };
   return setAgents(root, arg);
