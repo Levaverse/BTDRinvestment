@@ -24,9 +24,15 @@ const SANDBOX_REAL = new Set<AdapterName>(["edgar", "privy", "chain"]);
  *   - manual-test 预览（VERCEL_ENV=preview、VERCEL_GIT_COMMIT_REF=manual-test）：真实，除非显式设了 ADAPTER_MODE=mock；
  *   - 其余（CI、普通预览、本机、自动测试）：照旧按 ADAPTER_MODE（mock 或不设 → Mock；sandbox → 真实）。
  * 真实 Privy 缺应用编号或 PRIVY_APP_SECRET 时由调用方失败即拒（src/lib/auth/step-up.ts#stepUpAdapterFor），不回落成 Mock。
+ * 返修第 2 轮 F2：GitHub CI（CI=true 且 GITHUB_ACTIONS=true）里模拟 Vercel Production 时，显式 ADAPTER_MODE=mock 就按 Mock
+ * （CI 只用 Mock，不许真实外呼）；真正的 Vercel 生产没有这两个变量同时为 true，仍一律真实（VERCEL=1 时也不认这条例外）。
  */
+export function githubCiMock(env: Env): boolean {
+  return env.CI === "true" && env.GITHUB_ACTIONS === "true" && env.VERCEL !== "1" && env.ADAPTER_MODE === "mock";
+}
+
 function privyWebReal(env: Env): boolean {
-  if (env.VERCEL_ENV === "production") return true;
+  if (env.VERCEL_ENV === "production") return !githubCiMock(env);
   return env.VERCEL_ENV === "preview" && env.VERCEL_GIT_COMMIT_REF === "manual-test" && env.ADAPTER_MODE !== "mock";
 }
 

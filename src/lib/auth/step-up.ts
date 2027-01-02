@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { createAdapters } from "@/lib/adapters";
+import { effectiveMode } from "@/lib/adapters/mode";
 import type { PasskeyCredential, PrivyAdapter } from "@/lib/adapters/privy";
 import { loadVerificationKey, verifyAccessToken } from "@/lib/adapters/privy/token";
 import { requireReadCommitted } from "@/lib/contracts/follow-gate";
@@ -17,7 +18,7 @@ import { bindingFor, mockLoginAvailable, withSessionWrite, withViewer, type Foll
 //   2. 浏览器完成通行密钥或验证器之后，随登记或赎回请求带上 {challengeId, method, credential | code}。
 //      verifyActionAuth(跟投人, 操作, 这一段)：挑战要是本人、本会话、本操作、同一方式、没用过、没过期（数据库时间）的；
 //      通行密钥还要 clientDataJSON 里的 challenge 正好是这条挑战、type 是 webauthn.get；再由适配器核验（Privy 的 verify 接口，或 Mock 认证器）。
-//      没带这一段（只登录了邮箱）→ step-up-required。网络核验在事务之外做。
+//      没带这一段（只登录了邮箱）→ step-up-required；唯一的例外是 Mock 会话且 Privy 适配器是 Mock、不是 Vercel Production（implicitMockActionAuthAllowed，返修第 2 轮 F1）。网络核验在事务之外做。
 //   3. consumeActionAuth(db, 跟投人, 已核验, 操作)：在写登记或赎回的同一个事务里把挑战记成已用（used_at = 这条语句执行时的数据库时间、proof_digest = 凭证摘要）；
 //      挑战已用过 → challenge-used；同一个通行密钥签名已被这位跟投人用过、或 5 分钟内用过同一个验证器动态码 → proof-reused。事务回滚时挑战也不算用过。
 // 赎回的签名专用钱包签名（W-30、W-37）照旧另行核对，这里不代替它。
@@ -195,9 +196,23 @@ export function stepUpAdapterFor(session: ActionSession, env: Record<string, str
   return privyStepUp(privy);
 }
 
+/**
+ * 地基修订 8 返修第 2 轮 F1（调度会话 2027-01-02 决定，可撤回）：锁定用例 trading:follow-chain 用 Mock 会话直接调 W-35、W-37，不带 actionAuth、要求 201。
+ * 只有同时满足下面几条，请求没带 actionAuth 才视为这个 Mock 会话已完成本次认证（服务端照常发挑战、由 Mock 认证器代做、完整核验并在写入事务里消费）：
+ *   - 不是 Vercel Production（VERCEL_ENV 不是 production；生产上没有任何放行路径）；
+ *   - Privy 适配器是 Mock（src/lib/adapters/mode.ts#effectiveMode("privy") 为 mock：manual-test、sandbox、Vercel Production 都是真实，一律不放行）；
+ *   - Mock 登录可用，这次会话是 Mock 会话，认证适配器是 Mock（mockStepUp）。
+ * 这个 Mock 账号仍要开通通行密钥或验证器（没开通照旧拒 no-strong-mfa）。带了 actionAuth 就照常完整核验（伪造、过期、复用仍拒）。
+ */
+export function implicitMockActionAuthAllowed(session: ActionSession, adapter: StepUpAdapter, env: Record<string, string | undefined> = process.env): boolean {
+  if (env.VERCEL_ENV === "production") return false;
+  if (effectiveMode("privy", env) !== "mock") return false;
+  return mockLoginAvailable(env) && session.via === "mock" && adapter.kind === "mock" && typeof adapter.mockAuthenticate === "function";
+}
+
 // ── 给 follow 的三个入口 ──
 type Follower = Resolved & { follower: FollowerRecord };
-export type ActionAuthDeps = { session?: ActionSession | null; adapter?: StepUpAdapter | null };
+export type ActionAuthDeps = { session?: ActionSession | null; adapter?: StepUpAdapter | null; env?: Record<string, string | undefined> };
 export type ActionAuthChallenge = {
   challengeId: string; action: ActionKind; method: StepUpMethod; challenge: string; expiresAt: string;
   options: Record<string, unknown> | null; mockProof?: StepUpProof;
@@ -214,9 +229,10 @@ const CredentialBody = z.object({
 const ProofBody = z.object({ challengeId: z.string().uuid(), method: z.string(), credential: CredentialBody.optional(), code: z.string().regex(/^\d{6}$/).optional() });
 
 async function resolveDeps(resolved: Follower, deps: ActionAuthDeps): Promise<{ session: ActionSession; adapter: StepUpAdapter }> {
-  const session = deps.session === undefined ? await currentActionSession(resolved.viewer) : deps.session;
+  const env = deps.env ?? process.env;
+  const session = deps.session === undefined ? await currentActionSession(resolved.viewer, env) : deps.session;
   if (!session) throw new ActionAuthRejected("step-up-unavailable");
-  const adapter = deps.adapter === undefined ? stepUpAdapterFor(session) : deps.adapter;
+  const adapter = deps.adapter === undefined ? stepUpAdapterFor(session, env) : deps.adapter;
   if (!adapter) throw new ActionAuthRejected("step-up-unavailable");
   return { session, adapter };
 }
@@ -242,9 +258,37 @@ export async function beginActionAuth(resolved: Follower, action: ActionKind, in
   return out;
 }
 
-/** 第 2 步：核验请求里带来的本次操作认证（input 是正文里的那一段；没带就是 undefined）。成功返回给 consumeActionAuth 的凭据。 */
+/**
+ * 没带 actionAuth、且 implicitMockActionAuthAllowed 成立：按这个 Mock 账号开通的方式（先通行密钥，没有再验证器）照常发一条挑战、
+ * 由 Mock 认证器代做，再走和带了 actionAuth 一样的完整核验；挑战照旧要在写入事务里经 consumeActionAuth 消费。
+ * 账号没开通强认证时 beginActionAuth 拒 no-strong-mfa。
+ */
+async function implicitMockActionAuth(resolved: Follower, action: ActionKind, deps: ActionAuthDeps): Promise<VerifiedActionAuth> {
+  const env = deps.env ?? process.env;
+  // 真实适配器（含生产）先判，缺 actionAuth 一律 403，不因会话或密钥缺失变成 503。
+  if (env.VERCEL_ENV === "production" || effectiveMode("privy", env) !== "mock") throw new ActionAuthRejected("step-up-required");
+  const { session, adapter } = await resolveDeps(resolved, deps).catch(() => {
+    throw new ActionAuthRejected("step-up-required");
+  });
+  if (!implicitMockActionAuthAllowed(session, adapter, env)) throw new ActionAuthRejected("step-up-required");
+  const fixed = { ...deps, session, adapter };
+  let started: ActionAuthChallenge;
+  try {
+    started = await beginActionAuth(resolved, action, { method: "passkey" }, fixed);
+  } catch (error) {
+    if (!(error instanceof ActionAuthRejected) || error.reason !== "method-not-enrolled") throw error;
+    started = await beginActionAuth(resolved, action, { method: "totp" }, fixed);
+  }
+  if (!started.mockProof) throw new ActionAuthRejected("step-up-required");
+  return verifyActionAuth(resolved, action, { challengeId: started.challengeId, ...started.mockProof }, fixed);
+}
+
+/**
+ * 第 2 步：核验请求里带来的本次操作认证（input 是正文里的那一段；没带就是 undefined）。成功返回给 consumeActionAuth 的凭据。
+ * 没带时：只有 implicitMockActionAuthAllowed（Mock 会话、Privy 适配器是 Mock、不是 Vercel Production）才按已完成认证处理，其余一律 step-up-required（403）。
+ */
 export async function verifyActionAuth(resolved: Follower, action: ActionKind, input: unknown, deps: ActionAuthDeps = {}): Promise<VerifiedActionAuth> {
-  if (input === undefined || input === null) throw new ActionAuthRejected("step-up-required");
+  if (input === undefined || input === null) return implicitMockActionAuth(resolved, action, deps);
   const parsed = ProofBody.safeParse(input);
   if (!parsed.success) throw new ActionAuthRejected("step-up-required");
   const method = METHOD.safeParse(parsed.data.method);
@@ -280,13 +324,24 @@ export const TOTP_REPLAY_WINDOW_SECONDS = 300;
  * 第 3 步：在写登记或赎回的同一个事务里（跟投人身份）把挑战记成已用。用过、过期、换了人或操作都抛 ActionAuthRejected，调用方事务随之回滚。
  * 过期按这条语句执行时的数据库时间（clock_timestamp()）判断，不按事务开始时间（now()）：调用方可能先等跟投门禁的锁（withFollowClaimGate），
  * 等的时候挑战过了期，就不能再收（地基修订 8 返修 F3）。used_at 记的就是判断用的那一刻。
+ * 先 select … for update 锁住这条挑战，锁到手之后的下一条语句才取时间（返修第 2 轮 F3）：先持锁的同一挑战的消费回滚、等待者拿到锁时已过期，照样拒 challenge-expired。
  * 验证器动态码：先取这位跟投人、这份码的事务级咨询锁，再查 TOTP_REPLAY_WINDOW_SECONDS 之内有没有用过同一份码（要 read committed，
  * 先提交的那一笔在锁之后的语句里看得见），用过拒绝 proof-reused；通行密钥由唯一索引挡住，撞上同样回 proof-reused。
  */
 export async function consumeActionAuth(db: Queryable, resolved: Follower, verified: VerifiedActionAuth, action: ActionKind): Promise<void> {
   if (verified.action !== action || verified.followerId !== resolved.follower.id) throw new ActionAuthRejected("challenge-not-found");
   const scope = resolved.viewer.scope;
-  if (verified.method === "totp") {
+  // 地基修订 8 返修第 2 轮 F3：最先锁住这一行，锁到手之后才取时间（下面每条语句的 clock_timestamp() 都在这之后）。
+  // 同一条挑战的另一笔消费先持锁时这里等着；它回滚后这里拿到的是未用的那一版，过期按拿到锁之后的时间重新判断，不能用等锁之前取的时刻。
+  // live 上 FOR UPDATE 还要过消费策略的 USING（未用、未过期），过不了就没有这一行，最后按原因分辨。
+  const locked = (await db.query<{ used: boolean }>(
+    `select used_at is not null as used from action_auth_challenges
+      where scope = $1 and id::text = $2 and follower_id::text = $3 and session_ref = $4 and action = $5 and method = $6
+      for update`,
+    [scope, verified.challengeId, verified.followerId, verified.sessionRef, action, verified.method],
+  )).rows[0];
+  if (locked?.used) throw new ActionAuthRejected("challenge-used");
+  if (locked && verified.method === "totp") {
     await db.query("select pg_advisory_xact_lock(hashtextextended('action-auth-totp:' || $1 || ':' || $2 || ':' || $3, 0))", [scope, verified.followerId, verified.digest]);
     await requireReadCommitted(db);
     const reused = (await db.query(
@@ -297,19 +352,21 @@ export async function consumeActionAuth(db: Queryable, resolved: Follower, verif
     )).rows[0];
     if (reused) throw new ActionAuthRejected("proof-reused");
   }
-  let updated: number;
-  try {
-    // 判断过期和记 used_at 用同一刻：clock_timestamp() 在 from 子查询里只算一次。
-    updated = (await db.query(
-      `update action_auth_challenges c set used_at = t.at, proof_digest = $5
-         from (select clock_timestamp() as at) t
-        where c.scope = $1 and c.id::text = $2 and c.follower_id::text = $3 and c.session_ref = $4 and c.action = $6 and c.method = $7
-          and c.used_at is null and c.expires_at > t.at`,
-      [scope, verified.challengeId, verified.followerId, verified.sessionRef, verified.digest, action, verified.method],
-    )).rowCount ?? 0;
-  } catch (error) {
-    if (error && typeof error === "object" && (error as { code?: string }).code === "23505") throw new ActionAuthRejected("proof-reused");
-    throw error;
+  let updated = 0;
+  if (locked) {
+    try {
+      // 锁已在手：判断过期和记 used_at 用同一刻（clock_timestamp() 在 from 子查询里只算一次，取在拿到锁之后）。
+      updated = (await db.query(
+        `update action_auth_challenges c set used_at = t.at, proof_digest = $5
+           from (select clock_timestamp() as at) t
+          where c.scope = $1 and c.id::text = $2 and c.follower_id::text = $3 and c.session_ref = $4 and c.action = $6 and c.method = $7
+            and c.used_at is null and c.expires_at > t.at`,
+        [scope, verified.challengeId, verified.followerId, verified.sessionRef, verified.digest, action, verified.method],
+      )).rowCount ?? 0;
+    } catch (error) {
+      if (error && typeof error === "object" && (error as { code?: string }).code === "23505") throw new ActionAuthRejected("proof-reused");
+      throw error;
+    }
   }
   if (updated === 1) return;
   const r = (await db.query<{ used: boolean }>("select used_at is not null as used from action_auth_challenges where scope = $1 and id::text = $2 and follower_id::text = $3", [scope, verified.challengeId, verified.followerId])).rows[0];

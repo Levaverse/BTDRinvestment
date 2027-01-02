@@ -122,6 +122,9 @@ export function createPrivy(transport: Transport, opts: { real: boolean; appId?:
     const headers: Record<string, string> = { "content-type": "application/json", "privy-user-token": userToken };
     if (opts.real) Object.assign(headers, { authorization: "Basic " + Buffer.from(`${opts.appId}:${opts.appSecret}`).toString("base64"), "privy-app-id": opts.appId as string });
     const res = await transport({ key: `POST privy /v1/users/mfa/${path}`, method: "POST", url: `https://api.privy.io/v1/users/${encodeURIComponent(userId)}/mfa/${path}`, headers, body: JSON.stringify(body), timeoutMs: 15_000 });
+    // 地基修订 8 返修第 2 轮 F4：超时（http.ts 回 status 0、timedOut）和 5xx 是 Privy 这次核验不了，回 unavailable（调用方报 step-up-unavailable，503），
+    // 不当作"没开通强认证"或"凭证错误"（403）。
+    if (res.timedOut === true || res.status === 0 || res.status >= 500) return "unavailable";
     const json = parseJson(res.text);
     return { status: res.status, body: json.ok ? json.value : null };
   }

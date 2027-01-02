@@ -244,6 +244,11 @@ export async function runScenario(input: RunInput): Promise<RunResult> {
 
 const REDACT: Record<string, string[]> = { command_secrets: ["code"], disclosure_documents: ["body"] };
 /**
+ * 读回时整列不选的列（地基修订 8 返修第 2 轮 F5）：验证器动态码的去重摘要只有百万种取值，等于明文，不随读回返回；
+ * 后台角色也没有这一列的 select 权限（迁移 20270101130000_foundation_action_auth.sql）。
+ */
+export const READ_BACK_OMIT: Readonly<Record<string, readonly string[]>> = Object.freeze({ action_auth_challenges: Object.freeze(["proof_digest"]) });
+/**
  * 按范围读回每张表的行数上限（S-82）：默认 500。E1b 第三轮返修（G3-c-04）：prices:split 的 two-step 两步分别写两个来源的整段日线
  * （256、261 个交易日 × 2 = 512、522 行），锁定断言要读 2027-01-08 那两条；无排序地截取 500 行，按交易日顺序写入的合规实现可能读不到。
  * price_bars 放宽到 2000 行（约 4 年 × 2 个来源），其余表不变。
@@ -279,8 +284,8 @@ export type ReadBack = { scope: string; status: string; refs: Record<string, str
  * 柏林时区里 2027-01-05 会序列化成 2027-01-04T23:00:00.000Z，按前 10 位取日期的用例就错一天；date[] 同样逐个转成字符串。
  * 其余列（含 timestamptz）原样，读回格式不变。列信息取自 scopedCatalog 的同一份清单。
  */
-function readColumns(cols: Map<string, ColumnInfo> | undefined): string {
-  const list = [...(cols?.values() ?? [])].filter((c) => IDENT.test(c.column_name));
+function readColumns(cols: Map<string, ColumnInfo> | undefined, omit: readonly string[] = []): string {
+  const list = [...(cols?.values() ?? [])].filter((c) => IDENT.test(c.column_name) && !omit.includes(c.column_name));
   if (list.length === 0) return "*";
   return list
     .map((c) => {
@@ -306,7 +311,7 @@ export async function readBack(scope: unknown, opts: { table?: string | null } =
     const tables: ReadBack["tables"] = {};
     for (const t of catalog.tables) {
       if (t === "e2e_runs" || (only !== null && t !== only)) continue;
-      const rows = (await db.query<Record<string, unknown>>(`select ${readColumns(catalog.columns.get(t))} from ${t} where scope = $1 limit ${readBackLimit(t)}`, [scope])).rows;
+      const rows = (await db.query<Record<string, unknown>>(`select ${readColumns(catalog.columns.get(t), Object.hasOwn(READ_BACK_OMIT, t) ? READ_BACK_OMIT[t] : [])} from ${t} where scope = $1 limit ${readBackLimit(t)}`, [scope])).rows;
       for (const r of rows) for (const col of REDACT[t] ?? []) if (col in r) r[col] = r[col] === null ? null : `[redacted:${String(r[col]).length}]`;
       tables[t] = rows;
     }

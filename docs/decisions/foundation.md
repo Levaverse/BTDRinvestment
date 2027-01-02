@@ -470,6 +470,46 @@ E1b 收尾核对（另一家族、只读）认定第三轮 17 条里 G3-a-04、G
 - `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（119 个测试文件通过、2 个跳过；1931 条通过、15 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的 PostgreSQL 用例，见下一句）。本机 `local/` 下的 PostgreSQL 16（不进仓库）上按 CI 那一步的文件清单、加上本轮改过的四个测试文件跑 `TEST_POSTGRES_URL`：10 个文件、119 条全过，没有跳过。
 - 上面每条"实跑失败"都是临时改回旧写法后跑的，跑完已恢复。
 
+### 返修第 2 轮（PR #92 第 2 轮审查，2027-01-02，可撤回）
+
+依据：PR #92 第 2 轮审查（被审 `50d1205`）的 F1 到 F6；F1 的放行规则由调度会话 2027-01-02 决定（可撤回）。先合了 `origin/integration`（带进 CR-012：网页服务端也拿 Privy 应用密钥，没有冲突），只追加提交。
+
+- **F1（P1）锁定用例 `trading:follow-chain` 不带 `actionAuth`**：锁定用例用 Mock 会话直接调 W-35、W-37，不带 `actionAuth`，要求 201；锁定用例不改。调度会话决定：Privy 适配器是 Mock（`effectiveMode("privy")` 为 `mock`）、且 `VERCEL_ENV` 不是 `production` 时，请求没带 `actionAuth` 视为这个 Mock 会话已完成本次认证。修法（`src/lib/auth/step-up.ts#verifyActionAuth`、`#implicitMockActionAuthAllowed`）：
+  - 没带时先判：`VERCEL_ENV=production` 或 Privy 是真实的（manual-test、sandbox、Vercel Production）直接 403 `step-up-required`。会话或适配器缺了也是 403，不变成 503。
+  - 再要求 Mock 登录可用、会话是 Mock 会话、认证适配器是 `mockStepUp`。满足时照常发一条挑战（先通行密钥，账号没开通再试验证器），由 Mock 认证器代做，再走和带了 `actionAuth` 一样的完整核验。挑战照旧要在写入事务里经 `consumeActionAuth` 消费，只能用一次。
+  - 账号没开通通行密钥或验证器，`beginActionAuth` 拒 `no-strong-mfa`（403），不写挑战。带了 `actionAuth` 的请求完全照旧，伪造、过期、复用仍拒。
+  - `docs/wiring.md` 的 W-35、W-37 写明 `actionAuth` 字段、403/503 和这条放行规则（上一轮"需要地基变更"里那一条就此完成）。`ActionAuthDeps` 多了可选的 `env`（默认 `process.env`），测试用。
+  - 回归（`step-up.test.ts` 四条）：① Mock 不带认证通过，挑战在写入事务里消费、重放拒；只开通验证器的账号走验证器；同一环境里带了认证照常拒伪造、过期、复用。② 没开通的 Mock 账号拒 `no-strong-mfa`，挑战数不变。③ manual-test、sandbox、Vercel Production 的真实适配器和 Privy 会话不带认证，一律 403，没有适配器也是 403，挑战数不变。④ `VERCEL_ENV=production` 没有任何放行路径：GitHub CI 里显式 mock、注入 Mock 会话与 Mock 适配器也不行。
+- **F2（P2）CI 模拟 Vercel Production 时 Privy 被切到真实**：`src/lib/adapters/mode.ts#githubCiMock`。只有 `CI=true`、`GITHUB_ACTIONS=true` 都成立、`VERCEL` 不是 `1`、且显式 `ADAPTER_MODE=mock` 时，模拟的 Vercel Production 才按 Mock；其余 Vercel Production 仍一律真实。审查的复现命令只设了 `CI`，没设 `GITHUB_ACTIONS`，照调度会话的规定那种写法仍是真实的（回归里单独断言了这一点）。回归：`step-up.test.ts`"返修第 2 轮 F2"，覆盖各组合，以及 CI 模拟生产时全部适配器都是 Mock。
+- **F3（P1）消费挑战在等行锁之前取时间**：`consumeActionAuth` 第一条语句先 `select … for update` 锁住这条挑战。锁到手之后，验证器的去重查询与 `update` 才取 `clock_timestamp()`；live 上行级策略滤掉的（已用、已过期）按原因分辨。验证器的咨询锁挪到行锁之后；两种先后都不会互相等成死锁。回归：
+  - `step-up.test.ts` 两条：第一条语句就是 `for update`，之前没有语句取时间；锁到手时已过期（用延时代替等锁）拒 `challenge-expired`，挑战仍未用。
+  - `run-gate-concurrency.test.ts` 一条两连接用例：先持锁的一笔在第二条连接上消费，挑战到期后回滚；等着的一笔拿到锁时已过期，拒 `challenge-expired`，挑战仍未用。
+- **F4（P2）Privy 超时与 5xx 回 403**：`src/lib/adapters/privy/index.ts` 的 `mfaPost` 遇到超时（`timedOut`、状态 0）或 5xx，一律回 `unavailable`；`privyStepUp` 把它报成 `step-up-unavailable`（503）。4xx 照旧：发挑战是 `no-strong-mfa`，核验是 `proof-invalid`。回归：`step-up.test.ts`"返修第 2 轮 F4"（超时、500、502、503、504 在三条路径上都是 503，400、401、403、404 照旧）；Vercel Production 经真实 `fetch` 那一条加了 503。
+- **F5（P2）动态码去重摘要能被后台和调试读回拿到**：迁移 `20270101130000_foundation_action_auth.sql` 给后台角色的 `select` 改为列授权，不含 `proof_digest`（insert、delete 不变；网页角色不变，去重要用）。调试读回（`src/lib/debug/run.ts#READ_BACK_OMIT`）整列不选 `proof_digest`。不选是必须的：后台角色没有这一列的读权限，选了会整张读回失败。回归：`step-up.test.ts` 一条（后台角色读 `proof_digest` 或 `select *` 都被拒，其余列可读）；`debug/run.test.ts` 一条（整读与只读这张表都不带这一列，读回里找不到摘要原文，清理照常）。直接改本 PR 新增迁移的依据同返修第 1 轮 F4。
+- **F6（P2）登记与截止用两个时钟**：`src/lib/contracts/follow.ts#beginFollowCutoff` 拿到门禁排他锁之后先看 `claimRegisteredAt`。
+  - 为 null（`live`，或 `e2e-` 还没跑过场景）：登记时间是数据库 `now()`，截止也取数据库时间（`clock_timestamp()` 向上取到毫秒，决策 `created_at` 要和返回的 `Date` 逐毫秒相等），不调传入的任务时钟。先收下的登记都在锁之前提交，登记时间早于这一刻，进程时钟偏差不影响。
+  - 运行记了场景时钟：照旧调传入的任务时钟。锁定用例 `follow:lock` 要的 01:30 是步骤时钟，不是 `~clock` 的 01:31，所以不能改用 `~clock`。
+  - 回归：`contracts.test.ts` 一条（任务时钟落后一小时、没被调用，`registered_at < closed_at`、`closed_at = created_at`）；原有一条补了场景时钟的运行登记。`run-gate-concurrency.test.ts` 一条两连接用例（登记先拿到共享锁、任务时钟落后一小时：截止等登记提交后取数据库时间，断言 `registered_at < closed_at`，原来那条只比 `created_at`）。
+
+#### 这一轮的小决定（可撤回）
+
+- F1 放行规则（调度会话决定）。撤回：删掉 `verifyActionAuth` 开头转到 `implicitMockActionAuth` 的那一支，改回 `step-up-required`。锁定用例 `trading:follow-chain` 随之要带 `actionAuth`，那要改锁定文件，归使用者决定。
+- F1 隐式认证先用通行密钥，账号没开通时才用验证器。验证器码 30 秒一步，同一位跟投人 5 分钟内两次隐式认证会撞上动态码去重。Mock 身份里开通了强认证的都有通行密钥。撤回：改 `implicitMockActionAuth` 的先后。
+- F2 另加 `VERCEL` 不是 `1`：Vercel 的部署都带 `VERCEL=1`，这样即使哪天 Vercel 上也有 `GITHUB_ACTIONS`，生产也不会落到 Mock。撤回：删掉 `githubCiMock` 里那一项。
+- F5 只收紧后台角色与调试读回。网页以发起人或 system 身份能读 live 行的 `proof_digest`（策略 `action_auth_challenges_web_read`），没有动：审查没点这一处，网页的去重查询也要读这一列。要再收紧，得改成用带密钥的摘要，或者拆表。
+- F6 截止时间向上取到毫秒：比数据库真实时刻最多晚不到 1 毫秒，保证严格晚于先提交的登记。撤回：改 `databaseCutoffClock`。
+
+#### 需要地基变更（这一轮）
+
+- 无。上一轮的"计划第 9 节 `PRIVY_APP_SECRET` 一行"已由 CR-012 并回（`origin/integration` 上）；`.env.example` 与 `spec.ts` 的注释文字那一条仍待 `main` PR。
+- 提醒 `rules` 板块：live 上 `beginFollowCutoff` 返回的 `at` 改为数据库时间。`rules.decide` 照旧用返回的 `at` 作决策 `created_at` 就行，不用改。
+
+#### 验证
+
+- 本机 `local/` 下的 PostgreSQL 16（不进仓库，只听本机回环地址）跑 `TEST_POSTGRES_URL`：`run-gate-concurrency`、`step-up`、`contracts`、`debug/run`、`rls` 五个文件 118 条全过，没有跳过。
+- 临时改回旧写法，新回归都实跑失败，跑完已恢复：去掉 `for update` 后 F3 三条失败（含两连接那条）；截止改回总调任务时钟后 F6 两条失败；去掉 `githubCiMock`、5xx 判断或后台列授权，F2、F4、F5 各自那几条失败。
+- `corepack pnpm install --frozen-lockfile && corepack pnpm verify` 全绿（119 个测试文件通过、2 个跳过；1943 条通过、17 条跳过——跳过的是只在设了 `TEST_POSTGRES_URL` 时跑的用例）。本机 PostgreSQL 上另按 CI 那一步的文件清单加本轮改过的 `step-up`、`contracts`、`debug/run` 跑：9 个文件 131 条全过。
+
 ## 地基修订 9：R3 锁定夹具补同季原始事实（rules 第 8 轮审查 F2，PR #80 人工单，照推荐"甲"，可撤回）
 
 - `e2e/fixtures/scenarios/rules-red-flags.json` 的 `R3`、`R3-only` 各补四条事实（首日与 `day-2` 各两条 `operating_cash_flow_usd`、`deferred_revenue_change_usd`，差值等于原派生值）。原有派生事实和全部断言不动。

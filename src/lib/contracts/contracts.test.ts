@@ -262,6 +262,8 @@ describe("读取函数（真实表结构）", () => {
       // 地基修订 8 返修 F5：决策写在取门禁锁之前（没调 beginFollowCutoff）不能截止；截止时间和决策写入时间不是同一刻也不能。锁都不动。
       const early = await decide(q, "scout-1", 1, "buy", "2027-01-29T01:30:00Z", "2027-01-28");
       await expect(closeLockOnFirstMet(q, t, early, "rules.decide")).rejects.toMatchObject({ code: "cutoff-not-held" });
+      // 返修第 2 轮 F6：这个运行记了场景时钟（登记时间取场景时钟），截止也取传入的任务时钟（场景里的假时钟）。
+      await q.query("insert into e2e_runs (scope, produced_by, refs) values ($1, 'foundation.debug', $2::jsonb)", [t, JSON.stringify({ "~clock": "2027-02-02T01:31:00Z" })]);
       const cut = await beginFollowCutoff(q, t, () => new Date("2027-02-02T01:30:00Z"));
       expect(cut).toEqual({ scope: t, at: new Date("2027-02-02T01:30:00Z") });
       await expect(closeLockOnFirstMet(q, t, early, "rules.decide")).rejects.toMatchObject({ code: "cutoff-not-held" });
@@ -281,6 +283,40 @@ describe("读取函数（真实表结构）", () => {
       expect(await closeLockOnFirstMet(q, t, later, "rules.decide")).toEqual({ closed: false, reason: "not-open" });
       expect((await q.query("select decision_id from follow_locks where scope = $1", [t])).rows).toEqual([{ decision_id: first }]);
     });
+  });
+
+  // 地基修订 8 返修第 2 轮 F6：登记时间与截止用同一个时钟来源。没有场景时钟（live，或 e2e- 还没跑过场景）时登记按数据库 now() 写，
+  // 截止也取数据库时间（拿到门禁锁之后的 clock_timestamp()，向上取到毫秒），不调任务进程的时钟：进程时钟落后于数据库时，先提交的登记仍早于截止。
+  it("返修第 2 轮 F6：没有场景时钟时截止取数据库时间、不调任务时钟；任务时钟落后一小时，先提交的登记 registered_at 仍早于 closed_at", async () => {
+    const t = "e2e-contracts-cutoff-db-clock";
+    const follower = "00000000-0000-4000-8000-0000000f6001";
+    await w(async (q) => {
+      await q.query("insert into follow_locks (scope, produced_by, version, state) values ($1, 'follow.lock', 1, 'open')", [t]);
+      await q.query("insert into follow_claims (scope, produced_by, follower_id, chain_id, amount, payout_address, status) values ($1, 'follow.web', $2, 8453, 500, '0x00000000000000000000000000000000000000c3', 'searching')", [t, follower]);
+    });
+    let called = false;
+    const lagging = () => {
+      called = true;
+      return new Date(Date.now() - 3_600_000);
+    };
+    type Out = { cut: Awaited<ReturnType<typeof beginFollowCutoff>>; closed: Awaited<ReturnType<typeof closeLockOnFirstMet>> };
+    const out = await w<Out>(async (q) => {
+      const cut = await beginFollowCutoff(q, t, lagging);
+      const d = (await q.query<{ id: string }>(
+        "insert into decisions (scope, produced_by, decision_date, rule_version, results, condition_states, conclusion, tier, tranche, ratio, valid_until, created_at) values ($1, 'rules.decide', '2027-02-01', 'rules.v1', '[]', '[]', 'buy', 'scout-1', 1, 0.10, '2027-02-15', $2) returning id",
+        [t, cut.at.toISOString()],
+      )).rows[0];
+      const closed = await closeLockOnFirstMet(q, t, String(d?.id), "rules.decide");
+      return { cut, closed };
+    });
+    expect(called, "没有场景时钟时不该调任务时钟").toBe(false);
+    expect(out.closed).toMatchObject({ closed: true, closedAt: out.cut.at.toISOString() });
+    const times = await w(async (q) => (await q.query<{ before: boolean; same: boolean; recent: boolean }>(
+      `select c.registered_at < l.closed_at as before, l.closed_at = d.created_at as same, l.closed_at > now() - interval '1 minute' as recent
+         from follow_claims c, follow_locks l join decisions d on d.id = l.decision_id where c.scope = $1 and l.scope = $1 and l.is_current`,
+      [t],
+    )).rows[0]);
+    expect(times).toEqual({ before: true, same: true, recent: true });
   });
 
   it("锁定本金：从来没有跟投人时只有发起人本金；已截止不可下单；已冻结返回快照", async () => {

@@ -10,6 +10,8 @@ const URL = process.env.TEST_POSTGRES_URL;
 const h = vi.hoisted(() => ({
   web: null as null | { as: <T>(role: string, fn: (q: Queryable) => Promise<T>, opts?: { viewer?: string }) => Promise<T> },
   worker: null as null | (<T>(fn: (q: Queryable) => Promise<T>, prepare?: (q: Queryable) => Promise<void>) => Promise<T>),
+  /** 第二条连接上的网页事务（test_web，绑定这位跟投人）：fn 抛错就回滚。 */
+  webOnSecond: null as null | (<T>(followerId: string, fn: (q: Queryable) => Promise<T>) => Promise<T>),
 }));
 vi.mock("@/lib/db/server", () => ({
   withWebTransaction: async <T,>(fn: (db: Queryable, ctx: unknown) => Promise<T>, options: { prepare?: (db: Queryable) => Promise<void> } = {}) => {
@@ -33,6 +35,7 @@ const { beginFollowCutoff, closeLockOnFirstMet, revocationCheck } = await import
 const { FollowGateClosed } = await import("@/lib/contracts/follow-gate");
 const { transition } = await import("@/lib/state/system-state");
 const { cleanupRun, readBack, registerRun } = await import("@/lib/debug/run");
+const { ActionAuthRejected, beginActionAuth, consumeActionAuth, mockStepUp, verifyActionAuth } = await import("@/lib/auth/step-up");
 type Resolved = Parameters<typeof withSessionWrite>[0];
 const owner = (scope: string): Resolved => ({ viewer: { userId: "mock-owner", scope, via: "mock", debug: false }, role: "owner", follower: null });
 const deferred = () => {
@@ -64,6 +67,20 @@ describe.skipIf(!URL)("网页写入与清理在两条连接上并发（只在 TE
       await second.query(`set local search_path to ${db.schema}, pg_catalog`);
       try {
         if (prepare) await prepare(wrap);
+        const out = await fn(wrap);
+        await second.query("commit");
+        return out;
+      } catch (error) {
+        await second.query("rollback");
+        throw error;
+      }
+    };
+    h.webOnSecond = async (followerId, fn) => {
+      await second.query("begin");
+      await second.query("set local role test_web");
+      await second.query(`set local search_path to ${db.schema}, pg_catalog`);
+      await second.query("select set_config('app.follower_id', $1, true)", [followerId]);
+      try {
         const out = await fn(wrap);
         await second.query("commit");
         return out;
@@ -226,6 +243,76 @@ describe.skipIf(!URL)("网页写入与清理在两条连接上并发（只在 TE
     )).rows[0]);
     expect(times).toEqual({ claimed: true, same: true });
     expect(await claimCount(s)).toBe(1);
+  }, 60_000);
+
+  // 地基修订 8 返修第 2 轮 F6：登记时间与截止用同一个时钟来源。没有场景时钟时登记按数据库 now() 写，截止也取拿到锁之后的数据库时间，
+  // 不调任务进程的时钟：这里任务时钟故意落后一小时，先提交的登记 registered_at 仍早于 closed_at（按任务时钟截止时会晚于截止）。
+  it("返修第 2 轮 F6 登记先拿到门禁、任务时钟落后于数据库：截止等登记提交后取数据库时间，registered_at < closed_at，截止时间等于决策写入时间", async () => {
+    const s = "e2e-f6-race-registered-at";
+    const { A } = await seedFollow(s);
+    const inserted = deferred();
+    const release = deferred();
+    const claimed = withFollowClaimGate(follower(s, A), async (q) => {
+      await insertClaim(q, s, A);
+      inserted.resolve();
+      await release.promise;
+    });
+    await inserted.promise;
+    let clockRead = false;
+    const closing = h.worker!(async (q) => {
+      const cut = await beginFollowCutoff(q, s, () => {
+        clockRead = true;
+        return new Date(Date.now() - 3_600_000);
+      });
+      const decision = await insertDecision(q, s, cut.at);
+      return closeLockOnFirstMet(q, s, decision, "rules.decide");
+    });
+    expect(await settledAfter(closing, 500), "登记没提交时截止应在等门禁").toBe(false);
+    release.resolve();
+    await claimed;
+    expect(await closing).toMatchObject({ closed: true });
+    expect(clockRead, "没有场景时钟时截止不取任务时钟").toBe(false);
+    const times = await db.as("test_worker", async (q) => (await q.query<{ registered: boolean; same: boolean }>(
+      `select (select registered_at from follow_claims where scope = $1) < l.closed_at as registered, l.closed_at = d.created_at as same
+         from follow_locks l join decisions d on d.id = l.decision_id where l.scope = $1 and l.is_current`,
+      [s],
+    )).rows[0]);
+    expect(times).toEqual({ registered: true, same: true });
+    expect(await claimCount(s)).toBe(1);
+  }, 60_000);
+
+  // 地基修订 8 返修第 2 轮 F3：同一条挑战的两笔消费。先持锁的一笔（第二条连接）在挑战到期之后才回滚；等着的一笔（网页连接）拿到锁时已过期，
+  // 要按拿到锁之后的时间判断，拒 challenge-expired，挑战仍是未用。原来在等锁之前取时间，会用旧时刻收下已过期的挑战。
+  it("返修第 2 轮 F3 先持锁的消费到期后回滚：等待者拿到锁时已过期，拒 challenge-expired，挑战仍未用", async () => {
+    const s = "e2e-f3-race-expired";
+    const { A } = await seedFollow(s);
+    const who = follower(s, A);
+    const session = { via: "mock" as const, ref: "a".repeat(64), accessToken: null };
+    const adapter = mockStepUp("mock-session-secret-for-race-tests-000001");
+    const c = await beginActionAuth(who, "follow-claim", { method: "passkey" }, { session, adapter });
+    const verified = await verifyActionAuth(who, "follow-claim", { challengeId: c.challengeId, ...c.mockProof }, { session, adapter });
+    await db.as("test_migrator", (q) => q.query("update action_auth_challenges set expires_at = clock_timestamp() + interval '1500 milliseconds' where id = $1", [c.challengeId]));
+    const locked = deferred();
+    const release = deferred();
+    const first = h.webOnSecond!(A, async (q) => {
+      await consumeActionAuth(q, who, verified, "follow-claim");
+      locked.resolve();
+      await release.promise;
+      throw new Error("先持锁的一笔回滚");
+    });
+    const firstOutcome = first.then(() => "committed", (e: unknown) => String(e));
+    await locked.promise;
+    const waiting = withSessionWrite(who, async (q) => {
+      await consumeActionAuth(q, who, verified, "follow-claim");
+      return "written";
+    }).then((x) => x, (e: unknown) => (e instanceof ActionAuthRejected ? e.reason : String(e)));
+    expect(await settledAfter(waiting, 500), "先持锁的一笔没结束时应在等行锁").toBe(false);
+    await new Promise((r) => setTimeout(r, 1_500));
+    release.resolve();
+    expect(await firstOutcome).toContain("先持锁的一笔回滚");
+    expect(await waiting).toBe("challenge-expired");
+    const left = await db.as("test_migrator", async (q) => (await q.query<{ used_at: unknown }>("select used_at from action_auth_challenges where id = $1", [c.challengeId])).rows[0]);
+    expect(left?.used_at).toBeNull();
   }, 60_000);
 
   it("F12 撤销批准先拿到门禁：登记等它提交，之后被拒 not-approved，没有新登记", async () => {

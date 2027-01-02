@@ -163,11 +163,30 @@ export class LockCloseRejected extends Error {
 const CUTOFF_SETTING = "app.follow_cutoff";
 export type FollowCutoff = { readonly scope: string; readonly at: Date };
 
-/** 截止第 1 步：先取门禁排他锁，再取时钟（now 在拿到锁之后才调用）。返回的 at 就是决策的写入时间，也就是截止时间。 */
+/** 数据库此刻（clock_timestamp()，不是事务开始时间），向上取到毫秒：只会比真实时刻晚不到 1 毫秒，不会早。 */
+async function databaseCutoffClock(tx: Queryable): Promise<Date> {
+  const r = (await tx.query<{ at: string }>(
+    `select to_char((case when t = date_trunc('milliseconds', t) then t else date_trunc('milliseconds', t) + interval '1 millisecond' end) at time zone 'UTC',
+                    'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at
+       from (select clock_timestamp() as t) s`,
+  )).rows[0];
+  if (!r) throw new Error("读不到数据库时间");
+  return new Date(r.at);
+}
+
+/**
+ * 截止第 1 步：先取门禁排他锁，再取时钟（拿到锁之后才取）。返回的 at 就是决策的写入时间，也就是截止时间。
+ * 地基修订 8 返修第 2 轮 F6：截止时间和登记时间（claimRegisteredAt）用同一个时钟来源——
+ *   - claimRegisteredAt 返回 null 时（live，或 e2e- 范围还没跑过场景），登记时间是数据库 now()，截止也取数据库时间：
+ *     拿到锁之后的 clock_timestamp()，向上取到毫秒（决策的 created_at 要和这个 Date 逐毫秒相等）。不调传入的 now（任务进程时钟可能和数据库有偏差）。
+ *     先收下的登记都已在锁之前提交，登记时间（它的事务开始时刻）早于提交、早于这一刻，所以 registered_at < closed_at 不受进程时钟偏差影响。
+ *   - 运行记了场景时钟时（e2e- 范围），登记时间取场景时钟，截止也取传入的任务时钟（场景里的假时钟），照旧调 now()。
+ */
 export async function beginFollowCutoff(tx: Queryable, scope: string, now: () => Date): Promise<FollowCutoff> {
   await lockFollowGate(tx, scope);
   await requireReadCommitted(tx);
-  const at = now();
+  const scenario = await claimRegisteredAt(tx, scope);
+  const at = scenario !== null ? now() : await databaseCutoffClock(tx);
   if (Number.isNaN(at.getTime())) throw new Error("截止时间不是合法时刻");
   await tx.query("select set_config($1, $2, true)", [CUTOFF_SETTING, `${scope}|${at.toISOString()}`]);
   return Object.freeze({ scope, at });

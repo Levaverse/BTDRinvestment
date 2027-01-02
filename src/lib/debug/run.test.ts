@@ -161,6 +161,29 @@ describe("清理之后不再有写入（a4 审计 F10）", () => {
     expect(back.status).toBe("cleaned");
     expect(Object.entries(back.tables).filter(([, rows]) => rows.length > 0)).toEqual([]);
   });
+
+  // 地基修订 8 返修第 2 轮 F5：验证器动态码的去重摘要不随调试读回返回（整读、只读这一张表都一样），后台角色也读不到这一列。
+  it("返修第 2 轮 F5：读回 action_auth_challenges 不带 proof_digest，其余列照常", async () => {
+    const scope = "e2e-f5-readback-digest";
+    await registerRun(scope);
+    const digest = "d".repeat(64);
+    await tdb.as("test_migrator", (q) => q.query(
+      `insert into action_auth_challenges (scope, produced_by, follower_id, privy_user_id, session_ref, action, method, challenge, expires_at, used_at, proof_digest)
+       values ($1, 'foundation.step-up', gen_random_uuid(), 'did:privy:mockfollowera000000000000', $2, 'follow-claim', 'totp', $3, now() + interval '5 minutes', now(), $4)`,
+      [scope, "s".repeat(64), "c".repeat(43), digest],
+    ));
+    for (const back of [await readBack(scope), await readBack(scope, { table: "action_auth_challenges" })]) {
+      const rows = back.tables.action_auth_challenges ?? [];
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ method: "totp", action: "follow-claim" });
+      expect(rows[0]?.used_at).not.toBeNull();
+      expect(Object.keys(rows[0] ?? {})).not.toContain("proof_digest");
+      expect(JSON.stringify(back)).not.toContain(digest);
+    }
+    const denied = await tdb.as("test_worker", (q) => q.query("select proof_digest from action_auth_challenges where scope = $1", [scope])).then(() => "read", (e: unknown) => String(e));
+    expect(denied).toMatch(/permission denied/);
+    expect(await cleanupRun(scope)).toMatchObject({ status: "cleaned" });
+  });
 });
 
 describe("scenarioAdapters（a4 审计 F8）", () => {
